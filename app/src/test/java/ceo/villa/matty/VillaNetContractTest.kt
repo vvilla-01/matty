@@ -27,6 +27,15 @@ import ceo.villa.matty.plugins.villanet.VnError
 import ceo.villa.matty.plugins.villanet.VnPersonFacts
 import ceo.villa.matty.plugins.villanet.VnSnapshot
 import ceo.villa.matty.plugins.villanet.VnStream
+import ceo.villa.matty.plugins.villanet.VnSeen
+import ceo.villa.matty.plugins.villanet.VnTwitchWatch
+import ceo.villa.matty.plugins.villanet.VnClipTicket
+import ceo.villa.matty.plugins.villanet.lastSeenAnswer
+import ceo.villa.matty.plugins.villanet.lastSeenOffered
+import ceo.villa.matty.plugins.villanet.ticketValue
+import ceo.villa.matty.plugins.villanet.twitchPlayerAddress
+import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import ceo.villa.matty.plugins.villanet.VnVoiceSignal
 import ceo.villa.matty.plugins.villanet.VILLANET_ID
 import ceo.villa.matty.plugins.villanet.VoiceMessage
@@ -510,6 +519,52 @@ class VillaNetContractTest {
     }
 
     @Test
+    fun accessSaysWhenTheServerAnswersWhenSomebodyWasLastOn() {
+        val on = decoded("access-last-seen.json", VnAccess.serializer())
+        assertTrue(on.lastSeen)
+        assertTrue("asked of a 4.6.0 plugin saying so", lastSeenOffered(on.copy(version = "4.6.0")))
+        assertFalse("never of an older one, whatever it says", lastSeenOffered(on.copy(version = "4.5.0")))
+        // While the setting is off the field is not sent at all: nothing is asked.
+        val off = decoded("access.json", VnAccess.serializer())
+        assertFalse(off.lastSeen)
+        assertFalse(lastSeenOffered(off.copy(version = "4.6.0")))
+    }
+
+    @Test
+    fun peopleSeenAnswersWithTheIdAndATime() = runBlocking {
+        val seen = decoded("people-seen.json", VnSeen.serializer())
+        assertEquals("seenalice00000000000000001", seen.id)
+        assertEquals("in ms, to the minute", 0L, seen.seen % 60_000)
+        assertTrue(seen.seen > 0)
+        val access = decoded("access-last-seen.json", VnAccess.serializer()).copy(version = "4.6.0")
+        // The profile takes the time only when the answer is about the person it asked about.
+        assertEquals(seen.seen, lastSeenAnswer(access, seen.id) { seen })
+        assertNull(lastSeenAnswer(access, "seenbob0000000000000000002") { seen })
+    }
+
+    @Test
+    fun twitchWatchAnswersWithThePlayersPathAndItsParent() {
+        val answer = decoded("twitch-watch.json", VnTwitchWatch.serializer())
+        assertTrue("a path from the plugin root", answer.url.startsWith("/plugins/$VILLANET_ID/api/v1/twitch/player?t="))
+        assertEquals("chat.example.com", answer.parent)
+        // Appended to the app's own plugin base, a subpath kept, with only the ticket taken from it.
+        val base = "https://chat.example.com/team/plugins/$VILLANET_ID".toHttpUrl()
+        val page = twitchPlayerAddress(base, answer)!!
+        assertEquals("/team/plugins/$VILLANET_ID/api/v1/twitch/player", page.encodedPath)
+        assertEquals(answer.url.substringAfter("?t="), page.queryParameter("t"))
+        assertEquals(listOf("t"), page.queryParameterNames.toList())
+        // Twitch plays only on the host the page names: anywhere else it opens outside.
+        assertNull(twitchPlayerAddress("https://other.example.com/plugins/$VILLANET_ID".toHttpUrl(), answer))
+    }
+
+    @Test
+    fun aClipDownloadTicketIsAPathWhoseTicketAloneIsTaken() {
+        val ticket = decoded("clip-download-ticket.json", VnClipTicket.serializer())
+        assertTrue("a path from the plugin root", ticket.url.startsWith("/plugins/$VILLANET_ID/api/v1/clips/download?t="))
+        assertEquals(ticket.url.substringAfter("?t="), ticketValue(ticket.url))
+    }
+
+    @Test
     fun theVoiceServersOwnWordOnTheSessionIsReadAsSent() {
         val signal = decoded("voice-signal-self.json", VnVoiceSignal.serializer())
         assertTrue(signal.self!!.selfMuted)
@@ -571,6 +626,9 @@ class VillaNetContractTest {
                 "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
             ),
             "access-app-minimum.json" to mapOf(
+                "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
+            ),
+            "access-last-seen.json" to mapOf(
                 "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
             ),
             "access-update.json" to mapOf(

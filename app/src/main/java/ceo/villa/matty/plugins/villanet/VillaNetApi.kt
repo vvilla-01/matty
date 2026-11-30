@@ -16,10 +16,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.io.InputStream
@@ -80,6 +82,11 @@ data class VnAccess(
      * and only while the server's admin has it look for one; null otherwise.
      */
     val update: VnUpdateWord? = null,
+    /**
+     * Whether this server notes when each person was last connected (from 4.6.0, only while its
+     * admin has it on): `GET /people/seen` answers then. See [lastSeenOffered].
+     */
+    val lastSeen: Boolean = false,
 ) {
     val canWatch get() = access == "linked" || access == "letIn"
     val linked get() = access == "linked"
@@ -232,6 +239,22 @@ data class VnAttestAnswer(
     val versionCode: Long = 0,
     val expires: Long = 0,
 )
+
+/** `GET /people/seen` (from 4.6.0): when the server last saw [id] connected, in ms; 0 when it never has since it began noting. */
+@Serializable
+data class VnSeen(val id: String = "", val seen: Long = 0)
+
+/** `POST /clips/download-ticket`: a ticket for one download, as an address whose `t` alone the app takes. */
+@Serializable
+data class VnClipTicket(val url: String = "")
+
+/**
+ * `POST /twitch/watch` (from 4.6.0): the page that plays a Twitch channel inside Matty, as a path
+ * from the server's base ([url]), and the host that page names to Twitch as its parent ([parent]).
+ * See [twitchPlayerAddress].
+ */
+@Serializable
+data class VnTwitchWatch(val url: String = "", val parent: String = "")
 
 /**
  * One person in the snapshot's index, with the server's rules already applied: what a screen
@@ -909,6 +932,9 @@ class VillaNetApi(
     /** A system admin taking [userId]'s banner away. */
     suspend fun removeBanner(userId: String) { run<Unit>(req("/admin/banner?user=${enc(userId)}").delete().build(), null) }
 
+    /** When the server last saw [userId] connected (from 4.6.0, while its admin has it note that). */
+    suspend fun seen(userId: String): VnSeen = get("/people/seen?id=${enc(userId)}", VnSeen.serializer())
+
     /** The reader's access, and which VillaNET this is. */
     suspend fun access(): VnAccess = get("/access", VnAccess.serializer())
 
@@ -968,6 +994,65 @@ class VillaNetApi(
     }
     suspend fun sharePlan(id: String, channelId: String): VnShare =
         share("/schedule/share", buildJsonObject { put("id", id); put("channelId", channelId) })
+
+    // ---- a clip downloaded (linked readers, while the server's admin allows downloads) ------------
+
+    /** A ticket for one download of clip [id], good for a minute. */
+    suspend fun clipDownloadTicket(id: String): VnClipTicket =
+        post("/clips/download-ticket", buildJsonObject { put("id", id) }, VnClipTicket.serializer()) ?: VnClipTicket()
+
+    /**
+     * Downloads clip [id] and gives [save] the file while it is open: its name as the server says
+     * it (sanitised: [clipFileName]), its length (-1 when not said) and its bytes as they come.
+     * The ticket's `t` alone is taken and asked for here; the server's redirect to the file is
+     * followed by this app, never by the client, and only to this plugin's download route on this
+     * server's exact origin ([clipDownloadNext]). Both loads carry the session token only. A
+     * refusal throws with the server's sentence ([VillaNetException]).
+     */
+    internal suspend fun <T> downloadClip(id: String, save: (name: String, length: Long, body: InputStream) -> T): T {
+        val t = ticketValue(clipDownloadTicket(id).url) ?: throw IOException("No download ticket")
+        val own = base.toHttpUrl()
+        val first = own.newBuilder().addPathSegments("api/v1/clips/download").addQueryParameter("t", t).build()
+        return withContext(Dispatchers.IO) {
+            val address = load(first).use { resp ->
+                if (resp.code != 303) throw downloadRefusal(resp)
+                answered(resp.request)
+                clipDownloadNext(own, resp.request.url, resp.header("Location")) ?: throw IOException("The download pointed somewhere else")
+            }
+            load(address).use { resp ->
+                if (resp.code != 200) throw downloadRefusal(resp)
+                answered(resp.request)
+                val body = resp.body ?: throw IOException("No file")
+                save(clipFileName(resp.header("Content-Disposition"), id), body.contentLength(), body.byteStream())
+            }
+        }
+    }
+
+    /** [url] loaded as a download: the session token only (never X-Requested-With), and no redirect followed. */
+    private suspend fun load(url: HttpUrl): Response =
+        mm.newCall(Request.Builder().url(url).apply { mediaHeaders(url.toString()).forEach { (k, v) -> header(k, v) } }.get().build()).execute()
+
+    /**
+     * A download step that did not answer as it should: the usual refusal when the body is one,
+     * the plain page's sentence when it is that (a spent ticket, a clip gone), and the app's own
+     * words otherwise.
+     */
+    private fun downloadRefusal(resp: Response): IOException {
+        val body = resp.peekBody(4096).string()
+        if (resp.isSuccessful || resp.isRedirect) return IOException("The download answered ${resp.code}")
+        val err = runCatching { MattermostJson.decodeFromString(VnError.serializer(), body) }.getOrNull()
+        if (err != null && (err.error.isNotBlank() || err.code.isNotBlank())) return refusal(resp.code, body)
+        val plain = if (resp.header("Content-Type").orEmpty().startsWith("text/plain")) {
+            body.trim().lineSequence().firstOrNull()?.trim()?.take(300)?.ifBlank { null }
+        } else null
+        return VillaNetException("", plain ?: "${name()} returned ${resp.code}", resp.code, plain)
+    }
+
+    // ---- Twitch inside Matty (from 4.6.0, while the server's admin has it on) ---------------------
+
+    /** The page that plays Twitch channel [login] inside Matty, and the host it names to Twitch. */
+    suspend fun twitchWatch(login: String): VnTwitchWatch =
+        post("/twitch/watch", buildJsonObject { put("login", login) }, VnTwitchWatch.serializer()) ?: VnTwitchWatch()
 
     /**
      * WHEP offer/answer exchange, proxied by the plugin to Broadcast Box. Refused like any other

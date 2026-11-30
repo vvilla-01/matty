@@ -36,8 +36,14 @@ internal interface VoicePort {
     fun connect(attempt: Int, join: VoiceJoin)
     /** Closes the connection, keeping what [begin] brought up. */
     fun disconnect()
-    /** Takes everything down; [tell] says the server is told (POST /voice/leave). */
-    fun end(tell: Boolean)
+    /**
+     * Takes everything down; [tell] says the server is told (POST /voice/leave). [wasUp]: the
+     * session had connected (the leaving sound plays, before the call's audio is released); a
+     * refusal before the first connection makes no sound.
+     */
+    fun end(tell: Boolean, wasUp: Boolean)
+    /** Plays [kind] (see [VoiceSound]): the joining sound, on the first connection and on a move of this phone's own. */
+    fun sound(kind: VoiceSound)
     /** Whether the microphone records (false lets go of it). */
     fun recording(on: Boolean)
     /** Whether what others say is silenced. */
@@ -87,6 +93,10 @@ internal interface VoicePort {
  *
  * [refusedForGood]: the microphone was refused for good before this start of Matty, and is not
  * granted now.
+ *
+ * Sounds: the joining sound on the first connection of a join and on a move of this phone's own
+ * to another channel, never on a reconnect; the leaving sound when the person leaves, or voice
+ * ends for them, once the session had connected ([VoicePort.end]'s `wasUp`).
  */
 internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = false) {
     private val _status = MutableStateFlow<VoiceStatus>(VoiceStatus.Idle)
@@ -103,6 +113,12 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
     /** A move asked for and not answered yet. */
     private val _moving = MutableStateFlow<Int?>(null)
     val moving: StateFlow<Int?> = _moving
+    /**
+     * The channel a move of yours was asked from, until it is answered, refused or given up. The
+     * data channel's `self` with the new channel usually lands before the move's answer, so the
+     * answer is compared with this, not with the channel shown by then.
+     */
+    private var moveFrom: Int? = null
 
     private val _seat = MutableStateFlow<VoiceSeat?>(null)
     val seat: StateFlow<VoiceSeat?> = _seat
@@ -225,6 +241,7 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         serverSaysDeafened = false
         hear(emptySet())
         _seat.value = null
+        moveFrom = null
         _moving.value = null
         _since.value = 0
         _channel.value = channel
@@ -250,6 +267,8 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
             return
         }
         if (channel == _channel.value && _moving.value == null) return
+        // A move asked while another is on its way keeps where the first was asked from.
+        if (moveFrom == null) moveFrom = _seat.value?.channel
         _moving.value = channel
         port.sendMove(attempt, channel)
     }
@@ -280,10 +299,11 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         if (was == VoiceStatus.Idle) return
         stopTimers()
         attempt++
+        val wasUp = _since.value != 0L
         reset()
         _lastChannel.value = null
         _status.value = VoiceStatus.Idle
-        if (was !is VoiceStatus.Failed) port.end(tell = true)
+        if (was !is VoiceStatus.Failed) port.end(tell = true, wasUp = wasUp)
     }
 
     /**
@@ -334,6 +354,7 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         // The new join carries the channel a move was on its way to.
         (pendingMove ?: _moving.value)?.let { _channel.value = it }
         pendingMove = null
+        moveFrom = null
         _moving.value = null
         port.disconnect()
         if (was == VoiceStatus.Connected) _status.value = VoiceStatus.Reconnecting
@@ -450,17 +471,21 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         stateTimer = port.later(wait) { stateTimer = null; if (current(a) && answered) tell() }
     }
 
-    /** The move of [a] was answered: in [channel] now. */
+    /** The move of [a] was answered: in [channel] now, with the joining sound when that is not where it was asked from. */
     fun moved(a: Int, channel: Int) {
         if (!current(a)) return
+        val from = moveFrom
+        moveFrom = null
         _moving.value = null
         _channel.value = channel
         _seat.value = _seat.value?.copy(channel = channel)
+        if (from != null && from != channel) port.sound(VoiceSound.Joined)
     }
 
     /** The move of [a] was refused: the person is told why, and stays where they are. */
     fun moveRefused(a: Int, sentence: String) {
         if (!current(a)) return
+        moveFrom = null
         _moving.value = null
         _seat.value?.let { _channel.value = it.channel }
         port.notice(sentence)
@@ -520,8 +545,11 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         connectTimer?.invoke(); connectTimer = null
         retries = 0
         _waitWords.value = null
-        if (_since.value == 0L) _since.value = port.wall()
+        // The first connection of this join, not a reconnect: the joining sound.
+        val first = _since.value == 0L
+        if (first) _since.value = port.wall()
         _status.value = VoiceStatus.Connected
+        if (first) port.sound(VoiceSound.Joined)
         pendingMove?.let { pendingMove = null; move(it) }
     }
 
@@ -536,6 +564,7 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         // The next join carries the channel a move was on its way to.
         (pendingMove ?: _moving.value)?.let { _channel.value = it }
         pendingMove = null
+        moveFrom = null
         _moving.value = null
         port.disconnect()
         _status.value = VoiceStatus.Reconnecting
@@ -554,10 +583,12 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         stopTimers()
         attempt++
         val last = _channel.value
+        // Voice ending for somebody who was in sounds; a join refused before it ever connected does not.
+        val wasUp = _since.value != 0L
         reset()
         _lastChannel.value = last
         _status.value = VoiceStatus.Failed(sentence)
-        port.end(tell = false)
+        port.end(tell = false, wasUp = wasUp)
     }
 
     private fun reset() {
@@ -570,6 +601,7 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         serverSaysDeafened = false
         heard = emptySet()
         _seat.value = null
+        moveFrom = null
         _moving.value = null
         _since.value = 0
         _micWanted.value = false

@@ -56,10 +56,28 @@ internal class BannerShelf(
     private var again = false
     private var open = 0
 
-    /** A profile has opened: read when there is no copy, or the snapshot says it is behind. */
+    /** Whether the server has answered for the copy in hand: not yet for one [seed] put there. */
+    private var vouched = true
+
+    /** The tag the copy in hand came under, to keep with it. */
+    val heldTag: String? get() = tag
+
+    /**
+     * A copy kept on the device from an earlier session, with the tag it came under: shown at
+     * once, and the next profile to open asks the server with that tag, whatever the snapshot
+     * says. Never over a copy in hand.
+     */
+    fun seed(banners: VnBanners, tag: String?) {
+        if (held.value != null) return
+        this.tag = tag
+        vouched = false
+        held.value = banners
+    }
+
+    /** A profile has opened: read when there is no copy, the copy is only kept, or the snapshot says it is behind. */
     fun lookedAt() {
         val copy = held.value
-        if (copy == null || (word != null && word != copy.version)) read()
+        if (copy == null || !vouched || (word != null && word != copy.version)) read()
     }
 
     /** A profile is open: [lookedAt] as it opens, and [follow] reads for it while it stays. Returns only when cancelled. */
@@ -113,6 +131,7 @@ internal class BannerShelf(
             do {
                 again = false
                 runCatchingCancellable { fetch(if (held.value != null) tag else null) }.onSuccess { fresh ->
+                    vouched = true
                     if (fresh != null) {
                         tag = fresh.tag
                         held.value = fresh.value
@@ -130,6 +149,7 @@ internal class BannerShelf(
         tag = null
         word = null
         again = false
+        vouched = true
         held.value = null
     }
 }

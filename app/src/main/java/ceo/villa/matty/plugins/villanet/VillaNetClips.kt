@@ -190,6 +190,16 @@ internal class ClipShelf(
         readListIfBehind()
     }
 
+    /**
+     * Load ahead: the list is read now if it is behind, as the Clips tab would read it on opening.
+     * The read, or null when none was needed (or one is already out).
+     */
+    fun readAhead(): Job? {
+        val before = listJob
+        readListIfBehind()
+        return listJob?.takeIf { it !== before && it.isActive }
+    }
+
     private fun readListIfBehind() {
         val held = list.value
         if (held.clips != null && held.error == null && listVersion == version) return

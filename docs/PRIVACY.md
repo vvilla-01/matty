@@ -24,7 +24,9 @@ Servers need a publicly trusted certificate (Let's Encrypt works).
 and the recent-apps preview are blocked on the sign-in screens; fields are tagged so password
 managers can fill and save them. GitLab single sign-on runs in a locked-down web view that only
 navigates over HTTPS, refuses certificate errors and mixed content, takes the session cookie
-only from your server's own origin, and wipes its cookie store immediately afterwards.
+only from your server's own origin, and wipes its cookie store immediately afterwards. Like the
+Twitch player's (below), this web view has Google Safe Browsing on: on a phone whose WebView does
+that, the addresses it opens may be checked with Google.
 
 **What your server asks of the app.** Matty has no enterprise switches of its own, but it honours
 two of Mattermost's own mobile settings (in the System Console; sent by licensed servers,
@@ -112,10 +114,45 @@ answer, Matty asks again when you come back to it or the network comes back, and
 start. Until that last push arrives, notifications already on the phone stay.
 
 **Messages kept on the device.** The newest messages of each conversation are kept so it opens
-without waiting (Settings → Chat switches this off). They are encrypted with AES-256-GCM under a
-key that itself is sealed by the Android Keystore, live in the app's own cache directory, are
-capped in size, and are wiped on sign-out, like the pictures. Those of a server whose session
-ended go as Matty signs out of it, even while another server is in use.
+without waiting (Settings → Chat switches this off). With them Matty keeps the people it has loaded
+on that server (their names, position and which picture they have, whether they are a bot, and when
+their account was made, last changed or deactivated; never their email address, roles, language,
+time zone or custom status, nor whether they are online) and, with a Matty Plugin, its boards and
+banners (never anybody's connected accounts), so names and profiles show at once and are then
+checked with the server. All of it is encrypted with AES-256-GCM under a key that itself is sealed
+by the Android Keystore, lives in the app's own cache directory, is capped in size, and is wiped on
+sign-out, like the pictures, or when you switch keeping messages off. What a server's session kept
+goes as Matty signs out of it, even while another server is in use.
+
+**Load ahead.** While Matty is open (never in the background), and while **Load ahead** is on
+(Settings → Chat, on by default), Matty fetches the newest messages of up to 12 of your
+conversations, those with unread messages first, and keeps them as above (only while it keeps
+messages) without marking anything read, and, with a Matty Plugin, reads its clips, boards and
+banners from your server as it would when you open them; on a network that isn't metered and outside
+Battery Saver it also fetches the pictures in them, at most 60 each time it loads ahead (the clips'
+thumbnails among them), from your server only (a link preview's picture only while link previews are
+on and only when your server serves it). Once Matty is in the background, loading ahead asks for
+nothing more and fetches no more pictures; answers already on their way may still arrive. Nothing
+more leaves the phone than when you open those conversations yourself, and the sites pictures come
+from see nothing of it.
+
+**When people were last on.** Only on a server whose Matty Plugin is 4.6.0 or newer and whose
+admins have turned on **Show when people were last on**. Your server then notes, to the minute,
+when each person was last connected to Mattermost from any app (the web, the desktop, a phone,
+Matty), also while they appear offline, and answers it to everybody signed in there who is not a
+guest: your own time as well as anybody else's. Appearing offline does not hide it; that is the
+admins' setting. When you open the profile of somebody offline (never a bot, never your own),
+Matty asks your server for theirs once and shows the newer of it and Mattermost's own time as
+"Last online"; it keeps nothing of it. While the setting is off nothing is noted, and Matty shows
+what Mattermost keeps.
+
+**Downloading a clip.** Only when your server's admins allow clip downloads, for a clip whose
+streamer allows them, and only when you tap **Download**. Matty asks your server for the file,
+with your session, and saves it in the phone's shared Movies/Matty folder under the name your
+server gives it (the streamer, the clip's title and when it was made; a long title is shortened),
+where your file manager
+and other apps allowed to see videos can find it. It stays there after you sign out; delete it
+like any other video. Your server notes that you downloaded that clip.
 
 **Requests the app didn't decide to make.** A picture, a video or a download is an address
 somebody else chose. Those are loaded with the session token only (and only for your server's
@@ -192,8 +229,24 @@ plugin upload, with your session. Nothing goes anywhere else. The file is remove
 whatever happens, and one left by an app that was stopped in the middle is removed when the app
 next starts.
 
+**Watching Twitch inside Matty.** Only when your server's admins have turned on **Play Twitch
+streams inside Matty** in its Matty Plugin, and only when you tap a Twitch stream. Matty then asks
+your server for a page of its own, and that page shows Twitch's official player from
+`player.twitch.tv`. While you watch, Twitch's player contacts Twitch's own servers (`twitch.tv`
+and the hosts its video, pictures and ads come from) directly from your phone: Twitch sees your
+address, the channel you watch and your server's name, and may keep cookies and site data in
+Matty's own web views (nowhere else on the phone) until you sign out, when Matty wipes them. The
+files the player caches are deleted when its screen closes. Matty sends Twitch nothing of yours,
+and the player cannot reach anything else in Matty. The player's web view has Google Safe Browsing
+on: on a phone whose WebView does that, the addresses it opens may be checked with Google.
+Closing the screen, or minimising Matty, stops it. Otherwise a tap opens the channel in the
+Twitch app or your browser instead: when that setting is off, when the plugin is older than
+4.6.0, when your server's Site URL is one Twitch's player refuses, when the plugin keeps you
+locked or you may not watch its streams, and when Matty reaches your server under a name other
+than its Site URL's.
+
 **Everything else.** Matty connects to the servers you add, plus Giphy when you open the GIF
-picker, GitHub in a browser tab when you tap **Get the update** or a line saying a newer Matty
+picker, Twitch while you watch a Twitch stream inside Matty (above), GitHub in a browser tab when you tap **Get the update** or a line saying a newer Matty
 Plugin is out, and to the sites that pictures in messages live on: a picture somebody posts or links to
 from another site is loaded from that site, which shows it your address and when you looked
 (never your sign-in). If your server's image proxy is on (System Console › Environment › Image

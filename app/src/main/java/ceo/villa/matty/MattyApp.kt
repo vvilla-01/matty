@@ -247,12 +247,38 @@ class AppContainer(val app: Application) {
     /** Where recent messages are kept on the device, one folder per signed-in server. */
     private val chatsDir get() = File(app.cacheDir, "chats")
 
-    /** The store of recent messages for a server (it keeps nothing while that's switched off in Settings). */
+    /**
+     * The store of recent messages for a server (it keeps nothing while that's switched off in
+     * Settings). Off the main thread, the first time it is used on this install (until that has
+     * finished once), whatever an older version kept in the server's folder goes, read or not.
+     */
     fun chatCache(serverId: String): ceo.villa.matty.data.repo.ChatCache? {
         val safe = chatFolder(serverId) ?: return null
         return ceo.villa.matty.data.repo.ChatCache(File(chatsDir, safe), { settings.value.keepMessages }) { sessionStore.cacheKey() }
-            .also { cache -> appScope.launch(Dispatchers.IO) { cache.prune() } }
+            .also { cache ->
+                appScope.launch(Dispatchers.IO) {
+                    val migrations = app.getSharedPreferences("matty_migrations", Context.MODE_PRIVATE)
+                    runCatching {
+                        ceo.villa.matty.data.repo.dropOlderKeptOnce(cache, keptFiles(serverId), { migrations.getBoolean("older_kept_dropped_$safe", false) }) {
+                            migrations.edit().putBoolean("older_kept_dropped_$safe", true).apply()
+                        }
+                    }
+                    cache.prune()
+                }
+            }
     }
+
+    /**
+     * What a server's session keeps beside its messages (the people it has loaded, its plugin's
+     * boards and banners): inside that server's messages folder, so it goes whenever they do.
+     */
+    fun keptFiles(serverId: String): ceo.villa.matty.data.repo.KeptFiles? {
+        val safe = chatFolder(serverId) ?: return null
+        return ceo.villa.matty.data.repo.KeptFiles(File(File(chatsDir, safe), "kept"), serverId, { settings.value.keepMessages }) { sessionStore.cacheKey() }
+    }
+
+    /** Load ahead's pictures (see ImagePreloads). */
+    val preloads by lazy { ceo.villa.matty.data.net.ImagePreloads(app) { imageLoader } }
 
     /** The saved messages go (switched off in Settings, or a sign-out), and the key they were under. */
     fun wipeSavedMessages() {
@@ -320,6 +346,7 @@ class SessionManager(private val c: AppContainer) {
 
     /** Whether the app is on screen; set by the process's lifecycle (a process a push started never is). */
     private var foreground = false
+    private var screenShown = true
 
     private val _started = MutableStateFlow(false)
 
@@ -492,9 +519,12 @@ class SessionManager(private val c: AppContainer) {
             rememberPolicy = { policy -> c.sessionStore.rememberPolicy(server.id, policy) },
             rememberAppNeed = { need -> c.sessionStore.rememberAppNeed(server.id, need) },
             unlockDue = { ceo.villa.matty.ui.lock.AppLock.book.isLocked(server.id, ceo.villa.matty.ui.lock.AppLock.now()) },
+            kept = c.keptFiles(server.id),
+            preloadPictures = { urls, budget, wanted -> c.preloads.load(urls, budget, wanted) },
         )
         client.onUnauthorized = { c.appScope.launch { confirmSessionEnded(repo) } }
         repo.appInForeground = foreground
+        repo.screenShown = screenShown
         c.sessionStore.setActive(server.id)
         ended.value = null
         _current.value = repo
@@ -608,6 +638,16 @@ class SessionManager(private val c: AppContainer) {
         c.sessionStore.servers.value.firstOrNull { it.id == serverId }?.let { activate(it) }
     }
 
+    /**
+     * Matty's activity started ([shown]) or stopped. Only loading ahead follows it
+     * ([ChatRepository.screenShown]); the socket and the rest follow [onForeground], which Android
+     * sends about 0.7 s after the activity stops, and not at all when it is back sooner.
+     */
+    fun onScreen(shown: Boolean) {
+        screenShown = shown
+        _current.value?.screenShown = shown
+    }
+
     fun onForeground(fg: Boolean) {
         foreground = fg
         if (fg) retryRevocations()
@@ -620,6 +660,8 @@ class SessionManager(private val c: AppContainer) {
             // Not when the server's lock is coming up over it: nobody has read it yet.
             repo.readingChannel?.let { repo.markViewed(it) }
             repo.launchSafe { repo.refreshTeamUnreads() }
+            // A socket that stayed up the whole time replays nothing: what is likely opened next is fetched now.
+            repo.cameToFront()
         }
         c.plugins.onForeground(fg)
     }

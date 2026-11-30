@@ -171,6 +171,14 @@ interface MattyPlugin {
     @Composable
     fun ProfileBannerNote(userId: String, host: PluginHost) {}
 
+    /**
+     * When this module's server plugin last saw [userId] connected to the server, in ms (0 when it
+     * never has), or null when it has nothing to say: it does not note it, it refused, or it did
+     * not answer. A profile asks only about somebody offline who is neither a bot nor the reader,
+     * and says the newer of this and Mattermost's own time (see [lastSeenOf]).
+     */
+    suspend fun lastSeen(userId: String): Long? = null
+
     /** Extra rows on a user's profile sheet (e.g. "Live now — Watch"). */
     @Composable
     fun ProfileExtras(userId: String, host: PluginHost) {}
@@ -182,6 +190,9 @@ interface MattyPlugin {
      */
     @Composable
     fun Overlay(host: PluginHost) {}
+
+    /** Closes what [Overlay] floats over the app (something shared is to be picked from the channel list). */
+    fun closeOverlays() {}
 
     /**
      * Rows the module adds to a team's channel list, after its categories and before "Browse or
@@ -258,6 +269,9 @@ fun personOf(userId: String?): PersonFacts {
     plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.person(userId)?.let { facts += it } } }
     return facts
 }
+
+/** What [modules] say of when [userId] was last on: the newest answer, null when none says. See [MattyPlugin.lastSeen]. */
+suspend fun lastSeenOf(modules: List<MattyPlugin>, userId: String): Long? = modules.mapNotNull { it.lastSeen(userId) }.maxOrNull()
 
 class PluginRegistry(private val c: AppContainer) {
     /** Built-in native modules. Add new ones here. */

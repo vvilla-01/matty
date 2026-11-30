@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +86,16 @@ fun HomeScreen(nav: Navigator) {
         val roomForMembers = maxWidth >= 1140.dp
         var showMembers by remember(roomForMembers) { mutableStateOf(roomForMembers) }
         LaunchedEffect(nav.showChatSignal) { if (nav.showChatSignal > 0) panels.open(PanelValue.Center) }
+        // A panel asked for (a share opens the list, its Cancel goes back): taken at once, and slid
+        // to on a phone, outside this effect so that taking it doesn't stop the slide.
+        LaunchedEffect(nav.panelAsked) {
+            val asked = nav.panelAsked ?: return@LaunchedEffect
+            nav.panelAsked = null
+            if (!wide) scope.launch { panels.open(asked) }
+        }
+        // Read here, then published: what the navigator keeps of where the person was.
+        val shownPanel = panels.target
+        SideEffect { nav.panelShown = shownPanel }
 
         // The channel counts as "being read" only while the chat is actually on screen.
         val chatVisible = chatOnScreen(nav.tab, wide, panels.target, page)

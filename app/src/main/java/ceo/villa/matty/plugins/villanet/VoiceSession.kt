@@ -35,6 +35,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.webrtc.DataChannel
 import org.webrtc.IceCandidate
@@ -63,6 +64,12 @@ class VoiceSession internal constructor(private val c: AppContainer, private val
     private val prefs get() = c.app.getSharedPreferences("matty_device", Context.MODE_PRIVATE)
     internal val core = VoiceCore(port, refusedForGood = prefs.getBoolean(KEY_MIC_REFUSED, false) && !micGranted())
     private val audio by lazy { VoiceAudio(c.app) { held -> core.held(held) } }
+    private val sounds by lazy { VoiceSoundPlayer(c.app) }
+    private val gate = VoiceSoundGate()
+    /** The call's audio released after the leaving sound has played; a join before then cancels it and keeps the audio. */
+    private var release: (() -> Unit)? = null
+    /** Others coming into and leaving this phone's channel, while a session is under way. */
+    private var othersWatch: Job? = null
 
     /** Where the session stands. */
     val state: StateFlow<VoiceStatus> = core.status
@@ -264,7 +271,12 @@ class VoiceSession internal constructor(private val c: AppContainer, private val
         }
 
         override fun begin() {
+            // A join right after a leave: the audio the leaving sound kept stays started for this call.
+            release?.invoke()
+            release = null
             audio.start()
+            sounds.load()
+            watchOthers(true)
             _volumeStream.value = AudioManager.STREAM_VOICE_CALL
             // Started while Matty is on screen (the person just tapped Join): Android allows it then.
             if (!VoiceService.start(c.app)) Log.w("Matty", "voice: the service could not start")
@@ -323,19 +335,26 @@ class VoiceSession internal constructor(private val c: AppContainer, private val
             audio.connected = false
         }
 
-        override fun end(tell: Boolean) {
+        override fun end(tell: Boolean, wasUp: Boolean) {
             val a = api
             if (tell && a != null) c.appScope.launch { runCatching { a.voiceLeave() } }
+            watchOthers(false)
             states.stop()
             closePeer()
             rtc?.release()
             rtc = null
-            audio.stop()
-            _volumeStream.value = AudioManager.STREAM_MUSIC
+            audio.connected = false
+            // The leaving sound plays on the call's audio, which is released once it has played.
+            release?.invoke()
+            release = null
+            if (wasUp && play(VoiceSound.Left)) release = later(LEAVE_SOUND_MS) { release = null; releaseAudio() }
+            else releaseAudio()
             VoiceService.stop()
             watchNetwork(false)
             api = null
         }
+
+        override fun sound(kind: VoiceSound) { play(kind) }
 
         override fun recording(on: Boolean) { peer?.pc?.setAudioRecording(on) }
 
@@ -379,6 +398,35 @@ class VoiceSession internal constructor(private val c: AppContainer, private val
         }
 
         override fun notice(text: String) { plugin.repo?.emitNotice(text) }
+    }
+
+    /** The call's audio let go: back to the phone's normal audio, and the volume keys to media. */
+    private fun releaseAudio() {
+        audio.stop()
+        _volumeStream.value = AudioManager.STREAM_MUSIC
+    }
+
+    /** Plays [kind] when the switch "Voice sounds" is on, not while deafened, and at most one every 300 ms. */
+    private fun play(kind: VoiceSound): Boolean {
+        if (!c.settings.value.voiceSounds || core.deafened.value) return false
+        if (!gate.allows(SystemClock.elapsedRealtime())) return false
+        return sounds.play(kind)
+    }
+
+    /**
+     * While a session is under way: others coming into and leaving this phone's channel, from the
+     * snapshot's roster (see [VoiceOthers]), compared only while connected with the link up.
+     */
+    private fun watchOthers(on: Boolean) {
+        othersWatch?.cancel()
+        othersWatch = null
+        if (!on) return
+        val others = VoiceOthers()
+        othersWatch = scope.launch {
+            combine(plugin.snapshot, core.seat, core.status, core.linkDown) { s, seat, status, down ->
+                others.next(s?.voice, seat, status == VoiceStatus.Connected && !down)
+            }.collect { kind -> if (kind != null) play(kind) }
+        }
     }
 
     /** Closes the connection, and stops the join under way on it first (it never touches a closed one). */

@@ -73,6 +73,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        container.sessions.onScreen(true)
+    }
+
+    /** Stopped, loading ahead stops at once (the process counts as in the background only later). */
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) container.sessions.onScreen(false)
+    }
+
     override fun onResume() {
         super.onResume()
         container.sessions.ensureActive()

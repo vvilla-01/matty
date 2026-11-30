@@ -24,6 +24,7 @@ import ceo.villa.matty.plugins.villanet.clipOpenAfterPlay
 import ceo.villa.matty.plugins.villanet.clipOpenOf
 import ceo.villa.matty.plugins.villanet.clipViewerShown
 import ceo.villa.matty.plugins.villanet.isClipId
+import ceo.villa.matty.plugins.villanet.thumbsUpDescription
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -38,6 +39,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.io.IOException
 
 /** Real clip ids: sixteen lower-case hex digits, the only shape that is ever asked about. */
@@ -520,5 +522,24 @@ class VillaNetClipsTest {
         f.shelf.show(A)
         assertEquals(listOf(A), f.nextCall())
         f.shelf.clear()
+    }
+
+    /** The thumbs up in the clip viewer: its icon and count only, a pill as wide as they are, heard as "Thumbs up, N". */
+    @Test
+    fun theThumbsUpIsAPillWithoutItsWordsAndIsStillHeardInFull() {
+        assertEquals("Thumbs up, 0", thumbsUpDescription(0))
+        assertEquals("Thumbs up, 12", thumbsUpDescription(12))
+        val main = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
+        val ui = File(main, "plugins/villanet/VillaNetUi.kt").readText()
+        val start = ui.indexOf("private fun ThumbsUpButton(")
+        assertTrue(start >= 0)
+        val button = ui.substring(start, ui.indexOf("\n}\n", start)).lines().map { it.trim() }
+        assertTrue("no words beside the icon", button.none { it.startsWith("Text(\"Thumbs up\"") })
+        assertTrue("as wide as its content, at least 64dp", button.any { it.startsWith("Modifier.widthIn(min = 64.dp).height(64.dp)") })
+        assertTrue("never the whole width", button.none { "fillMaxWidth()" in it })
+        assertTrue("its colours stay", button.any { "if (voted) VillaNetRed else c.selected" in it })
+        assertTrue("heard as one", button.any { it.startsWith(".semantics(mergeDescendants = true) { contentDescription = thumbsUpDescription(count) }") })
+        assertTrue("and the action is said", button.any { "onClickLabel = if (voted) \"Take back your thumbs up\" else \"Give it a thumbs up\"" in it })
     }
 }

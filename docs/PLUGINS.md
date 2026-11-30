@@ -63,6 +63,12 @@ interface MattyPlugin {
     fun onPluginsShown()                                       // the Plugins screen opened: read again what
                                                                // update() says (Matty Plugin: /access), and
                                                                // forget how the last install ended
+    suspend fun lastSeen(userId: String): Long?                // when your server's plugin last saw them
+                                                               // connected, in ms (0: never), or null for
+                                                               // nothing to say; asked by a profile only for
+                                                               // somebody offline who is neither a bot nor
+                                                               // the reader, which shows the newer of it and
+                                                               // Mattermost's own (Matty Plugin: /people/seen)
     @Composable fun ProfileExtras(userId: String, host: PluginHost)
     @Composable fun ProfileBanner(userId: String, host: PluginHost, modifier: Modifier, inView: Boolean)
                                                                // drawn over the 3:1 band at the top of a
@@ -80,6 +86,8 @@ interface MattyPlugin {
     fun checkOutgoing(text: String): String?                    // block a message, with a reason
     fun panelArgsForLink(path: String): Map<String, String>?   // handle {site}/plug/<id>/...
     @Composable fun Overlay(host: PluginHost)                   // float UI over the app (a popout)
+    fun closeOverlays()                                        // close what Overlay floats (something
+                                                               // shared is to be picked from the list)
     @Composable fun sidebarSection(host: PluginHost, teamId: String): (LazyListScope.() -> Unit)?
                                                                // rows after a team's channel categories,
                                                                // keys starting with your id (Matty
@@ -173,7 +181,8 @@ and title, "Live on Acme TV — Watch", "Acme TV is locked." from a server that 
 from `name` in `GET /api/v1/access`, and "Matty" until the server says. Words about the software
 itself (that it is too old, which release it is) say "Matty Plugin" whatever the server calls it.
 This version works with Matty Plugin 4.0.0 or newer (contract revision 4); voice channels need
-4.3.0, and the voice server's own mute, the update line and a minimum Matty need 4.4.0. It covers:
+4.3.0, the voice server's own mute, the update line and a minimum Matty need 4.4.0, and last online
+and Twitch inside Matty need 4.6.0. It covers:
 
 - The client contract it shares with the plugin (the plugin's `contract/README.md`): the app is
   written for one revision of it, says so when the server's plugin is older ("Matty Plugin needs an
@@ -302,9 +311,59 @@ This version works with Matty Plugin 4.0.0 or newer (contract revision 4); voice
   and one pill with Mute, Deafen, the output (a small picker) and Leave. While in voice the bar
   shows the call in place of the stream. All of it only while the snapshot names voice
   channels; the join controls only while talking is on and the reader may watch (linked or let
-  in), with "Unlock <name> to join voice." in their place otherwise
-- Clips: grid, playback in ExoPlayer (skipping `leadMs`), a big thumbs-up button under the
-  video, sharing to a channel
+  in), with "Unlock <name> to join voice." in their place otherwise. Four short sounds
+  (`VoiceSounds.kt`, from `res/raw`, made by `tools/sounds/make-voice-sounds.py`) play on the
+  call's own output (voice communication) while **Voice sounds** is on (Settings › Voice): two
+  rising notes on the first connection of a join and on your own move, two falling ones when you
+  leave or voice ends for you (not after a join that never connected, played before the call's
+  audio is let go), one high note when somebody joins your channel and one lower note when
+  somebody leaves it (compared by person, by account or else by name, against a baseline taken
+  again, silently, whenever your channel changes, the voice server's `connected` flips, the
+  snapshot goes or the call is not up; no session of your own account counts), never while you
+  are deafened and at most one every 300 ms
+- Clips: grid, playback in ExoPlayer (skipping `leadMs`), a thumbs-up pill under the video (the
+  icon and the count, as wide as its content and at least 64 dp; a screen reader hears "Thumbs up,
+  N"), sharing to a channel
+- Downloading a clip (`ClipDownload.kt`), when the clip says `canDownload` and the reader is
+  linked: **Download** beside the thumbs up asks `POST /api/v1/clips/download-ticket`, takes only
+  the ticket `t` from its `url` and asks `<the plugin's base>/api/v1/clips/download?t=` itself,
+  with the session token only and no redirect followed by the client; the `303`'s `Location` is
+  resolved against the address that answered and followed only when it is that same route, with
+  `d`, on the exact same origin. The file goes into the phone's Movies/Matty (MediaStore, pending
+  until whole, no permission asked) under the name the server's `Content-Disposition` gives,
+  made a safe file name. The button shows how far it has got, then "Saved to Movies/Matty."; a
+  refusal shows "Couldn't download the clip: " and the server's sentence. It goes on when the
+  viewer closes; a sign-out stops it and deletes the unfinished file
+- Last online, from plugin 4.6.0 and only while `/access` says `lastSeen` (the admins' **Show when
+  people were last on**): a profile of somebody offline who is neither a bot nor the reader asks
+  `GET /api/v1/people/seen?id=`, and "Last online" says the newer of its `seen` and Mattermost's
+  `last_activity_at`. Any refusal or no answer leaves Mattermost's
+- Twitch inside Matty, from plugin 4.6.0 and only while the snapshot says `twitchEmbed` (the
+  admins' **Play Twitch streams inside Matty**): a tap on a Twitch live (the live list, a
+  profile's card) opens the Twitch screen, a page of the panel's route
+  (`Route.Plugin(id, mapOf("twitch" to <login>))`), which asks `POST /api/v1/twitch/watch`
+  `{login}` and loads the player's page only when the answer's `parent` is the host of the app's
+  own server base; it takes only the ticket `t` from `url` and loads `<the plugin's
+  base>/api/v1/twitch/player?t=`, and each new player asks again. The WebView has JavaScript, DOM
+  storage and third-party cookies (for it alone) on, file and content access, mixed content,
+  windows of its own and any JavaScript interface off, and uses the wide viewport, so the page's
+  own viewport sets its width and scale; a navigation of the page away from that address goes
+  outside with `ACTION_VIEW` when it is https and nowhere otherwise. Opening it stops the plugin's own stream and tells voice a stream
+  is starting; closing it, minimising Matty or the player's renderer dying (then "The player
+  stopped." with **Try again**) ends it. A refusal shows "Couldn't start the player: " and the
+  server's sentence. Otherwise, and with an older plugin, a tap opens `https://www.twitch.tv/<login>`
+  with `ACTION_VIEW`, so the Twitch app takes it when installed (a Custom Tab only when nothing
+  else can)
+- Kept on the device (with the messages, under "Keep recent messages"): the boards (with
+  everybody's awards) and the banners as last answered, with their tags, in one encrypted file
+  in the server's own chats folder, written about 1.5 s after a change. They go on the shelves
+  only after the first `/access` that lets the reader read (configured, neither locked nor
+  unknown, the plugin in step, the server not closed to this version), as never read, so the
+  first look asks the server with the kept tag. The accounts (Steam) and the snapshot are not
+  kept
+- Load ahead (Settings › Chat), in the round after `/access`, only while Matty is in front: the
+  boards and the banners when their copies are due by their own rules, and, for a reader who may
+  watch, the clips list when it is behind, then its thumbnails into the image cache
 - `custom_villanet_clip` / `custom_villanet_plan` cards, batched `/clips/cards` lookups; a clip
   card pops the clip out over the chat (`Overlay`) instead of leaving for the Clips tab; links
   under the plugin's earlier id, `ceo.villa.villanet`, open as the new ones do

@@ -224,7 +224,14 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
     val pickAvatar = rememberAvatarPicker(onPicked = { sheetScope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() } })
     // Their status, asked afresh: the dot, and when they were last online (kept for this sheet only).
     var lastActive by remember(userId) { mutableStateOf(0L) }
-    LaunchedEffect(userId) { lastActive = repo.statusOf(userId)?.lastActivityAt ?: 0L }
+    LaunchedEffect(userId) {
+        val status = repo.statusOf(userId)
+        lastActive = status?.lastActivityAt ?: 0L
+        // A plugin that notes when people were last on (Matty Plugin 4.6.0) is asked too, only when
+        // the line could show; the newer time is said. No answer leaves Mattermost's.
+        if (asksLastSeen(status?.status, repo.users.value[userId]?.isBot, userId == repo.myId))
+            lastActive = lastOnlineOf(lastActive, ceo.villa.matty.plugins.lastSeenOf(plugins, userId))
+    }
     // Anything on the sheet that opens a full-screen view (VillaNET's Watch, for one) slides
     // the sheet down out of the way so what was opened is visible straight away.
     val startDepth = remember { nav.stack.size }

@@ -18,6 +18,7 @@ import ceo.villa.matty.AppContainer
 import ceo.villa.matty.data.api.FileInfo
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.plugins.PluginHost
+import ceo.villa.matty.ui.home.PanelValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -81,6 +82,15 @@ class RailPages {
 
     fun clear() = shown.clear()
 
+    /** The pages open, the one shown last at the end: [restore] puts them back. */
+    val pages: List<RailPage> get() = shown.toList()
+
+    /** Opens exactly [pages] (as [pages] gave them), and nothing else. */
+    fun restore(pages: List<RailPage>) {
+        shown.clear()
+        pages.forEach(::open)
+    }
+
     companion object {
         /** Kept with the activity's saved state, so a page comes back when the process does, as the chat does. */
         val Saver: Saver<RailPages, Any> = listSaver(
@@ -107,6 +117,18 @@ const val RailDirect = "rail:dm"
 const val RailDiscover = "rail:discover"
 const val RailPlugins = "rail:plugins"
 
+/**
+ * Where the person was when something was shared into Matty: the tab, the full-screen views open,
+ * the rail's pages, the phone's panel, and the profile open. Cancel on the share's banner puts it back.
+ */
+data class SharePlace(
+    val tab: HomeTab,
+    val stack: List<Route>,
+    val railPages: List<RailPage>,
+    val panel: PanelValue,
+    val profileUserId: String?,
+)
+
 /** App navigation + every action a message can trigger. One per signed-in session. */
 @Stable
 class Navigator(
@@ -124,6 +146,12 @@ class Navigator(
     var profileUserId by mutableStateOf<String?>(null)
     /** Bumped to ask the panels to slide the chat into view. */
     var showChatSignal by mutableStateOf(0)
+    /** A panel the phone's home screen is asked to slide to; the home screen takes it (back to null). */
+    var panelAsked by mutableStateOf<PanelValue?>(null)
+    /** The panel the phone's home screen shows, or is sliding to (the home screen keeps it current). */
+    var panelShown: PanelValue = PanelValue.Center
+    /** Where the person was when the share now waiting arrived (see [shareArrived]). */
+    private var sharePlace: SharePlace? = null
     /** The conversation in the main area, marked as open in the channel list: none under a rail page. */
     val openChannelId: String? get() = channelInMain(channelId, railPages.current)
 
@@ -176,6 +204,35 @@ class Navigator(
             railPages.clear()
             showChatSignal++
         }
+    }
+
+    /**
+     * Something was shared into Matty: the channel list, to pick where it goes. With no share
+     * waiting before it ([keepPlace]), where the person was is kept first, for Cancel; a share
+     * that replaces a waiting one keeps the place kept for that. Then the full-screen views, the
+     * profile sheet and what plugins float over the app close, and the list opens (a phone's
+     * panels slide to it; the wide layout shows it already).
+     */
+    fun shareArrived(keepPlace: Boolean) {
+        if (keepPlace) sharePlace = SharePlace(tab, stack.toList(), railPages.pages, panelShown, profileUserId)
+        tab = HomeTab.Home
+        stack.clear()
+        profileUserId = null
+        c.plugins.active.value.forEach { it.closeOverlays() }
+        panelAsked = PanelValue.Start
+    }
+
+    /** Cancel on the share's banner: nothing is shared, and the person is back where they were. */
+    fun cancelShare() {
+        ShareInbox.clear()
+        val p = sharePlace ?: return
+        sharePlace = null
+        tab = p.tab
+        stack.clear()
+        stack.addAll(p.stack)
+        railPages.restore(p.railPages)
+        profileUserId = p.profileUserId
+        panelAsked = p.panel
     }
 
     // ---- ChatActions ---------------------------------------------------------------------

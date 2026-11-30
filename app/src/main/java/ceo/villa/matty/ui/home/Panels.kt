@@ -68,6 +68,9 @@ class PanelsState(initial: PanelValue) {
     /** Lines the offset up with [target] (the panels just appeared, or their widths changed). */
     internal suspend fun place() = offset.snapTo(positionOf(target))
 
+    /** A drag on the open channel list: only back toward the chat, never on past it to the members. */
+    internal suspend fun dragList(delta: Float) = offset.snapTo((offset.value + delta).coerceIn(0f, startPx))
+
     internal suspend fun settle(velocity: Float, endEnabled: Boolean) {
         val x = offset.value
         val next = when {
@@ -87,7 +90,9 @@ fun rememberPanelsState(initial: PanelValue = PanelValue.Center) = remember { Pa
 /**
  * Discord's mobile layout: the chat sits on top and slides right to reveal the team rail and
  * channel list, or left to reveal the member list. A strip of chat stays peeking so a tap
- * brings it back.
+ * brings it back, and a swipe to the left anywhere on the rail or the list does too (snapping as
+ * the chat's own drag does, and stopping at the chat). Their vertical scrolling stays theirs: a
+ * drag is horizontal only once it has gone sideways first.
  */
 @Composable
 fun OverlappingPanels(
@@ -116,8 +121,14 @@ fun OverlappingPanels(
             val min = if (endEnabled) -state.endPx else 0f
             scope.launch { state.offset.snapTo((state.offset.value + delta).coerceIn(min, state.startPx)) }
         }
+        // The rail and the list carry their own drag: on this box, not inside the list, so it lasts
+        // the whole swipe while the list itself comes and goes.
+        val listDrag = rememberDraggableState { delta -> scope.launch { state.dragList(delta) } }
         val x = state.offset.value
-        Box(Modifier.fillMaxHeight().width(startW).zIndex(if (x >= 0) 1f else 0f)) { if (x > 0.5f || state.target == PanelValue.Start) start() }
+        Box(
+            Modifier.fillMaxHeight().width(startW).zIndex(if (x >= 0) 1f else 0f)
+                .draggable(listDrag, Orientation.Horizontal, onDragStopped = { v -> scope.launch { state.settle(v, endEnabled = false) } }),
+        ) { if (x > 0.5f || state.target == PanelValue.Start) start() }
         Box(Modifier.fillMaxHeight().width(endW).align(Alignment.TopEnd).zIndex(if (x < 0) 1f else 0f)) { if (x < -0.5f || state.target == PanelValue.End) end() }
         val moved = abs(x) > 0.5f
         val corner = if (moved) 24.dp else 0.dp

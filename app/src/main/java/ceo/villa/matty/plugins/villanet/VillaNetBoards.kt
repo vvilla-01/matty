@@ -71,6 +71,21 @@ internal class BoardsShelf(
     /** The boards changed while nobody was looking: read when somebody next is. */
     private var behind = false
 
+    /** The tag the copy in hand came under, to keep with it. */
+    val heldTag: String? get() = tag
+
+    /**
+     * A copy kept on the device from an earlier session, with the tag it came under: shown at
+     * once, as never read, so the next look asks the server with that tag (and "that one still"
+     * keeps it). Never over a copy in hand, which is as new or newer.
+     */
+    fun seed(boards: VnBoards, tag: String?) {
+        if (held.value.boards != null) return
+        this.tag = tag
+        readAt = null
+        held.value = BoardsHeld(boards)
+    }
+
     /** A profile or the panel has opened: asked about again if the copy is old, or behind, or was never read. */
     fun lookedAt() {
         val last = readAt

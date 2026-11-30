@@ -251,7 +251,7 @@ fun MessageList(
 ) {
     val settings by LocalContext.current.container.settings.state.collectAsState()
     // Older messages are fetched well before the top is reached, so scrolling up rarely meets a wait.
-    val nearEnd by remember(state) { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 24 } }
+    val nearEnd by remember(state, settings.loadAhead) { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - olderMargin(settings.loadAhead) } }
     LaunchedEffect(nearEnd, rows.size) { if (nearEnd && hasMore && !loadingMore) onLoadMore() }
     LazyColumn(state = state, reverseLayout = true, contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding), modifier = modifier.fillMaxSize()) {
         items(rows, key = { it.post.id }, contentType = { if (it.grouped) 1 else 0 }) { info ->
@@ -381,6 +381,13 @@ private class HeldRows {
 
 /** How many messages up from the newest still count as being at it. */
 internal const val NEAR_NEWEST = 2
+
+/**
+ * How close to the oldest row loaded the list comes before the next older page is asked for:
+ * with Load ahead, within a page (60 messages), so one page is always in hand above what is
+ * read; otherwise a little before the end.
+ */
+internal fun olderMargin(loadAhead: Boolean): Int = if (loadAhead) 60 else 24
 
 /**
  * Whether a new newest message brings the list down to it: always when it's [mine] and has just

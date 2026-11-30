@@ -25,7 +25,14 @@ data class Settings(
     val linkPreviews: Boolean = true,
     /** Recent messages kept (encrypted) on the device, so conversations open at once. */
     val keepMessages: Boolean = true,
+    /**
+     * While Matty is in front, the conversations likely to be opened next, their pictures, and the
+     * plugin's data are fetched before they are looked at (see ChatRepository.loadAhead).
+     */
+    val loadAhead: Boolean = true,
     val haptics: Boolean = true,
+    /** Short sounds when you or others join or leave your voice channel. */
+    val voiceSounds: Boolean = true,
     val giphyKeyOverride: String = "",
     val recentEmojis: List<String> = listOf("+1", "heart", "joy", "fire", "eyes", "tada"),
 )
@@ -54,7 +61,9 @@ class AppSettings(context: Context) {
         enterToSend = p.getBoolean("enter_send", false),
         linkPreviews = p.getBoolean("link_previews", true),
         keepMessages = p.getBoolean("keep_messages", true),
+        loadAhead = p.getBoolean("load_ahead", true),
         haptics = p.getBoolean("haptics", true),
+        voiceSounds = p.getBoolean("voice_sounds", true),
         giphyKeyOverride = p.getString("giphy_key", "") ?: "",
         recentEmojis = p.getString("recent_emojis", null)?.split(',')?.filter { it.isNotBlank() }
             ?: Settings().recentEmojis,
@@ -79,7 +88,9 @@ class AppSettings(context: Context) {
             .putBoolean("enter_send", s.enterToSend)
             .putBoolean("link_previews", s.linkPreviews)
             .putBoolean("keep_messages", s.keepMessages)
+            .putBoolean("load_ahead", s.loadAhead)
             .putBoolean("haptics", s.haptics)
+            .putBoolean("voice_sounds", s.voiceSounds)
             .putString("giphy_key", s.giphyKeyOverride)
             .putString("recent_emojis", s.recentEmojis.joinToString(","))
             .apply()

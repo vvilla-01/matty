@@ -113,6 +113,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MicOff
@@ -227,8 +228,8 @@ private fun Modifier.bleed(x: Dp) = layout { m, c ->
 }
 
 private fun openStream(plugin: VillaNetPlugin, host: PluginHost, s: VnStream) {
-    // Twitch is watched on Twitch; everything else plays here.
-    if (s.isTwitch) host.openUrl("https://www.twitch.tv/${s.twitchLogin}") else plugin.play(s.handle)
+    // Twitch is watched on its own screen when the server allows it (else on Twitch); everything else plays here.
+    if (s.isTwitch) plugin.openTwitch(host, s) else plugin.play(s.handle)
 }
 
 private fun liveCount(snap: VnSnapshot?) = snap?.streams.orEmpty().count { !it.alwaysOn && !it.paused && it.coveredBy.isEmpty() }
@@ -979,7 +980,7 @@ internal fun streamDescription(s: VnStream): String {
 @Composable
 private fun StreamThumb(
     api: VillaNetApi, host: PluginHost, s: VnStream, livePreviews: Boolean, modifier: Modifier,
-    badges: Boolean = true, small: Boolean = false,
+    badges: Boolean = true, small: Boolean = false, twitchOutside: Boolean = true,
 ) {
     // In the web panel's order: a 24/7 channel's card picture first (whatever its source), then a
     // Twitch preview, then a live stream's latest still.
@@ -1008,7 +1009,8 @@ private fun StreamThumb(
                     else -> LiveBadge(small)
                 }
             }
-            if (s.isTwitch) GlassBadge("Twitch", Icons.AutoMirrored.Outlined.OpenInNew, small = small, modifier = Modifier.align(Alignment.BottomEnd).padding(inset))
+            // Opened outside, it says so; played here, it is only named.
+            if (s.isTwitch) GlassBadge("Twitch", if (twitchOutside) Icons.AutoMirrored.Outlined.OpenInNew else null, small = small, modifier = Modifier.align(Alignment.BottomEnd).padding(inset))
         }
     }
 }
@@ -1052,12 +1054,13 @@ private fun WatcherFaces(host: PluginHost, s: VnStream, modifier: Modifier = Mod
 @Composable
 private fun StreamHero(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHost, s: VnStream, livePreviews: Boolean, modifier: Modifier = Modifier) {
     val c = Matty.colors
+    val outside = s.isTwitch && !plugin.twitchHereNow()
     Column(
         modifier.fillMaxWidth().padding(bottom = 20.dp).clip(VideoShape)
-            .clickable(onClickLabel = if (s.isTwitch) "Open on Twitch" else "Watch") { openStream(plugin, host, s) }
+            .clickable(onClickLabel = if (outside) "Open on Twitch" else "Watch") { openStream(plugin, host, s) }
             .semantics { contentDescription = streamDescription(s) },
     ) {
-        StreamThumb(api, host, s, livePreviews, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(VideoShape))
+        StreamThumb(api, host, s, livePreviews, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(VideoShape), twitchOutside = outside)
         Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
             StreamAvatar(api, host, s, 36.dp)
             Spacer(Modifier.width(12.dp))
@@ -1078,14 +1081,15 @@ private fun StreamHero(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHos
 @Composable
 private fun StreamRow(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHost, s: VnStream, livePreviews: Boolean, modifier: Modifier = Modifier) {
     val c = Matty.colors
+    val outside = s.isTwitch && !plugin.twitchHereNow()
     Row(
         modifier.fillMaxWidth().padding(bottom = 4.dp).heightIn(min = 72.dp).clip(Matty.RowShape)
-            .clickable(onClickLabel = if (s.isTwitch) "Open on Twitch" else "Switch to this stream") { openStream(plugin, host, s) }
+            .clickable(onClickLabel = when { outside -> "Open on Twitch"; s.isTwitch -> "Watch"; else -> "Switch to this stream" }) { openStream(plugin, host, s) }
             .semantics { contentDescription = streamDescription(s) }
             .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StreamThumb(api, host, s, livePreviews, Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RowThumbShape), small = true)
+        StreamThumb(api, host, s, livePreviews, Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RowThumbShape), small = true, twitchOutside = outside)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(s.name, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1099,12 +1103,13 @@ private fun StreamRow(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHost
 @Composable
 private fun ChannelTile(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHost, s: VnStream, livePreviews: Boolean) {
     val c = Matty.colors
+    val outside = s.isTwitch && !plugin.twitchHereNow()
     Column(
         Modifier.width(200.dp).clip(TileShape)
             .clickable(onClickLabel = "Watch") { openStream(plugin, host, s) }
             .semantics { contentDescription = streamDescription(s) },
     ) {
-        StreamThumb(api, host, s, livePreviews, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(TileShape))
+        StreamThumb(api, host, s, livePreviews, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(TileShape), twitchOutside = outside)
         Text(s.name, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp))
         if (s.motd.isNotBlank()) Text(s.motd, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -1856,8 +1861,19 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
             PillIconButton(Icons.Outlined.Close, "Close", onClick = onClose)
         }
     }
+    val downloads by plugin.clipDownloads.collectAsState()
+    // The thumbs up, and Download beside it for a linked reader of a clip that may be downloaded, centred.
     val thumbs: @Composable () -> Unit = {
-        clip?.let { cl -> ThumbsUpButton(cl.voted, cl.upvotes, enabled = cl.canVote, busy = voting) { vote(cl) } }
+        clip?.let { cl ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ThumbsUpButton(cl.voted, cl.upvotes, enabled = cl.canVote, busy = voting) { vote(cl) }
+                if (clipDownloadShown(cl, access)) ClipDownloadButton(downloads[cl.id]) { plugin.downloadClip(cl) }
+            }
+        }
     }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         // Sized to the window, so the thumbs up is always on screen: beside the video when the
@@ -1895,7 +1911,10 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
     }
 }
 
-/** The clip viewer's one big button: VillaNET red once you've given it a thumbs up. */
+/** What a screen reader hears of the thumbs up, before its action: "Thumbs up, 12". */
+internal fun thumbsUpDescription(count: Int) = "Thumbs up, $count"
+
+/** The clip viewer's big button, a pill of its icon and count: VillaNET red once you've given it a thumbs up. */
 @Composable
 private fun ThumbsUpButton(voted: Boolean, count: Int, enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
     val c = Matty.colors
@@ -1906,7 +1925,7 @@ private fun ThumbsUpButton(voted: Boolean, count: Int, enabled: Boolean, busy: B
     val pop = remember { androidx.compose.animation.core.Animatable(1f) }
     val scope = rememberCoroutineScope()
     Row(
-        Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(32.dp)).background(bg)
+        Modifier.widthIn(min = 64.dp).height(64.dp).clip(RoundedCornerShape(32.dp)).background(bg)
             .clickable(enabled = enabled, onClickLabel = if (voted) "Take back your thumbs up" else "Give it a thumbs up") {
                 // The last tap is still on its way to the server: this one would be dropped.
                 if (busy) return@clickable
@@ -1918,6 +1937,8 @@ private fun ThumbsUpButton(voted: Boolean, count: Int, enabled: Boolean, busy: B
                 }
                 onClick()
             }
+            // Heard as one: what it is and how many, then the action.
+            .semantics(mergeDescendants = true) { contentDescription = thumbsUpDescription(count) }
             .alpha(if (enabled) 1f else 0.5f)
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1925,14 +1946,34 @@ private fun ThumbsUpButton(voted: Boolean, count: Int, enabled: Boolean, busy: B
     ) {
         Icon(if (voted) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, null, tint = fg,
             modifier = Modifier.size(30.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value })
-        Spacer(Modifier.width(12.dp))
-        Text("Thumbs up", color = fg, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(10.dp))
-        androidx.compose.animation.AnimatedContent(count, label = "thumbCount", transitionSpec = {
+        androidx.compose.animation.AnimatedContent(count, modifier = Modifier.clearAndSetSemantics {}, label = "thumbCount", transitionSpec = {
             val dir = if (targetState > initialState) 1 else -1
             (androidx.compose.animation.slideInVertically { -it * dir } + fadeIn()) togetherWith (androidx.compose.animation.slideOutVertically { it * dir } + fadeOut())
         }) { n ->
             Text(n.toString(), color = fg.copy(alpha = 0.85f), style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+/** Beside the thumbs up: Download, and while the clip comes down, how far it has got. */
+@Composable
+private fun ClipDownloadButton(percent: Int?, onClick: () -> Unit) {
+    val c = Matty.colors
+    Row(
+        Modifier.height(64.dp).clip(RoundedCornerShape(32.dp)).background(c.selected)
+            .clickable(enabled = percent == null, onClick = onClick)
+            .padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Download, null, tint = c.title, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(8.dp))
+        // Figures of one width, and room for the widest words laid out unseen: the pill keeps its
+        // width while the percentage counts, so the thumbs up beside it stays where it is.
+        val words = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+        Box(contentAlignment = Alignment.Center) {
+            for (widest in DOWNLOAD_RESERVED) Text(widest, style = words, maxLines = 1, modifier = Modifier.alpha(0f).clearAndSetSemantics {})
+            Text(downloadWords(percent), color = c.title, style = words, maxLines = 1)
         }
     }
 }
@@ -2098,8 +2139,8 @@ fun VillaNetProfileExtras(plugin: VillaNetPlugin, userId: String, host: PluginHo
             Modifier.fillMaxWidth().clip(Matty.CardShape).background(LiveRed.copy(alpha = 0.14f))
                 .clickable {
                     // Start the stream, then open the panel; the profile sheet slides away by itself.
-                    // Twitch is watched on Twitch.
-                    if (s.isTwitch) host.openUrl("https://www.twitch.tv/${s.twitchLogin}")
+                    // Twitch on its own screen when the server allows it (it slides away for that too), else on Twitch.
+                    if (s.isTwitch) plugin.openTwitch(host, s)
                     else { plugin.play(s.handle); host.openPanel(VILLANET_ID) }
                 }.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,

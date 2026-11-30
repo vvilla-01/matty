@@ -42,10 +42,21 @@ ready).
   show a frame of themselves in the chat (Mattermost makes previews for pictures only, so the app
   takes one, reading just the part of the file it needs), and pictures fade in over the server's
   own blurred miniature
-- The newest stretch of each conversation is kept on the device, encrypted, so a conversation
-  opens at once and only what changed since is asked of the server; pictures, GIFs and video
-  frames are kept the same way. Deleted messages leave the device too. Switch it off in
-  Settings → Chat ("Keep recent messages on this device"), which also wipes what was kept
+- The newest stretch of each conversation is kept on the device, encrypted, so a conversation opens
+  at once and only what changed since is asked of the server; pictures, GIFs and video frames are
+  kept the same way. Deleted messages leave the device too. With them the app keeps the people it
+  has loaded (their names, position and which picture they have, whether they are a bot and when
+  their account was made, changed or deactivated; never their email address, roles, language, time
+  zone or custom status) and, with Matty Plugin, its boards and banners, so names and profiles show
+  at once and are then checked with the server. Switch it off in Settings → Chat ("Keep recent
+  messages on this device"), which also wipes what was kept
+- **Load ahead** (Settings › Chat, on by default): while Matty is open, the newest messages of up to
+  12 conversations, unread ones first, are fetched before you open them and kept as above (only
+  while recent messages are kept), without marking anything read; on a network that isn't metered
+  and outside Battery Saver, the pictures in them too, at most 60 each time (Matty Plugin's clip
+  thumbnails among them); once Matty is in the background, nothing more is asked ahead and no more
+  pictures are fetched. In an open conversation the next older page is fetched before you scroll up
+  to it
 - Slack-style message attachments with working buttons and select menus
 - Discord-style message grouping, day dividers, a "NEW" divider, mention highlighting
 - Threads (collapsed reply threads) with participant faces, follow/unfollow, and inline reply
@@ -87,7 +98,10 @@ ready).
 - One badge on a picture says both things: its colour is the person's presence, and a mic in it
   means they're in voice (crossed out when muted; crossed headphones when deafened)
 - Profile sheets: everything at the top in one glance (handle, their local time and how far it
-  is from yours, about, custom status), then Message / Mention; on your own, tap the camera to
+  is from yours, about, custom status, and for somebody offline when they were last online),
+  then Message / Mention. With Matty Plugin 4.6.0 and its admins' **Show when people were last
+  on**, "Last online" keeps counting for people who appear offline by choice, whose own time
+  Mattermost stops moving; on your own, tap the camera to
   change your picture, or edit your profile. The You page (the picture on the tab pill) has the
   same top as your own profile sheet, banner included, no wider than the sheet; its banner is
   looked at only while the page can be seen and stays in place while a screen opens over the page
@@ -119,8 +133,15 @@ ready).
   once you leave, pull to refresh, one floating header row with the tabs, and a red
   count of who's live on its header button; the
   bearer-token unlock, who's in
-  voice, up-next plans with Join, monthly/all-time boards, clips with playback and a big
-  thumbs-up button, native clip and plan cards in chat (a clip pops out right over the chat), LIVE rings on streamers' avatars, a Mumble mic on the avatars of people in voice chat (in chat, the member list, DMs and profiles, beside their presence dot), what people are playing on Steam under their names in the member list and DMs, Discord-style ("Playing ELDEN RING", in place of the plugin's "Live now" badge while they stream it), with a Playing card on their profile, awards and trophies on
+  voice, up-next plans with Join, monthly/all-time boards, clips with playback, a thumbs-up pill
+  with its count and, for a linked reader on a server whose admins allow it, **Download** (the
+  clip is saved to Movies/Matty under the server's name for it, a long title shortened, with its
+  progress on the button), Twitch lives (from Matty Plugin 4.6.0, while its admins have **Play
+  Twitch streams inside Matty** on, its Site URL is one Twitch's player accepts, the server's
+  address is its Site URL's host and the reader may watch its streams) played in Twitch's own
+  player on a screen of their own inside Matty, full screen when you turn the phone sideways,
+  its cached files deleted when the screen closes, and otherwise opened in
+  the Twitch app or the browser, native clip and plan cards in chat (a clip pops out right over the chat), LIVE rings on streamers' avatars, a Mumble mic on the avatars of people in voice chat (in chat, the member list, DMs and profiles, beside their presence dot), what people are playing on Steam under their names in the member list and DMs, Discord-style ("Playing ELDEN RING", in place of the plugin's "Live now" badge while they stream it), with a Playing card on their profile, awards and trophies on
   profiles (crowns, monthly medals, Top Snooper, Best Clipper, biggest fans, achievement coins —
   the same record the web shows, with the plugin's own artwork), profile banners across the top
   of a profile and of your You page, three wide by one high (changed from either one: you drag
@@ -141,17 +162,20 @@ ready).
   as from Wi-Fi to mobile data), with "Reconnecting…" and nobody shown talking while the
   connection is down,
   a notification with Mute and Leave, the call's output on the speaker, the phone, a headset or
-  Bluetooth, and Android's call audio with echo cancelling), and the composer guard that stops
+  Bluetooth, Android's call audio with echo cancelling, and a short soft sound when you join or
+  leave and when somebody joins or leaves your channel, from the call's own output, which
+  Settings › Voice › **Voice sounds** switches off), and the composer guard that stops
   a bearer token being posted by mistake. Streams and clips play as media (speaker/headphones),
   pause for other audio, and go quiet if headphones are unplugged. A stream keeps playing with
   Matty minimised or the screen off, for its sound (the picture nobody can see is not decoded
   meanwhile, and picks up again a moment after Matty is back), with a media notification to mute
   or stop it (and lets go by itself when the stream ends, dies, or has sat muted and unseen for
   five minutes). The app and
-  Matty Plugin are written to one contract and released as a pair (Matty 0.1.32 works with
-  Matty Plugin 4.4.0, and with every release from 4.0.0, and says so when it meets an older one;
-  push notifications need 4.1.0, voice channels 4.3.0, and the voice server's own mute, the
-  update line and a minimum Matty 4.4.0): who is live, in voice or
+  Matty Plugin are written to one contract and released as a pair (Matty 0.1.36 works with
+  Matty Plugin 4.6.0, and with every release from 4.0.0, and says so when it meets an older one;
+  push notifications need 4.1.0, voice channels 4.3.0, the voice server's own mute, the
+  update line and a minimum Matty 4.4.0, and last online from the plugin and Twitch inside
+  Matty 4.6.0): who is live, in voice or
   wearing the plugin's badge is decided once, on the server, and the app asks only what changed.
   Links to clips and plans posted under the plugin's earlier id, `ceo.villa.villanet`, open as
   the new ones do
@@ -176,7 +200,10 @@ ready).
   notifications still arrive, and Reply and Mark as read on them still work. A server that also
   asks for an unlock shows its lock first
 - Notifications with inline reply and mark-as-read, fed by UnifiedPush (end-to-end encrypted, with no connection kept open; needs Matty Plugin 4.1.0 on the server; Settings → Notifications says how it stands for the server on screen) or by the live WebSocket; replying from one doesn't make you show as online, and a thread's notification opens that thread, and its Mark as read marks the thread read up to the newest message it showed; with more than one server signed in, each notification says which server it is from
-- Share text, images and files into Matty from other apps
+- Share text, images and files into Matty from other apps: the channel list opens, whatever
+  screen was open, with "Pick a conversation to share into" and Cancel, which takes you back to
+  where you were; tapping a channel or a direct message takes the share there
+- On a phone, a swipe to the left on the channel list or the server rail brings the chat back
 - Tablet / foldable layout with all three panes side by side
 - OLED, Dim, Light and System themes; Material You, Matty blue or Red accent
 

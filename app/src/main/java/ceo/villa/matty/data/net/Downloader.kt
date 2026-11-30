@@ -10,9 +10,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.concurrent.CancellationException
 
 /**
- * Saves Mattermost file attachments to Downloads/Matty.
+ * Saves Mattermost file attachments to Downloads/Matty, and the Matty plugin's clips to Movies/Matty.
  *
  * It goes through Matty's own hardened HTTP client rather than the system DownloadManager:
  * DownloadManager replays custom headers (the session token) on every redirect hop and keeps
@@ -55,7 +58,58 @@ class Downloader(private val context: Context) {
         }
     }
 
+    /**
+     * Saves a clip of the Matty plugin, as it comes from [input] ([length] bytes, -1 when not
+     * said), to Movies/Matty under [name] (already made safe): pending until it is whole, so no
+     * gallery shows half a file, and taken away again if it fails or is no longer [wanted].
+     * [onPercent] hears how far it has got. No permission is needed for a file of the app's own.
+     * Blocking: run it off the main thread.
+     */
+    fun saveClip(name: String, length: Long, input: InputStream, onPercent: (Int) -> Unit, wanted: () -> Boolean): Uri {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, name)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Matty")
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: throw IOException("Couldn't create the file")
+        try {
+            val written = resolver.openOutputStream(uri)?.use { out -> copyCounting(input, out, length, onPercent, wanted) }
+                ?: throw IOException("Couldn't write the file")
+            if (length >= 0 && written != length) throw IOException("The download stopped early")
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+        } catch (e: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw e
+        }
+        return uri
+    }
+
     companion object {
+        /**
+         * Copies [input] to [out] and returns how many bytes went, telling [onPercent] each new
+         * whole percentage of [length] reached (nothing when the length is not known, -1). Stops
+         * with a [CancellationException] as soon as it is no longer [wanted].
+         */
+        fun copyCounting(input: InputStream, out: OutputStream, length: Long, onPercent: (Int) -> Unit, wanted: () -> Boolean): Long {
+            val buf = ByteArray(64 * 1024)
+            var total = 0L
+            var said = -1
+            while (true) {
+                if (!wanted()) throw CancellationException("No longer wanted")
+                val n = input.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+                total += n
+                if (length > 0) {
+                    val p = (total * 100 / length).toInt().coerceIn(0, 100)
+                    if (p != said) { said = p; onPercent(p) }
+                }
+            }
+            return total
+        }
+
         /**
          * The characters that change which way text runs or hide in it: the direction marks,
          * embeddings, overrides and isolates, and the invisible zero-width ones. With them a

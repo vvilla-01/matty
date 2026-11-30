@@ -13,6 +13,7 @@ import ceo.villa.matty.data.api.str
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.data.api.SocketState
 import ceo.villa.matty.data.runCatchingCancellable
+import ceo.villa.matty.data.repo.KEEP_SOON_MS
 import ceo.villa.matty.data.session.APP_CHECK_GAP_MS
 import ceo.villa.matty.data.session.ReadPace
 import ceo.villa.matty.plugins.MattyPlugin
@@ -22,6 +23,7 @@ import ceo.villa.matty.plugins.PluginPanel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +37,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /**
  * Native VillaNET: live Broadcast Box streams over WHEP, the token unlock, who's in voice,
@@ -130,6 +133,20 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     private val _banners = MutableStateFlow<VnBanners?>(null)
     internal val banners: StateFlow<VnBanners?> = _banners
     private var bannerShelf: BannerShelf? = null
+
+    /** Where this server's boards and banners are kept on the device between sessions ([KeptPlugin]). */
+    private var kept: ceo.villa.matty.data.repo.KeptFiles? = null
+    /** What was kept of them, read once as the server is attached. */
+    private var keptRead: kotlinx.coroutines.Deferred<KeptPlugin?>? = null
+    /**
+     * What was kept has gone on the shelves (or there was nothing), on the first answer of
+     * `/access` that lets the reader read ([keptSeedAllowed]): from then on, what is on them is kept.
+     */
+    private var seeded = false
+    private var seeding: Job? = null
+    /** Load ahead's clip thumbnails on their way: going to the background stops them. */
+    private var thumbsAhead: Job? = null
+    private var keptWrite: Job? = null
 
     /** The reader's change to a banner is on its way: one at a time, whichever profile it was made from. */
     private val _bannerBusy = MutableStateFlow(false)
@@ -279,6 +296,11 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         proofJob?.cancel()
         proofJob = null
         underWay.drop()
+        seeding?.cancel()
+        seeding = null
+        keptWrite?.cancel()
+        keptWrite = null
+        seeded = false
         shelf?.clear()
         boardShelf?.clear()
         bannerShelf?.clear()
@@ -343,6 +365,11 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         )
         bannerShelf?.clear()
         bannerShelf = BannerShelf(scope = repo.scope, fetch = { tag -> a.banners(tag) }, held = _banners, allowed = { api === a && bannersOn() })
+        // What this server's last session kept of the boards and banners, read off the main thread
+        // now and shown once `/access` lets the reader read (see seedKept).
+        val store = c.keptFiles(repo.server.id)
+        kept = store
+        keptRead = store?.let { repo.scope.async(Dispatchers.IO) { runCatching { it.read(KEPT_VILLANET, KeptPlugin.serializer()) }.getOrNull() } }
         rounds?.cancel()
         rounds = SingleFlight(repo.scope, RESYNC_GAP_MS, android.os.SystemClock::elapsedRealtime) { missed = false; round() }
         unknownAgain?.cancel()
@@ -417,6 +444,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
                     wasClosed = closed
                 }
             },
+            // The boards and banners as they now are, kept a moment after they change.
+            repo.scope.launch { combine(_boards, _banners) { b, n -> b.boards to n }.distinctUntilChanged().collect { keepPluginSoon() } },
             repo.scope.launch {
                 // Playing, not merely chosen: a stream that has failed or ended asks nothing more.
                 val playing = combine(playingHandle, p.state) { handle, state -> handle.takeIf { state == WhepState.Connecting || state == WhepState.Playing } }
@@ -453,6 +482,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         boardShelf?.close()
         boardShelf = null
         bannerShelf = null
+        kept = null
+        keptRead = null
         repo = null
     }
 
@@ -496,6 +527,82 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         coroutineScope {
             launch { refreshStreams() }
             launch { refreshAccounts(); accountsJob?.join() }
+        }
+        loadAhead(a)
+    }
+
+    /**
+     * Load ahead (Settings › Chat), in the round after `/access`: what the reader is likely to
+     * look at next is read now, each only as often as its own rules allow. The boards (with
+     * everybody's awards) if the copy is a minute old or was never read, the banners if the copy is
+     * behind, and, for a reader who may watch, the clips list if it is behind, then its thumbnails
+     * into the image cache, from the same round's pictures as the conversations' (the
+     * repository's [ChatRepository.aheadBudget]). Only while Matty is in front with its screen shown
+     * ([ChatRepository.aheadInFront]): asked again before each thumbnail, and going to the background
+     * stops them.
+     */
+    private fun loadAhead(a: VillaNetApi) {
+        val r = repo ?: return
+        val now = _access.value ?: return
+        if (!c.settings.value.loadAhead || !r.aheadInFront || api !== a) return
+        if (!keptSeedAllowed(now, _outdated.value != null, closed())) return
+        boardShelf?.lookedAt()
+        if (bannersOn()) bannerShelf?.lookedAt()
+        if (!now.canWatch) return
+        val reading = shelf?.readAhead() ?: return
+        thumbsAhead?.cancel()
+        thumbsAhead = r.scope.launch {
+            reading.join()
+            if (api !== a || !r.aheadInFront) return@launch
+            val thumbs = _clipList.value.clips.orEmpty().filter { it.thumb.isNotEmpty() }.map { a.clipThumbUrl(it.id, it.thumb) }
+            if (thumbs.isNotEmpty()) c.preloads.load(thumbs, r.aheadBudget) { api === a && repo === r && r.aheadInFront && c.settings.value.loadAhead }
+        }
+    }
+
+    /**
+     * What the last session kept of the boards and banners goes on the shelves, once: on the
+     * first answer of `/access` that lets the reader read. Through the shelves, with each copy's
+     * tag and as never read, so the first look asks the server, and a copy behind the snapshot's
+     * word is read again ([BoardsShelf.follow], [BannerShelf.follow]); a copy already read is newer
+     * and stays.
+     */
+    private fun seedKept(now: VnAccess) {
+        if (seeded || seeding?.isActive == true) return
+        if (!keptSeedAllowed(now, _outdated.value != null, closed())) return
+        val r = repo ?: return
+        val a = api ?: return
+        val read = keptRead
+        seeding = r.scope.launch {
+            val k = read?.await()
+            if (api !== a) return@launch
+            k?.boards?.let {
+                boardShelf?.seed(it, k.boardsTag)
+                boardShelf?.follow(_snapshot.value?.boards?.version)
+            }
+            if (bannersOn()) k?.banners?.let {
+                bannerShelf?.seed(it, k.bannersTag)
+                bannerShelf?.follow(_snapshot.value?.banners?.version)
+            }
+            seeded = true
+            keepPluginSoon()
+        }
+    }
+
+    /** Keeps the boards and banners as they now are, a moment later (once, however often asked), off the main thread. */
+    private fun keepPluginSoon() {
+        val r = repo ?: return
+        val store = kept ?: return
+        if (!seeded) return
+        val a = api
+        keptWrite?.cancel()
+        keptWrite = r.scope.launch {
+            delay(KEEP_SOON_MS)
+            if (api !== a || !seeded) return@launch
+            val boards = _boards.value.boards
+            val banners = _banners.value
+            if (boards == null && banners == null) return@launch
+            val k = KeptPlugin(boards = boards, boardsTag = boardShelf?.heldTag, banners = banners, bannersTag = bannerShelf?.heldTag)
+            withContext(Dispatchers.IO) { if (isActive) store.write(KEPT_VILLANET, KeptPlugin.serializer(), k) }
         }
     }
 
@@ -564,6 +671,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // the moment access does. The clips too, which are for readers who may watch. (The
         // snapshot stays in hand, and what it said of the clips is still where they start.)
         if (!next.canWatch) { accountsJob?.cancel(); showAccounts(null, null); shelf?.clear(keepFollowing = true) } else derive()
+        seedKept(next)
     }
 
     /**
@@ -858,6 +966,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // Minimised, a stream plays on for its sound: its picture, which nobody can see, is no
         // longer decoded after a moment, and is back when Matty is.
         player?.pictureWanted = foreground
+        // Nothing is fetched ahead in the background.
+        if (!foreground) thumbsAhead?.cancel()
         if (foreground) {
             heldPush?.let { p -> heldPush = null; decode(p.payload, p.tag, p.place) }
             voice.foreground()
@@ -1136,6 +1246,72 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         return v
     }
 
+    /** The clips coming down now, by id, with how far each has got (0 to 100). */
+    private val _clipDownloads = MutableStateFlow<Map<String, Int>>(emptyMap())
+    internal val clipDownloads: StateFlow<Map<String, Int>> = _clipDownloads
+
+    /**
+     * Downloads [clip] to Movies/Matty, on the session's scope (closing the viewer does not stop
+     * it; signing out does), one download per clip at a time. "Saved to Movies/Matty." at the
+     * end; a refusal is said with the server's sentence.
+     */
+    internal fun downloadClip(clip: VnClip) {
+        val r = repo ?: return
+        val a = api?.takeIf { _outdated.value == null && !closed() } ?: return
+        if (!clipDownloadShown(clip, _access.value) || clip.id in _clipDownloads.value) return
+        _clipDownloads.update { it + (clip.id to 0) }
+        r.launchAction(CLIP_DOWNLOAD_FAILED) {
+            try {
+                val job = kotlinx.coroutines.currentCoroutineContext()[Job]
+                a.downloadClip(clip.id) { name, length, body ->
+                    c.downloader.saveClip(name, length, body, { p -> _clipDownloads.update { m -> if (clip.id in m) m + (clip.id to p) else m } }) { job?.isActive != false }
+                }
+                if (api === a) r.emitNotice(CLIP_SAVED)
+            } finally {
+                _clipDownloads.update { it - clip.id }
+            }
+        }
+    }
+
+    /** When this server's plugin last saw [userId] connected: see [lastSeenAnswer]. */
+    override suspend fun lastSeen(userId: String): Long? {
+        val a = api?.takeIf { _outdated.value == null && !closed() } ?: return null
+        return lastSeenAnswer(_access.value, userId) { a.seen(it) }
+    }
+
+    /** Whether a tap on a Twitch live plays it inside Matty now, for this reader: see [twitchInAppFor]. */
+    internal fun twitchHere(): Boolean = _outdated.value == null && twitchInAppFor(_snapshot.value, _access.value)
+
+    /** [twitchHere], followed. */
+    @Composable
+    internal fun twitchHereNow(): Boolean {
+        val snap by snapshot.collectAsState()
+        val me by access.collectAsState()
+        val theirs by outdated.collectAsState()
+        return theirs == null && twitchInAppFor(snap, me)
+    }
+
+    /**
+     * A tap on Twitch live [s] (the live list, a profile's card): its screen inside Matty when
+     * [twitchHere], otherwise the channel on Twitch, outside ([openOutside]).
+     */
+    internal fun openTwitch(host: PluginHost, s: VnStream) {
+        val channel = twitchChannelUrl(s.twitchLogin) ?: return
+        if (twitchHere()) host.openPanel(VILLANET_ID, mapOf(TWITCH_ARG to s.twitchLogin, TWITCH_NAME_ARG to s.name))
+        else openOutside(c.app, channel)
+    }
+
+    /**
+     * Asks for the page that plays [login] inside Matty: its address on this app's own server, or
+     * null when the server names another host to Twitch (the player would refuse there), and
+     * Twitch is to open outside instead. A refusal throws with the server's sentence.
+     */
+    internal suspend fun twitchPage(login: String): okhttp3.HttpUrl? {
+        val a = api?.takeIf { _outdated.value == null && !closed() } ?: throw java.io.IOException(VillaNetApi.notAnswering(shownName))
+        val answer = a.twitchWatch(login)
+        return twitchPlayerAddress(a.base.toHttpUrl(), answer)
+    }
+
     /** Matty's composer runs this: a bare Broadcast Box token about to be posted is stopped. */
     override fun checkOutgoing(text: String): String? =
         if (VillaNetApi.looksLikeToken(text)) "That looks like your bearer token. Paste it into the unlock bar in the $shownName panel instead." else null
@@ -1146,6 +1322,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     override val panel = PluginPanel(PRODUCT_NAME, Icons.Outlined.LiveTv) { host, args, onClose ->
         // The voice screen is a page of the panel's route: the notification, the bar and the sheet open it.
         if (args[VOICE_ARG] != null) VillaNetColors { VoiceScreen(this, host, onClose) }
+        // So is the Twitch screen: a Twitch live played inside Matty.
+        else if (args[TWITCH_ARG] != null) VillaNetColors { TwitchScreen(this, host, args[TWITCH_ARG].orEmpty(), args[TWITCH_NAME_ARG].orEmpty(), onClose) }
         else VillaNetPanel(this, host, args, onClose)
     }
 
@@ -1262,6 +1440,11 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         androidx.compose.runtime.DisposableEffect(Unit) { onDispose { poppedClip.value = null; voiceSheet.value = null } }
     }
 
+    override fun closeOverlays() {
+        poppedClip.value = null
+        voiceSheet.value = null
+    }
+
     @Composable
     override fun hasMiniBar(): Boolean {
         val playing by playingHandle.collectAsState()
@@ -1269,7 +1452,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         val snap by snapshot.collectAsState()
         val inVoice by voice.state.collectAsState()
         // Voice first, whatever is open (the bar never shows over the voice screen, a full-screen
-        // view); else the stream, whose panel has its own controls. Twitch never plays here.
+        // view); else the stream, whose panel has its own controls. A Twitch live plays only on its own screen.
         return inVoice != VoiceStatus.Idle ||
             (playing != null && panels == 0 && snap?.streams?.any { it.handle == playing && !it.isTwitch } == true)
     }

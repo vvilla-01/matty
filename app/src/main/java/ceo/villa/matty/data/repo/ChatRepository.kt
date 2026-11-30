@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -91,6 +92,15 @@ class ChatRepository(
      * it does ask, as the lock may come up after the moment it matters (see [readingChannel]).
      */
     private val unlockDue: () -> Boolean = { false },
+    /** People kept on the device beside the messages (see [KeptFiles]); null when there is nowhere to keep them. */
+    private val kept: KeptFiles? = null,
+    /**
+     * Fetches pictures into the image cache ahead (see [loadAhead]). Called on this session's
+     * scope, so a sign-out cancels it before anything is wiped.
+     */
+    private val preloadPictures: suspend (urls: List<String>, budget: PictureBudget, wanted: () -> Boolean) -> Unit = { _, _, _ -> },
+    /** Milliseconds, only ever compared with itself. */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     val me = MutableStateFlow<User?>(null)
     val config = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -134,7 +144,25 @@ class ChatRepository(
 
     /** The channel the user is looking at right now (null when backgrounded or on a list). */
     val activeChannelId = MutableStateFlow<String?>(null)
+    /** Whether Matty is in front. Going to the background stops the round of loading ahead under way ([loadAhead]). */
     @Volatile var appInForeground: Boolean = true
+        set(value) {
+            field = value
+            if (!value) aheadJob?.cancel()
+        }
+    /**
+     * Whether Matty's screen is shown: false from the moment its activity stops, which is before
+     * Android counts the process as in the background (about 0.7 s later). Stopping stops the
+     * round of loading ahead under way; nothing else follows it.
+     */
+    @Volatile var screenShown: Boolean = true
+        set(value) {
+            field = value
+            if (!value) aheadJob?.cancel()
+        }
+
+    /** Whether loading ahead may ask for anything now: Matty in front with its screen shown. */
+    val aheadInFront: Boolean get() = appInForeground && screenShown
 
     /**
      * The channel whose new messages count as read as they come: the open one, with the app in
@@ -248,6 +276,7 @@ class ChatRepository(
         scope.launch { socket.reconnected.collect { resync() } }
         scope.launch { typingSweeper() }
         scope.launch { keepNameColors() }
+        scope.launch { keepPeople() }
         scope.launch { bootstrap() }
         socket.connect()
     }
@@ -277,6 +306,7 @@ class ChatRepository(
             ready.value = true
             launchSafe { loadCustomEmojis() }
             launchSafe { refreshStatuses(users.value.keys) }
+            loadAhead()
         } catch (t: Throwable) {
             Log.e("Matty", "bootstrap failed", t)
             // A 401 here is handled by the session manager (sign in again), not shown as an outage.
@@ -355,6 +385,7 @@ class ChatRepository(
                 dropTimeline(id) // stale; reload lazily on next open
             }
         }
+        loadAhead()
     }
 
     fun selectTeam(teamId: String?) {
@@ -396,10 +427,19 @@ class ChatRepository(
     private val pendingUsers = HashSet<String>()
     private var userFetchScheduled = false
 
+    /**
+     * Whether [id] still needs the server's record: nobody known by it, only a placeholder, or the
+     * person as a kept file brought them back ([keptOnly]), which holds less than the server's.
+     */
+    private fun unknownUser(id: String, known: Map<String, User>): Boolean {
+        val u = known[id]
+        return u == null || u.username.isEmpty() || keptOnly[id] === u
+    }
+
     /** Fetch any users we don't know yet, batched; every id either joins a scheduled batch or schedules one. */
     fun ensureUsers(ids: Collection<String>) {
         val known = users.value
-        val missing = ids.filter { it.isNotEmpty() && known[it]?.username.isNullOrEmpty() }
+        val missing = ids.filter { it.isNotEmpty() && unknownUser(it, known) }
         if (missing.isEmpty()) return
         synchronized(userLock) {
             pendingUsers += missing
@@ -411,10 +451,11 @@ class ChatRepository(
             val batch = synchronized(userLock) {
                 userFetchScheduled = false
                 pendingUsers.toList().also { pendingUsers.clear() }
-            }.filter { users.value[it]?.username.isNullOrEmpty() }
+            }.filter { unknownUser(it, users.value) }
             batch.chunked(100).forEach { chunk ->
                 runCatching { client.usersByIds(chunk) }.onSuccess { list ->
                     users.update { it + list.associateBy { u -> u.id } }
+                    list.forEach { u -> keptOnly.remove(u.id) }
                     refreshStatuses(list.map { it.id })
                 }
             }
@@ -657,8 +698,10 @@ class ChatRepository(
         if (existing == null && restore(channelId)) {
             // What was kept on the device is on screen already: ask only what changed since.
             catchUp(channelId)
+            keepOlderAhead(channelId)
         } else if (existing == null || !existing.loaded) {
             loadLatest(channelId)
+            keepOlderAhead(channelId)
         } else {
             timelines.update { it + (channelId to existing.copy(lastViewedAt = members.value[channelId]?.lastViewedAt ?: existing.lastViewedAt)) }
             // Saved messages that were never brought up to date (left before the answer came, or offline then).
@@ -759,7 +802,12 @@ class ChatRepository(
         if (snap.posts.isEmpty() || snap.collapsed != collapsedThreads || snap.watermark <= 0) return false
         // Anything that arrived over the socket meanwhile is newer than what was saved: it stays.
         posts.update { m -> m + snap.posts.filter { p -> m[p.id]?.let { it.updateAt < p.updateAt } ?: true }.associateBy { it.id } }
-        users.update { m -> snap.users.associateBy { it.id } + m }
+        // Its people as it kept them, for whoever the app does not know yet: names and pictures at
+        // once, and asked for again, as anybody unknown is ([keptOnly]), until the server's record comes.
+        val known = users.value
+        val restored = snap.users.filter { it.id.isNotEmpty() && it.id !in known }
+        restored.forEach { keptOnly[it.id] = it }
+        users.update { m -> restored.associateBy { it.id } + m }
         watermarks[channelId] = snap.watermark
         behind += channelId
         starts.merge(channelId, 1, Int::plus)
@@ -776,10 +824,14 @@ class ChatRepository(
         // somebody whose record wasn't known then is asked for now, and everyone's presence.
         val people = HashSet<String>()
         snap.posts.forEach { p -> people += p.userId; p.metadata.reactions?.forEach { r -> people += r.userId } }
+        snap.users.forEach { people += it.id }
         ensureMentioned(snap.posts)
         launchSafe {
             people.filter { it.isNotEmpty() }.chunked(100).forEach { chunk ->
-                runCatchingCancellable { client.usersByIds(chunk) }.onSuccess { list -> users.update { it + list.associateBy { u -> u.id } } }
+                runCatchingCancellable { client.usersByIds(chunk) }.onSuccess { list ->
+                    users.update { it + list.associateBy { u -> u.id } }
+                    list.forEach { u -> keptOnly.remove(u.id) }
+                }
             }
             refreshStatuses(people)
         }
@@ -919,6 +971,181 @@ class ChatRepository(
         } catch (e: Exception) {
             Log.w("Matty", "older messages", e)
             if (starts[channelId] == start) timelines.update { m -> m[channelId]?.let { m + (channelId to it.copy(loading = false)) } ?: m }
+        }
+    }
+
+    // ---- loading ahead ---------------------------------------------------------------------
+
+    @Volatile private var aheadJob: Job? = null
+    /**
+     * The pictures the current round of loading ahead may still fetch, shared with the plugins'
+     * (see [PictureBudget]). A round has one of its own, except the session's first, which shares
+     * the one made with the session: a plugin's round may come before it.
+     */
+    @Volatile var aheadBudget: PictureBudget = PictureBudget()
+        private set
+    /** When the last round of loading ahead began, by [clock]; null for never. */
+    private var aheadAt: Long? = null
+    /**
+     * The channels whose page is on its way, each with whether a message in it was edited or
+     * deleted over the socket meanwhile: such a page no longer holds, and is not kept.
+     */
+    private val aheadOut = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    /** Whether loading ahead may go on: switched on, Matty in front with its screen shown, and the server open to this version. */
+    private fun aheadGoesOn(): Boolean = settings.value.loadAhead && aheadInFront && appNeed.value == null && ready.value
+
+    private fun aheadTouched(channelId: String) {
+        aheadOut.computeIfPresent(channelId) { _, _ -> true }
+    }
+
+    /** Matty came to the front: [loadAhead], unless a round began within [AHEAD_EVERY_MS]. */
+    fun cameToFront(): Job? = loadAhead(front = true)
+
+    /**
+     * Load ahead (Settings › Chat), after the start, after each reconnect and on coming to the
+     * front ([cameToFront]): the newest page of up to [AHEAD_CHANNELS] conversations ([aheadChannels]),
+     * one after another, goes to the disk cache only, never into the timelines in memory, so
+     * nothing is marked read or unread by it; a conversation opened later shows at once from the
+     * cache and catches up as usual. Only while messages are kept ([ChatCache.usable]); a
+     * conversation whose kept copy is as new as the channel is skipped. Then the pictures in those
+     * pages ([aheadPictures]), as many as the round's [aheadBudget] has left. Nothing while Matty is
+     * in the background (its screen stopping stops a round under way, its pictures too, see
+     * [screenShown]), and nothing for a
+     * server closed to this version. It runs on this session's scope, so signing out stops it.
+     */
+    fun loadAhead(front: Boolean = false): Job? {
+        if (!aheadGoesOn() || aheadJob?.isActive == true) return null
+        val now = clock()
+        if (front) aheadAt?.let { if (now - it < AHEAD_EVERY_MS) return null }
+        if (aheadAt != null) aheadBudget = PictureBudget()
+        aheadAt = now
+        val budget = aheadBudget
+        return launchSafe { aheadRound(budget) }.also { aheadJob = it }
+    }
+
+    private suspend fun aheadRound(budget: PictureBudget) {
+        val cache = chatCache
+        val pages = ArrayList<Post>()
+        if (cache != null && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cache.usable() }) {
+            val picks = aheadChannels(channels.value.values, members.value, timelines.value.keys) { ch, m -> unreadOf(ch, m).unread }
+            var asked = false
+            for (ch in picks) {
+                if (!aheadGoesOn()) return
+                val crt = collapsedThreads
+                val held = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cache.read(ch.id) }
+                if (held != null && held.collapsed == crt && ch.lastPostAt <= held.watermark) continue
+                if (asked) delay(AHEAD_GAP_MS)
+                asked = true
+                if (!aheadGoesOn() || timelines.value.containsKey(ch.id)) continue
+                aheadPage(cache, ch.id, crt)?.let { pages += it.posts }
+            }
+        }
+        if (pages.isEmpty() || !aheadGoesOn()) return
+        val previews = settings.value.linkPreviews
+        val proxy = imageProxyEnabled
+        val pictures = aheadPictures(
+            pages, customEmojis.value,
+            avatar = { id -> users.value[id]?.let { client.avatarUrl(id, it.lastPictureUpdate) } },
+            preview = client::filePreviewUrl,
+            emoji = client::customEmojiUrl,
+            // A link preview's picture only while previews are on, and only from the server itself.
+            linkImage = { url -> if (!previews) null else client.proxiedImage(url, proxy)?.takeIf(client::isSameOrigin) },
+        )
+        // Asked again before each picture: Matty may go to the background, or the switch off, meanwhile.
+        if (pictures.isNotEmpty()) preloadPictures(pictures, budget, ::aheadGoesOn)
+    }
+
+    /** [channelId]'s newest page, to the disk only; what was kept, or null when nothing was. */
+    private suspend fun aheadPage(cache: ChatCache, channelId: String, collapsed: Boolean): ChatCache.Snapshot? {
+        aheadOut[channelId] = false
+        try {
+            val list = runCatchingCancellable { client.channelPosts(channelId, collapsed = collapsed) }.getOrNull() ?: return null
+            val snapshot = aheadSnapshot(list, collapsed, users.value, System.currentTimeMillis()) ?: return null
+            ensureUsers(snapshot.posts.map { it.userId })
+            val written = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                cache.writeUnless(channelId, snapshot) {
+                    aheadOut[channelId] == true || timelines.value.containsKey(channelId) || collapsed != collapsedThreads
+                }
+            }
+            return snapshot.takeIf { written }
+        } finally {
+            aheadOut.remove(channelId)
+        }
+    }
+
+    /**
+     * Load ahead, for the conversation just opened: the next older page is fetched in the
+     * background right after the first, so scrolling up doesn't wait (the list asks for the
+     * one after once it comes within a page of the end: see ui.chat.olderMargin).
+     */
+    private fun keepOlderAhead(channelId: String) {
+        if (settings.value.loadAhead) launchSafe { loadOlder(channelId) }
+    }
+
+    // ---- people kept on the device ---------------------------------------------------------
+
+    /**
+     * The people as [bringBackPeople] or a kept conversation ([restore]) brought them back, by
+     * id: while one is still the very entry in [users], the server's whole record of them has not
+     * come since, and [ensureUsers] asks for it whenever it would for somebody unknown. Anything
+     * loaded from the server replaces them.
+     */
+    private val keptOnly = java.util.concurrent.ConcurrentHashMap<String, User>()
+
+    private suspend fun keepPeople() {
+        if (kept == null) return
+        bringBackPeople()
+        users.collect { keepPeopleSoon() }
+    }
+
+    /**
+     * The people kept at the last session, shown at once (whoever the app has learnt meanwhile
+     * stays as learnt), then, once the session is up, checked with the server: only those
+     * changed since the newest kept change come back, in batches. A file written by an older
+     * version, which kept people's whole records, is written again at once with only what
+     * [KeptPerson] holds (or removed, when nobody in it can be shown).
+     */
+    internal suspend fun bringBackPeople() {
+        val store = kept ?: return
+        val held = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val read = store.read(KEPT_PEOPLE, KeptPeople.serializer()) ?: return@withContext emptyList()
+            val people = read.users.filter { it.id.isNotEmpty() && it.username.isNotEmpty() }
+            if (read.v < KEPT_PEOPLE_VERSION) {
+                if (people.isEmpty()) store.remove(KEPT_PEOPLE) else store.write(KEPT_PEOPLE, KeptPeople.serializer(), KeptPeople(users = people))
+            }
+            people.map { it.toUser() }
+        }
+        if (held.isEmpty()) return
+        held.forEach { keptOnly[it.id] = it }
+        users.update { m -> held.associateBy { it.id } + m }
+        launchSafe {
+            ready.first { it }
+            val since = held.maxOf { it.updateAt }
+            held.map { it.id }.chunked(100).forEach { chunk ->
+                runCatchingCancellable { client.usersByIds(chunk, since) }.onSuccess { list ->
+                    users.update { it + list.filter { u -> u.username.isNotEmpty() }.associateBy { u -> u.id } }
+                }
+            }
+            // Their presence is never kept: asked for whoever the start's own read left out.
+            refreshStatuses(held.map { it.id }.filter { it !in statuses.value })
+        }
+    }
+
+    private var peopleSaving: Job? = null
+
+    /** Keeps the people the app has loaded in a moment (once, however often it's asked), off the main thread. */
+    internal fun keepPeopleSoon() {
+        val store = kept ?: return
+        if (peopleSaving?.isActive == true) return
+        peopleSaving = scope.launch {
+            delay(KEEP_SOON_MS)
+            val all = users.value.values.filter { it.id.isNotEmpty() && it.username.isNotEmpty() }.take(KEPT_USERS_MAX)
+            if (all.isEmpty()) return@launch
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                // Not after a sign-out has begun wiping.
+                if (isActive) store.write(KEPT_PEOPLE, KeptPeople.serializer(), KeptPeople(users = all.map(KeptPerson::of)))
+            }
         }
     }
 
@@ -1217,11 +1444,12 @@ class ChatRepository(
         when (e.event) {
             "posted" -> onPosted(e)
             "post_edited" -> e.decodeString("post", Post.serializer())?.let { p ->
+                aheadTouched(p.channelId)
                 posts.update { m -> m + (p.id to p) }
                 ensureMentioned(listOf(p))
                 keepSoon(p.channelId)
             }
-            "post_deleted" -> e.decodeString("post", Post.serializer())?.let { p -> forgetSaved(p.channelId, p.id); removeLocal(p.id) }
+            "post_deleted" -> e.decodeString("post", Post.serializer())?.let { p -> aheadTouched(p.channelId); forgetSaved(p.channelId, p.id); removeLocal(p.id) }
             "reaction_added" -> e.decodeString("reaction", Reaction.serializer())?.let {
                 ensureUsers(listOf(it.userId)); applyReaction(it, true)
             }

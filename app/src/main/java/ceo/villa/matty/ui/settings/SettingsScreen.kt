@@ -173,6 +173,12 @@ fun SettingsScreen(nav: Navigator) {
                         repo.launchAction("Couldn't change collapsed threads") { repo.setCollapsedThreads(v) }
                     }
                 }
+                SwitchRow("Load ahead", "While Matty is open, the newest messages of your unread and recent conversations are fetched before you open them, and their pictures on a network that isn't metered, outside Battery Saver. Messages only while Keep recent messages is on", s.loadAhead) { v -> upd { it.copy(loadAhead = v) } }
+            }
+
+            SectionLabel("Voice")
+            MattyCard(Modifier.fillMaxWidth()) {
+                SwitchRow("Voice sounds", "A short sound when you or others join or leave your voice channel", s.voiceSounds) { v -> upd { it.copy(voiceSounds = v) } }
             }
 
             SectionLabel("Notifications")

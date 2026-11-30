@@ -250,9 +250,10 @@ class MattermostClient(
     suspend fun user(id: String): User = get("/users/$id", User.serializer())
     suspend fun userByUsername(username: String): User = get("/users/username/${enc(username)}", User.serializer())
 
-    suspend fun usersByIds(ids: Collection<String>): List<User> =
+    /** The people with these [ids]; with [since] (ms), only those changed after it. */
+    suspend fun usersByIds(ids: Collection<String>, since: Long = 0): List<User> =
         if (ids.isEmpty()) emptyList()
-        else post("/users/ids", buildJsonArray { ids.forEach { add(JsonPrimitive(it)) } }, ListSerializer(User.serializer()))
+        else post("/users/ids" + (if (since > 0) "?since=$since" else ""), buildJsonArray { ids.forEach { add(JsonPrimitive(it)) } }, ListSerializer(User.serializer()))
 
     suspend fun usersByUsernames(names: Collection<String>): List<User> =
         if (names.isEmpty()) emptyList()

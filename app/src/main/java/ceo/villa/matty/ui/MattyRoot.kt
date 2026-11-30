@@ -9,6 +9,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -222,7 +228,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
             }
             return@LaunchedEffect
         }
-        handleIntent(intent, nav, repo, ctx.packageName, container)
+        handleIntent(intent, nav, repo, ctx.packageName, container) { dialog = null }
     }
 
     CompositionLocalProvider(LocalRepo provides repo, LocalActions provides nav) {
@@ -234,29 +240,42 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
             LoginScreen(onCancel = { addingServer = false })
             return@CompositionLocalProvider
         }
-        Box(Modifier.fillMaxSize()) {
-            // While a full-screen view is open, screen readers mustn't read the home screen beneath it.
-            Box(if (nav.stack.isNotEmpty()) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
-                HomeScreen(nav)
-            }
-            // A full-screen view hides the home screen but doesn't stop touches reaching it: a
-            // touch goes to the topmost layer with something tappable under the finger, so a tap
-            // on a bare part of the view (around "Nobody is live", between the tab chips) went on
-            // to the chat beneath, reacting to a post or opening a profile. While any view is open
-            // or opening, this catches what the view itself doesn't handle.
-            if (nav.stack.isNotEmpty()) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
-            AnimatedContent(
-                nav.top,
-                transitionSpec = { (fadeIn() + slideInHorizontally { it / 3 }) togetherWith (fadeOut() + slideOutHorizontally { it / 3 }) },
-                label = "route",
-            ) { route ->
-                if (route != null) Box(Modifier.fillMaxSize().background(Matty.colors.background)) { RouteScreen(nav, route) { addingServer = true } }
+        Box(Modifier.fillMaxSize().background(Matty.colors.background)) {
+            // While a share is pending, the home screen and any view over it move down by the
+            // banner's height less the status bar, which they leave empty: the banner then sits
+            // on that strip and covers nothing of them (the server's name, the rail, a
+            // conversation's top bar).
+            val density = LocalDensity.current
+            var shareBanner by remember { mutableIntStateOf(0) }
+            val statusTop = WindowInsets.statusBars.getTop(density)
+            val shareRoom by animateDpAsState(
+                with(density) { (if (ShareInbox.pending) (shareBanner - statusTop).coerceAtLeast(0) else 0).toDp() },
+                label = "share room",
+            )
+            Box(Modifier.fillMaxSize().padding(top = shareRoom)) {
+                // While a full-screen view is open, screen readers mustn't read the home screen beneath it.
+                Box(if (nav.stack.isNotEmpty()) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+                    HomeScreen(nav)
+                }
+                // A full-screen view hides the home screen but doesn't stop touches reaching it: a
+                // touch goes to the topmost layer with something tappable under the finger, so a tap
+                // on a bare part of the view (around "Nobody is live", between the tab chips) went on
+                // to the chat beneath, reacting to a post or opening a profile. While any view is open
+                // or opening, this catches what the view itself doesn't handle.
+                if (nav.stack.isNotEmpty()) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
+                AnimatedContent(
+                    nav.top,
+                    transitionSpec = { (fadeIn() + slideInHorizontally { it / 3 }) togetherWith (fadeOut() + slideOutHorizontally { it / 3 }) },
+                    label = "route",
+                ) { route ->
+                    if (route != null) Box(Modifier.fillMaxSize().background(Matty.colors.background)) { RouteScreen(nav, route) { addingServer = true } }
+                }
             }
             BackHandler(enabled = nav.stack.isNotEmpty()) { nav.pop() }
             // What a plugin keeps going while you're elsewhere (VillaNET's stream), above the bottom pills.
             FloatingPluginBar(nav)
 
-            AnimatedVisibility(ShareInbox.pending, modifier = Modifier.align(Alignment.TopCenter)) {
+            AnimatedVisibility(ShareInbox.pending, modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { shareBanner = it.height }) {
                 Row(
                     // Solid: a tap on its words mustn't open the channel or header button behind it
                     // (and a channel opened that way would become the share's target).
@@ -269,7 +288,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
                     Text("Pick a conversation to share into", color = Matty.colors.onAccent, style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.size(12.dp))
                     Text("Cancel", color = Matty.colors.onAccent, style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(4.dp).clickableNoRipple { ShareInbox.clear() })
+                        modifier = Modifier.padding(4.dp).clickableNoRipple { nav.cancelShare() })
                 }
             }
             val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -354,7 +373,8 @@ private fun RouteScreen(nav: Navigator, route: Route, onAddServer: () -> Unit) {
     }
 }
 
-private fun handleIntent(intent: Intent, nav: Navigator, repo: ChatRepository, ownPackage: String, container: ceo.villa.matty.AppContainer) {
+/** [closeDialog] closes a plugin's interactive dialog that is open, for a share to be picked from the channel list. */
+private fun handleIntent(intent: Intent, nav: Navigator, repo: ChatRepository, ownPackage: String, container: ceo.villa.matty.AppContainer, closeDialog: () -> Unit) {
     val c = nav.repo
     when (intent.action) {
         MainActivity.ACTION_OPEN_CHANNEL -> {
@@ -376,6 +396,8 @@ private fun handleIntent(intent: Intent, nav: Navigator, repo: ChatRepository, o
             }
         }
         Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
+            // A share already waiting keeps the place kept when it came.
+            val before = ShareInbox.pending
             ShareInbox.text = intent.getStringExtra(Intent.EXTRA_TEXT)
             val shared = if (intent.action == Intent.ACTION_SEND_MULTIPLE)
                 IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
@@ -389,7 +411,11 @@ private fun handleIntent(intent: Intent, nav: Navigator, repo: ChatRepository, o
                 !authority.startsWith(ownPackage)
             }
             ShareInbox.target = null
-            nav.tab = HomeTab.Home
+            // The channel list, with nothing over it, to pick where it goes.
+            if (ShareInbox.pending) {
+                nav.shareArrived(keepPlace = !before)
+                closeDialog()
+            }
         }
     }
     @Suppress("UNUSED_EXPRESSION") c

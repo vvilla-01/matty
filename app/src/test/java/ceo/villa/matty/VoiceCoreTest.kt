@@ -10,6 +10,7 @@ import ceo.villa.matty.plugins.villanet.VoicePort
 import ceo.villa.matty.plugins.villanet.VoiceRefusal
 import ceo.villa.matty.plugins.villanet.VoiceRetry
 import ceo.villa.matty.plugins.villanet.VoiceSeat
+import ceo.villa.matty.plugins.villanet.VoiceSound
 import ceo.villa.matty.plugins.villanet.VoiceStateSender
 import ceo.villa.matty.plugins.villanet.VoiceStatus
 import ceo.villa.matty.plugins.villanet.voiceMessageOf
@@ -55,7 +56,13 @@ class VoiceCoreTest {
         override fun begin() { calls += "begin" }
         override fun connect(attempt: Int, join: VoiceJoin) { joins += attempt to join; calls += "connect" }
         override fun disconnect() { calls += "disconnect" }
-        override fun end(tell: Boolean) { calls += if (tell) "end+leave" else "end" }
+        /** The sounds asked for, in order; the leaving sound is the one [end] plays for a session that was up. */
+        val sounds = mutableListOf<VoiceSound>()
+        override fun end(tell: Boolean, wasUp: Boolean) {
+            calls += if (tell) "end+leave" else "end"
+            if (wasUp) sounds += VoiceSound.Left
+        }
+        override fun sound(kind: VoiceSound) { sounds += kind }
         override fun recording(on: Boolean) { recording = on }
         override fun speakerMuted(on: Boolean) { speakerMuted = on }
         override fun sendState(attempt: Int, muted: Boolean, deafened: Boolean) {
@@ -1223,5 +1230,104 @@ class VoiceCoreTest {
         for (status in listOf(400, 401, 403, 409)) assertEquals(VoiceRetry.Stop, voiceRefusalOf(status, "No.", 0, "Matty").retry)
         assertEquals(VoiceRetry.Stop, voiceRefusalOf(404, "No.", 0, "Matty", code = "not_found").retry)
         assertEquals("Couldn't join voice (404).", voiceRefusalOf(404, null, 0, "Matty", code = "not_found").sentence)
+    }
+
+    @Test
+    fun theJoiningSoundPlaysOnTheFirstConnectionOnlyNeverOnAReconnect() {
+        val (core, port) = connected()
+        assertEquals(listOf(VoiceSound.Joined), port.sounds)
+        core.link(port.lastAttempt, VoiceLink.Failed)
+        assertEquals(VoiceStatus.Reconnecting, core.status.value)
+        port.advance(60_000)
+        core.answered(port.lastAttempt, joined)
+        core.link(port.lastAttempt, VoiceLink.Connected)
+        assertEquals(VoiceStatus.Connected, core.status.value)
+        assertEquals("a reconnect is silent", listOf(VoiceSound.Joined), port.sounds)
+    }
+
+    @Test
+    fun yourOwnMoveToAnotherChannelPlaysTheJoiningSoundAndTheServersMoveDoesNot() {
+        val (core, port) = connected()
+        port.sounds.clear()
+        core.move(2)
+        core.moved(port.lastAttempt, 2)
+        assertEquals(listOf(VoiceSound.Joined), port.sounds)
+        // A move answered with the channel it was already in: nothing.
+        core.move(3)
+        core.moved(port.lastAttempt, 2)
+        assertEquals(listOf(VoiceSound.Joined), port.sounds)
+        core.message(port.lastAttempt, VoiceMessage.Self(channel = 4, muted = false, suppressed = false))
+        assertEquals("moved by the server: no sound", listOf(VoiceSound.Joined), port.sounds)
+    }
+
+    @Test
+    fun yourOwnMoveSoundsWhenTheServersSelfLandsBeforeItsAnswer() {
+        val (core, port) = connected()
+        port.sounds.clear()
+        // The data channel's self comes before the move's answer, as on a phone.
+        core.move(2)
+        core.message(port.lastAttempt, VoiceMessage.Self(channel = 2, muted = false, suppressed = false))
+        assertEquals("self alone makes no sound", emptyList<VoiceSound>(), port.sounds)
+        core.moved(port.lastAttempt, 2)
+        assertEquals(listOf(VoiceSound.Joined), port.sounds)
+
+        // A refused move forgets where it was asked from.
+        core.move(3)
+        core.moveRefused(port.lastAttempt, "That channel is full.")
+        core.message(port.lastAttempt, VoiceMessage.Self(channel = 3, muted = false, suppressed = false))
+        assertEquals("moved by the server: no sound", listOf(VoiceSound.Joined), port.sounds)
+        core.move(2)
+        core.message(port.lastAttempt, VoiceMessage.Self(channel = 2, muted = false, suppressed = false))
+        core.moved(port.lastAttempt, 2)
+        assertEquals(listOf(VoiceSound.Joined, VoiceSound.Joined), port.sounds)
+
+        // A move that a reconnect cut short is forgotten too: the join carries it, silently.
+        core.move(4)
+        core.link(port.lastAttempt, VoiceLink.Failed)
+        port.advance(60_000)
+        core.answered(port.lastAttempt, joined.copy(channel = 4))
+        core.link(port.lastAttempt, VoiceLink.Connected)
+        assertEquals(VoiceStatus.Connected, core.status.value)
+        assertEquals(listOf(VoiceSound.Joined, VoiceSound.Joined), port.sounds)
+        core.move(2)
+        core.message(port.lastAttempt, VoiceMessage.Self(channel = 2, muted = false, suppressed = false))
+        core.moved(port.lastAttempt, 2)
+        assertEquals(listOf(VoiceSound.Joined, VoiceSound.Joined, VoiceSound.Joined), port.sounds)
+    }
+
+    @Test
+    fun theLeavingSoundPlaysWhenYouLeaveOrVoiceEndsButNotOnAFailureToConnect() {
+        val (core, port) = connected()
+        core.leave()
+        assertEquals(listOf(VoiceSound.Joined, VoiceSound.Left), port.sounds)
+
+        // Ended by the server after it was up.
+        val (core2, port2) = connected()
+        core2.message(port2.lastAttempt, VoiceMessage.End("kicked", "You were kicked by an admin."))
+        assertEquals(listOf(VoiceSound.Joined, VoiceSound.Left), port2.sounds)
+
+        // Refused before the first connection: no sound at all.
+        val port3 = FakePort()
+        val core3 = VoiceCore(port3)
+        core3.micChecked(true)
+        core3.join(1, muted = false, userId = "u-dave")
+        core3.refused(port3.lastAttempt, VoiceRefusal(VoiceRetry.Stop, "No."))
+        assertTrue(core3.status.value is VoiceStatus.Failed)
+        assertEquals(listOf("begin", "connect", "end"), port3.calls)
+        assertTrue(port3.sounds.isEmpty())
+
+        // Left while still joining the first time: never in, so no leaving sound.
+        val port4 = FakePort()
+        val core4 = VoiceCore(port4)
+        core4.join(1, muted = true, userId = "u-dave")
+        core4.leave()
+        assertTrue(port4.sounds.isEmpty())
+
+        // Ended for good while trying again after being in: that is voice ending for you.
+        val (core5, port5) = connected()
+        core5.link(port5.lastAttempt, VoiceLink.Failed)
+        port5.advance(60_000)
+        core5.refused(port5.lastAttempt, VoiceRefusal(VoiceRetry.Stop, "No."))
+        assertEquals(listOf(VoiceSound.Joined, VoiceSound.Left), port5.sounds)
     }
 }
