@@ -25,6 +25,10 @@ import ceo.villa.matty.plugins.villanet.clipOpenOf
 import ceo.villa.matty.plugins.villanet.clipViewerShown
 import ceo.villa.matty.plugins.villanet.isClipId
 import ceo.villa.matty.plugins.villanet.thumbsUpDescription
+import ceo.villa.matty.plugins.villanet.topBadgeWords
+import ceo.villa.matty.plugins.villanet.topVotedOrder
+import ceo.villa.matty.plugins.villanet.VnClipsInfo
+import ceo.villa.matty.data.api.MattermostJson
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -333,12 +337,16 @@ class VillaNetClipsTest {
         assertEquals("nobody else's is touched", 0, f.list.value.clips!!.first { it.id == B }.upvotes)
 
         // The viewer reading the clip afresh is the newest word on it, for the other two as well.
-        f.shelf.took(VnClip(id = A, title = "renamed", upvotes = 9, voted = true, expiresAt = 123))
+        f.shelf.took(VnClip(id = A, title = "renamed", upvotes = 9, voted = true, expiresAt = 123, top = 2))
         assertEquals("renamed", f.list.value.clips!!.first { it.id == A }.title)
         val card = f.cards.value.getValue(A)!!
         assertEquals(9, card.upvotes)
         assertEquals("renamed", card.title)
         assertEquals(123L, card.expiresAt)
+        assertEquals("its place in the top 3 too", 2, card.top)
+        // And when it has left the three, the card's badge goes with it.
+        f.shelf.took(VnClip(id = A, title = "renamed", upvotes = 9, voted = true, expiresAt = 456))
+        assertEquals(0, f.cards.value.getValue(A)!!.top)
 
         // And the viewer finding it gone takes it out of the list and marks its card.
         f.shelf.gone(A)
@@ -522,6 +530,70 @@ class VillaNetClipsTest {
         f.shelf.show(A)
         assertEquals(listOf(A), f.nextCall())
         f.shelf.clear()
+    }
+
+    // ---- the three most upvoted clips ---------------------------------------------------------------
+
+    /** `top` on a clip and its card, and `keepTop` in the snapshot: there or not, never a version gate. */
+    @Test
+    fun aClipInTheTopThreeSaysItsPlace() {
+        val clip = MattermostJson.decodeFromString(VnClip.serializer(), """{"id":"$A","upvotes":5,"expiresAt":0,"top":1}""")
+        assertEquals(1, clip.top)
+        assertEquals(0L, clip.expiresAt)
+        val card = MattermostJson.decodeFromString(VnClipCard.serializer(), """{"id":"$A","upvotes":5,"expiresAt":0,"top":3}""")
+        assertEquals(3, card.top)
+        assertFalse("a card that says 0 never expires by itself", cardExpired(card, Long.MAX_VALUE))
+        // An older plugin, or a clip outside the three: no top, nothing kept.
+        assertEquals(0, MattermostJson.decodeFromString(VnClip.serializer(), """{"id":"$B"}""").top)
+        assertEquals(0, MattermostJson.decodeFromString(VnClipCard.serializer(), """{"id":"$B"}""").top)
+        assertTrue(MattermostJson.decodeFromString(VnClipsInfo.serializer(), """{"enabled":true,"keepTop":true}""").keepTop)
+        assertFalse(MattermostJson.decodeFromString(VnClipsInfo.serializer(), """{"enabled":true}""").keepTop)
+    }
+
+    @Test
+    fun theBadgeNamesThePlaceAndNothingElse() {
+        assertEquals("Top 1", topBadgeWords(1))
+        assertEquals("Top 2", topBadgeWords(2))
+        assertEquals("Top 3", topBadgeWords(3))
+        assertNull(topBadgeWords(0))
+        assertNull(topBadgeWords(4))
+        assertNull(topBadgeWords(-1))
+    }
+
+    /** Top: the most upvoted first; among equals the ranked ones (1 before 2 before 3), then the newest, then the id. */
+    @Test
+    fun theTopOrderPutsTheRankedFirstAmongEquals() {
+        val list = listOf(
+            VnClip(id = "1111111111111111", upvotes = 4, createdAt = 50),
+            VnClip(id = "2222222222222222", upvotes = 4, createdAt = 10, top = 2),
+            VnClip(id = "3333333333333333", upvotes = 9, createdAt = 5, top = 1),
+            VnClip(id = "4444444444444444", upvotes = 4, createdAt = 20, top = 3),
+            VnClip(id = "5555555555555555", upvotes = 4, createdAt = 50),
+            VnClip(id = "6666666666666666", upvotes = 1, createdAt = 99),
+        )
+        assertEquals(
+            listOf("3333333333333333", "2222222222222222", "4444444444444444", "1111111111111111", "5555555555555555", "6666666666666666"),
+            topVotedOrder(list).map { it.id },
+        )
+    }
+
+    /** The words the clips show about the top 3, as given, and where they show. */
+    @Test
+    fun theTopThreeIsSaidInTheTabTheViewerTheTileAndTheCard() {
+        val main = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
+        val ui = File(main, "plugins/villanet/VillaNetUi.kt").readText()
+        fun body(start: String): String { val i = ui.indexOf(start); assertTrue(start, i >= 0); return ui.substring(i, ui.indexOf("\n}\n", i)) }
+        val tab = body("private fun ClipsTab(")
+        assertTrue(tab.contains("if (keepTop) item(key = \"keepTop\") {"))
+        assertTrue(tab.contains("\"The 3 most upvoted clips are kept.\""))
+        assertTrue(tab.contains("if (topVoted) topVotedOrder(list) else list"))
+        assertTrue(body("internal fun ClipViewer(").contains("if (cl != null && cl.top > 0) Text(\"Kept while in the top 3\", color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1"))
+        assertTrue(body("private fun ClipTile(").contains("TopBadge(clip.top"))
+        assertTrue(body("fun ClipPostCard(").contains("TopBadge(card.top"))
+        // Heard as its words: the trophy says nothing of its own.
+        val badge = body("private fun TopBadge(")
+        assertTrue(badge.contains("contentDescription = words"))
     }
 
     /** The thumbs up in the clip viewer: its icon and count only, a pill as wide as they are, heard as "Thumbs up, N". */

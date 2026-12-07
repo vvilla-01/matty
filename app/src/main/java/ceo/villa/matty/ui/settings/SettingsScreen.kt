@@ -76,11 +76,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import ceo.villa.matty.container
 import ceo.villa.matty.data.api.SlashCommand
 import ceo.villa.matty.data.session.AccentMode
 import ceo.villa.matty.data.session.ThemeMode
+import ceo.villa.matty.push.PushLine
 import ceo.villa.matty.service.ConnectionService
+import ceo.villa.matty.service.Notifier
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
@@ -111,6 +115,12 @@ fun SettingsScreen(nav: Navigator) {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
     }
     val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notifGranted = it }
+    val me by repo.me.collectAsState()
+    val connected by ConnectionService.running.collectAsState()
+    // Whether the person left the background connection's notification on, read again on return.
+    var connectionShown by remember { mutableStateOf(ConnectionService.notificationShown(ctx)) }
+    // Whether push works may have changed while Settings was away (the permission, the UnifiedPush app).
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { ConnectionService.sync(ctx, s.backgroundConnection); connectionShown = ConnectionService.notificationShown(ctx) }
     fun upd(block: (ceo.villa.matty.data.session.Settings) -> ceo.villa.matty.data.session.Settings) = container.settings.update(block)
 
     Column(Modifier.fillMaxSize().background(c.background).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
@@ -192,16 +202,33 @@ fun SettingsScreen(nav: Navigator) {
                 PushSettings(nav, repo.server.id, push)
                 SwitchRow(
                     "Stay connected in the background",
-                    "Instant mentions and DMs without Google push — ideal for self-hosted servers and de-Googled phones. Shows a silent ongoing notification.",
+                    "Instant mentions and DMs on phones without push. Android shows a silent notification while it runs. Matty does not stay connected while push works for this server.",
                     s.backgroundConnection,
                 ) { v -> upd { it.copy(backgroundConnection = v) }; ConnectionService.sync(ctx, v) }
-                // Nothing is switched for the person: they are told, and may switch it off themselves.
-                if (push.working && s.backgroundConnection) {
+                // The setting stays as the person left it: while push works, the connection waits.
+                // Until the person's Mattermost mobile push setting is known it may still run.
+                val mobilePush = me?.notifyProps?.push
+                val pushCovers = PushLine.works(push.facts, mobilePush)
+                if (s.backgroundConnection && pushCovers && !connected) {
+                    Text("Push works for this server, so Matty is not staying connected in the background and shows no notification for it.",
+                        style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp))
+                } else if (s.backgroundConnection && connected && !connectionShown) {
+                    Text("Its notification is hidden. Matty stays connected.",
+                        style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp))
+                } else if (s.backgroundConnection && connected && notifGranted) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
-                        Text("Push notifications work for this server, so staying connected is no longer needed for its notifications.",
+                        Text("Turn off Background connection there: Matty stays connected and the notification goes.",
                             style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                         Row(Modifier.padding(top = 8.dp)) {
-                            PillButton("Switch it off") { upd { it.copy(backgroundConnection = false) }; ConnectionService.sync(ctx, false) }
+                            PillButton("Hide its notification") {
+                                ctx.startActivity(
+                                    Intent(AndroidSettings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                        .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, ctx.packageName).putExtra(AndroidSettings.EXTRA_CHANNEL_ID, Notifier.CH_CONNECTION)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
                         }
                     }
                 }

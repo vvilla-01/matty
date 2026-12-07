@@ -28,7 +28,7 @@ ready).
 | Layout | List of channels | Discord-style: team rail, swipe panels, member list, tabs |
 | Web plugins | Features disappear | Native modules (Matty Plugin first), plus commands, buttons, menus, dialogs for every plugin |
 | Custom post types | "Unsupported" | Rendered natively when a module exists; a readable fallback when not |
-| Notifications without Google | ✗ (needs FCM push proxy) | ✓ UnifiedPush (with Matty Plugin 4.1.0), or an optional background connection — works on GrapheneOS / de-Googled phones |
+| Notifications without Google | ✗ (needs FCM push proxy) | ✓ UnifiedPush (with Matty Plugin 4.1.0), or an optional background connection while push does not work — works on GrapheneOS / de-Googled phones |
 | Presence | Basic | Member list grouped by status, presence dots on chat avatars too, custom statuses everywhere, LIVE rings |
 | Reactions | Long-press only | Quick-reaction bar, double-tap to react, "who reacted" sheet |
 
@@ -41,7 +41,13 @@ ready).
 - Inline images and animated GIFs, file attachments, video playback, link-preview cards. Videos
   show a frame of themselves in the chat (Mattermost makes previews for pictures only, so the app
   takes one, reading just the part of the file it needs), and pictures fade in over the server's
-  own blurred miniature
+  own blurred miniature. Pictures and videos show whole, at their own shape, two to a row when a
+  message has several.
+- YouTube and Spotify links show as cards made from the server's link preview: a video with its
+  picture, a play mark and its title; a song, album, playlist, artist or podcast with its artwork,
+  who made it and what it is. A tap opens it in the YouTube, YouTube Music or Spotify app when it is
+  installed, otherwise in the browser; a long press opens the message's menu. When a message is
+  only that link, the card stands in for it
 - The newest stretch of each conversation is kept on the device, encrypted, so a conversation opens
   at once and only what changed since is asked of the server; pictures, GIFs and video frames are
   kept the same way. Deleted messages leave the device too. With them the app keeps the people it
@@ -107,6 +113,17 @@ ready).
   looked at only while the page can be seen and stays in place while a screen opens over the page
   or closes; a GIF holds still once that screen has covered it for a second, and plays again when
   the page is back in view
+- For system admins, **Server admin** on the You page, and **Manage** on somebody else's profile
+  sheet. The Admin page has a Matty Plugin card (from Matty Plugin 4.4.0: what runs, what the last
+  look on GitHub found, **Check now** while **Look for updates** is on, and the same **Install** as
+  the Plugins hub) and People, a search over every account, deactivated ones too. A person's page,
+  read fresh from the server each time, shows their sign-in method, two-factor and role, and
+  offers: sign out one device or everywhere (personal access tokens are left to the System
+  Console), send a reset email or set a new password (typed, or made on the phone to the server's
+  rules, then optionally signing them out everywhere), turn off two-factor, deactivate or
+  reactivate, make or remove system admin, and remove them from a team. Every action asks first
+  and goes straight to the server, which checks it; never for your own account or a bot, and
+  never a permanent delete
 - Custom status with presets and "clear after", presence picker (incl. Invisible)
 - Expression picker: emoji with search, recents, categories and custom emoji; GIFs via Giphy
 - Colorful names, double-tap reactions, quick-reaction bar
@@ -133,7 +150,11 @@ ready).
   once you leave, pull to refresh, one floating header row with the tabs, and a red
   count of who's live on its header button; the
   bearer-token unlock, who's in
-  voice, up-next plans with Join, monthly/all-time boards, clips with playback, a thumbs-up pill
+  voice, up-next plans with Join, monthly/all-time boards, clips with playback (a New and a Top
+  order; from Matty Plugin 4.7.0, while its admins have **Keep the 3 most upvoted clips** on, the
+  three clips the server keeps past their time carry a trophy badge "Top 1" to "Top 3" on their
+  tile and their card in chat, the list says "The 3 most upvoted clips are kept." under New and
+  Top, and the viewer says "Kept while in the top 3"), a thumbs-up pill
   with its count and, for a linked reader on a server whose admins allow it, **Download** (the
   clip is saved to Movies/Matty under the server's name for it, a long title shortened, with its
   progress on the button), Twitch lives (from Matty Plugin 4.6.0, while its admins have **Play
@@ -171,11 +192,11 @@ ready).
   meanwhile, and picks up again a moment after Matty is back), with a media notification to mute
   or stop it (and lets go by itself when the stream ends, dies, or has sat muted and unseen for
   five minutes). The app and
-  Matty Plugin are written to one contract and released as a pair (Matty 0.1.36 works with
-  Matty Plugin 4.6.0, and with every release from 4.0.0, and says so when it meets an older one;
+  Matty Plugin are written to one contract and released as a pair (Matty 0.1.37 works with
+  Matty Plugin 4.7.0, and with every release from 4.0.0, and says so when it meets an older one;
   push notifications need 4.1.0, voice channels 4.3.0, the voice server's own mute, the
-  update line and a minimum Matty 4.4.0, and last online from the plugin and Twitch inside
-  Matty 4.6.0): who is live, in voice or
+  update line, the Admin page's Matty Plugin card and a minimum Matty 4.4.0, last online from the
+  plugin and Twitch inside Matty 4.6.0, and the three most upvoted clips kept 4.7.0): who is live, in voice or
   wearing the plugin's badge is decided once, on the server, and the app asks only what changed.
   Links to clips and plans posted under the plugin's earlier id, `ceo.villa.villanet`, open as
   the new ones do
@@ -199,11 +220,12 @@ ready).
   takes this version (or Matty is updated). A voice call or a stream of that server ends. Its
   notifications still arrive, and Reply and Mark as read on them still work. A server that also
   asks for an unlock shows its lock first
-- Notifications with inline reply and mark-as-read, fed by UnifiedPush (end-to-end encrypted, with no connection kept open; needs Matty Plugin 4.1.0 on the server; Settings → Notifications says how it stands for the server on screen) or by the live WebSocket; replying from one doesn't make you show as online, and a thread's notification opens that thread, and its Mark as read marks the thread read up to the newest message it showed; with more than one server signed in, each notification says which server it is from
+- Notifications with inline reply and mark-as-read, fed by UnifiedPush (end-to-end encrypted, with no connection kept open; needs Matty Plugin 4.1.0 on the server; Settings → Notifications says how it stands for the server on screen) or, while push does not work for the server, by the live WebSocket; replying from one doesn't make you show as online, and a thread's notification opens that thread, and its Mark as read marks the thread read up to the newest message it showed; with more than one server signed in, each notification says which server it is from
+- **Stay connected in the background** (Settings → Notifications) keeps the live WebSocket open while Matty is in the background, only while push does not work for the server, and Android shows a silent notification while it runs. Matty does not stay connected while push works for this server: it stops by itself when push starts working and starts again, the next time Matty is in front, when push stops working; the switch stays as you left it. While push works, notifications in the background follow your Mattermost push preferences. While it runs, **Hide its notification** opens Android's settings for its "Background connection" channel: turning that off hides the notification and Matty stays connected
 - Share text, images and files into Matty from other apps: the channel list opens, whatever
   screen was open, with "Pick a conversation to share into" and Cancel, which takes you back to
   where you were; tapping a channel or a direct message takes the share there
-- On a phone, a swipe to the left on the channel list or the server rail brings the chat back
+- On a phone, a swipe to the left on the channel list or the server rail, or to the right on the member list, brings the chat back.
 - Tablet / foldable layout with all three panes side by side
 - OLED, Dim, Light and System themes; Material You, Matty blue or Red accent
 

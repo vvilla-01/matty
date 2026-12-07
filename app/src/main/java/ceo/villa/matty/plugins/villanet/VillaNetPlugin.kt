@@ -1356,6 +1356,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         return updateLineOf(offer, step, a?.version.orEmpty(), r.siteName, inst?.let { i -> { o: UpdateOffer -> i.installer.start(o) } })
     }
 
+    @Composable
+    override fun AdminCard(host: PluginHost) = AdminUpdateCard(this, host)
+
     /**
      * A system admin's install of a newer release, for this server ([repo]): kept while the
      * plugin restarts under it (which detaches this module and attaches it again), and made anew

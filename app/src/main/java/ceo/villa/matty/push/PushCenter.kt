@@ -245,12 +245,12 @@ class PushCenter(private val c: AppContainer) : PushSink {
         )
     }
 
-    /** Whether push works for [serverId] now: then the live connection is not needed for its notifications. */
-    fun worksFor(serverId: String): Boolean {
-        if (!store.enabled) return false
-        val chosen = store.distributor ?: return false
-        return store.registration(serverId, chosen)?.let(::works) == true
-    }
+    /**
+     * Whether push works for [serverId] now, as Settings shows it ([PushLine.works]), for a person
+     * whose Mattermost mobile push setting is [mobilePush]: then Matty does not stay connected in
+     * the background for its notifications.
+     */
+    fun worksFor(serverId: String, mobilePush: String?): Boolean = PushLine.works(facts(serverId), mobilePush)
 
     /** Confirmed here, and the server's last word was "confirmed" too ([PushPlan.works]). */
     private fun works(r: PushRegistration): Boolean = PushPlan.works(r, store.side(r.serverId))

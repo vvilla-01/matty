@@ -110,6 +110,32 @@ data class VnAccess(
 @Serializable
 data class VnUpdateWord(val version: String = "", val url: String = "", val install: Boolean = false)
 
+/**
+ * `GET /admin/update` (from 4.4.0), a system admin's view of the plugin's updates, as the System
+ * Console's card reads it: whether Look for updates is on, the running version, this server's
+ * platform, the newest release seen and its page, when it last looked, its last trouble, and
+ * while a newer one is known whether it can be installed from here and how many phones are in
+ * voice. Matty's Admin page shows it ([updateCardLines]).
+ */
+@Serializable
+data class VnUpdateStatus(
+    val enabled: Boolean = false,
+    val running: String = "",
+    val platform: String = "",
+    val latest: String = "",
+    val newer: Boolean = false,
+    val url: String = "",
+    val lookedAt: Long = 0,
+    val trouble: String = "",
+    val troubleAt: Long = 0,
+    val install: VnUpdateInstall? = null,
+    val inVoice: Int = 0,
+)
+
+/** Whether a bundle of the newer release can be had from here, and when not, every reason, in order. */
+@Serializable
+data class VnUpdateInstall(val ready: Boolean = false, val missing: List<String> = emptyList())
+
 /** `release` in `GET /access`: what the plugin found of its own folder, which the app verifies for itself ([VnRelease]). */
 @Serializable
 data class VnReleaseWord(
@@ -620,6 +646,8 @@ data class VnClipsInfo(
     val newest: Long = 0,
     /** Changes whenever a clip, a title, a picture or a count does: what the app's copies are good for. */
     val version: String = "",
+    /** While the server keeps its 3 most upvoted clips past their time (Matty Plugin 4.7.0 on); absent otherwise. */
+    val keepTop: Boolean = false,
 )
 
 @Serializable
@@ -649,6 +677,8 @@ data class VnClip(
     val canDelete: Boolean = false,
     val canShare: Boolean = true,
     val canDownload: Boolean = false,
+    /** Its place among the 3 most upvoted clips the server keeps (1 to 3); 0 when it is not one of them. */
+    val top: Int = 0,
 )
 
 @Serializable
@@ -669,6 +699,8 @@ data class VnClipCard(
     val upvotes: Int = 0,
     val voted: Boolean = false,
     val canVote: Boolean = false,
+    /** As [VnClip.top]. */
+    val top: Int = 0,
 )
 
 @Serializable
@@ -1104,6 +1136,13 @@ class VillaNetApi(
     internal val bundleHttp by lazy {
         mm.apiHttp.newBuilder().readTimeout(BUNDLE_READ_MINUTES, TimeUnit.MINUTES).callTimeout(BUNDLE_CALL_MINUTES, TimeUnit.MINUTES).build()
     }
+
+    /** How the plugin's updates stand, for a system admin (the Admin page's card). */
+    suspend fun updateStatus(): VnUpdateStatus = get("/admin/update", VnUpdateStatus.serializer())
+
+    /** Check now: a look on GitHub now, at most once a minute for the whole server; answers with the card as it then stands. */
+    suspend fun checkForUpdate(): VnUpdateStatus =
+        post("/admin/update/check", JsonObject(emptyMap()), VnUpdateStatus.serializer()) ?: VnUpdateStatus()
 
     /** The request for the checked bundle of the newest release the plugin knows (system admins only). */
     internal fun updateBundleRequest(): Request = req("/admin/update/bundle").post(ByteArray(0).toRequestBody(null)).build()

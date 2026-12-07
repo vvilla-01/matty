@@ -33,6 +33,12 @@ data class User(
     @SerialName("create_at") val createAt: Long = 0,
     @SerialName("update_at") val updateAt: Long = 0,
     @SerialName("delete_at") val deleteAt: Long = 0,
+    /** How they sign in: "" or "email" for an email and password, else the service (gitlab, ldap, saml…). */
+    @SerialName("auth_service") val authService: String = "",
+    /** Two-factor is on. Mattermost leaves it out when it is off. */
+    @SerialName("mfa_active") val mfaActive: Boolean = false,
+    /** Their notification preferences: only the signed-in person's own come with it. */
+    @SerialName("notify_props") val notifyProps: NotifyProps = NotifyProps(),
 ) {
     val fullName: String get() = listOf(firstName, lastName).filter { it.isNotBlank() }.joinToString(" ")
 
@@ -52,6 +58,37 @@ data class User(
         get() = if (timezone["useAutomaticTimezone"] == "true") timezone["automaticTimezone"]?.ifBlank { null }
         else timezone["manualTimezone"]?.ifBlank { null }
 }
+
+/**
+ * One of somebody's sign-ins, as a system admin reads them: when it was made, when it was last
+ * used, and what the server noted of the device ([props]). Its token, its device id and every
+ * other prop are never read, and its id is never printed.
+ */
+@Serializable
+data class Session(
+    val id: String = "",
+    @SerialName("create_at") val createAt: Long = 0,
+    @SerialName("last_activity_at") val lastActivityAt: Long = 0,
+    val props: SessionProps = SessionProps(),
+) {
+    override fun toString(): String = "Session(lastActivityAt=$lastActivityAt, props=$props)"
+}
+
+/** What the server noted of a session's device when it was made; [type] is "UserAccessToken" for a personal access token's. */
+@Serializable
+data class SessionProps(
+    val platform: String = "",
+    val os: String = "",
+    val browser: String = "",
+    val type: String = "",
+)
+
+/** What of a person's Mattermost notification preferences Matty reads. */
+@Serializable
+data class NotifyProps(
+    /** When Mattermost sends them mobile pushes: "all", "mention" or "none". */
+    val push: String = "",
+)
 
 @Serializable
 data class CustomStatus(

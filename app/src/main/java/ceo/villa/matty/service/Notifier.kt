@@ -84,7 +84,7 @@ class Notifier(private val app: Application, private val c: AppContainer) {
             description = "Messages your server notifies you about"
         })
         mgr.createNotificationChannel(NotificationChannel(CH_CONNECTION, "Background connection", NotificationManager.IMPORTANCE_MIN).apply {
-            description = "Keeps Matty connected to your server so messages arrive instantly"
+            description = "Shown while Matty stays connected in the background. You can turn it off: Matty stays connected."
             setShowBadge(false)
         })
     }

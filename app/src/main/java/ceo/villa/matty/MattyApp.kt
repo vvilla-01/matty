@@ -37,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.Cache
 import okhttp3.Interceptor
@@ -139,6 +140,9 @@ class AppContainer(val app: Application) {
     /** Stills for video attachments (the server makes previews for pictures only). */
     val videoStills by lazy { ceo.villa.matty.data.net.VideoStills({ mediaHttp }, devicePrefs) }
 
+    /** Shapes learned from pictures as they are decoded, for their tiles next time (memory only). */
+    val mediaShapes = ceo.villa.matty.data.net.MediaShapes()
+
     val imageLoader: ImageLoader by lazy {
         val imageHttp = mediaHttp.newBuilder().cache(imageHttpCache).build()
         ImageLoader.Builder(app)
@@ -169,6 +173,7 @@ class AppContainer(val app: Application) {
         devicePrefs.edit().remove(KEY_WIPE_OWED).putBoolean("wipe_pending", true).apply()
         runCatching { imageLoader.memoryCache?.clear() }
         videoStills.forget()
+        mediaShapes.forget()
         appScope.launch(Dispatchers.IO) { wipeDiskCaches() }
         runCatching {
             android.webkit.CookieManager.getInstance().apply { removeAllCookies(null); flush() }
@@ -370,11 +375,30 @@ class SessionManager(private val c: AppContainer) {
             dropEnded()
             c.wipeOwed()
             retryRevocations()
+            watchPush()
         }
         if (_current.value == null) chooseStart(c.sessionStore.servers.value, c.sessionStore.active, serverId, endedIds())?.let { activate(it) }
         _started.value = true
         // Once a process: every push registration is REGISTERed again and each server asked how it stands.
         if (first) c.push.onStart()
+    }
+
+    /**
+     * Once a process, from its first [ensureActive]: whenever push starts or stops working for the
+     * live server (its registration, the person's choices, the distributor, the server's side, the
+     * person's own Mattermost push setting), or the setting is switched, the background connection
+     * follows ([ConnectionService.watch]). It says nothing for a session until /users/me has
+     * answered. A start Android refuses in the background is made again the next time Matty comes
+     * to the front ([onForeground]).
+     */
+    private fun watchPush() {
+        c.appScope.launch(Dispatchers.Main) {
+            ConnectionService.watch(
+                c.push.changes, c.settings.state.map { it.backgroundConnection }, _current,
+                mobilePush = { repo -> repo.me.map { it?.notifyProps?.push } },
+                covers = { repo, push -> c.push.worksFor(repo.server.id, push) },
+            ).collect { ConnectionService.sync(c.app, it) }
+        }
     }
 
     private fun dropInsecure() {
@@ -653,6 +677,8 @@ class SessionManager(private val c: AppContainer) {
         if (fg) retryRevocations()
         // What push owes a server is paid every time the app comes back, not only at its start.
         if (fg) c.push.cameToFront()
+        // The front is the one place Android lets the background connection start: asked every time.
+        if (fg) ConnectionService.sync(c.app, c.settings.value.backgroundConnection)
         val repo = _current.value ?: return
         repo.appInForeground = fg
         if (fg) {

@@ -57,6 +57,13 @@ data class PushLine(val text: String, val action: Action = Action.NONE, val warn
             else -> PushLine(TEST_SENT)
         }
 
+        /**
+         * Whether push works for the server of [f]: exactly when Settings shows "Working through",
+         * and the person's Mattermost mobile push setting ([mobilePush], null while unknown) is not
+         * "none", since Mattermost then pushes nothing to them.
+         */
+        fun works(f: PushFacts, mobilePush: String?): Boolean = mobilePush != "none" && PushLine.of(f)?.working == true
+
         /** The line for [f]; null when there is nothing to say (push off and a UnifiedPush app installed). */
         fun of(f: PushFacts): PushLine? {
             val app = f.appName.ifBlank { "Your UnifiedPush app" }

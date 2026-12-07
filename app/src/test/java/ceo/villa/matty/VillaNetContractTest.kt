@@ -23,6 +23,9 @@ import ceo.villa.matty.plugins.villanet.VnBanners
 import ceo.villa.matty.plugins.villanet.VnBoards
 import ceo.villa.matty.plugins.villanet.VnCards
 import ceo.villa.matty.plugins.villanet.VnClip
+import ceo.villa.matty.plugins.villanet.VnClipCard
+import ceo.villa.matty.plugins.villanet.cardExpired
+import ceo.villa.matty.plugins.villanet.topBadgeWords
 import ceo.villa.matty.plugins.villanet.VnError
 import ceo.villa.matty.plugins.villanet.VnPersonFacts
 import ceo.villa.matty.plugins.villanet.VnSnapshot
@@ -40,6 +43,8 @@ import ceo.villa.matty.plugins.villanet.VnVoiceSignal
 import ceo.villa.matty.plugins.villanet.VILLANET_ID
 import ceo.villa.matty.plugins.villanet.VoiceMessage
 import ceo.villa.matty.plugins.villanet.pluginReleasePageOf
+import ceo.villa.matty.plugins.villanet.VnUpdateStatus
+import ceo.villa.matty.plugins.villanet.updateCardLines
 import ceo.villa.matty.plugins.villanet.pluginUpdateOf
 import ceo.villa.matty.plugins.villanet.voiceMessageOf
 import ceo.villa.matty.plugins.villanet.voiceRoomsOf
@@ -81,8 +86,8 @@ import java.io.File
  * screen; and, with the plugin's checkout beside Matty's, fail while the two copies differ.
  *
  * (me-linked.json and me-locked.json are the plugin's `/me`, which its web panel reads. The app
- * never does: its stream key and panel settings are none of the app's business. Nor does it read
- * admin-*.json, the System Console cards' own routes.)
+ * never does: its stream key and panel settings are none of the app's business. Of admin-*.json,
+ * the System Console cards' own routes, it reads only admin-update.json, for the Admin page.)
  */
 class VillaNetContractTest {
     private fun fixture(name: String): String =
@@ -233,6 +238,27 @@ class VillaNetContractTest {
         // A clip that has gone is there, as nothing: asked about, and answered.
         assertTrue(cards.containsKey("00000000000000b2"))
         assertEquals(null, cards["00000000000000b2"])
+    }
+
+    /** From 4.7.0, with Keep the 3 most upvoted clips on: a kept clip says its place and never goes by age. */
+    @Test
+    fun aClipKeptAmongTheTopThreeAndItsCard() {
+        val clip = decoded("clip-top.json", VnClip.serializer())
+        assertEquals(1, clip.top)
+        assertEquals("a kept clip does not go by age", 0L, clip.expiresAt)
+        assertEquals("Top 1", topBadgeWords(clip.top))
+        assertFalse(cardExpired(VnClipCard(id = clip.id, expiresAt = clip.expiresAt), Long.MAX_VALUE))
+
+        val card = decoded("clip-top-cards.json", VnCards.serializer()).cards.getValue(clip.id)!!
+        assertEquals("its card carries the same place", clip.top, card.top)
+        assertEquals(0L, card.expiresAt)
+        assertFalse("never expired by the clock", cardExpired(card, Long.MAX_VALUE))
+
+        // Written with the setting off, a clip carries no place and a time to go.
+        val plain = decoded("clip.json", VnClip.serializer())
+        assertEquals(0, plain.top)
+        assertNull(topBadgeWords(plain.top))
+        assertEquals(0, decoded("clip-cards.json", VnCards.serializer()).cards.getValue(plain.id)!!.top)
     }
 
     @Test
@@ -518,6 +544,23 @@ class VillaNetContractTest {
         assertNull("nor on an answer without it", decoded("access.json", VnAccess.serializer()).update)
     }
 
+    /** `GET /admin/update`, which the Admin page's Matty Plugin card reads as the System Console's card does. */
+    @Test
+    fun theUpdateStatusIsReadAsTheAdminPageShowsIt() {
+        val v = decoded("admin-update.json", VnUpdateStatus.serializer())
+        assertTrue(v.enabled)
+        assertEquals("4.9.0", v.running)
+        assertEquals("4.10.0", v.latest)
+        assertTrue(v.newer)
+        assertEquals(pluginReleasePageOf("4.10.0"), v.url)
+        assertEquals(true, v.install?.ready)
+        assertEquals(2, v.inVoice)
+        val lines = updateCardLines(v) { "then" }
+        assertEquals("This server runs Matty Plugin 4.9.0.", lines.first().text)
+        assertEquals(pluginReleasePageOf("4.10.0"), lines[1].link)
+        assertEquals("then: GitHub could not be reached for the bundle.", lines.last().text)
+    }
+
     @Test
     fun accessSaysWhenTheServerAnswersWhenSomebodyWasLastOn() {
         val on = decoded("access-last-seen.json", VnAccess.serializer())
@@ -596,6 +639,14 @@ class VillaNetContractTest {
             "streams[].awards" to "the badges on a stream's card: not drawn in the app yet",
             "streams[].linkSource" to "how a stream was matched to its person: only the web panel's footer says",
         )
+        val clip = mapOf(
+            "startAt" to "when in the stream the clip begins: only the web panel's editor uses it",
+            "codecs" to "the player finds out what the file holds from the file",
+            "bytes" to "the file's size: shown only where clips are downloaded and managed, on the web",
+            "ofMyStream" to "why Delete is offered: the app goes by canDelete",
+            "canReport" to "reporting a clip: not built in the app yet",
+            "reported" to "reporting a clip: not built in the app yet",
+        )
         val trophies = "the web panel's Trophies card: the app shows the two airtime boards, and each person's record from their rows"
         val boards = mapOf(
             "allTime[].displayName" to names, "allTime[].username" to names,
@@ -639,14 +690,8 @@ class VillaNetContractTest {
                 "hytale" to "Hytale names: not shown in the app yet",
                 "people.*.hytale" to "Hytale names: not shown in the app yet",
             ),
-            "clip.json" to mapOf(
-                "startAt" to "when in the stream the clip begins: only the web panel's editor uses it",
-                "codecs" to "the player finds out what the file holds from the file",
-                "bytes" to "the file's size: shown only where clips are downloaded and managed, on the web",
-                "ofMyStream" to "why Delete is offered: the app goes by canDelete",
-                "canReport" to "reporting a clip: not built in the app yet",
-                "reported" to "reporting a clip: not built in the app yet",
-            ),
+            "clip.json" to clip,
+            "clip-top.json" to clip,
         )
     }
 

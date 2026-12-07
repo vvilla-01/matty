@@ -1,0 +1,201 @@
+package ceo.villa.matty.ui.admin
+
+import ceo.villa.matty.data.api.MattermostClient
+import ceo.villa.matty.data.api.ServerError
+import ceo.villa.matty.data.api.Session
+import ceo.villa.matty.data.api.User
+import ceo.villa.matty.plugins.villanet.oneParagraph
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import ceo.villa.matty.ui.Route
+import kotlinx.coroutines.CancellationException
+import java.security.SecureRandom
+import java.util.Random
+
+/*
+ * What a system admin can do to other people's accounts from Matty: straight to the signed-in
+ * server's own REST API, which checks every permission. What Matty shows is decided by the
+ * admin's own role ([User.isSystemAdmin]); a refusal is the server's sentence.
+ */
+
+/** The words the admin pages say, as given. */
+object AdminWords {
+    const val SERVER_ADMIN = "Server admin"
+    const val YOURSELF = "Your own account is managed in Edit profile and Settings."
+    const val BOT = "Bots are managed in System Console, Integrations, Bot Accounts."
+    const val SEARCH_HINT = "Search by name, username or email."
+    const val DEACTIVATED = "Deactivated"
+    const val TOKENS_STAY = "Personal access tokens keep working; they are revoked in System Console."
+    const val UPDATES_OFF = "Looking for updates is off. An admin turns on Look for updates in System Console, Plugins, Matty, Updates."
+    const val PASSWORD_SET = "Password set."
+    const val SIGNED_OUT_EVERYWHERE = "Signed out everywhere."
+    const val PASSWORD_TOO_LONG = "That password is too long for Mattermost. Use a shorter one."
+
+    fun isAdmin(name: String) = "$name is a system admin."
+    fun signOutEverywhere(name: String) = "Sign $name out everywhere?" to "Every device $name is signed in on is signed out, Matty included."
+    fun signOutOne(name: String, device: String) = "Sign $name out of $device?" to "That device is signed out. $name can sign in on it again."
+    fun deactivate(name: String) = "Deactivate $name?" to "They are signed out everywhere and can no longer sign in. You can reactivate the account later."
+    fun reactivate(name: String) = "Reactivate $name?" to "They can sign in again."
+    fun makeAdmin(name: String) = "Make $name a system admin?" to "They get full control of this server: every account, every team and the System Console."
+    fun removeAdmin(name: String) = "Remove $name as a system admin?" to "They keep their account and their teams, and lose the System Console."
+    fun resetEmail(name: String, email: String) = "Send $name a reset email?" to "A link to choose a new password goes to $email."
+    fun mfaOff(name: String) = "Turn off two-factor for $name?" to "They sign in with their password alone until they turn it on again."
+    fun removeFromTeam(name: String, team: String) = "Remove $name from $team?" to "They leave $team and its channels. A team admin can add them again."
+}
+
+/**
+ * [roles] with system_admin added ([admin]) or taken out, word by word: every other role stays in
+ * its order (system_user_manager, custom roles). An admin also gets system_user when it is missing;
+ * an account left with neither system_user nor system_guest gets system_user. Never a bare
+ * "system_admin": Mattermost refuses it.
+ */
+fun adminRoles(roles: String, admin: Boolean): String {
+    val words = roles.split(' ').filter { it.isNotBlank() }.distinct().toMutableList()
+    if (admin) {
+        words.remove("system_admin")
+        if ("system_user" !in words) words += "system_user"
+        words += "system_admin"
+    } else {
+        words.remove("system_admin")
+        if ("system_user" !in words && "system_guest" !in words) words += "system_user"
+    }
+    return words.joinToString(" ")
+}
+
+/** A guest account: never offered system admin. */
+fun isGuest(u: User): Boolean = u.roles.split(' ').contains("system_guest")
+
+/** How somebody signs in, as the page says it. */
+fun signInWords(authService: String): String = when (authService) {
+    "", "email" -> "Email and password"
+    "gitlab" -> "GitLab"
+    "google" -> "Google"
+    "office365" -> "Entra ID"
+    "openid" -> "OpenID Connect"
+    "saml" -> "SAML"
+    "ldap" -> "AD/LDAP"
+    "magic_link" -> "Magic link"
+    else -> authService
+}
+
+/** Whether Matty offers a password for [u]: only an account that signs in with email and password. */
+fun mayGetPassword(u: User): Boolean = u.authService.isEmpty() || u.authService == "email"
+
+/** The header's one line of state: active or not, how they sign in, two-factor, system admin. */
+fun accountStateLine(u: User): String = listOfNotNull(
+    if (u.deleteAt > 0) AdminWords.DEACTIVATED else "Active",
+    signInWords(u.authService),
+    if (u.mfaActive) "Two-factor on" else null,
+    if (u.isSystemAdmin) "System admin" else null,
+).joinToString(" · ")
+
+/** Whom the ManageUser page was opened on. [Unknown]: not read yet. */
+enum class ManageWhom { Yourself, Bot, Somebody, Unknown }
+
+fun manageWhom(userId: String, myId: String, read: User?): ManageWhom = when {
+    userId == myId -> ManageWhom.Yourself
+    read == null -> ManageWhom.Unknown
+    read.isBot -> ManageWhom.Bot
+    else -> ManageWhom.Somebody
+}
+
+/** The People search's rows: no bots, which are managed in the System Console. */
+fun peopleShown(found: List<User>): List<User> = found.filterNot { it.isBot }
+
+/** How long after the last keystroke People searches, and how many it shows. */
+const val PEOPLE_SEARCH_DELAY_MS = 300L
+const val PEOPLE_SEARCH_LIMIT = 50
+
+/**
+ * The People search's term. Only the top route is drawn, so the Admin page's own state would go
+ * when a person's page covers it: the session's Navigator keeps the term instead, in memory only.
+ * It stays while the Admin page is on the route stack, and an Admin page pushed onto a stack
+ * without one starts empty.
+ */
+@Stable
+class PeopleSearchTerm {
+    var text by mutableStateOf("")
+
+    /** [route] is about to go on [stack]. */
+    fun pushing(route: Route, stack: List<Route>) {
+        if (route == Route.Admin && Route.Admin !in stack) text = ""
+    }
+}
+
+/** [stack] without the admin pages: what is left when you stop being a system admin. */
+fun withoutAdminPages(stack: List<Route>): List<Route> = stack.filterNot { it is Route.Admin || it is Route.ManageUser }
+
+/** A personal access token's session: it is not signed out from here (it would be back on the token's next use). */
+fun sessionSignsOut(s: Session): Boolean = s.props.type != "UserAccessToken"
+
+/**
+ * A session's device, as the server noted it: "Matty on Android" for Matty (Mattermost takes its
+ * agent for a desktop app), else the os and the browser without its version, or "Unknown device".
+ */
+fun sessionDeviceWords(s: Session): String {
+    if (!sessionSignsOut(s)) return "Personal access token"
+    val os = s.props.os.trim()
+    val browser = s.props.browser.substringBefore('/').trim()
+    if (os == "Android" && browser == "Desktop App") return "Matty on Android"
+    val known = listOf(os, browser).filter { it.isNotEmpty() && it != "Unknown" }
+    return if (known.isEmpty()) "Unknown device" else known.joinToString(" · ")
+}
+
+/** The symbols Make one draws from: ones every keyboard has and the server counts. */
+const val PASSWORD_SYMBOLS = "!#%+-.:=?@_"
+private const val LOWER = "abcdefghijklmnopqrstuvwxyz"
+private const val UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+private const val DIGITS = "0123456789"
+
+/** The most of a password Mattermost takes, in UTF-8 bytes. */
+const val PASSWORD_MAX_BYTES = 72
+
+fun passwordTooLong(password: String): Boolean = password.toByteArray(Charsets.UTF_8).size > PASSWORD_MAX_BYTES
+
+/**
+ * Make one: max(16, the server's PasswordMinimumLength) characters, at most 64, drawn with
+ * [random] (a [SecureRandom]): one of each class [config] (`/config/client`) requires, the rest
+ * from all four, then shuffled.
+ */
+fun makePassword(config: Map<String, String>, random: Random = SecureRandom()): String {
+    val length = maxOf(16, config["PasswordMinimumLength"]?.toIntOrNull() ?: 0).coerceAtMost(64)
+    fun one(from: String) = from[random.nextInt(from.length)]
+    val chars = ArrayList<Char>(length)
+    if (config["PasswordRequireLowercase"] == "true") chars += one(LOWER)
+    if (config["PasswordRequireUppercase"] == "true") chars += one(UPPER)
+    if (config["PasswordRequireNumber"] == "true") chars += one(DIGITS)
+    if (config["PasswordRequireSymbol"] == "true") chars += one(PASSWORD_SYMBOLS)
+    val all = LOWER + UPPER + DIGITS + PASSWORD_SYMBOLS
+    while (chars.size < length) chars += one(all)
+    chars.shuffle(random)
+    return chars.joinToString("")
+}
+
+/** A refusal as the page says it: the server's sentence in one paragraph, or null when it gave none. */
+fun refusalWords(e: Throwable): String? = oneParagraph((e as? ServerError)?.serverMessage)
+
+/**
+ * Sets [userId]'s password to [password], then, with [signOut], signs them out everywhere: only
+ * after the password was taken, and the password is never sent again. [cleared] is called the
+ * moment the password call returns, whatever it answered. A refused password is thrown; a refused
+ * sign-out is the second line of what comes back.
+ */
+suspend fun setPasswordThenSignOut(client: MattermostClient, userId: String, password: String, signOut: Boolean, cleared: () -> Unit): String {
+    try {
+        client.setUserPassword(userId, password)
+    } finally {
+        cleared()
+    }
+    if (!signOut) return AdminWords.PASSWORD_SET
+    val second = try {
+        client.revokeAllSessions(userId)
+        AdminWords.SIGNED_OUT_EVERYWHERE
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        refusalWords(e) ?: "They could not be signed out everywhere."
+    }
+    return AdminWords.PASSWORD_SET + "\n" + second
+}

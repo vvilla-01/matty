@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.CameraAlt
@@ -217,6 +218,7 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
     val facts = ceo.villa.matty.plugins.personOf(userId)
     val u = users[userId]
     val mine = userId == repo.myId
+    val me by repo.me.collectAsState()
     val avatarVersion by repo.avatarVersion.collectAsState()
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sheetScope = rememberCoroutineScope()
@@ -325,6 +327,12 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
                             }
                         }
                         onDismiss()
+                    }
+                }
+                // A system admin manages somebody else's account on a page of its own (opening it hides the sheet).
+                if (!mine) {
+                    if (me?.isSystemAdmin == true && u != null && !u.isBot) PillButton("Manage", icon = Icons.Outlined.AdminPanelSettings, modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) {
+                        nav.push(Route.ManageUser(userId))
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -474,6 +482,7 @@ fun YouScreen(nav: Navigator) {
                     ActionRow(Icons.Outlined.Bookmark, "Saved messages") { nav.tab = HomeTab.Activity }
                     ActionRow(Icons.Outlined.Settings, "Settings", "Appearance, chat, notifications, GIFs") { nav.push(Route.Settings) }
                     ActionRow(Icons.Outlined.Extension, "Plugins", "What your server runs, and how Matty supports it") { nav.push(Route.Plugins) }
+                    if (u.isSystemAdmin) ActionRow(Icons.Outlined.AdminPanelSettings, "Server admin", "People, their sessions and passwords, and the Matty Plugin") { nav.push(Route.Admin) }
                 }
                 SectionLabel("Servers")
                 MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {

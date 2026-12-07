@@ -370,6 +370,8 @@ private fun RouteScreen(nav: Navigator, route: Route, onAddServer: () -> Unit) {
         Route.BrowseChannels -> BrowseChannelsScreen(nav)
         Route.EditProfile -> EditProfileScreen(nav)
         Route.AddServer -> { nav.pop(); onAddServer() }
+        Route.Admin -> ceo.villa.matty.ui.admin.AdminScreen(nav)
+        is Route.ManageUser -> ceo.villa.matty.ui.admin.ManageUserScreen(nav, route.userId)
     }
 }
 

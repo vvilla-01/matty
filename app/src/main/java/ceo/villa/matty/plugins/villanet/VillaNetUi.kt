@@ -938,6 +938,16 @@ private fun GlassBadge(text: String, icon: ImageVector? = null, small: Boolean =
     }
 }
 
+/**
+ * A clip's place among the 3 most upvoted clips the server keeps: a trophy and "Top 1" to "Top 3",
+ * heard as its words. Nothing for any other clip.
+ */
+@Composable
+private fun TopBadge(top: Int, small: Boolean = false, modifier: Modifier = Modifier) {
+    val words = topBadgeWords(top) ?: return
+    GlassBadge(words, Icons.Outlined.EmojiEvents, small = small, modifier = modifier.clearAndSetSemantics { contentDescription = words })
+}
+
 /** Who's behind a stream: their Matty picture, a 24/7 channel's own picture, or initials. */
 @Composable
 private fun StreamAvatar(api: VillaNetApi, host: PluginHost, s: VnStream, size: Dp, modifier: Modifier = Modifier) {
@@ -1665,6 +1675,9 @@ private fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, top: Dp, bottom: 
     // this tab reads it only when the clips have changed since it was last read (the snapshot
     // says when), and while the tab is here it's read again whenever they do.
     val held by plugin.clipList.collectAsState()
+    val snap by plugin.snapshot.collectAsState()
+    // While the server keeps its 3 most upvoted clips, the tab says so under New and Top.
+    val keepTop = snap?.clips?.keepTop == true
     var topVoted by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(plugin) {
         plugin.clipsShown(true)
@@ -1680,7 +1693,7 @@ private fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, top: Dp, bottom: 
         return
     }
     if (list.isEmpty()) { PanelMessage(Icons.Outlined.Movie, "No clips yet", "Clip the best moments of a stream from ${plugin.displayName()} on the web; they land here.", top); return }
-    val sorted = if (topVoted) list.sortedByDescending { it.upvotes } else list
+    val sorted = if (topVoted) topVotedOrder(list) else list
     // Rows of equal-height tiles, as many columns as the window holds (2 upright, 3 on a phone on
     // its side), whatever the number of clips: the name sits right under the title.
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -1700,6 +1713,9 @@ private fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, top: Dp, bottom: 
                 SegmentedPill(listOf("New", "Top"), selected = if (topVoted) 1 else 0, onSelect = { topVoted = it == 1 },
                     modifier = Modifier.padding(top = 4.dp).width(176.dp))
             }
+            if (keepTop) item(key = "keepTop") {
+                Text("The 3 most upvoted clips are kept.", color = Matty.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
+            }
             items(rows, key = { r -> r.first().id }) { row ->
                 Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     row.forEach { clip -> ClipTile(plugin, clip, Modifier.weight(1f).fillMaxHeight()) { onOpen(clip.id) } }
@@ -1718,6 +1734,7 @@ private fun ClipTile(plugin: VillaNetPlugin, clip: VnClip, modifier: Modifier = 
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(TileShape).background(Color.Black)) {
             AsyncImage(model = plugin.api?.clipThumbUrl(clip.id, clip.thumb), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             GlassBadge(duration(clip.durationMs), small = true, modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp))
+            TopBadge(clip.top, small = true, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
         }
         Text(clip.title.ifBlank { "Untitled clip" }, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp))
@@ -1841,6 +1858,8 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
             Column(Modifier.weight(1f)) {
                 Text(cl?.title?.ifBlank { "Untitled clip" } ?: "Clip", color = c.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (cl != null) Text("${cl.streamer.name} · clipped by ${cl.clipper.name}", color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // One of the 3 most upvoted clips, which the server keeps past its time.
+                if (cl != null && cl.top > 0) Text("Kept while in the top 3", color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val channelId = host.repo.activeChannelId.value
             if (cl != null && cl.canShare && channelId != null) {
@@ -2028,6 +2047,7 @@ fun ClipPostCard(plugin: VillaNetPlugin, post: Post, host: PluginHost) {
             }
             Text("🎬 ${nameOf(me)} clip · ${duration(durMs)}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(8.dp).background(Color(0xAA000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+            if (card != null && !gone) TopBadge(card.top, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
         Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

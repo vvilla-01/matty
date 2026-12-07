@@ -324,6 +324,9 @@ fun Body(post: Post) {
     val settings = context.container.settings.state.value
     val plugin = context.container.plugins.forPostType(post.type)
     val images = post.metadata.images.orEmpty()
+    // A YouTube or Spotify card, and whether it stands for the text (the message is that one link).
+    val card = remember(post.metadata.embeds, settings.linkPreviews) { mediaCardOf(post, settings.linkPreviews) }
+    val standsIn = remember(post.message, card) { card?.let { cardStandsForText(post.message, it) } == true }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (post.type == "system_ephemeral") {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -336,7 +339,7 @@ fun Body(post: Post) {
             plugin.PostContent(post, host)
             return@Column
         }
-        if (post.message.isNotBlank()) MarkdownText(post.message, images = images, edited = post.editAt > 0)
+        if (post.message.isNotBlank() && !standsIn) MarkdownText(post.message, images = images, edited = post.editAt > 0)
         val files = post.metadata.files.orEmpty()
         if (files.isNotEmpty()) FileAttachments(files)
         MessageAttachments(post)
@@ -344,7 +347,11 @@ fun Body(post: Post) {
             post.metadata.embeds.orEmpty().forEach { e ->
                 // Inline markdown images already render; only embed what the text didn't.
                 if (e.type == "image" && post.message.contains("](${e.url}")) return@forEach
-                EmbedView(e, images)
+                EmbedView(e, images, card)
+                // The mark the hidden text would have carried, under the card that stands for it.
+                if (standsIn && e == card?.embed && post.editAt > 0) {
+                    Text("(edited)", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
+                }
             }
         }
         if (post.type.startsWith("custom_") && plugin == null) {

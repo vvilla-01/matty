@@ -312,6 +312,40 @@ class MattermostClient(
             if (teamId != null) put("team_id", teamId)
         }, ListSerializer(User.serializer()))
 
+    // ---- a system admin's actions (Mattermost checks every one) ---------------------------
+
+    /** Every account whose name, username or email matches [term], deactivated ones too: the Admin page's People. */
+    suspend fun searchAllUsers(term: String, limit: Int = 50): List<User> =
+        post("/users/search", buildJsonObject {
+            put("term", term); put("allow_inactive", true); put("limit", limit)
+        }, ListSerializer(User.serializer()))
+
+    suspend fun userSessions(userId: String): List<Session> = get("/users/${enc(userId)}/sessions", ListSerializer(Session.serializer()))
+
+    /** Signs [userId] out of one session; its id goes in the body only. */
+    suspend fun revokeSession(userId: String, sessionId: String) =
+        send("POST", "/users/${enc(userId)}/sessions/revoke", buildJsonObject { put("session_id", sessionId) })
+
+    /** Signs [userId] out of every session of theirs (never anybody else's). */
+    suspend fun revokeAllSessions(userId: String) = send("POST", "/users/${enc(userId)}/sessions/revoke/all")
+
+    suspend fun sendPasswordReset(email: String) = send("POST", "/users/password/reset/send", buildJsonObject { put("email", email) })
+
+    /** Sets somebody else's password: sent once, in the body only. */
+    suspend fun setUserPassword(userId: String, newPassword: String) =
+        send("PUT", "/users/${enc(userId)}/password", buildJsonObject { put("new_password", newPassword) })
+
+    suspend fun turnOffMfa(userId: String) = send("PUT", "/users/${enc(userId)}/mfa", buildJsonObject { put("activate", false) })
+
+    suspend fun setActive(userId: String, active: Boolean) = send("PUT", "/users/${enc(userId)}/active", buildJsonObject { put("active", active) })
+
+    /** [roles] replaces every system role [userId] has: see [ceo.villa.matty.ui.admin.adminRoles]. */
+    suspend fun setRoles(userId: String, roles: String) = send("PUT", "/users/${enc(userId)}/roles", buildJsonObject { put("roles", roles) })
+
+    suspend fun teamsOf(userId: String): List<Team> = get("/users/${enc(userId)}/teams", ListSerializer(Team.serializer()))
+
+    suspend fun removeFromTeam(teamId: String, userId: String) = send("DELETE", "/teams/${enc(teamId)}/members/${enc(userId)}")
+
     suspend fun channelMembersUsers(channelId: String, page: Int = 0, perPage: Int = 200): List<User> =
         get("/users?in_channel=$channelId&page=$page&per_page=$perPage&sort=status", ListSerializer(User.serializer()))
 

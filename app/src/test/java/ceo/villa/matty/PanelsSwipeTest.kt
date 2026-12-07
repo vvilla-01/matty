@@ -12,7 +12,8 @@ import java.io.File
 
 /**
  * On a phone, a swipe to the left on the open channel list (and the server rail) brings the chat
- * back, snapping as the chat's own drag does, and never goes on to the members.
+ * back, snapping as the chat's own drag does, and never goes on to the members. A swipe to the
+ * right on the open member list does the same from the other side, and never goes on to the list.
  */
 class PanelsSwipeTest {
     /** A frame every 16 ms, as fast as the test can take them. */
@@ -34,6 +35,19 @@ class PanelsSwipeTest {
         withContext(Frames) {
             for (d in deltas) dragList(d)
             settle(velocity, endEnabled = false)
+        }
+    }
+
+    private fun membersOpen(): PanelsState = PanelsState(PanelValue.End).apply {
+        startPx = 1000f
+        endPx = 360f
+        runBlocking { place() }
+    }
+
+    private fun PanelsState.swipeMembers(vararg deltas: Float, velocity: Float = 0f, endEnabled: Boolean = true) = runBlocking(Frames) {
+        withContext(Frames) {
+            for (d in deltas) dragMembers(d)
+            settle(velocity, endEnabled, startEnabled = false)
         }
     }
 
@@ -70,6 +84,62 @@ class PanelsSwipeTest {
     }
 
     @Test
+    fun theMembersGoPastHalfwayAndStayShortOfIt() {
+        val a = membersOpen()
+        assertEquals(-360f, a.offset.value)
+        a.swipeMembers(100f)
+        assertEquals(PanelValue.End, a.target)
+        assertEquals(-360f, a.offset.value)
+        val b = membersOpen()
+        b.swipeMembers(100f, 100f)
+        assertEquals(PanelValue.Center, b.target)
+        assertEquals(0f, b.offset.value)
+    }
+
+    @Test
+    fun aFlickToTheRightOnTheMembersBringsTheChatNeverTheList() {
+        val a = membersOpen()
+        a.swipeMembers(30f, velocity = 1500f)
+        assertEquals(PanelValue.Center, a.target)
+        assertEquals(0f, a.offset.value)
+        // Almost at the chat already: a flick there is still the chat, not the channel list.
+        val b = membersOpen()
+        b.swipeMembers(355f, velocity = 3000f)
+        assertEquals(PanelValue.Center, b.target)
+        assertEquals(0f, b.offset.value)
+        val c = membersOpen()
+        c.swipeMembers(5000f, velocity = 3000f)
+        assertEquals(PanelValue.Center, c.target)
+        assertEquals(0f, c.offset.value)
+    }
+
+    @Test
+    fun theMembersStopAtTheChatAndGoNoFurtherLeft() {
+        val a = membersOpen()
+        runBlocking { a.dragMembers(5000f) }
+        assertEquals("stops at the chat", 0f, a.offset.value)
+        val b = membersOpen()
+        runBlocking { b.dragMembers(-400f) }
+        assertEquals("the members are as open as they go", -360f, b.offset.value)
+    }
+
+    @Test
+    fun membersShownWhereTheyAreNoLongerWantedEndAtTheChat() {
+        // The channel became a direct one, or a rail page opened, while the members showed.
+        val a = membersOpen()
+        a.swipeMembers(10f, endEnabled = false)
+        assertEquals(PanelValue.Center, a.target)
+        assertEquals(0f, a.offset.value)
+    }
+
+    @Test
+    fun theChatsOwnDragStillOpensTheListWithAFlickToTheRight() {
+        val a = PanelsState(PanelValue.Center).apply { startPx = 1000f; endPx = 360f }
+        runBlocking(Frames) { withContext(Frames) { a.settle(1500f, endEnabled = true) } }
+        assertEquals(PanelValue.Start, a.target)
+    }
+
+    @Test
     fun theListAndTheRailCarryTheDragAndTheWideLayoutDoesNot() {
         val main = generateSequence(File("").absoluteFile) { it.parentFile }
             .map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
@@ -77,7 +147,14 @@ class PanelsSwipeTest {
         val overlapping = panels.substringAfter("fun OverlappingPanels(").substringBefore("fun SideBySidePanels(")
         // The start panel's own box (the rail and the list) is draggable, horizontally only, with its own state.
         assertTrue("val listDrag = rememberDraggableState { delta -> scope.launch { state.dragList(delta) } }" in overlapping)
-        assertTrue(".draggable(listDrag, Orientation.Horizontal, onDragStopped = { v -> scope.launch { state.settle(v, endEnabled = false) } })" in overlapping)
+        // Each panel's drag is live only while that panel is the one open: the scaled chat leaves
+        // strips beside it where a touch reaches the panel underneath.
+        assertTrue(".draggable(listDrag, Orientation.Horizontal, enabled = state.target == PanelValue.Start, onDragStopped = { v -> scope.launch { state.settle(v, endEnabled = false) } })" in overlapping)
+        // The member list's own box carries a drag of its own that stops at the chat.
+        assertTrue("val membersDrag = rememberDraggableState { delta -> scope.launch { state.dragMembers(delta) } }" in overlapping)
+        assertTrue(".draggable(membersDrag, Orientation.Horizontal, enabled = state.target == PanelValue.End, onDragStopped = { v -> scope.launch { state.settle(v, endEnabled, startEnabled = false) } })" in overlapping)
+        val endBox = overlapping.substringAfter("Box(\n            Modifier.fillMaxHeight().width(endW)").substringBefore("val moved")
+        assertTrue("on the End box, which outlives the member list", ".draggable(membersDrag" in endBox)
         val side = panels.substringAfter("fun SideBySidePanels(")
         assertTrue("draggable" !in side)
     }

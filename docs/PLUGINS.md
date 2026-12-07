@@ -181,8 +181,9 @@ and title, "Live on Acme TV — Watch", "Acme TV is locked." from a server that 
 from `name` in `GET /api/v1/access`, and "Matty" until the server says. Words about the software
 itself (that it is too old, which release it is) say "Matty Plugin" whatever the server calls it.
 This version works with Matty Plugin 4.0.0 or newer (contract revision 4); voice channels need
-4.3.0, the voice server's own mute, the update line and a minimum Matty need 4.4.0, and last online
-and Twitch inside Matty need 4.6.0. It covers:
+4.3.0, the voice server's own mute, the update line, the Admin page's card and a minimum Matty
+need 4.4.0, last online and Twitch inside Matty need 4.6.0, and the kept top clips need 4.7.0. It
+covers:
 
 - The client contract it shares with the plugin (the plugin's `contract/README.md`): the app is
   written for one revision of it, says so when the server's plugin is older ("Matty Plugin needs an
@@ -323,7 +324,14 @@ and Twitch inside Matty need 4.6.0. It covers:
   are deafened and at most one every 300 ms
 - Clips: grid, playback in ExoPlayer (skipping `leadMs`), a thumbs-up pill under the video (the
   icon and the count, as wide as its content and at least 64 dp; a screen reader hears "Thumbs up,
-  N"), sharing to a channel
+  N"), sharing to a channel. New keeps the server's order; Top orders by upvotes, then by `top` (1
+  before 2 before 3), then newest first, then id
+- The three most upvoted clips, from plugin 4.7.0 and only while its admins have **Keep the 3 most
+  upvoted clips** on: a clip the server keeps carries `top` (1 to 3) and `expiresAt` `0`, and its
+  tile shows a trophy badge "Top 1" to "Top 3" (a screen reader hears the words). While
+  `snapshot.clips.keepTop` is true the list says "The 3 most upvoted clips are kept." under New and
+  Top, and the viewer says "Kept while in the top 3" under who clipped it. Nothing is gated on the
+  plugin's version: the fields are there or not
 - Downloading a clip (`ClipDownload.kt`), when the clip says `canDownload` and the reader is
   linked: **Download** beside the thumbs up asks `POST /api/v1/clips/download-ticket`, takes only
   the ticket `t` from its `url` and asks `<the plugin's base>/api/v1/clips/download?t=` itself,
@@ -366,7 +374,9 @@ and Twitch inside Matty need 4.6.0. It covers:
   watch, the clips list when it is behind, then its thumbnails into the image cache
 - `custom_villanet_clip` / `custom_villanet_plan` cards, batched `/clips/cards` lookups; a clip
   card pops the clip out over the chat (`Overlay`) instead of leaving for the Clips tab; links
-  under the plugin's earlier id, `ceo.villa.villanet`, open as the new ones do
+  under the plugin's earlier id, `ceo.villa.villanet`, open as the new ones do. A card reads
+  expired once its `expiresAt` has passed, and never while it is `0`, as a kept clip's is; a kept
+  clip's card carries the same Top badge as its tile
 - LIVE rings on streamers' avatars and a "Live on <name> — Watch" row on their profiles
 - The composer guard that refuses a bare Broadcast Box token
 - The three checks below, through `checks()`
@@ -427,6 +437,21 @@ said at all: "is installed." only while the running version is not older than th
 and a failure only while the running version is still older than the one that failed. Both requests go to the signed-in server, and nothing goes anywhere else. None of this
 is there for a person who is not a system admin, for a plugin older than 4.4.0, or when `install`
 is false or missing.
+
+The Admin page (Server admin on the You page, for system admins) carries the plugin's card through
+the module's `AdminCard` hook, for a plugin from 4.4.0. It reads `GET /api/v1/admin/update`, the
+System Console card's own route, and says what it says: "This server runs Matty Plugin 4.9.0.",
+what the last look found and when ("Matty Plugin 4.10.0 is out. Last looked: 5 min ago.", whose
+release page opens on a tap only when it is the page the app builds), why a newer version cannot
+be installed from here (in the System Console card's words), how many phones are in voice when it
+can, and the last trouble. While **Look for updates** is off it says "Looking for updates is off.
+An admin turns on Look for updates in System Console, Plugins, Matty, Updates." and offers no
+**Check now**. While it is on, **Check now** sends `POST /api/v1/admin/update/check` and shows the card it
+answers with; a look less than a minute ago is refused with the server's own sentence, and a 409
+(updates turned off meanwhile) shows the off sentence above. Under it is the Plugins screen's own
+line, the same **Install** (named "Install 4.10.0") with the same question and steps. Opening the
+page, and every Check now that answers, reads `/access` again as opening the Plugins screen does,
+so the offer follows. Matty never changes the plugin's settings.
 
 ### Checking each other
 
@@ -614,9 +639,21 @@ which while push is on asks that server again each time Settings comes back (`pu
   sending the address again by itself, so that one it has found refused or failing meanwhile shows
   its own line and **Try again**
 
-While push works for the server on screen and **Stay connected in the background** is on, a line
-under it says "Push notifications work for this server, so staying connected is no longer needed
-for its notifications." with **Switch it off**; nothing is switched for the person. **Notify for
+**Stay connected in the background** says "Instant mentions and DMs on phones without push.
+Android shows a silent notification while it runs. Matty does not stay connected while push works
+for this server." Matty runs the background connection only while that switch is on and push does
+not work for the server on screen, "works" being exactly the "Working through" line above, and the
+person's own Mattermost mobile push setting not being "Never" (`ConnectionService.wanted`). When
+Android restarts it after closing Matty, it keeps running until the server has said what that
+setting is. Until a server has said it, while push works for that server, opening Matty or turning
+to that server leaves the background connection running or stopped as it was
+(`ConnectionService.move`); turning the switch off stops it at once. It follows every change of
+push and of the switch by itself, and is asked again each time Matty comes to the front, the one
+place Android lets it start; the switch itself is never changed. While push works, the switch is on and the connection does not run, a line under it says "Push works for this server, so Matty is not staying connected
+in the background and shows no notification for it." While the connection runs, "Turn off
+Background connection there: Matty stays connected and the notification goes." with **Hide its
+notification**, which opens Android's settings for the "Background connection" channel; once that
+channel is off, "Its notification is hidden. Matty stays connected." **Notify for
 every DM** then says "Pushes follow your notification preferences on this server; this switch is
 for the live connection".
 

@@ -82,7 +82,9 @@ address replaces it. Switching push off takes each server's registration away fr
 and from the server with one request; beyond that request, nothing of this is sent anywhere while
 push is off. A server that can't be reached right then is told at Matty's next start, or when the
 network comes back while Matty runs, and until then may go on sending encrypted pushes to the old
-address.
+address. While push works for a server, Matty does not keep itself running in the background to
+stay connected to it: once Android pauses Matty, the server sees you leave. A voice call or a
+stream you are playing keeps Matty running as long as it lasts.
 
 **Notifications on the phone.** Whether or not push is on, so that a message shows only once,
 Matty keeps the ids of the posts it showed in the last day (500 at most), never what they said;
@@ -227,7 +229,22 @@ Plugin for the release's bundle (which the plugin downloaded from GitHub and che
 its cache folder only until it is handed on, and uploads exactly those bytes to that same server's
 plugin upload, with your session. Nothing goes anywhere else. The file is removed at the end
 whatever happens, and one left by an app that was stopped in the middle is removed when the app
-next starts.
+next starts. The Admin page's Matty Plugin card asks the same server's Matty Plugin how its
+updates stand, and **Check now** asks it to look on GitHub; both requests go to that server only.
+
+**Admin actions.** Only for a system admin, and only on the server they are signed in to: every
+action (signing somebody out, a reset email, a new password, two-factor, deactivating, the system
+admin role, removing from a team) goes to that server's own Mattermost API, which checks the admin's
+permissions. Each is one request, except two. A new password is sent in one request and, when **Also
+sign them out everywhere** is on, a second one then signs them out everywhere. A change to the
+system admin role reads their roles first, then sends the new ones. An admin sees the people they
+search for with their email addresses, and a person's sessions with the device each was made on and
+when it was last used; Matty keeps none of it once the page closes, and never reads a session's
+token. A password typed or made on the phone is sent once, in the body of the password request, and
+is not kept: the field is cleared the moment the server answers, it is never saved with the app's
+state, password managers are kept from filling or saving it, and the window is kept out of
+screenshots and the app switcher while it shows. A password made with **Make one** is copied only
+when the admin taps Copy, marked as sensitive so the clipboard does not show it.
 
 **Watching Twitch inside Matty.** Only when your server's admins have turned on **Play Twitch
 streams inside Matty** in its Matty Plugin, and only when you tap a Twitch stream. Matty then asks
@@ -251,7 +268,10 @@ Plugin is out, and to the sites that pictures in messages live on: a picture som
 from another site is loaded from that site, which shows it your address and when you looked
 (never your sign-in). If your server's image proxy is on (System Console › Environment › Image
 Proxy), those pictures come through your server instead, and the other sites see only it; we
-recommend turning it on. With push notifications on, the UnifiedPush app you chose, and the push server it uses, carry them
+recommend turning it on. YouTube and Spotify links show as cards made from your server's link preview. Their
+pictures load as any link preview's picture does: from YouTube's or Spotify's picture servers, or
+through your server when its image proxy is on. Matty opens YouTube or Spotify only when you tap a
+card, and then in their app if you have it. With push notifications on, the UnifiedPush app you chose, and the push server it uses, carry them
 as above. No analytics, no crash reporting, no third-party SDKs that phone home. Links in messages
 open only if they're web or mail links. Notification actions are bound to the server they came
 from.

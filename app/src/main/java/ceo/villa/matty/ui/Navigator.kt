@@ -2,6 +2,7 @@ package ceo.villa.matty.ui
 
 import ceo.villa.matty.ui.chat.asOpened
 import android.content.Context
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabColorSchemeParams
@@ -18,6 +19,7 @@ import ceo.villa.matty.AppContainer
 import ceo.villa.matty.data.api.FileInfo
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.plugins.PluginHost
+import ceo.villa.matty.ui.admin.PeopleSearchTerm
 import ceo.villa.matty.ui.home.PanelValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -48,6 +50,10 @@ sealed interface Route {
     data object BrowseChannels : Route
     data object EditProfile : Route
     data object AddServer : Route
+    /** A system admin's page: the Matty Plugin card and People. */
+    data object Admin : Route
+    /** A system admin's page for somebody else's account. */
+    data class ManageUser(val userId: String) : Route
 }
 
 /**
@@ -140,6 +146,8 @@ class Navigator(
     val railPages: RailPages = RailPages(),
 ) : ChatActions, PluginHost {
     val stack = mutableStateListOf<Route>()
+    /** The Admin page's People search, kept while that page is on [stack]. */
+    val peopleSearch = PeopleSearchTerm()
     var tab by mutableStateOf(HomeTab.Home)
     /** Selected channel per team id ("" = Home / DMs). */
     var channelId by mutableStateOf<String?>(repo.server.lastChannelId.ifEmpty { null })
@@ -187,7 +195,7 @@ class Navigator(
     val top: Route? get() = stack.lastOrNull()
 
     /** A second tap while a screen is opening doesn't stack another copy of it. */
-    fun push(r: Route) { if (stack.lastOrNull() != r) stack.add(r) }
+    fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); stack.add(r) } }
     fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); true } else false
 
     fun selectChannel(id: String, reveal: Boolean = true) {
@@ -314,6 +322,20 @@ class Navigator(
             "mailto", "tel" -> browse(uri)
             else -> repo.emitNotice("Matty doesn't open ${uri.scheme}: links")
         }
+    }
+
+    /**
+     * A YouTube or Spotify card's own address (https, built by Matty from the link's checked id):
+     * to their app when it is installed, so it plays there; in a Custom Tab otherwise.
+     */
+    override fun openInApp(url: String) {
+        if (url.toHttpUrlOrNull()?.isHttps != true) return
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+            .addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
+        if (context !is android.app.Activity) view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { context.startActivity(view) }
+        catch (_: ActivityNotFoundException) { openUrl(url) }
+        catch (_: SecurityException) { openUrl(url) }
     }
 
     private fun browse(uri: Uri) {

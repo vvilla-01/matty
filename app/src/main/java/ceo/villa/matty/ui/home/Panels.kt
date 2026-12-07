@@ -71,10 +71,17 @@ class PanelsState(initial: PanelValue) {
     /** A drag on the open channel list: only back toward the chat, never on past it to the members. */
     internal suspend fun dragList(delta: Float) = offset.snapTo((offset.value + delta).coerceIn(0f, startPx))
 
-    internal suspend fun settle(velocity: Float, endEnabled: Boolean) {
+    /** A drag on the open member list: only back toward the chat, never on past it to the channel list. */
+    internal suspend fun dragMembers(delta: Float) = offset.snapTo((offset.value + delta).coerceIn(-endPx, 0f))
+
+    /**
+     * Where a drag that just ended goes. With [startEnabled] false (a drag on the member list) a
+     * flick to the right ends at the chat, never at the channel list.
+     */
+    internal suspend fun settle(velocity: Float, endEnabled: Boolean, startEnabled: Boolean = true) {
         val x = offset.value
         val next = when {
-            velocity > 900f -> if (x < -8f) PanelValue.Center else PanelValue.Start
+            velocity > 900f -> if (x < -8f) PanelValue.Center else if (startEnabled) PanelValue.Start else PanelValue.Center
             velocity < -900f -> if (x > 8f) PanelValue.Center else if (endEnabled) PanelValue.End else PanelValue.Center
             x > startPx / 2 -> PanelValue.Start
             x < -endPx / 2 && endEnabled -> PanelValue.End
@@ -90,9 +97,10 @@ fun rememberPanelsState(initial: PanelValue = PanelValue.Center) = remember { Pa
 /**
  * Discord's mobile layout: the chat sits on top and slides right to reveal the team rail and
  * channel list, or left to reveal the member list. A strip of chat stays peeking so a tap
- * brings it back, and a swipe to the left anywhere on the rail or the list does too (snapping as
- * the chat's own drag does, and stopping at the chat). Their vertical scrolling stays theirs: a
- * drag is horizontal only once it has gone sideways first.
+ * brings it back, and so does a swipe to the left anywhere on the rail or the list, or to the
+ * right anywhere on the member list (snapping as the chat's own drag does, and stopping at the
+ * chat). Their vertical scrolling stays theirs: a drag is horizontal only once it has gone
+ * sideways first.
  */
 @Composable
 fun OverlappingPanels(
@@ -121,15 +129,21 @@ fun OverlappingPanels(
             val min = if (endEnabled) -state.endPx else 0f
             scope.launch { state.offset.snapTo((state.offset.value + delta).coerceIn(min, state.startPx)) }
         }
-        // The rail and the list carry their own drag: on this box, not inside the list, so it lasts
-        // the whole swipe while the list itself comes and goes.
+        // The rail and the list, and the member list, carry their own drag: on their box, not
+        // inside the list, so it lasts the whole swipe while the list itself comes and goes. Each
+        // is live only while its panel is the one open: the scaled chat leaves strips beside it
+        // where a touch reaches the panel underneath.
         val listDrag = rememberDraggableState { delta -> scope.launch { state.dragList(delta) } }
+        val membersDrag = rememberDraggableState { delta -> scope.launch { state.dragMembers(delta) } }
         val x = state.offset.value
         Box(
             Modifier.fillMaxHeight().width(startW).zIndex(if (x >= 0) 1f else 0f)
-                .draggable(listDrag, Orientation.Horizontal, onDragStopped = { v -> scope.launch { state.settle(v, endEnabled = false) } }),
+                .draggable(listDrag, Orientation.Horizontal, enabled = state.target == PanelValue.Start, onDragStopped = { v -> scope.launch { state.settle(v, endEnabled = false) } }),
         ) { if (x > 0.5f || state.target == PanelValue.Start) start() }
-        Box(Modifier.fillMaxHeight().width(endW).align(Alignment.TopEnd).zIndex(if (x < 0) 1f else 0f)) { if (x < -0.5f || state.target == PanelValue.End) end() }
+        Box(
+            Modifier.fillMaxHeight().width(endW).align(Alignment.TopEnd).zIndex(if (x < 0) 1f else 0f)
+                .draggable(membersDrag, Orientation.Horizontal, enabled = state.target == PanelValue.End, onDragStopped = { v -> scope.launch { state.settle(v, endEnabled, startEnabled = false) } }),
+        ) { if (x < -0.5f || state.target == PanelValue.End) end() }
         val moved = abs(x) > 0.5f
         val corner = if (moved) 24.dp else 0.dp
         Box(

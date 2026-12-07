@@ -1472,6 +1472,8 @@ class ChatRepository(
                     if (u.id == myId) me.value = u
                 }
             }
+            // Your own system role changed: you are read again, so what Matty shows an admin follows.
+            "user_role_updated" -> if (e.userId == myId) launchSafe { me.value = client.me().also { u -> users.update { it + (u.id to u) } } }
             "channel_viewed" -> {
                 val cid = e.data.str("channel_id") ?: return
                 val ch = channels.value[cid] ?: return

@@ -120,6 +120,13 @@ interface MattyPlugin {
     /** Called when the Plugins screen opens: a module reads again what its [update] line says. */
     fun onPluginsShown() {}
 
+    /**
+     * A card on the Admin page, which only system admins reach (the Matty plugin: how its updates
+     * stand, Check now, and Install). Nothing by default.
+     */
+    @Composable
+    fun AdminCard(host: PluginHost) {}
+
     /** Called when a server with this plugin becomes active. */
     fun onAttach(repo: ChatRepository) {}
     fun onDetach() {}

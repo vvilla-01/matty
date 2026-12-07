@@ -1,0 +1,158 @@
+{
+ "sp-track": {
+  "message": "https://open.spotify.com/intl-de/track/4PTG3Z6ehGkBFwjybzWkR8?si=a1b2c3d4e5f60718",
+  "edit_at": 0,
+  "embeds": [
+   {
+    "type": "opengraph",
+    "url": "https://open.spotify.com/intl-de/track/4PTG3Z6ehGkBFwjybzWkR8?si=a1b2c3d4e5f60718",
+    "data": {
+     "type": "music.song",
+     "url": "https://open.spotify.com/intl-de/track/4PTG3Z6ehGkBFwjybzWkR8?si=a1b2c3d4e5f60718",
+     "title": "Never Gonna Give You Up",
+     "description": "Rick Astley \u00b7 Whenever You Need Somebody \u00b7 Song \u00b7 1987",
+     "determiner": "",
+     "site_name": "Spotify",
+     "locale": "",
+     "locales_alternate": null,
+     "images": [
+      {
+       "url": "https://i.scdn.co/image/ab67616d0000b27315ebbedaacef61af244262a8",
+       "secure_url": "",
+       "type": "",
+       "width": 640,
+       "height": 640
+      }
+     ],
+     "audios": null,
+     "videos": null
+    }
+   }
+  ],
+  "images": {
+   "https://i.scdn.co/image/ab67616d0000b27315ebbedaacef61af244262a8": {
+    "width": 640,
+    "height": 640,
+    "format": "jpeg",
+    "frame_count": 0
+   }
+  }
+ },
+ "sp-album": {
+  "message": "https://open.spotify.com/album/0ETFjACtuP2ADo6LFhL6HN",
+  "edit_at": 0,
+  "embeds": [
+   {
+    "type": "opengraph",
+    "url": "https://open.spotify.com/album/0ETFjACtuP2ADo6LFhL6HN",
+    "data": {
+     "type": "music.album",
+     "url": "https://open.spotify.com/album/0ETFjACtuP2ADo6LFhL6HN",
+     "title": "Listen to Abbey Road (Remastered 2009) - Album by The Beatles | Spotify",
+     "description": "The Beatles \u00b7 Album \u00b7 1969 \u00b7 17 songs",
+     "determiner": "",
+     "site_name": "Spotify",
+     "locale": "",
+     "locales_alternate": null,
+     "images": [
+      {
+       "url": "https://i.scdn.co/image/ab67616d0000b273dc30583ba717007b00cceb25",
+       "secure_url": "",
+       "type": "",
+       "width": 640,
+       "height": 640
+      }
+     ],
+     "audios": null,
+     "videos": null
+    }
+   }
+  ],
+  "images": {
+   "https://i.scdn.co/image/ab67616d0000b273dc30583ba717007b00cceb25": {
+    "width": 640,
+    "height": 640,
+    "format": "jpeg",
+    "frame_count": 0
+   }
+  }
+ },
+ "sp-playlist": {
+  "message": "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
+  "edit_at": 0,
+  "embeds": [
+   {
+    "type": "opengraph",
+    "url": "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
+    "data": {
+     "type": "music.playlist",
+     "url": "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
+     "title": "Today\u2019s Top Hits",
+     "description": "The hottest 50. Cover: Bad Bunny",
+     "determiner": "",
+     "site_name": "Spotify",
+     "locale": "",
+     "locales_alternate": null,
+     "images": [
+      {
+       "url": "https://i.scdn.co/image/ab67706f00000002ae9e9a623f64b07a8e706e68",
+       "secure_url": "",
+       "type": "",
+       "width": 0,
+       "height": 0
+      }
+     ],
+     "audios": null,
+     "videos": null
+    }
+   }
+  ],
+  "images": {
+   "https://i.scdn.co/image/ab67706f00000002ae9e9a623f64b07a8e706e68": {
+    "width": 300,
+    "height": 300,
+    "format": "jpeg",
+    "frame_count": 0
+   }
+  }
+ },
+ "sp-artist": {
+  "message": "https://open.spotify.com/artist/0gxyHStUsqpMadRV0Di1Qt",
+  "edit_at": 0,
+  "embeds": [
+   {
+    "type": "opengraph",
+    "url": "https://open.spotify.com/artist/0gxyHStUsqpMadRV0Di1Qt",
+    "data": {
+     "type": "website",
+     "url": "https://open.spotify.com/artist/0gxyHStUsqpMadRV0Di1Qt",
+     "title": "Rick Astley",
+     "description": "Artist \u00b7 7M monthly listeners.",
+     "determiner": "",
+     "site_name": "Spotify",
+     "locale": "",
+     "locales_alternate": null,
+     "images": [
+      {
+       "url": "https://i.scdn.co/image/ab6761610000e5eb854861dff9a24a1ed3dfdc7d",
+       "secure_url": "",
+       "type": "",
+       "width": 640,
+       "height": 640
+      }
+     ],
+     "audios": null,
+     "videos": null
+    }
+   }
+  ],
+  "images": {
+   "https://i.scdn.co/image/ab6761610000e5eb854861dff9a24a1ed3dfdc7d": {
+    "width": 640,
+    "height": 640,
+    "format": "jpeg",
+    "frame_count": 0
+   }
+  }
+ }
+}

@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import ceo.villa.matty.container
 import ceo.villa.matty.data.api.AttachmentAction
@@ -102,7 +104,7 @@ fun EmojiGlyph(name: String, size: Dp, modifier: Modifier = Modifier) {
 // ---- images & GIFs ------------------------------------------------------------------------
 
 @Composable
-fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp = 300.dp, maxHeight: Dp = 320.dp) {
+fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp = 300.dp, maxHeight: Dp = 320.dp, contentScale: ContentScale = ContentScale.Fit) {
     val repo = LocalRepo.current
     val actions = LocalActions.current
     val settings by LocalContext.current.container.settings.state.collectAsState()
@@ -120,7 +122,8 @@ fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp
             .combinedClickable(onClick = { actions.openMedia(url, title = alt) }, onLongClick = ceo.villa.matty.ui.LocalMessageLongPress.current),
     ) {
         Icon(Icons.Outlined.Image, null, tint = Matty.colors.textTertiary, modifier = Modifier.align(Alignment.Center))
-        if (model != null) AsyncImage(model = model, contentDescription = alt.ifBlank { null }, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        // Whole, inside its own shape (a 16:9 box when its size is unknown); any bars are the tile's colour.
+        if (model != null) AsyncImage(model = model, contentDescription = alt.ifBlank { null }, contentScale = contentScale, modifier = Modifier.fillMaxSize())
         if (isGif) {
             Text(
                 "GIF", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
@@ -171,22 +174,28 @@ fun FileAttachments(files: List<FileInfo>) {
     val others = files - media.toSet()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // A tile opens the post's photos and videos together, at that one, to swipe through.
+        // Each at its own shape: the size it measured, a shape learned from the picture itself, a
+        // video's still (the server doesn't measure videos), else a default. Worked out once, when
+        // the message is first drawn, so a tile on screen never changes size.
+        val container = LocalContext.current.container
         if (media.size == 1) {
             val f = media.first()
-            // The server doesn't measure videos: the shape their still had, once one has been
-            // taken (and from then on the same, so a tile on screen never changes size).
-            val stills = LocalContext.current.container.videoStills
-            val shape = remember(f.id) {
-                when {
-                    f.width > 0 && f.height > 0 -> f.width.toFloat() / f.height
-                    f.isVideo -> stills.aspect(f.id) ?: (16f / 9f)
-                    else -> 4f / 3f
-                }.coerceIn(0.5f, 2.5f)
-            }
-            MediaTile(f, Modifier.widthIn(max = 300.dp).heightIn(max = 340.dp).aspectRatio(shape, matchHeightConstraintsFirst = shape < 1f)) { actions.openGallery(media, 0) }
+            val shape = remember(f.id) { tileShapeOf(f, container.mediaShapes, container.videoStills::aspect) }
+            MediaTile(f, Modifier.widthIn(max = 300.dp).heightIn(max = 380.dp).aspectRatio(shape, matchHeightConstraintsFirst = shape < 1f)) { actions.openGallery(media, 0) }
         } else if (media.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp), maxItemsInEachRow = 2) {
-                media.forEachIndexed { i, f -> MediaTile(f, Modifier.width(148.dp).aspectRatio(1f)) { actions.openGallery(media, i) } }
+            // Two to a row, filling the column (at most 300 dp), each row at one height.
+            BoxWithConstraints {
+                val width = min(300.dp, maxWidth)
+                val boxes = remember(media.map { it.id }, width) {
+                    mediaRows(media.map { tileShapeOf(it, container.mediaShapes, container.videoStills::aspect) }, width.value)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    media.indices.chunked(2).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            row.forEach { i -> MediaTile(media[i], Modifier.size(boxes[i].width.dp, boxes[i].height.dp)) { actions.openGallery(media, i) } }
+                        }
+                    }
+                }
             }
         }
         others.forEach { f -> FileCard(f) { actions.openFile(f) } }
@@ -198,6 +207,7 @@ fun FileAttachments(files: List<FileInfo>) {
 private fun MediaTile(f: FileInfo, modifier: Modifier, onOpen: () -> Unit) {
     val repo = LocalRepo.current
     val context = LocalContext.current
+    val shapes = context.container.mediaShapes
     val autoplay = context.container.settings.state.collectAsState().value.autoplayGifs
     val model: Any = when {
         f.isGif -> remember(f.id, autoplay) { gifRequest(context, repo.client.fileUrl(f.id), autoplay) }
@@ -218,12 +228,18 @@ private fun MediaTile(f: FileInfo, modifier: Modifier, onOpen: () -> Unit) {
         var covered by remember(f.id) { mutableStateOf(false) }
         if (arrived && !covered) androidx.compose.runtime.LaunchedEffect(f.id) { kotlinx.coroutines.delay(250); covered = true }
         if (!covered) {
-            if (mini != null) androidx.compose.foundation.Image(mini, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (mini != null) androidx.compose.foundation.Image(mini, null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
             else if (!f.isVideo) Icon(Icons.Outlined.Image, null, tint = Matty.colors.textTertiary, modifier = Modifier.align(Alignment.Center))
         }
+        // Whole: any bars are the tile's colour. A picture decoded at another shape than the file
+        // says is remembered for the next time its tile is drawn (this one keeps its size).
         AsyncImage(
-            model = model, contentDescription = Downloader.safeName(f.name), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-            onSuccess = { if (it.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE) covered = true else arrived = true },
+            model = model, contentDescription = Downloader.safeName(f.name), contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
+            onSuccess = {
+                if (it.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE) covered = true else arrived = true
+                val image = it.result.image
+                shapeLearned(image.width, image.height, fileShape(f.width, f.height, f.isVideo))?.let { shape -> shapes.learn(f.id, shape) }
+            },
         )
         if (f.isVideo) {
             Box(Modifier.align(Alignment.Center).size(52.dp).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
@@ -269,11 +285,13 @@ fun humanSize(bytes: Long): String = when {
 
 // ---- link previews ------------------------------------------------------------------------
 
+/** One of a post's embeds; [card] is the post's YouTube or Spotify card ([mediaCardOf]), drawn for its own embed. */
 @Composable
-fun EmbedView(embed: PostEmbed, images: Map<String, PostImage>) {
+fun EmbedView(embed: PostEmbed, images: Map<String, PostImage>, card: MediaCard? = null) {
     when (embed.type) {
         "image" -> PostMediaImage(embed.url, images[embed.url])
         "opengraph" -> {
+            if (card != null && card.embed == embed) { MediaCardView(card); return }
             val og = remember(embed) {
                 embed.data?.let { runCatching { MattermostJson.decodeFromJsonElement(OpenGraph.serializer(), it) }.getOrNull() }
             } ?: return
@@ -298,7 +316,7 @@ private fun OpenGraphCard(og: OpenGraph, url: String, images: Map<String, PostIm
             if (og.description.isNotBlank()) Text(og.description, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (img != null) {
                 Spacer(Modifier.height(4.dp))
-                PostMediaImage(img, images[img], maxWidth = 320.dp, maxHeight = 200.dp)
+                PostMediaImage(img, images[img], maxWidth = 320.dp, maxHeight = 200.dp, contentScale = ContentScale.Crop)
             }
         }
     }

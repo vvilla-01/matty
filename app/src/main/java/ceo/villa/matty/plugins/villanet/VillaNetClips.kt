@@ -121,6 +121,20 @@ internal fun cardRefreshDelay(shown: Int, visible: Boolean, lastAt: Long?, now: 
  */
 internal fun cardExpired(card: VnClipCard?, nowMs: Long): Boolean = card != null && card.expiresAt in 1..nowMs
 
+/** The words of a clip's place among the 3 most upvoted the server keeps ("Top 1" to "Top 3"); null outside them. */
+internal fun topBadgeWords(top: Int): String? = if (top in 1..3) "Top $top" else null
+
+/**
+ * The Clips tab's Top order: the most upvoted first; among equals the clips the server ranks
+ * (1 before 2 before 3) before the others, then the newest, then by id.
+ */
+internal fun topVotedOrder(clips: List<VnClip>): List<VnClip> = clips.sortedWith(
+    compareByDescending<VnClip> { it.upvotes }
+        .thenBy { if (it.top in 1..3) it.top else Int.MAX_VALUE }
+        .thenByDescending { it.createdAt }
+        .thenBy { it.id },
+)
+
 /** The Clips tab's list: null [clips] until a first answer; [error] when the last read failed. */
 internal data class ClipList(val clips: List<VnClip>? = null, val error: Throwable? = null)
 
@@ -358,7 +372,7 @@ internal class ClipShelf(
     /** One clip, read fresh for the viewer: the list and its card take its word. */
     fun took(clip: VnClip) {
         list.update { held -> held.copy(clips = held.clips?.map { if (it.id == clip.id) clip else it }) }
-        cards.update { held -> held[clip.id]?.let { held + (clip.id to it.copy(title = clip.title, upvotes = clip.upvotes, voted = clip.voted, expiresAt = clip.expiresAt)) } ?: held }
+        cards.update { held -> held[clip.id]?.let { held + (clip.id to it.copy(title = clip.title, upvotes = clip.upvotes, voted = clip.voted, expiresAt = clip.expiresAt, top = clip.top)) } ?: held }
     }
 
     /** The server said [id] has gone: it leaves the list, and its card says so. */
