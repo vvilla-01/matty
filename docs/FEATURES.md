@@ -212,6 +212,7 @@ ready).
 **Everything else**
 - Sign in with password (+MFA), personal access token, or GitLab single sign-on
 - Multiple servers, switchable from the You tab
+- When Matty opens while its server can't be reached, it shows "Couldn't connect" with **Try again** and **Sign out**, keeps trying by itself, and opens the chat as soon as the server answers.
 - A server whose Matty Plugin (4.4.0 or newer) has a **Minimum Matty version** newer than this
   one is closed behind an "Update Matty" page that cannot be dismissed: "<server> needs Matty
   0.1.33 or newer. You have 0.1.32.", with **Get the update** (the newest release of this

@@ -35,7 +35,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -101,6 +104,8 @@ class ChatRepository(
     private val preloadPictures: suspend (urls: List<String>, budget: PictureBudget, wanted: () -> Boolean) -> Unit = { _, _, _ -> },
     /** Milliseconds, only ever compared with itself. */
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** Waits this many milliseconds between tries of the start ([startUntilReady]). */
+    private val startWait: suspend (Long) -> Unit = { delay(it) },
 ) {
     val me = MutableStateFlow<User?>(null)
     val config = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -277,7 +282,7 @@ class ChatRepository(
         scope.launch { typingSweeper() }
         scope.launch { keepNameColors() }
         scope.launch { keepPeople() }
-        scope.launch { bootstrap() }
+        scope.launch { startUntilReady() }
         socket.connect()
     }
 
@@ -286,7 +291,44 @@ class ChatRepository(
         scope.cancel()
     }
 
-    private suspend fun bootstrap() {
+    /** Asks for the start again ([tryStartAgain]); triggers that come during a try give one more try after it. */
+    private val startAgain = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** Failed starts in a row since Matty last came to the front: how long the next wait is ([startWaitMs]). */
+    @Volatile private var startFailures = 0
+
+    /**
+     * The start's reads ([bootstrap]) until they succeed. After a failure [startTriedAgain] allows,
+     * they are tried again at once on the socket's hello and on coming to the front
+     * ([tryStartAgain]), and while Matty is in front after [startWaitMs]; in the background only
+     * on those two. Never two tries at once. Any other failure ends the tries, and so does the end
+     * of this session's scope. Between tries the page keeps the failure's words.
+     */
+    internal suspend fun startUntilReady() {
+        while (true) {
+            val failure = bootstrap() ?: return
+            if (!startTriedAgain(failure)) return
+            startFailures++
+            val wait = startWaitMs(startFailures)
+            coroutineScope {
+                val timer = if (appInForeground) launch { startWait(wait); if (appInForeground) startAgain.trySend(Unit) } else null
+                startAgain.receive()
+                timer?.cancel()
+            }
+        }
+    }
+
+    /**
+     * The server answered (the socket's hello), or Matty came to the [front], which starts the
+     * waits again from the first: a start that failed is tried again ([startUntilReady]).
+     */
+    fun tryStartAgain(front: Boolean = false) {
+        if (front) startFailures = 0
+        startAgain.trySend(Unit)
+    }
+
+    /** The start's reads, once: null when they succeeded, else the failure, whose words [fatalError] shows. */
+    private suspend fun bootstrap(): Throwable? {
         try {
             val jobs = listOf(
                 scope.async { me.value = client.me().also { u -> users.update { it + (u.id to u) } } },
@@ -304,11 +346,17 @@ class ChatRepository(
             teams.value.map { t -> scope.async { loadTeam(t.id) } }.awaitAll()
             currentTeamId.value = start
             ready.value = true
+            fatalError.value = null
             launchSafe { loadCustomEmojis() }
             launchSafe { refreshStatuses(users.value.keys) }
             loadAhead()
+            return null
         } catch (t: Throwable) {
-            Log.e("Matty", "bootstrap failed", t)
+            // This session's scope ended (a sign-out, a switch, Try again): nothing is set. Anything
+            // else is a failure, a request that timed out included.
+            currentCoroutineContext().ensureActive()
+            // Off a phone (the unit tests) Log is a stub that throws: a log line never ends the tries.
+            runCatching { Log.e("Matty", "bootstrap failed", t) }
             // A 401 here is handled by the session manager (sign in again), not shown as an outage.
             // This server was reached over TLS at sign-in, so "no HTTPS here" never applies:
             // only a rejected certificate is worth calling out.
@@ -319,6 +367,7 @@ class ChatRepository(
                 ceo.villa.matty.data.net.NetErrors.isUntrustedCert(t) -> ceo.villa.matty.data.net.NetErrors.UNTRUSTED_CERT
                 else -> "Couldn't reach $siteName. Check your connection."
             }
+            return t
         }
     }
 
@@ -1442,6 +1491,7 @@ class ChatRepository(
 
     internal fun handle(e: WsEvent) {
         when (e.event) {
+            "hello" -> tryStartAgain()
             "posted" -> onPosted(e)
             "post_edited" -> e.decodeString("post", Post.serializer())?.let { p ->
                 aheadTouched(p.channelId)
@@ -1774,3 +1824,17 @@ internal fun sinceAdditions(order: List<String>, hasMoreOlder: Boolean, known: M
  */
 internal fun pendingCreateAt(clock: Long, newestHeld: Long?): Long =
     if (newestHeld == null || newestHeld < clock) clock else newestHeld + 1
+
+/**
+ * Whether a start whose reads failed with [failure] is tried again: every failure but two-factor
+ * authentication the account still needs, and a server answer other than 408, 429 or 500 and
+ * above. An untrusted certificate is tried again; nothing about it is ever accepted.
+ */
+internal fun startTriedAgain(failure: Throwable): Boolean = when {
+    TwoFactor.isRequired(failure) -> false
+    failure is ceo.villa.matty.data.api.ApiException -> failure.status == 408 || failure.status == 429 || failure.status >= 500
+    else -> true
+}
+
+/** How long Matty in front waits after the [failures]th failed start in a row: 2 s, 4 s, 8 s, 16 s, then 30 s. */
+internal fun startWaitMs(failures: Int): Long = (1_000L shl failures.coerceIn(1, 5)).coerceAtMost(30_000L)
