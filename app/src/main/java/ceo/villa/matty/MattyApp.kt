@@ -683,7 +683,7 @@ class SessionManager(private val c: AppContainer) {
         repo.appInForeground = fg
         if (fg) {
             repo.socket.kick()
-            // A start that failed is tried again at once, its waits from the first again.
+            // A start that failed is tried again once the first wait has passed since its last try.
             repo.tryStartAgain(front = true)
             // Not when the server's lock is coming up over it: nobody has read it yet.
             repo.readingChannel?.let { repo.markViewed(it) }

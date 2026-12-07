@@ -46,8 +46,9 @@ ready).
 - YouTube and Spotify links show as cards made from the server's link preview: a video with its
   picture, a play mark and its title; a song, album, playlist, artist or podcast with its artwork,
   who made it and what it is. A tap opens it in the YouTube, YouTube Music or Spotify app when it is
-  installed, otherwise in the browser; a long press opens the message's menu. When a message is
-  only that link, the card stands in for it
+  installed, otherwise in the browser; a long press opens the message's menu. The card stands in
+  for the link's address when the address is the whole message, a line of its own, or the first or
+  last thing in it; the rest of the message stays as written
 - The newest stretch of each conversation is kept on the device, encrypted, so a conversation opens
   at once and only what changed since is asked of the server; pictures, GIFs and video frames are
   kept the same way. Deleted messages leave the device too. With them the app keeps the people it
@@ -90,9 +91,12 @@ ready).
   newest message when tapped; with nothing new it says "Jump to present" once you are well up
 - Pills, the tab bar and full-screen views are solid to the touch: a tap that misses a button
   never lands on a message, name or row hidden behind them
-- The emoji button merges into the send button while you type and floats the server's custom
-  emoji just above the box (the keyboard already has the standard ones), with a live preview of
-  the message as each one lands
+- The emoji button floats the server's custom emoji just above the box, whether the box is
+  empty or not (the keyboard already has the standard ones); while you type it merges into the
+  send button
+- In the box, an emoji's `:name:` shows as the emoji itself, a server's custom emoji as its
+  picture, as soon as its closing colon is there; the message still sends the name, so every
+  Mattermost app shows it
 - Full-screen photo viewer: pinch or double-tap to zoom, single tap hides everything but the photo;
   a post's photos and videos open together, to swipe through left and right
 

@@ -15,14 +15,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
-import ceo.villa.matty.ui.chat.MarkdownText
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -245,13 +242,12 @@ private fun EmojiTab(onEmoji: (String) -> Unit) {
 }
 
 /**
- * The server's custom emoji, floating just above the composer once there's text in it (the
- * keyboard already has the standard ones). The top shows the message as it will be sent, so
- * each emoji can be seen landing in it; the popup stays open for picking several.
+ * The server's custom emoji, floating just above the composer whether it is empty or not (the
+ * keyboard already has the standard ones). Each one picked shows in the box itself; the popup stays
+ * open for picking several.
  */
 @Composable
 fun CustomEmojiPopup(
-    draft: String,
     onEmoji: (String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -265,9 +261,6 @@ fun CustomEmojiPopup(
         val q = query.trim().trim(':').lowercase()
         customs.values.filter { q.isEmpty() || it.name.contains(q) }.sortedBy { it.name }
     }
-    // Keep the end of a long message in view, where the emoji goes.
-    val preview = rememberScrollState()
-    LaunchedEffect(draft, preview.maxValue) { preview.scrollTo(preview.maxValue) }
     Column(
         modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).heightIn(max = maxHeight)
             .shadow(16.dp, Matty.CardShape, ambientColor = Color.Black, spotColor = Color.Black)
@@ -282,12 +275,6 @@ fun CustomEmojiPopup(
                 Icon(Icons.Outlined.Close, "Close emoji", tint = c.icon, modifier = Modifier.size(20.dp))
             }
         }
-        Box(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(20.dp)).background(c.pill)
-                .heightIn(max = 104.dp).verticalScroll(preview).padding(horizontal = 14.dp, vertical = 10.dp),
-        ) {
-            MarkdownText(draft, style = MaterialTheme.typography.bodyLarge)
-        }
         if (customs.size > 12) {
             Spacer(Modifier.height(8.dp))
             SearchField(query, "Search ${repo.siteName} emoji", Modifier.padding(horizontal = 12.dp)) { query = it }
@@ -296,7 +283,7 @@ fun CustomEmojiPopup(
             Text(if (customs.isEmpty()) "${repo.siteName} has no custom emoji yet." else "No custom emoji match “$query”.",
                 color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp))
         } else {
-            // Shrinks first when room is short, so the header and preview stay readable.
+            // Shrinks first when room is short, so the header stays readable.
             LazyVerticalGrid(GridCells.Adaptive(50.dp), contentPadding = PaddingValues(8.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).weight(1f, fill = false)) {
                 items(list, key = { "co:" + it.id }) { e -> CustomCell(repo.client.customEmojiUrl(e.id), e.name) { onEmoji(e.name) } }
             }

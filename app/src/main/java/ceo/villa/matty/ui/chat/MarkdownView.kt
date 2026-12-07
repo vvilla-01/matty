@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -53,6 +55,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
@@ -65,6 +69,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
@@ -84,8 +91,15 @@ import ceo.villa.matty.ui.theme.Matty
 import ceo.villa.matty.ui.components.leftBar
 import ceo.villa.matty.ui.theme.MattyColors
 import coil3.compose.AsyncImage
+import java.text.BreakIterator
+import java.util.EnumSet
+import java.util.concurrent.ConcurrentHashMap
 
-/** Renders Mattermost markdown natively. */
+/**
+ * Renders Mattermost markdown natively. Emoji are drawn large when [sizeFrom] is only emoji: the
+ * text itself, or the whole message when [text] is a part of it, so a part is drawn at the size
+ * the whole message would have.
+ */
 @Composable
 fun MarkdownText(
     text: String,
@@ -94,11 +108,12 @@ fun MarkdownText(
     color: Color = Matty.colors.text,
     images: Map<String, PostImage> = emptyMap(),
     edited: Boolean = false,
+    sizeFrom: String = text,
 ) {
     val blocks = remember(text) { Markdown.parse(text) }
     val repo = LocalRepo.current
     val customs by repo.customEmojis.collectAsState()
-    val jumbo = remember(text, customs.size) { EmojiStore.isEmojiOnly(text, customs.keys) }
+    val jumbo = remember(sizeFrom, customs.size) { EmojiStore.isEmojiOnly(sizeFrom, customs.keys) }
     val baseStyle = if (jumbo) style.copy(fontSize = 34.sp, lineHeight = 42.sp) else style
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         blocks.forEachIndexed { idx, b ->
@@ -161,22 +176,33 @@ private fun InlineText(inlines: List<MdInline>, style: TextStyle, color: Color, 
     val drawn by remember(names, labels) {
         derivedStateOf(structuralEqualityPolicy()) { names.associateWith { Mentions.drawn(it, labels.value) } }
     }
-    val built = remember(inlines, myName, customs, colors, edited, interactive, drawn) {
-        buildInline(inlines, colors, myName, customs, actions, edited, interactive, drawn)
+    val fontPx = with(LocalDensity.current) { (if (style.fontSize.isSp) style.fontSize else 16.sp).toPx() }
+    val spaceEm = spaceEm(style, fontPx)
+    val built = remember(inlines, myName, customs, colors, edited, interactive, drawn, spaceEm) {
+        buildInline(inlines, colors, myName, customs, actions, edited, interactive, drawn, spaceEm)
     }
     val inline = remember(built.second, customs) {
-        built.second.associateWith { name ->
-            InlineTextContent(Placeholder(1.3.em, 1.3.em, PlaceholderVerticalAlign.TextCenter)) {
-                val em = customs[name]
-                if (em != null) AsyncImage(model = repo.client.customEmojiUrl(em.id), contentDescription = ":$name:", modifier = Modifier.fillMaxWidth())
+        built.second.associate { p ->
+            val room = p.roomBefore + p.roomAfter
+            p.id to InlineTextContent(Placeholder((1.3f + room).em, 1.3.em, PlaceholderVerticalAlign.TextCenter)) {
+                val em = customs[p.name]
+                val url = em?.let { repo.client.customEmojiUrl(it.id) }
+                if (url != null && room == 0f) AsyncImage(model = url, contentDescription = ":${p.name}:", modifier = Modifier.fillMaxWidth())
+                // The picture keeps its square; the room of a chip beside it stays empty on that chip's side.
+                else if (url != null) Box(Modifier.fillMaxSize(), contentAlignment = when {
+                    p.roomAfter == 0f -> Alignment.CenterEnd
+                    p.roomBefore == 0f -> Alignment.CenterStart
+                    else -> Alignment.Center
+                }) {
+                    AsyncImage(model = url, contentDescription = ":${p.name}:", modifier = Modifier.fillMaxHeight().aspectRatio(1f))
+                }
             }
-        }.mapKeys { "ce:${it.key}" }
+        }
     }
     // Mention chips: rounded shapes behind their words, from where the words were laid out. They
     // are worked out once per layout and only drawn after that, so scrolling costs nothing new.
     val chips = remember(built.first) { built.first.getStringAnnotations(ChipTag, 0, built.first.length) }
     var boxes by remember { mutableStateOf(emptyList<ChipBox>()) }
-    val fontPx = with(LocalDensity.current) { (if (style.fontSize.isSp) style.fontSize else 16.sp).toPx() }
     val chipOther = colors.accent.copy(alpha = 0.14f)
     val chipSelf = colors.away.copy(alpha = 0.28f)
     // Where each web link goes, for a long press on it; the layout it was found in is kept
@@ -241,6 +267,31 @@ internal const val ChipSelf = "self"
 /** The room inside a chip at each end, in ems of its text: about 4dp at the message size. */
 private const val ChipRoomEm = 0.25f
 
+/** A space's width in ems in the usual sans-serif fonts, where it has not been measured. */
+internal const val TypicalSpaceEm = 0.25f
+
+/** The widths of a space already measured, in ems, for each text style and density. */
+private val spaceWidths = ConcurrentHashMap<Any, Float>()
+
+/**
+ * A space's own width in [style], in ems of [fontPx], measured once for each style and density.
+ * It is measured between two letters, with no letter spacing, so it is the width a space's
+ * horizontal scale multiplies.
+ */
+@Composable
+private fun spaceEm(style: TextStyle, fontPx: Float): Float {
+    val density = LocalDensity.current
+    val fonts = LocalFontFamilyResolver.current
+    val direction = LocalLayoutDirection.current
+    return remember(style, fontPx, density, fonts, direction) {
+        val plain = style.copy(color = Color.Unspecified, letterSpacing = 0.sp)
+        spaceWidths.getOrPut(listOf(plain, fontPx, density.density, density.fontScale, direction)) {
+            val box = TextMeasurer(fonts, density, direction, cacheSize = 0).measure("x x", plain).getBoundingBox(1)
+            if (box.width > 0f && fontPx > 0f) box.width / fontPx else TypicalSpaceEm
+        }
+    }
+}
+
 private class ChipBox(val color: Color, val topLeft: Offset, val size: Size)
 
 /**
@@ -267,11 +318,16 @@ private fun chipBoxes(
             if (to <= from) continue
             // Every character's own box, not just the first and last: in right-to-left text the
             // "@" can be drawn at one end of the name and its last letter right beside it.
+            // The "@" right after a letter-spaced character, on a line all in one direction, is
+            // drawn further right than Android reports it: see chipLeftShiftEm.
+            val shift = if (from == chip.start && from > layout.getLineStart(line) && oneWayLtr(layout, line))
+                chipLeftShiftEm(layout.layoutInput.text, from) * font else 0f
             var left = Float.POSITIVE_INFINITY
             var right = Float.NEGATIVE_INFINITY
             for (i in from until to) {
                 val r = layout.getBoundingBox(i)
-                if (r.left < left) left = r.left
+                val l = if (i == from) r.left + shift else r.left
+                if (l < left) left = l
                 if (r.right > right) right = r.right
             }
             left -= room
@@ -285,42 +341,139 @@ private fun chipBoxes(
     return out
 }
 
+/** Whether [line] reads left to right from end to end, with no right-to-left run in it. */
+private fun oneWayLtr(layout: TextLayoutResult, line: Int): Boolean {
+    val start = layout.getLineStart(line)
+    val end = layout.getLineEnd(line)
+    if (layout.getParagraphDirection(start) != ResolvedTextDirection.Ltr) return false
+    for (i in start until end) if (layout.getBidiRunDirection(i) != ResolvedTextDirection.Ltr) return false
+    return true
+}
+
 /**
- * Makes the room inside each chip's ends by spacing out the character just outside it (an
- * ordinary space, as a rule), so the words, and what is copied or read out, stay exactly as they
- * are. A chip at the start of a line has nothing there to space out: its room hangs into the margin.
+ * How far right of where Android reports it the character at [start] is drawn, in ems of the
+ * text, when the character before it is letter-spaced. Android measures the offset at the end of
+ * a styled piece of text as if that piece ended the line, and drops the half of the last
+ * character's spacing that follows it; drawing keeps it. Positions further on are measured past
+ * it and are right. Nothing is dropped after a space widened by its scale, after a custom emoji's
+ * picture (its room is in its own width), or after a character of a script Android never
+ * letter-spaces.
  */
-internal fun withChipRoom(s: AnnotatedString): AnnotatedString {
+internal fun chipLeftShiftEm(s: AnnotatedString, start: Int): Float {
+    if (start <= 0 || start > s.length) return 0f
+    val i = start - 1
+    if (!letterSpaced(Character.codePointBefore(s.text, start))) return 0f
+    if (s.getStringAnnotations(InlineContentTag, i, start).isNotEmpty()) return 0f
+    val over = s.spanStyles.filter { it.start <= i && it.end >= start }
+    val spacing = over.lastOrNull { it.item.letterSpacing.isEm } ?: return 0f
+    // Spacing in ems is in the character's own size, which inline code makes smaller.
+    val size = over.fold(1f) { size, r -> if (r.item.fontSize.isEm) size * r.item.fontSize.value else size }
+    return spacing.item.letterSpacing.value / 2 * size
+}
+
+/** The annotation Compose marks an inline content's text with (a custom emoji's picture). */
+private const val InlineContentTag = "androidx.compose.foundation.text.inlineContent"
+
+/** The scripts Android draws without letter spacing, as their letters join or stack. */
+private val unspacedScripts = EnumSet.of(
+    Character.UnicodeScript.ARABIC, Character.UnicodeScript.NKO, Character.UnicodeScript.PSALTER_PAHLAVI,
+    Character.UnicodeScript.MANDAIC, Character.UnicodeScript.MONGOLIAN, Character.UnicodeScript.PHAGS_PA,
+    Character.UnicodeScript.DEVANAGARI, Character.UnicodeScript.BENGALI, Character.UnicodeScript.GURMUKHI,
+    Character.UnicodeScript.MODI, Character.UnicodeScript.SHARADA, Character.UnicodeScript.SYLOTI_NAGRI,
+    Character.UnicodeScript.TIRHUTA, Character.UnicodeScript.OGHAM,
+)
+
+private fun letterSpaced(codePoint: Int): Boolean = Character.UnicodeScript.of(codePoint) !in unspacedScripts
+
+/**
+ * Makes the room inside each chip's ends from the character just outside it, so the words, and
+ * what is copied or read out, stay exactly as they are. That character is taken whole (an emoji
+ * with its skin tone, a letter with its accent), never part of it. An ordinary or no-break space
+ * in the text's own font is scaled wider ([spaceEm] is its measured width in ems), which draws
+ * nothing and keeps every position Android reports right; any other character, other spaces and
+ * inline code's space included, is letter-spaced. A custom emoji's picture is left alone, as its
+ * room is in its own width (see [pictureRooms]). A chip at the start of a line has nothing there
+ * to widen: its room hangs into the margin.
+ */
+internal fun withChipRoom(s: AnnotatedString, spaceEm: Float = TypicalSpaceEm): AnnotatedString {
     val chips = s.getStringAnnotations(ChipTag, 0, s.length)
     if (chips.isEmpty()) return s
-    // How many chip ends each character borders: one space between two chips ("@alice @bob")
-    // has both chips' room drawn into it.
-    val sides = HashMap<Int, Int>()
-    for (chip in chips) {
-        if (chip.start > 0) sides.merge(chip.start - 1, 1, Int::plus)
-        if (chip.end < s.length) sides.merge(chip.end, 1, Int::plus)
-    }
-    // Never a character of a chip itself: its words keep their own spacing.
-    sides.keys.removeAll { i -> chips.any { i >= it.start && i < it.end } }
     val text = s.text
+    val pictures = s.getStringAnnotations(InlineContentTag, 0, s.length)
+    val characters = BreakIterator.getCharacterInstance().apply { setText(text) }
+    // Each whole character beside a chip, by where it starts: where it ends, and how many chip
+    // ends it borders. One space between two chips ("@alice @bob") has both chips' room drawn into it.
+    val ends = HashMap<Int, Int>()
+    val sides = HashMap<Int, Int>()
+    fun beside(i: Int) {
+        val start = if (characters.isBoundary(i)) i else characters.preceding(i)
+        val end = characters.following(i)
+        // Never a character of a chip itself, nor one that runs into it: its words keep their own spacing.
+        if (chips.any { start < it.end && end > it.start }) return
+        if (pictures.any { start < it.end && end > it.start }) return
+        if (text.substring(start, end).contains('\n')) return
+        ends[start] = end
+        sides.merge(start, 1, Int::plus)
+    }
+    for (chip in chips) {
+        if (chip.start > 0) beside(chip.start - 1)
+        if (chip.end < s.length) beside(chip.end)
+    }
     return AnnotatedString.Builder(s).apply {
-        for ((i, n) in sides) {
-            if (text[i] == '\n') continue
-            addStyle(SpanStyle(letterSpacing = chipRoomSpacing(text[i], n).em), i, i + 1)
+        for ((start, n) in sides) {
+            val end = ends.getValue(start)
+            val space = end == start + 1 && (text[start] == ' ' || text[start] == '\u00A0') &&
+                s.spanStyles.none { it.start <= start && it.end > start && it.item.fontFamily != null }
+            val style = if (space) SpanStyle(textGeometricTransform = TextGeometricTransform(scaleX = chipRoomScale(n, spaceEm)))
+            else SpanStyle(letterSpacing = chipRoomSpacing(text[start], n).em)
+            addStyle(style, start, end)
         }
     }.toAnnotatedString()
 }
 
 /**
- * The spacing, in ems, given to a character just outside [chips] chip ends. A space's spacing
+ * A server's custom emoji drawn as a picture, with the room, in ems, left empty beside it for a
+ * chip that ends just before it ([roomBefore]) or starts just after it ([roomAfter]).
+ */
+internal data class EmojiPicture(val name: String, val roomBefore: Float = 0f, val roomAfter: Float = 0f) {
+    /** The inline content the picture's text is marked with: one for each name and room. */
+    val id: String get() = if (roomBefore == 0f && roomAfter == 0f) "ce:$name" else "ce:$name:$roomBefore:$roomAfter"
+}
+
+/** The room a picture leaves for a chip beside it: what a letter-spaced character gives one side. */
+private val PictureRoomEm = chipRoomSpacing('x', 1) / 2
+
+/**
+ * The custom emoji pictures beside a chip in [s], by where their text starts, with the room each
+ * leaves for it. A picture's text is measured by Android once for each styled piece of it, so the
+ * room cannot be a style on that text: the picture's placeholder is made wider instead.
+ */
+internal fun pictureRooms(s: AnnotatedString): Map<Int, EmojiPicture> {
+    val chips = s.getStringAnnotations(ChipTag, 0, s.length)
+    if (chips.isEmpty()) return emptyMap()
+    val out = HashMap<Int, EmojiPicture>()
+    for (p in s.getStringAnnotations(InlineContentTag, 0, s.length)) {
+        val before = chips.any { it.end == p.start }
+        val after = chips.any { it.start == p.end }
+        if (before || after) out[p.start] = EmojiPicture("", if (before) PictureRoomEm else 0f, if (after) PictureRoomEm else 0f)
+    }
+    return out
+}
+
+/**
+ * The width, in ems, added to a character just outside [chips] chip ends. A space's added width
  * and its own width are one gap, which each chip beside it draws its room into: a little more
  * than the room of every chip keeps the gap a lone chip leaves before the next word, also between
- * two chips. Anything else (a comma, a bracket) has half of the spacing on each side of it, and
+ * two chips. Anything else (a comma, a bracket) is letter-spaced, half on each side of it, and
  * each half holds one chip's room and a little gap, so it is the same whether one chip or two
  * are beside it.
  */
 internal fun chipRoomSpacing(c: Char, chips: Int): Float =
     if (c.isWhitespace()) chips * ChipRoomEm + 0.05f else 2 * (ChipRoomEm + 0.05f)
+
+/** The horizontal scale that widens a space [spaceEm] wide by the room [chips] chips beside it need. */
+internal fun chipRoomScale(chips: Int, spaceEm: Float): Float =
+    1f + chipRoomSpacing(' ', chips) / (if (spaceEm > 0f) spaceEm else TypicalSpaceEm)
 
 /**
  * A line of Markdown's inline formatting (bold, italics, code, links, emoji, mentions) where a
@@ -345,85 +498,100 @@ internal fun buildInline(
     edited: Boolean,
     interactive: Boolean = true,
     mentions: Map<String, Mentions.Drawn> = emptyMap(),
-): Pair<AnnotatedString, Set<String>> {
-    val customUsed = HashSet<String>()
+    /** A space's own width in ems of the text, which the room beside a chip is scaled from. */
+    spaceEm: Float = TypicalSpaceEm,
+): Pair<AnnotatedString, Set<EmojiPicture>> {
     val linkStyle = TextLinkStyles(SpanStyle(color = c.link))
     // Their tints are chips drawn behind the words (see InlineText), not a span's square background.
     val mentionStyle = TextLinkStyles(SpanStyle(color = c.accent, fontWeight = FontWeight.Medium))
     val selfMention = TextLinkStyles(SpanStyle(color = c.title, fontWeight = FontWeight.SemiBold))
     // Inline `code` in VillaNET's code colours too.
     val code = CodeTheme.of(c.isDark)
-    val s = buildAnnotatedString {
-        // A link's look without its tap, where the text sits on something tappable of its own.
-        fun link(tag: String, styles: TextLinkStyles, onClick: () -> Unit, body: () -> Unit) {
-            if (interactive) withLink(LinkAnnotation.Clickable(tag, styles) { onClick() }) { body() }
-            else withStyle(styles.style ?: SpanStyle()) { body() }
-        }
-        fun chip(kind: String, body: () -> Unit) {
-            pushStringAnnotation(ChipTag, kind)
-            body()
-            pop()
-        }
-        // Inside a link's words, an address written there is only words: one tap, the link's own.
-        var inLink = false
-        fun walk(list: List<MdInline>) {
-            for (el in list) when (el) {
-                is MdInline.Text -> append(el.text)
-                is MdInline.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { walk(el.children) }
-                is MdInline.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { walk(el.children) }
-                is MdInline.Strike -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { walk(el.children) }
-                is MdInline.Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = code.inlineBackground, fontSize = 0.9.em, color = code.inlineText)) {
-                    append(" "); append(el.code); append(" ")
-                }
-                is MdInline.Link -> if (inLink) walk(el.children) else {
-                    // Words that are themselves an address of another site than the link's: the
-                    // tap asks first, naming where it really goes.
-                    val elsewhere = linkTextNamesAnotherHost(shownText(el.children), el.url)
-                    if (interactive) pushStringAnnotation(LinkUrlTag, el.url)
-                    inLink = true
-                    link("url", linkStyle, { if (elsewhere != null) actions.confirmUrl(el.url, elsewhere) else actions.openUrl(el.url) }) { walk(el.children) }
-                    inLink = false
-                    if (interactive) pop()
-                }
-                is MdInline.Mention -> {
-                    val special = el.name in Mentions.special
-                    // @here/@channel/@all have nobody to open: styled, never a dead tap target.
-                    if (special) chip(ChipSelf) { withStyle(selfMention.style ?: SpanStyle()) { append("@"); append(el.name) } }
-                    else {
-                        // Somebody known by their name, still opened and told apart as me by username.
-                        val d = mentions[el.name] ?: Mentions.Drawn(null, el.name, "")
-                        val who = d.username ?: el.name
-                        val self = who.equals(myName, true)
-                        val styles = if (self) selfMention else mentionStyle
-                        val open = { actions.openUsername(who) }
-                        // A name nobody has isn't a mention of anybody: its words, in the mention's colour, and no chip.
-                        if (d.username == null) link("mention", styles, open) { append("@"); append(d.label) }
-                        else chip(if (self) ChipSelf else ChipOther) { link("mention", styles, open) { append("@"); append(d.label) } }
-                        append(d.rest)
-                    }
-                }
-                // A channel had the mentions' square tint too: a chip like theirs.
-                is MdInline.ChannelLink -> chip(ChipOther) {
-                    link("channel", mentionStyle, { actions.openChannelByName(el.name) }) { append("~"); append(el.name) }
-                }
-                is MdInline.Emoji -> {
-                    val uni = EmojiStore.unicode(el.name)
-                    when {
-                        uni != null -> append(uni)
-                        customs.containsKey(el.name) -> { customUsed += el.name; appendInlineContent("ce:${el.name}", ":${el.name}:") }
-                        else -> append(":${el.name}:")
-                    }
-                }
-                is MdInline.Hashtag -> link("tag", linkStyle, { actions.search("#${el.tag}") }) {
-                    append("#"); append(el.tag)
-                }
-                MdInline.LineBreak -> append('\n')
+    // [rooms]: the room each custom emoji's picture leaves for a chip beside it, by where its text starts.
+    fun build(rooms: Map<Int, EmojiPicture>): Pair<AnnotatedString, Set<EmojiPicture>> {
+        val customUsed = HashSet<EmojiPicture>()
+        val s = buildAnnotatedString {
+            // A link's look without its tap, where the text sits on something tappable of its own.
+            fun link(tag: String, styles: TextLinkStyles, onClick: () -> Unit, body: () -> Unit) {
+                if (interactive) withLink(LinkAnnotation.Clickable(tag, styles) { onClick() }) { body() }
+                else withStyle(styles.style ?: SpanStyle()) { body() }
             }
+            fun chip(kind: String, body: () -> Unit) {
+                pushStringAnnotation(ChipTag, kind)
+                body()
+                pop()
+            }
+            // Inside a link's words, an address written there is only words: one tap, the link's own.
+            var inLink = false
+            fun walk(list: List<MdInline>) {
+                for (el in list) when (el) {
+                    is MdInline.Text -> append(el.text)
+                    is MdInline.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { walk(el.children) }
+                    is MdInline.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { walk(el.children) }
+                    is MdInline.Strike -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { walk(el.children) }
+                    is MdInline.Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = code.inlineBackground, fontSize = 0.9.em, color = code.inlineText)) {
+                        append(" "); append(el.code); append(" ")
+                    }
+                    is MdInline.Link -> if (inLink) walk(el.children) else {
+                        // Words that are themselves an address of another site than the link's: the
+                        // tap asks first, naming where it really goes.
+                        val elsewhere = linkTextNamesAnotherHost(shownText(el.children), el.url)
+                        if (interactive) pushStringAnnotation(LinkUrlTag, el.url)
+                        inLink = true
+                        link("url", linkStyle, { if (elsewhere != null) actions.confirmUrl(el.url, elsewhere) else actions.openUrl(el.url) }) { walk(el.children) }
+                        inLink = false
+                        if (interactive) pop()
+                    }
+                    is MdInline.Mention -> {
+                        val special = el.name in Mentions.special
+                        // @here/@channel/@all have nobody to open: styled, never a dead tap target.
+                        if (special) chip(ChipSelf) { withStyle(selfMention.style ?: SpanStyle()) { append("@"); append(el.name) } }
+                        else {
+                            // Somebody known by their name, still opened and told apart as me by username.
+                            val d = mentions[el.name] ?: Mentions.Drawn(null, el.name, "")
+                            val who = d.username ?: el.name
+                            val self = who.equals(myName, true)
+                            val styles = if (self) selfMention else mentionStyle
+                            val open = { actions.openUsername(who) }
+                            // A name nobody has isn't a mention of anybody: its words, in the mention's colour, and no chip.
+                            if (d.username == null) link("mention", styles, open) { append("@"); append(d.label) }
+                            else chip(if (self) ChipSelf else ChipOther) { link("mention", styles, open) { append("@"); append(d.label) } }
+                            append(d.rest)
+                        }
+                    }
+                    // A channel had the mentions' square tint too: a chip like theirs.
+                    is MdInline.ChannelLink -> chip(ChipOther) {
+                        link("channel", mentionStyle, { actions.openChannelByName(el.name) }) { append("~"); append(el.name) }
+                    }
+                    is MdInline.Emoji -> {
+                        val uni = EmojiStore.unicode(el.name)
+                        when {
+                            uni != null -> append(uni)
+                            customs.containsKey(el.name) -> {
+                                val picture = rooms[length]?.copy(name = el.name) ?: EmojiPicture(el.name)
+                                customUsed += picture
+                                appendInlineContent(picture.id, ":${el.name}:")
+                            }
+                            else -> append(":${el.name}:")
+                        }
+                    }
+                    is MdInline.Hashtag -> link("tag", linkStyle, { actions.search("#${el.tag}") }) {
+                        append("#"); append(el.tag)
+                    }
+                    MdInline.LineBreak -> append('\n')
+                }
+            }
+            walk(inlines)
+            if (edited) withStyle(SpanStyle(color = c.textTertiary, fontSize = 0.72.em)) { append("  (edited)") }
         }
-        walk(inlines)
-        if (edited) withStyle(SpanStyle(color = c.textTertiary, fontSize = 0.72.em)) { append("  (edited)") }
+        return s to customUsed
     }
-    return withChipRoom(s) to customUsed
+    // Where the chips are is known only once the text is built: a custom emoji beside one is
+    // built again with its room (the text itself is the same both times).
+    val plain = build(emptyMap())
+    val rooms = pictureRooms(plain.first)
+    val (s, pictures) = if (rooms.isEmpty()) plain else build(rooms)
+    return withChipRoom(s, spaceEm) to pictures
 }
 
 @Composable

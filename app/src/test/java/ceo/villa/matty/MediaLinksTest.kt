@@ -4,13 +4,14 @@ import ceo.villa.matty.data.api.FileInfo
 import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.api.PostMetadata
+import ceo.villa.matty.data.emoji.EmojiStore
 import ceo.villa.matty.ui.ChatActions
 import ceo.villa.matty.ui.chat.MediaLink
-import ceo.villa.matty.ui.chat.cardStandsForText
 import ceo.villa.matty.ui.chat.mediaCardOf
 import ceo.villa.matty.ui.chat.mediaLinkOf
 import ceo.villa.matty.ui.chat.spotifySubtitle
 import ceo.villa.matty.ui.chat.spotifyTitle
+import ceo.villa.matty.ui.chat.textBesideCard
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -22,7 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** YouTube and Spotify links drawn as cards: which links, which card, and when the card stands for the text. */
+/** YouTube and Spotify links drawn as cards: which links, which card, and which of the text the card stands for. */
 class MediaLinksTest {
     private fun canonical(url: String) = mediaLinkOf(url)?.canonical
 
@@ -173,29 +174,141 @@ class MediaLinksTest {
         assertNull(mediaCardOf(post(video), linkPreviews = false))
     }
 
+    /** What is drawn beside the card of [link]'s preview when the message says [message]. */
+    private fun drawn(message: String, link: String = video): String {
+        val p = post(link, message)
+        return textBesideCard(p.message, mediaCardOf(p, linkPreviews = true)!!)
+    }
+
+    /** A youtu.be link as the server answered it: written bare, and pasted as a Markdown link. */
+    private val youtuBe: JsonObject = MattermostJson.parseToJsonElement(
+        checkNotNull(javaClass.getResourceAsStream("/embeds/youtu-be.json")).bufferedReader().use { it.readText() }
+    ).jsonObject
+
+    private fun youtuBePost(key: String, message: String? = null): Post {
+        val entry = youtuBe[key]!!.jsonObject
+        return Post(id = "p1", message = message ?: entry["message"]!!.jsonPrimitive.content,
+            metadata = MattermostJson.decodeFromJsonElement(PostMetadata.serializer(), entry["metadata"]!!))
+    }
+
     @Test
-    fun theCardStandsForTheTextOnlyWhenTheTextIsTheLink() {
-        fun hides(message: String, link: String = video): Boolean {
-            val p = post(link, message)
-            val card = mediaCardOf(p, linkPreviews = true) ?: return false
-            return cardStandsForText(p.message, card)
+    fun aYoutuBeLinkUnderWordsShowsTheWordsAndTheCardOnly() {
+        val address = youtuBePost("bare").message
+        assertEquals("https://youtu.be/jNQXAC9IVRw?si=PaStE1kQpLmN3oPq", address)
+        val words = "Yayaya yayayaya yayayaya  @alice @bob"
+        val p = youtuBePost("bare", "$words\n\n$address")
+        val card = mediaCardOf(p, linkPreviews = true)!!
+        assertEquals(video, card.link.canonical)
+        assertEquals("Me at the zoo", card.title)
+        assertEquals(words, textBesideCard(p.message, card))
+        // The message itself is not changed: copying, editing and quoting still have the address.
+        assertEquals("$words\n\n$address", p.message)
+        // The link alone: nothing is drawn but the card.
+        assertEquals("", textBesideCard(address, card))
+        // Pasted as a Markdown link, the server keeps no preview: no card, and the text stays whole.
+        assertNull(mediaCardOf(youtuBePost("pasted"), linkPreviews = true))
+    }
+
+    @Test
+    fun aMessageThatIsOnlyTheLinkDrawsNothingButTheCard() {
+        assertEquals("", drawn(video))
+        assertEquals("", drawn("  $video \n"))
+        assertEquals("", drawn("www.youtube.com/watch?v=jNQXAC9IVRw"))
+        assertEquals("", drawn("<$video>"))
+        assertEquals("", drawn("https://youtu.be/jNQXAC9IVRw"))
+        assertEquals("", drawn(track, track))
+        assertEquals("", drawn("$track?si=0123456789abcdef", track))
+        assertEquals("", drawn(short, short))
+        // Twice, alone on their lines, both go.
+        assertEquals("", drawn("$video\n\nhttps://youtu.be/jNQXAC9IVRw"))
+    }
+
+    @Test
+    fun theAddressGoesAtTheMessagesEdgesAndOnALineOfItsOwn() {
+        val yt = "https://youtu.be/jNQXAC9IVRw"
+        // First.
+        assertEquals("look at this", drawn("$yt\n\nlook at this"))
+        assertEquals("look at this", drawn("$yt\nlook at this"))
+        assertEquals("look at this", drawn("$yt look at this"))
+        assertEquals("look at this", drawn("\n  $yt  \nlook at this"))
+        // Last.
+        assertEquals("look at this", drawn("look at this\n\n$yt"))
+        assertEquals("look at this:", drawn("look at this: $yt"))
+        assertEquals("look at this", drawn("look at this\n$yt \n\n"))
+        // On a line of its own in the middle.
+        assertEquals("Hello\nBye", drawn("Hello\n$yt\nBye"))
+        assertEquals("Hello\n\nBye", drawn("Hello\n\n  $yt \n\nBye"))
+        assertEquals("Hello\n\nBye", drawn("Hello\n$yt\n\nBye"))
+        assertEquals("Hello\n\nBye", drawn("Hello\n\n$yt\nBye"))
+        // Every such place goes; between words it stays.
+        assertEquals("look", drawn("$yt\n\nlook\n\n$video"))
+        assertEquals("look at $yt and", drawn("look at $yt and $yt"))
+        assertEquals("a\nb", drawn("$yt\na\n$yt\nb\n$yt"))
+        // Written in angle brackets, or as www.
+        assertEquals("look", drawn("<$yt>\nlook"))
+        assertEquals("look", drawn("look www.youtube.com/watch?v=jNQXAC9IVRw"))
+        assertEquals("look", drawn("look\n<www.youtube.com/watch?v=jNQXAC9IVRw>"))
+        // What is left keeps its own Markdown: a list, a quote, a code block after it.
+        assertEquals("- one\n- two", drawn("$yt\n\n- one\n- two"))
+        assertEquals("> said", drawn("> said\n\n$yt"))
+        assertEquals("    let x = 1", drawn("$yt\n\n    let x = 1"))
+        assertEquals("**bold** and `code`", drawn("**bold** and `code`\n$yt"))
+        // Line ends written \r\n.
+        assertEquals("Hello\r\nBye", drawn("Hello\r\n$yt\r\nBye"))
+    }
+
+    @Test
+    fun theAddressStaysWhereLeavingItOutWouldChangeTheText() {
+        val yt = "https://youtu.be/jNQXAC9IVRw"
+        listOf(
+            // Between words, or touching other characters.
+            "look $yt now", "look ($yt)", "$yt, look", "look $yt.", "$video.", "look:$yt",
+            // A Markdown link's words, emphasis.
+            "[watch this]($video)", "[$video]($video)", "look [$yt]($yt)", "**$video**", "**look\n$yt**",
+            // Code: inline, fenced, indented.
+            "`$yt`", "look `$yt`", "`look\n$yt\nnow`", "```\n$yt\n```", "look\n\n```\n$yt\n```", "~~~\n$yt", "    $yt", "look\n\n    $yt",
+            // A quote, a list, a heading, a table.
+            "> $yt", "> look\n>\n> $yt", "> look\n    $yt", "- $yt", "1. look\n2. $yt", "# $yt", "a | b\n-- | --\nc | $yt",
+            // Another video than the card's.
+            "https://youtu.be/aaaaaaaaaaa", "look https://youtu.be/aaaaaaaaaaa", "https://youtu.be/aaaaaaaaaaa\nlook",
+            // Where what is left would read as other Markdown.
+            "--- $yt", "$yt\n    look", "$yt # look", "$yt - look", "![a](https://example.com/a.png) $yt", "```js $yt",
+        ).forEach { assertEquals(it, it, drawn(it)) }
+    }
+
+    @Test
+    fun whatIsDrawnIsAlwaysTheMessagesOwnCharacters() {
+        val card = mediaCardOf(post(video), linkPreviews = true)!!
+        val pieces = listOf("https://youtu.be/jNQXAC9IVRw", "<$video>", "www.youtube.com/watch?v=jNQXAC9IVRw", "https://youtu.be/aaaaaaaaaaa",
+            "look", "@alice", ":smile:", " ", "  ", "\n", "\n\n", "\r\n", "    ", "`", "```", "> ", "- ", "1. ", "# ", "**", "_", "|", "---", "(", ")", ".", "\t")
+        val random = java.util.Random(39)
+        repeat(4000) {
+            val message = (0 until 1 + random.nextInt(9)).joinToString("") { pieces[random.nextInt(pieces.size)] }
+            val shown = textBesideCard(message, card)
+            if (shown == message) return@repeat
+            // Taken out, never added or changed: what is left is the message's characters in order.
+            var at = 0
+            for (ch in shown) { at = message.indexOf(ch, at) + 1; assertTrue(message, at > 0) }
+            // And what went holds the card's address.
+            assertTrue(message, Regex("jNQXAC9IVRw").findAll(shown).count() < Regex("jNQXAC9IVRw").findAll(message).count())
         }
-        assertTrue(hides(video))
-        assertTrue(hides("  $video \n"))
-        assertTrue(hides("www.youtube.com/watch?v=jNQXAC9IVRw"))
-        assertTrue(hides("<$video>"))
-        assertTrue(hides("https://youtu.be/jNQXAC9IVRw"))
-        assertTrue(hides(track, track))
-        assertTrue(hides("$track?si=0123456789abcdef", track))
-        assertTrue(hides(short, short))
-        assertFalse(hides("[watch this]($video)"))
-        assertFalse(hides("[$video]($video)"))
-        assertFalse(hides("$video."))
-        assertFalse(hides("look $video"))
-        assertFalse(hides("$video\n\nlook"))
-        assertFalse(hides("**$video**"))
-        // Another video than the card's.
-        assertFalse(hides("https://youtu.be/aaaaaaaaaaa"))
+    }
+
+    @Test
+    fun aSpotifyLinkGoesTheSameWays() {
+        val sp = "https://open.spotify.com/intl-de/track/4PTG3Z6ehGkBFwjybzWkR8?si=a1b2c3d4e5f60718"
+        fun d(message: String) = drawn(message, track)
+        assertEquals("", d(sp))
+        assertEquals("listen", d("$sp\n\nlisten"))
+        assertEquals("listen", d("listen $sp"))
+        assertEquals("one\ntwo", d("one\n$sp\ntwo"))
+        assertEquals("listen", d("<$sp>\nlisten\n$track"))
+        listOf(
+            "listen $sp now", "[listen]($sp)", "`$sp`", "```\n$sp\n```", "> $sp",
+            "https://open.spotify.com/track/0000000000000000000000", "listen https://open.spotify.com/album/4PTG3Z6ehGkBFwjybzWkR8",
+        ).forEach { assertEquals(it, it, d(it)) }
+        // The playlist's card leaves the song's address alone.
+        assertEquals("listen $track", drawn("listen $track\n$playlist", playlist))
     }
 
     private fun withOg(link: String, change: (JsonObject) -> JsonObject): Post {
@@ -286,14 +399,49 @@ class MediaLinksTest {
     fun theTextIsHiddenOnlyForTheCardThatIsDrawn() {
         val item = code("ui/chat/MessageItem.kt")
         assertTrue(item.any { it.contains("mediaCardOf(post, settings.linkPreviews)") })
-        assertTrue(item.any { it.contains("cardStandsForText(post.message, it)") })
-        assertTrue(item.any { it.startsWith("if (post.message.isNotBlank() && !standsIn) MarkdownText(") })
+        assertTrue(item.any { it.contains("textBesideCard(post.message, it)") })
+        // The text drawn is what is left of the message; nothing when the card stood for all of it.
+        assertTrue(item.any { it.startsWith("if (shown.isNotBlank()) MarkdownText(shown, images = images, edited = post.editAt > 0, sizeFrom = post.message)") })
+        assertTrue(item.any { it.startsWith("val standsIn = card != null && post.message.isNotBlank() && shown.isBlank()") })
+        assertFalse(item.any { it.contains("MarkdownText(post.message, images") })
         assertTrue(item.any { it.contains("EmbedView(e, images, card)") })
         // An edited link-only message keeps its mark, under the card.
         assertTrue(item.any { it.contains("standsIn && e == card?.embed && post.editAt > 0") })
         assertTrue(item.any { it.contains("Text(\"(edited)\", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)") })
         val parts = code("ui/chat/MessageParts.kt")
         assertTrue(parts.any { it.contains("if (card != null && card.embed == embed) { MediaCardView(card); return }") })
+    }
+
+    @Test
+    fun anEmojiBesideTheCardIsDrawnAtTheSizeOfTheWholeMessage() {
+        val yt = "https://youtu.be/jNQXAC9IVRw"
+        val customs = setOf("pepe-pray")
+        for ((message, left) in listOf("🔥 $yt" to "🔥", ":pepe-pray: $yt" to ":pepe-pray:", "$yt\n\n🔥🔥" to "🔥🔥")) {
+            assertEquals(left, drawn(message))
+            // Alone, what is left would be drawn large; the whole message holds the address, so it is not.
+            assertTrue(message, EmojiStore.isEmojiOnly(left, customs))
+            assertFalse(message, EmojiStore.isEmojiOnly(message, customs))
+        }
+        // A message that is only emoji, with no card, is drawn whole and large.
+        val only = Post(id = "p1", message = "🔥 :pepe-pray:")
+        assertNull(mediaCardOf(only, linkPreviews = true))
+        assertTrue(EmojiStore.isEmojiOnly(only.message, customs))
+        // The body decides the size from the whole message, whatever part of it is drawn.
+        val item = code("ui/chat/MessageItem.kt")
+        assertTrue(item.any { it.startsWith("if (shown.isNotBlank()) MarkdownText(shown, images = images, edited = post.editAt > 0, sizeFrom = post.message)") })
+        val view = code("ui/chat/MarkdownView.kt")
+        val at = view.indexOfFirst { it.startsWith("fun MarkdownText(") }
+        assertTrue(at >= 0)
+        val body = view.subList(at, view.indexOfFirst { it.startsWith("private fun MdBlockView(") })
+        assertTrue(body.subList(0, body.indexOf(") {")).contains("sizeFrom: String = text,"))
+        assertTrue(body.contains("val jumbo = remember(sizeFrom, customs.size) { EmojiStore.isEmojiOnly(sizeFrom, customs.keys) }"))
+        assertFalse(body.any { it.contains("isEmojiOnly(text") })
+        // Every other caller draws its whole text, so its size still comes from that text.
+        for (file in listOf("ui/chat/MessageParts.kt", "ui/home/ChannelScreens.kt", "ui/plugins/InteractiveDialogView.kt", "ui/chat/MessageItem.kt")) {
+            val calls = code(file).filter { it.contains("MarkdownText(") && !it.startsWith("import") }
+            assertTrue(file, calls.isNotEmpty())
+            for (call in calls) assertTrue(call, !call.contains("sizeFrom") || call.contains("MarkdownText(shown, images = images"))
+        }
     }
 
     @Test
@@ -366,5 +514,7 @@ class MediaLinksTest {
         assertTrue(privacy.contains("YouTube and Spotify links show as cards made from your server's link preview. Their pictures load as any link preview's picture does: from YouTube's or Spotify's picture servers, or through your server when its image proxy is on. Matty opens YouTube or Spotify only when you tap a card, and then in their app if you have it."))
         val features = File(root, "docs/FEATURES.md").readText().replace(Regex("\\s+"), " ")
         assertTrue(features.contains("YouTube and Spotify links show as cards"))
+        assertTrue(features.contains("The card stands in for the link's address when the address is the whole message, a line of its own, or the first or last thing in it; the rest of the message stays as written"))
+        assertFalse(features.contains("When a message is only that link"))
     }
 }

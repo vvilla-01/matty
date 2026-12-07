@@ -86,6 +86,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -95,6 +96,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
@@ -103,6 +105,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextGeometricTransform
+import androidx.compose.ui.semantics.editableText
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -269,7 +284,7 @@ fun Composer(
         val draft = Drafts.map[draftKey].orEmpty()
         value = TextFieldValue(draft, TextRange(draft.length))
     }
-    // The server's custom emoji, floating above the box while there's text in it.
+    // The server's custom emoji, floating above the box, empty or not, until it's closed or a message goes.
     var emojiPopup by remember { mutableStateOf(false) }
     // While it's up it has the bottom of the screen, as the keyboard does: the app-wide player bar
     // keeps out of the way. Per composer, so one going away only takes back its own.
@@ -567,8 +582,66 @@ fun Composer(
     }
 
     val canSend = value.text.isNotBlank() || uploads.any { it.info != null }
-    // Nothing to add emoji to any more (sent, cleared, or the server's emoji went away).
-    LaunchedEffect(canSend, customs.isEmpty()) { if (!canSend || customs.isEmpty()) closeEmoji(showKeyboard = false) }
+
+    // Emoji shown in the box (see BoxEmoji): a standard one as its character, a server's as its
+    // picture drawn over a room as wide as the picture. The text itself stays as typed.
+    val boxStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 0)
+    val roomStyle = remember(boxStyle, density) {
+        val fontPx = with(density) { (if (boxStyle.fontSize.isSp) boxStyle.fontSize else 16.sp).toPx() }
+        val roomPx = runCatching { measurer.measure(BoxEmoji.Room.toString(), boxStyle.copy(letterSpacing = 0.sp)).getBoundingBox(0).width }.getOrDefault(0f)
+        SpanStyle(letterSpacing = 0.sp, textGeometricTransform = TextGeometricTransform(scaleX = BoxEmoji.roomScale(roomPx, fontPx)))
+    }
+    val shapes = remember(customs, roomStyle) { BoxShapes({ EmojiStore.unicode(it) }, { it in customs }, roomStyle) }
+    val shape = shapes.of(value.text)
+    // A change of the box, typed or settled: an emoji is one piece, so Backspace or Delete next to it
+    // takes all of it, and the cursor goes before or after it, never inside.
+    val onBoxChange: (TextFieldValue) -> Unit = { typed ->
+        val v = BoxEmoji.settle(value, typed, shapes.of(value.text).pieces) { shapes.of(it).pieces }
+        if (v.text != value.text) {
+            if (v.text.isNotEmpty()) repo.userTyping(channelId, rootId)
+            // Typed into a box that had slid out of sight (a physical keyboard): show it.
+            reveal?.invoke()
+        }
+        value = v
+        if (editing == null) Drafts.map[draftKey] = v.text
+    }
+    // The pieces change without a keystroke when the server's emoji arrive after the text is in the
+    // box, or one is added or goes away. The value is then settled once against them, before the
+    // field lays it out with them, and written back as a change of the box, so the keyboard and the
+    // draft see it. A settled value comes back as it is and is not written.
+    val piecesSettled = remember { arrayOfNulls<BoxShapes>(1) }
+    val boxValue = if (piecesSettled[0] === shapes) value else BoxEmoji.settleOnNewPieces(value, shapes.of(value.text).pieces)
+    SideEffect {
+        if (piecesSettled[0] !== shapes) {
+            piecesSettled[0] = shapes
+            if (boxValue != value) onBoxChange(boxValue)
+        }
+    }
+    val boxEmoji = shapes.transformation
+    // Eight lines at most, then the box scrolls. It scrolls itself (the field inside it is as tall
+    // as its text), so the pictures drawn over the text scroll with it.
+    val boxScroll = rememberScrollState()
+    val boxMaxHeight = with(density) { ((if (boxStyle.lineHeight.isSp) boxStyle.lineHeight else 22.sp) * 8).toDp() }
+    // Where the text was last laid out: read only while placing the pictures and keeping the cursor
+    // in view, so a new layout never recomposes the box.
+    val boxLayout = remember { mutableStateOf<TextLayoutResult?>(null) }
+    LaunchedEffect(boxScroll, shapes, draftKey) {
+        // The cursor stays in view as the text grows or the cursor moves, as a text field keeps it.
+        snapshotFlow { Triple(boxLayout.value, value.text, value.selection) }.collect { (layout, text, selection) ->
+            if (layout == null || boxScroll.viewportSize <= 0) return@collect
+            val at = shapes.of(text).originalToTransformed(selection.end).coerceIn(0, layout.layoutInput.text.length)
+            val cursor = layout.getCursorRect(at)
+            val top = boxScroll.value
+            val bottom = top + boxScroll.viewportSize
+            when {
+                cursor.bottom > bottom -> boxScroll.scrollTo(kotlin.math.ceil(cursor.bottom).toInt() - boxScroll.viewportSize)
+                cursor.top < top -> boxScroll.scrollTo(cursor.top.toInt())
+            }
+        }
+    }
+    // The server's emoji went away: nothing left to pick from. Emptying the box keeps the card.
+    LaunchedEffect(customs.isEmpty()) { if (customs.isEmpty()) closeEmoji(showKeyboard = false) }
 
     Column(modifier.fillMaxWidth()) {
         AnimatedVisibility(
@@ -579,7 +652,6 @@ fun Composer(
                 scaleOut(targetScale = 0.9f, transformOrigin = TransformOrigin(1f, 1f)),
         ) {
             CustomEmojiPopup(
-                draft = value.text,
                 onEmoji = { name ->
                     insert(":$name:")
                     if (editing == null) Drafts.map[draftKey] = value.text
@@ -651,44 +723,42 @@ fun Composer(
             )
             Box(Modifier.weight(1f).padding(vertical = 14.dp, horizontal = 4.dp)) {
                 if (value.text.isEmpty()) Text(placeholder, color = c.textTertiary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                BasicTextField(
-                    value = value,
-                    onValueChange = { v ->
-                        if (v.text != value.text) {
-                            if (v.text.isNotEmpty()) repo.userTyping(channelId, rootId)
-                            // Typed into a box that had slid out of sight (a physical keyboard): show it.
-                            reveal?.invoke()
-                        }
-                        value = v
-                        if (editing == null) Drafts.map[draftKey] = v.text
-                    },
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
-                    cursorBrush = SolidColor(c.accent),
-                    maxLines = 8,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = if (settings.enterToSend) ImeAction.Send else ImeAction.Default,
-                    ),
-                    keyboardActions = KeyboardActions(onSend = { send() }),
-                    interactionSource = field,
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
-                        .onFocusChanged { fieldFocused = it.isFocused }
-                        // A physical keyboard (a tablet's, say): Enter sends, Shift+Enter adds a line,
-                        // as on a desktop. The on-screen keyboard keeps its own Enter (see Settings).
-                        .onPreviewKeyEvent { e ->
-                            val enter = hardwareEnter(e.nativeKeyEvent)
-                            // Out of sight: Enter brings the box back, and sends nothing unread.
-                            if (enter != null && reveal != null) {
-                                if (e.type == KeyEventType.KeyDown) reveal()
-                                return@onPreviewKeyEvent true
-                            }
-                            when (enter) {
-                                HardwareEnter.Send -> { if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) send(); true }
-                                HardwareEnter.NewLine -> { if (e.type == KeyEventType.KeyDown) newLine(); true }
-                                null -> false
-                            }
-                        },
-                )
+                Box(Modifier.fillMaxWidth().heightIn(max = boxMaxHeight).verticalScroll(boxScroll)) {
+                    BasicTextField(
+                        value = boxValue,
+                        onValueChange = onBoxChange,
+                        textStyle = boxStyle,
+                        cursorBrush = SolidColor(c.accent),
+                        visualTransformation = boxEmoji,
+                        onTextLayout = { boxLayout.value = it },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = if (settings.enterToSend) ImeAction.Send else ImeAction.Default,
+                        ),
+                        keyboardActions = KeyboardActions(onSend = { send() }),
+                        interactionSource = field,
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                            .onFocusChanged { fieldFocused = it.isFocused }
+                            // A screen reader reads the text as typed, each emoji by its :name:.
+                            .semantics { editableText = AnnotatedString(value.text) }
+                            // A physical keyboard (a tablet's, say): Enter sends, Shift+Enter adds a line,
+                            // as on a desktop. The on-screen keyboard keeps its own Enter (see Settings).
+                            .onPreviewKeyEvent { e ->
+                                val enter = hardwareEnter(e.nativeKeyEvent)
+                                // Out of sight: Enter brings the box back, and sends nothing unread.
+                                if (enter != null && reveal != null) {
+                                    if (e.type == KeyEventType.KeyDown) reveal()
+                                    return@onPreviewKeyEvent true
+                                }
+                                when (enter) {
+                                    HardwareEnter.Send -> { if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) send(); true }
+                                    HardwareEnter.NewLine -> { if (e.type == KeyEventType.KeyDown) newLine(); true }
+                                    null -> false
+                                }
+                            },
+                    )
+                    BoxPictures(shape.pictures, boxLayout, customs, boxStyle.fontSize)
+                }
             }
             SendCluster(
                 hasContent = canSend,
@@ -696,13 +766,14 @@ fun Composer(
                 hasCustomEmoji = customs.isNotEmpty(),
                 emojiOpen = emojiPopup,
                 onGif = { onOpenPicker(PickerMode.Gif) { insert(it) } },
-                // Once there's text, the keyboard covers standard emoji: float the server's own
-                // above the box, in place of the keyboard, so the message stays in view.
+                // The keyboard has the standard emoji: float the server's own above the box, in place
+                // of the keyboard, so the message stays in view. A server without any opens the
+                // whole picker from an empty box.
                 onEmoji = {
-                    when {
-                        emojiPopup -> closeEmoji(showKeyboard = true)
-                        canSend -> { reopenKeyboard = imeVisible; keyboard?.hide(); emojiPopup = true }
-                        else -> onOpenPicker(PickerMode.Emoji) { insert(it) }
+                    when (emojiButton(emojiPopup, customs.isNotEmpty())) {
+                        EmojiButton.Keyboard -> closeEmoji(showKeyboard = true)
+                        EmojiButton.Card -> { reopenKeyboard = imeVisible; keyboard?.hide(); emojiPopup = true }
+                        EmojiButton.Picker -> onOpenPicker(PickerMode.Emoji) { insert(it) }
                     }
                 },
                 onSend = { send() },
@@ -713,6 +784,20 @@ fun Composer(
 }
 
 enum class PickerMode { Emoji, Gif }
+
+/** What the emoji button does now, and its spoken name. */
+internal enum class EmojiButton(val label: String) { Card("Server emoji"), Picker("Emoji"), Keyboard("Back to keyboard") }
+
+/**
+ * The server's custom emoji float above the box whenever the server has any, whether the box is
+ * empty or not; without them the button opens the whole picker. While the card is open the button
+ * goes back to the keyboard.
+ */
+internal fun emojiButton(cardOpen: Boolean, serverHasEmoji: Boolean): EmojiButton = when {
+    cardOpen -> EmojiButton.Keyboard
+    serverHasEmoji -> EmojiButton.Card
+    else -> EmojiButton.Picker
+}
 
 internal enum class HardwareEnter { Send, NewLine }
 
@@ -819,10 +904,41 @@ private fun AttachRow(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 }
 
 /**
+ * The server's pictures in the message box, each drawn over its room from where the text was laid
+ * out, the size messages draw them. One that hasn't loaded, or fails, leaves its room empty. The
+ * layout gives each room from the field's left edge in either direction, and the field fills this
+ * box, so each picture is placed from the box's left edge: a Start alignment or Modifier.offset
+ * would mirror it in a right-to-left layout.
+ */
+@Composable
+private fun BoxScope.BoxPictures(pictures: List<BoxPicture>, layout: androidx.compose.runtime.State<TextLayoutResult?>, customs: Map<String, CustomEmoji>, fontSize: androidx.compose.ui.unit.TextUnit) {
+    if (pictures.isEmpty()) return
+    val repo = LocalRepo.current
+    val density = LocalDensity.current
+    val sizePx = with(density) { (if (fontSize.isSp) fontSize else 16.sp).toPx() } * BoxEmoji.PictureEm
+    val size = with(density) { sizePx.toDp() }
+    for ((i, p) in pictures.withIndex()) androidx.compose.runtime.key(i) {
+        val emoji = customs[p.name]
+        if (emoji != null) AsyncImage(
+            model = repo.client.customEmojiUrl(emoji.id), contentDescription = null,
+            modifier = Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset {
+                val l = layout.value
+                // Laid out for another text (a frame behind): out of sight until the next layout.
+                if (l == null || l.layoutInput.text.text.getOrNull(p.at) != BoxEmoji.Room) return@absoluteOffset IntOffset(0, -100_000)
+                val room = l.getBoundingBox(p.at)
+                val line = l.getLineForOffset(p.at)
+                BoxEmoji.pictureAt(room.left, room.right, l.getLineTop(line), l.getLineBottom(line), sizePx).round()
+            }.size(size),
+        )
+    }
+}
+
+/**
  * GIF and emoji while the box is empty. With something to send, the emoji button stays where
  * it is and the send button grows out of it into one accent pill, MarkOut's split button: the
- * left half floats the server's custom emoji above the box (and, while they're open, turns into
- * a keyboard button to go back to typing), the right half sends.
+ * left half floats the server's custom emoji above the box, the right half sends. The emoji
+ * button floats them from an empty box too, and while they're open it turns into a keyboard
+ * button to go back to typing.
  */
 @Composable
 private fun SendCluster(
@@ -853,7 +969,7 @@ private fun SendCluster(
         ) {
             AnimatedVisibility(showEmoji, enter = grow, exit = fold) {
                 Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onEmoji)
-                    .semantics { contentDescription = when { emojiOpen -> "Back to keyboard"; hasContent -> "Server emoji"; else -> "Emoji" } },
+                    .semantics { contentDescription = emojiButton(emojiOpen, hasCustomEmoji).label },
                     contentAlignment = Alignment.Center) {
                     AnimatedContent(emojiOpen, transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.6f)) togetherWith fadeOut() }, label = "emojiIcon") { open ->
                         Icon(if (open) Icons.Outlined.Keyboard else Icons.Outlined.EmojiEmotions, null, tint = emojiTint,

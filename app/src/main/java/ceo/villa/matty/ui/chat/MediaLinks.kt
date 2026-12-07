@@ -133,20 +133,133 @@ fun mediaCardOf(post: Post, linkPreviews: Boolean): MediaCard? {
 }
 
 /**
- * Whether [card] stands for [message], whose text is then not drawn: the message is that one link
- * alone, written bare or in angle brackets (never as words linking to it), and it is the link the
- * card shows.
+ * The text drawn beside [card] for [message]: the message without each address of the card's link
+ * that stands where leaving it out cannot break a sentence, and without the blank lines and spaces
+ * that address leaves at its edges. Such an address is written bare or in angle brackets (never as words
+ * linking to it), sits in a plain paragraph (never in code, a quote, a list, a heading, a table or
+ * emphasis), touches nothing but whitespace, and is the whole message, a line of its own, or the
+ * first or last thing in the message. The answer is empty when nothing is left, and [message]
+ * itself when no address goes or when leaving them out would make the rest read as other Markdown.
  */
-fun cardStandsForText(message: String, card: MediaCard): Boolean {
-    val text = message.trim()
-    val paragraph = Markdown.parse(text).singleOrNull() as? MdBlock.Paragraph ?: return false
-    val link = paragraph.inlines.singleOrNull() as? MdInline.Link ?: return false
-    val shown = (link.children.singleOrNull() as? MdInline.Text)?.text ?: return false
-    val bare = shown == link.url || (shown.startsWith("www.", ignoreCase = true) && link.url == "https://$shown")
-    if (!bare || (text != shown && text != "<$shown>")) return false
-    val target = mediaLinkOf(link.url) ?: return false
-    return target.canonical == card.link.canonical
+fun textBesideCard(message: String, card: MediaCard): String {
+    if (CARD_MARK in message) return message
+    val lines = message.split('\n')
+    val firstLine = lines.indexOfFirst { it.isNotBlank() }
+    val lastLine = lines.indexOfLast { it.isNotBlank() }
+    if (firstLine < 0) return message
+    val dropped = BooleanArray(lines.size)
+    val cuts = arrayOfNulls<MutableList<IntRange>>(lines.size)
+    var lineStart = 0
+    for ((li, line) in lines.withIndex()) {
+        val words = wordPattern.findAll(line).toList()
+        for ((wi, w) in words.withIndex()) {
+            val first = li == firstLine && wi == 0
+            val last = li == lastLine && wi == words.lastIndex
+            if (!(words.size == 1 || first || last)) continue
+            if (!isCardAddress(w.value, card) || !standsInParagraph(message, lineStart + w.range.first, w.value)) continue
+            when {
+                words.size == 1 -> dropped[li] = true
+                // The first thing in the message: it goes with the spaces up to the next word.
+                first -> (cuts[li] ?: mutableListOf<IntRange>().also { cuts[li] = it }) += 0 until words[1].range.first
+                // The last thing: it goes with the spaces after the word before it.
+                else -> (cuts[li] ?: mutableListOf<IntRange>().also { cuts[li] = it }) += words[wi - 1].range.last + 1 until line.length
+            }
+        }
+        lineStart += line.length + 1
+    }
+    if (dropped.none { it } && cuts.all { it == null }) return message
+    // A line of its own between blank lines takes the blank lines before it along, so one gap is left.
+    val gone = dropped.copyOf()
+    for (li in lines.indices) {
+        if (!dropped[li]) continue
+        val blankBefore = li == 0 || lines[li - 1].isBlank()
+        val blankAfter = li == lines.lastIndex || lines[li + 1].isBlank()
+        if (blankBefore && blankAfter) {
+            var k = li - 1
+            while (k >= 0 && lines[k].isBlank() && !dropped[k]) { gone[k] = true; k-- }
+        }
+    }
+    val kept = lines.indices.filterNot { gone[it] }.map { li ->
+        val line = lines[li]
+        val cut = cuts[li] ?: return@map line
+        line.filterIndexed { i, _ -> cut.none { i in it } }
+    }
+    val from = kept.indexOfFirst { it.isNotBlank() }
+    if (from < 0) return ""
+    val text = kept.subList(from, kept.indexOfLast { it.isNotBlank() } + 1).joinToString("\n").trimEnd()
+    // What is left must read as it did, but for the addresses: the same blocks, the same words.
+    return if (shapeOf(Markdown.parse(text), card) == shapeOf(Markdown.parse(message), card)) text else message
 }
+
+/** A word, ending at whitespace as the parser's web addresses do. */
+private val wordPattern = Regex("\\S+")
+
+/** The start of a stand-in address no message carries, used to ask the parser where an address sits. */
+private const val CARD_MARK = "https://matty.invalid/"
+
+/** Whether [word] is the card's link written bare or in angle brackets. */
+private fun isCardAddress(word: String, card: MediaCard): Boolean {
+    val address = if (word.length > 2 && word.startsWith('<') && word.endsWith('>')) word.substring(1, word.length - 1) else word
+    if (!address.startsWith("https://", true) && !address.startsWith("http://", true) && !address.startsWith("www.", true)) return false
+    return mediaLinkOf(address)?.canonical == card.link.canonical
+}
+
+/**
+ * Whether the parser reads [word], at [at] in [message], as a whole web address directly in a
+ * paragraph of the message's own: the word is swapped for a stand-in address carrying the same
+ * characters, and that stand-in must come back once, whole, in such a paragraph.
+ */
+private fun standsInParagraph(message: String, at: Int, word: String): Boolean {
+    val angled = word.startsWith('<')
+    val address = CARD_MARK + if (angled) word.substring(1, word.length - 1) else word
+    val swapped = message.substring(0, at) + (if (angled) "<$address>" else address) + message.substring(at + word.length)
+    val blocks = Markdown.parse(swapped)
+    var anywhere = 0
+    fun count(inlines: List<MdInline>) {
+        for (i in inlines) when (i) {
+            is MdInline.Link -> { if (i.url == address) anywhere++; count(i.children) }
+            is MdInline.Bold -> count(i.children)
+            is MdInline.Italic -> count(i.children)
+            is MdInline.Strike -> count(i.children)
+            else -> {}
+        }
+    }
+    fun countBlocks(list: List<MdBlock>) {
+        for (b in list) when (b) {
+            is MdBlock.Paragraph -> count(b.inlines)
+            is MdBlock.Heading -> count(b.inlines)
+            is MdBlock.Quote -> countBlocks(b.blocks)
+            is MdBlock.ListBlock -> b.items.forEach { countBlocks(it) }
+            is MdBlock.Table -> (listOf(b.header) + b.rows).forEach { row -> row.forEach { count(it) } }
+            else -> {}
+        }
+    }
+    countBlocks(blocks)
+    val direct = blocks.sumOf { b ->
+        if (b !is MdBlock.Paragraph) 0
+        else b.inlines.count { it is MdInline.Link && it.url == address && it.children == listOf(MdInline.Text(address)) }
+    }
+    return anywhere == 1 && direct == 1
+}
+
+/**
+ * The blocks of a message as far as leaving the card's addresses out may change them: a paragraph
+ * as its words and other pieces, without line breaks and links to the card (and none when nothing
+ * else is in it); every other block as it is.
+ */
+private fun shapeOf(blocks: List<MdBlock>, card: MediaCard): List<Any> = blocks.mapNotNull { b ->
+    if (b !is MdBlock.Paragraph) return@mapNotNull b
+    b.inlines.flatMap { i ->
+        when {
+            i is MdInline.Text -> i.text.split(spaces).filter { it.isNotEmpty() }
+            i is MdInline.LineBreak -> emptyList()
+            i is MdInline.Link && mediaLinkOf(i.url)?.canonical == card.link.canonical -> emptyList()
+            else -> listOf(i)
+        }
+    }.ifEmpty { null }
+}
+
+private val spaces = Regex("\\s+")
 
 private val spotifyPieceKinds = setOf("song", "album", "single", "ep", "playlist", "artist", "episode", "podcast")
 

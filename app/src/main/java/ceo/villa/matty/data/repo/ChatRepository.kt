@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -106,6 +107,8 @@ class ChatRepository(
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     /** Waits this many milliseconds between tries of the start ([startUntilReady]). */
     private val startWait: suspend (Long) -> Unit = { delay(it) },
+    /** Milliseconds for the start's tries ([startUntilReady]), sleep included; only ever compared with itself. */
+    private val startClock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
     val me = MutableStateFlow<User?>(null)
     val config = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -291,40 +294,74 @@ class ChatRepository(
         scope.cancel()
     }
 
-    /** Asks for the start again ([tryStartAgain]); triggers that come during a try give one more try after it. */
+    /** The socket's hello asks for the start again ([tryStartAgain]); hellos during a try give one more try after it. */
     private val startAgain = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
-    /** Failed starts in a row since Matty last came to the front: how long the next wait is ([startWaitMs]). */
-    @Volatile private var startFailures = 0
+    /** Matty came to the front ([tryStartAgain]): read only between tries, so it never adds a try to one under way. */
+    private val startFront = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** Failed starts in a row that count toward the next wait ([startWaitMs]); only [startUntilReady] changes it. */
+    private var startFailures = 0
 
     /**
      * The start's reads ([bootstrap]) until they succeed. After a failure [startTriedAgain] allows,
-     * they are tried again at once on the socket's hello and on coming to the front
-     * ([tryStartAgain]), and while Matty is in front after [startWaitMs]; in the background only
-     * on those two. Never two tries at once. Any other failure ends the tries, and so does the end
-     * of this session's scope. Between tries the page keeps the failure's words.
+     * they are tried again at once on the socket's hello, and while Matty is in front after
+     * [startWaitMs]; in the background only on a hello or on coming to the front. Coming to the
+     * front waits out the first wait ([startWaitMs] of 1) since the last try ended: once it has
+     * passed, a try at once and the waits from the first again; before, the next try when it
+     * passes and the waits after it from the second. Coming to the front during a try adds no
+     * try; its failure waits the first wait. Never two tries at once. Any other failure ends the
+     * tries, and so does the end of this session's scope. Between tries the page keeps the
+     * failure's words.
      */
     internal suspend fun startUntilReady() {
+        val firstWait = startWaitMs(1)
         while (true) {
             val failure = bootstrap() ?: return
+            val endedAt = startClock()
             if (!startTriedAgain(failure)) return
             startFailures++
-            val wait = startWaitMs(startFailures)
             coroutineScope {
-                val timer = if (appInForeground) launch { startWait(wait); if (appInForeground) startAgain.trySend(Unit) } else null
-                startAgain.receive()
+                var timer: kotlinx.coroutines.Deferred<Unit>? = null
+                // The next try after [ms], while Matty is in front; in the background no wait runs.
+                fun waitFor(ms: Long) {
+                    timer?.cancel()
+                    timer = if (appInForeground) async { startWait(ms) } else null
+                }
+                // Matty came to the front: true when the next try is due at once.
+                fun cameToFront(): Boolean {
+                    val since = startClock() - endedAt
+                    if (since >= firstWait) {
+                        startFailures = 0
+                        return true
+                    }
+                    startFailures = 1
+                    waitFor(firstWait - since)
+                    return false
+                }
+                // Coming to the front during the try is seen here, before any wait starts.
+                var again = if (startFront.tryReceive().isSuccess) cameToFront() else {
+                    waitFor(startWaitMs(startFailures))
+                    false
+                }
+                while (!again) {
+                    select<Unit> {
+                        startFront.onReceive { again = cameToFront() }
+                        startAgain.onReceive { again = true }
+                        timer?.onAwait?.invoke { if (appInForeground) again = true else timer = null }
+                    }
+                }
                 timer?.cancel()
             }
         }
     }
 
     /**
-     * The server answered (the socket's hello), or Matty came to the [front], which starts the
-     * waits again from the first: a start that failed is tried again ([startUntilReady]).
+     * The server answered (the socket's hello), or Matty came to the [front]: a start that failed
+     * is tried again as [startUntilReady] says.
      */
     fun tryStartAgain(front: Boolean = false) {
-        if (front) startFailures = 0
-        startAgain.trySend(Unit)
+        (if (front) startFront else startAgain).trySend(Unit)
     }
 
     /** The start's reads, once: null when they succeeded, else the failure, whose words [fatalError] shows. */

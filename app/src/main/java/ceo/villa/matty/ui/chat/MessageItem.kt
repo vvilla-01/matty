@@ -324,9 +324,11 @@ fun Body(post: Post) {
     val settings = context.container.settings.state.value
     val plugin = context.container.plugins.forPostType(post.type)
     val images = post.metadata.images.orEmpty()
-    // A YouTube or Spotify card, and whether it stands for the text (the message is that one link).
+    // A YouTube or Spotify card, the text drawn beside it (the message without the addresses the card
+    // stands in for), and whether the card stands for all of it.
     val card = remember(post.metadata.embeds, settings.linkPreviews) { mediaCardOf(post, settings.linkPreviews) }
-    val standsIn = remember(post.message, card) { card?.let { cardStandsForText(post.message, it) } == true }
+    val shown = remember(post.message, card) { card?.let { textBesideCard(post.message, it) } ?: post.message }
+    val standsIn = card != null && post.message.isNotBlank() && shown.isBlank()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (post.type == "system_ephemeral") {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -339,7 +341,8 @@ fun Body(post: Post) {
             plugin.PostContent(post, host)
             return@Column
         }
-        if (post.message.isNotBlank() && !standsIn) MarkdownText(post.message, images = images, edited = post.editAt > 0)
+        // Drawn at the size of the whole message: emoji left beside a card are not drawn large.
+        if (shown.isNotBlank()) MarkdownText(shown, images = images, edited = post.editAt > 0, sizeFrom = post.message)
         val files = post.metadata.files.orEmpty()
         if (files.isNotEmpty()) FileAttachments(files)
         MessageAttachments(post)

@@ -53,9 +53,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLHandshakeException
 
 /**
- * A start whose reads failed is tried again by the same repository: at once on the socket's hello
- * and on coming to the front, and while Matty is in front after a wait that grows. The page keeps
- * the failure's words between tries, and a failure the person must act on ends the tries.
+ * A start whose reads failed is tried again by the same repository: at once on the socket's hello,
+ * on coming to the front once the first wait has passed since the last try, and while Matty is in
+ * front after a wait that grows. The page keeps the failure's words between tries, and a failure
+ * the person must act on ends the tries.
  */
 class StartAgainTest {
     private val base = "https://chat.example.test"
@@ -68,6 +69,8 @@ class StartAgainTest {
     /** While set, every request waits for it before it is answered: a try under way. */
     @Volatile private var hold: CountDownLatch? = null
     @Volatile private var holding = CountDownLatch(1)
+    /** While set, /users/me waits for it in place of [hold], so a test can let it go first. */
+    @Volatile private var holdMe: CountDownLatch? = null
     /** Each try of the start asks /users/me once. */
     private val tries = AtomicInteger()
     private val inFlight = AtomicInteger()
@@ -77,12 +80,13 @@ class StartAgainTest {
         val req = chain.request()
         val path = req.url.encodedPath
         val isMe = path.endsWith("/users/me")
+        // In flight before it is counted: a counted /users/me that is not in flight has ended.
         if (isMe) {
-            tries.incrementAndGet()
             mostAtOnce.accumulateAndGet(inFlight.incrementAndGet(), ::maxOf)
+            tries.incrementAndGet()
         }
         try {
-            hold?.let { latch -> holding.countDown(); latch.await(10, TimeUnit.SECONDS) }
+            (holdMe?.takeIf { isMe } ?: hold)?.let { latch -> holding.countDown(); latch.await(10, TimeUnit.SECONDS) }
             down?.let { throw it() }
             val (code, body) = refuse?.let { (status, id) -> status to """{"id":"$id","message":"Refused here","status_code":$status}""" } ?: (200 to when {
                 isMe -> MattermostJson.encodeToString(User.serializer(), User("u-alice", "alice", firstName = "Alice"))
@@ -116,6 +120,9 @@ class StartAgainTest {
         override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = NoPrefs
     })
 
+    /** The repository's clock for the start, in milliseconds: it moves when the test says so. */
+    @Volatile private var now = 100_000L
+
     /** Each wait the repository asks for, in virtual time: it passes when the test says so. */
     private val waits = Channel<Pair<Long, CompletableDeferred<Unit>>>(Channel.UNLIMITED)
 
@@ -125,6 +132,7 @@ class StartAgainTest {
         return ChatRepository(
             server, client, MattermostSocket(client, http, scope), settings, scope,
             startWait = { ms -> val passed = CompletableDeferred<Unit>(); waits.send(ms to passed); passed.await() },
+            startClock = { now },
         ).also { it.appInForeground = inFront }
     }
 
@@ -135,6 +143,18 @@ class StartAgainTest {
     private suspend fun until(what: String, check: () -> Boolean) {
         withTimeout(10_000) { while (!check()) delay(5) }
         assertTrue(what, check())
+    }
+
+    /**
+     * Waits until [n] tries have asked /users/me and [asking] of them are still asking, then checks
+     * the count. A try fails on the first of its reads that fails, which may come before its
+     * /users/me reaches the server, so the count can lag behind the wait that follows the failure.
+     * Fails at once on a count above [n], and after 10 s on one that never comes.
+     */
+    private suspend fun tried(n: Int, what: String = "tries", asking: Int = 0) {
+        withTimeoutOrNull(10_000) { while (tries.get() < n || inFlight.get() != asking) delay(5) }
+        assertEquals(what, n, tries.get())
+        assertEquals("$what: /users/me still asking", asking, inFlight.get())
     }
 
     /** The wait asked for next, and the means to let it pass. */
@@ -148,7 +168,7 @@ class StartAgainTest {
 
     private val unreachable = "Couldn't reach Chat. Check your connection."
 
-    @After fun stop() { hold?.countDown(); scope.cancel() }
+    @After fun stop() { hold?.countDown(); holdMe?.countDown(); scope.cancel() }
 
     @Test
     fun aStartThatFailedOpensTheChatOnceTheServerAnswersAgain() = runBlocking {
@@ -156,13 +176,15 @@ class StartAgainTest {
         val r = repo(inFront = false)
         r.begin()
         until("the page says the server can't be reached") { r.fatalError.value == unreachable }
+        tried(1)
         assertFalse(r.ready.value)
         down = null
         r.handle(hello())
         until("the same repository is ready, without Try again") { r.ready.value }
-        assertNull(r.fatalError.value)
+        // The start sets ready, then clears the words: wait for both.
+        until("the failure's words are gone") { r.fatalError.value == null }
         assertEquals("u-alice", r.me.value?.id)
-        assertEquals(2, tries.get())
+        tried(2)
     }
 
     @Test
@@ -172,12 +194,12 @@ class StartAgainTest {
         val (ms, passed) = nextWait()
         assertEquals(2_000L, ms)
         assertEquals(unreachable, r.fatalError.value)
-        assertEquals(1, tries.get())
+        tried(1)
         down = null
         passed.complete(Unit)
         until("ready after the wait") { r.ready.value }
-        assertNull(r.fatalError.value)
-        assertEquals(2, tries.get())
+        until("the failure's words are gone") { r.fatalError.value == null }
+        tried(2)
     }
 
     @Test
@@ -214,23 +236,25 @@ class StartAgainTest {
         for ((n, expected) in listOf(2_000L, 4_000L, 8_000L, 16_000L, 30_000L, 30_000L).withIndex()) {
             val (ms, passed) = nextWait()
             assertEquals(expected, ms)
-            assertEquals(n + 1, tries.get())
+            tried(n + 1)
             passed.complete(Unit)
         }
         // The seventh wait is under way and does not pass: nothing is tried without a trigger.
         val (ms, _) = nextWait()
         assertEquals(30_000L, ms)
         settle()
-        assertEquals(7, tries.get())
-        // Coming to the front: a try at once, and the waits start again from 2 s.
+        tried(7)
+        // Coming to the front once the first wait has passed since the last try: a try at once,
+        // and the waits start again from 2 s.
+        now += 2_000
         r.tryStartAgain(front = true)
         val (again, _) = nextWait()
         assertEquals(2_000L, again)
-        assertEquals(8, tries.get())
+        tried(8)
         // A hello: a try at once, the waits go on from there.
         r.handle(hello())
         assertEquals(4_000L, nextWait().first)
-        assertEquals(9, tries.get())
+        tried(9)
         assertFalse(r.ready.value)
         assertEquals(unreachable, r.fatalError.value)
     }
@@ -241,43 +265,153 @@ class StartAgainTest {
         r.begin()
         until("the first try failed") { r.fatalError.value == unreachable }
         noWait()
-        assertEquals(1, tries.get())
+        tried(1)
         r.handle(hello())
         until("a try at once on the hello") { tries.get() == 2 }
         noWait()
-        assertEquals(2, tries.get())
-        // Matty comes to the front: a try at once, then the waits while in front.
+        tried(2)
+        // Matty comes to the front 2 s after that try: a try at once, then the waits while in front.
+        now += 2_000
         r.appInForeground = true
         r.tryStartAgain(front = true)
         val (ms, passed) = nextWait()
         assertEquals(2_000L, ms)
-        assertEquals(3, tries.get())
+        tried(3)
         // Gone to the background before the wait is over: when it is, nothing is tried.
         r.appInForeground = false
         passed.complete(Unit)
         settle()
         noWait()
-        assertEquals(3, tries.get())
+        tried(3)
         assertEquals(unreachable, r.fatalError.value)
+    }
+
+    @Test
+    fun anOfflineLaunchMakesOneTryThenTheWaits() = runBlocking {
+        // Matty starts and comes to the front while the first try is under way.
+        val r = repo(inFront = true)
+        val latch = CountDownLatch(1)
+        hold = latch
+        r.begin()
+        assertTrue(holding.await(10, TimeUnit.SECONDS))
+        r.tryStartAgain(front = true)
+        settle()
+        hold = null
+        latch.countDown()
+        val (first, passed) = nextWait()
+        assertEquals(2_000L, first)
+        settle()
+        tried(1, "coming to the front adds no try to the one under way")
+        assertEquals(unreachable, r.fatalError.value)
+        passed.complete(Unit)
+        val (second, passedAgain) = nextWait()
+        assertEquals(4_000L, second)
+        tried(2)
+        passedAgain.complete(Unit)
+        assertEquals(8_000L, nextWait().first)
+        tried(3)
+        assertEquals(1, mostAtOnce.get())
+    }
+
+    @Test
+    fun comingToTheFrontSoonAfterATryWaitsOutTheFirstWait() = runBlocking {
+        // The try failed in the background, where no wait runs.
+        val r = repo(inFront = false)
+        r.begin()
+        until("the first try failed") { r.fatalError.value == unreachable }
+        noWait()
+        // Matty comes to the front 1 s later: the next try comes 2 s after the last one, not at once.
+        now += 1_000
+        r.appInForeground = true
+        r.tryStartAgain(front = true)
+        val (ms, passed) = nextWait()
+        assertEquals(1_000L, ms)
+        settle()
+        tried(1)
+        passed.complete(Unit)
+        // That try fails too, and the waits go on from the second, 4 s.
+        assertEquals(4_000L, nextWait().first)
+        tried(2)
+    }
+
+    @Test
+    fun theFirstWaitIsCountedFromTheEndOfASlowTry() = runBlocking {
+        // A try in the background that takes 5 s to fail.
+        val r = repo(inFront = false)
+        val latch = CountDownLatch(1)
+        hold = latch
+        r.begin()
+        assertTrue(holding.await(10, TimeUnit.SECONDS))
+        now += 5_000
+        hold = null
+        latch.countDown()
+        until("the slow try failed") { r.fatalError.value == unreachable }
+        noWait()
+        // Matty comes to the front 1 s after the try ended: the next try comes 2 s after its end.
+        now += 1_000
+        r.appInForeground = true
+        r.tryStartAgain(front = true)
+        val (ms, passed) = nextWait()
+        assertEquals(1_000L, ms)
+        settle()
+        tried(1, "no try at once")
+        passed.complete(Unit)
+        assertEquals(4_000L, nextWait().first)
+        tried(2)
+        assertEquals(1, mostAtOnce.get())
+    }
+
+    @Test
+    fun comingToTheFrontDuringTheWaitsKeepsTheFirstWaitAfterTheLastTry() = runBlocking {
+        val r = repo(inFront = true)
+        r.begin()
+        val (first, passed) = nextWait()
+        assertEquals(2_000L, first)
+        tried(1)
+        passed.complete(Unit)
+        assertEquals(4_000L, nextWait().first)
+        tried(2)
+        // Back in front 0.5 s after the second try: the next try comes 2 s after it.
+        now += 500
+        r.tryStartAgain(front = true)
+        val (rest, restPassed) = nextWait()
+        assertEquals(1_500L, rest)
+        settle()
+        tried(2)
+        restPassed.complete(Unit)
+        assertEquals(4_000L, nextWait().first)
+        tried(3)
+        // A hello still tries at once, and the waits go on from there.
+        r.handle(hello())
+        assertEquals(8_000L, nextWait().first)
+        tried(4)
+        assertEquals(1, mostAtOnce.get())
     }
 
     @Test
     fun aTriggerDuringATryGivesOneMoreTryAfterItNeverTwoAtOnce() = runBlocking {
         val r = repo(inFront = false)
         val latch = CountDownLatch(1)
+        val meLatch = CountDownLatch(1)
         hold = latch
+        holdMe = meLatch
         r.begin()
         assertTrue(holding.await(10, TimeUnit.SECONDS))
         r.handle(hello())
         r.handle(hello())
         r.tryStartAgain()
         settle()
-        assertEquals("nothing more while a try is under way", 1, tries.get())
+        tried(1, "nothing more while a try is under way", asking = 1)
+        // A failed try's other reads end on their own, after the next try may have begun. The
+        // try's /users/me is let go first and fails it, so the two tries' /users/me never meet by chance.
+        holdMe = null
+        meLatch.countDown()
+        until("the try's /users/me failed it") { r.fatalError.value == unreachable }
         latch.countDown()
         until("one more try after the one under way") { tries.get() == 2 }
         settle()
         noWait()
-        assertEquals(2, tries.get())
+        tried(2)
         assertEquals(1, mostAtOnce.get())
         assertEquals(unreachable, r.fatalError.value)
         // A trigger during a try that succeeds: the chat opens, and nothing more is tried.
@@ -291,7 +425,7 @@ class StartAgainTest {
         again.countDown()
         until("ready") { r.ready.value }
         settle()
-        assertEquals(3, tries.get())
+        tried(3)
         assertEquals(1, mostAtOnce.get())
     }
 
@@ -313,7 +447,7 @@ class StartAgainTest {
             r.handle(hello())
             r.tryStartAgain(front = true)
             settle()
-            assertEquals("$status $id: not tried again", 1, tries.get())
+            tried(1, "$status $id: not tried again")
             assertFalse(r.ready.value)
         }
     }
@@ -333,7 +467,7 @@ class StartAgainTest {
         passed.complete(Unit)
         assertEquals(4_000L, nextWait().first)
         assertEquals(NetErrors.UNTRUSTED_CERT, r.fatalError.value)
-        assertEquals(2, tries.get())
+        tried(2)
     }
 
     @Test
@@ -346,7 +480,7 @@ class StartAgainTest {
             val (ms, _) = nextWait()
             assertEquals(2_000L, ms)
             assertEquals(unreachable, r.fatalError.value)
-            assertEquals(1, tries.get())
+            tried(1)
         }
     }
 
@@ -357,6 +491,7 @@ class StartAgainTest {
         hold = latch
         val job = r.begin()
         assertTrue(holding.await(10, TimeUnit.SECONDS))
+        tried(1, "the try under way asks /users/me", asking = 1)
         // Signed out (or switched, or Try again built a new session) while a try is under way.
         scope.cancel()
         withTimeout(10_000) { job.join() }
@@ -368,7 +503,7 @@ class StartAgainTest {
         r.tryStartAgain(front = true)
         settle()
         noWait()
-        assertEquals(1, tries.get())
+        tried(1)
     }
 
     @Test

@@ -1,0 +1,48 @@
+{
+ "bare": {
+  "id": "fccb191qx3yd5yojpf6zfoj81e",
+  "message": "https://youtu.be/jNQXAC9IVRw?si=PaStE1kQpLmN3oPq",
+  "metadata": {
+   "embeds": [
+    {
+     "type": "opengraph",
+     "url": "https://youtu.be/jNQXAC9IVRw?si=PaStE1kQpLmN3oPq",
+     "data": {
+      "type": "opengraph",
+      "url": "https://youtu.be/jNQXAC9IVRw?si=PaStE1kQpLmN3oPq",
+      "title": "Me at the zoo",
+      "description": "",
+      "determiner": "",
+      "site_name": "",
+      "locale": "",
+      "locales_alternate": null,
+      "images": [
+       {
+        "url": "https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg",
+        "secure_url": "",
+        "type": "image",
+        "width": 480,
+        "height": 360
+       }
+      ],
+      "audios": null,
+      "videos": null
+     }
+    }
+   ],
+   "images": {
+    "https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg": {
+     "width": 480,
+     "height": 360,
+     "format": "jpeg",
+     "frame_count": 0
+    }
+   }
+  }
+ },
+ "pasted": {
+  "id": "1j16y9f51pfq7x4piri4qamk6r",
+  "message": "[https://youtu.be/jNQXAC9IVRw?si=PaStE1kQpLmN3oPq](https://youtu.be/jNQXAC9IVRw?si=PaStE1kQpLmN3oPq)",
+  "metadata": {}
+ }
+}
