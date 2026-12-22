@@ -121,7 +121,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     internal val plans = PlansFeature(this)
     internal val myStream = MyStreamFeature(this)
     internal val sounds = SoundsFeature(this)
-    private val features: List<VillaNetFeature> = listOf(awards, clipMaking, plans, myStream, sounds)
+    internal val watching = WatchFeature(this)
+    private val features: List<VillaNetFeature> = listOf(awards, clipMaking, plans, myStream, sounds, watching)
 
     /**
      * What every avatar, member row and status line asks about a person, by user id: see
@@ -565,6 +566,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
                 val playing = combine(playingHandle, p.state) { handle, state -> handle.takeIf { state == WhepState.Connecting || state == WhepState.Playing } }
                 askWhilePlaying(playing.distinctUntilChanged(), ACCESS_CHECK_MS) { api?.let { readAccess(it) } }
             },
+            // How the player does: a stream that drops is waited for. Never told in the middle of
+            // what changed the player, so always in a turn of its own.
+            repo.scope.launch(Dispatchers.Main) { watching.follow(p) },
         )
         features.forEach { it.attached(repo, a) }
         resync()
@@ -808,6 +812,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         checkRelease(next)
         proveIfDue(next)
         // Locked out (or VillaNET switched off): the stream stops, as the web panel's does.
+        watching.accessMoved(before, next)
         if (next.access == "locked" || !next.configured) stop()
         // A locked reader is shown nothing about anybody's Steam, so whatever was known goes
         // the moment access does. The clips too, which are for readers who may watch. (The
@@ -1472,6 +1477,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     }
 
     fun play(handle: String) {
+        watching.started(handle)
         // Beside a call, heard on the speaker: the microphone is muted (the echo canceller can't hear the stream).
         voice.streamStarting()
         player?.play(handle)
@@ -1484,6 +1490,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         val was = playingHandle.value != null
         player?.stop()
         playingHandle.value = null
+        watching.stopped()
         StreamService.stop()
         if (was) voice.streamStopped()
     }
@@ -1498,7 +1505,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
 
     suspend fun unlink(): String? {
         val a = api ?: return VillaNetApi.notAnswering(shownName)
-        return changeLink(a) { a.unlink().also { if (api === a) stop() } }
+        watching.unlinking(true)
+        // Somebody who is let in as well goes on watching: a stream only stops where the lock closes ([took]).
+        return changeLink(a) { a.unlink() }.also { if (it != null) watching.unlinking(false) }
     }
 
     /**
@@ -1810,6 +1819,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         if (theirs == null) VillaNetColors {
             ClipMakingOverlay(this, host)
             PlansOverlay(this, host)
+            StreamOverlay(this, host)
             NewAchievementNote(this, host)
         }
         if (theirs == null) VillaNetColors { VoiceSheetHost(this, host) }
@@ -1824,6 +1834,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // For later: the draft stays, and so does what was chosen of it.
         clipMaking.maker.value?.close()
         plans.closeOverlays()
+        watching.closeAbout()
     }
 
     @Composable
@@ -1831,11 +1842,12 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         val playing by playingHandle.collectAsState()
         val panels by visible.collectAsState()
         val snap by snapshot.collectAsState()
+        val held by watching.held.collectAsState()
         val inVoice by voice.state.collectAsState()
         // Voice first, whatever is open (the bar never shows over the voice screen, a full-screen
         // view); else the stream, whose panel has its own controls. A Twitch live plays only on its own screen.
         return inVoice != VoiceStatus.Idle ||
-            (playing != null && panels == 0 && snap?.streams?.any { it.handle == playing && !it.isTwitch } == true)
+            (panels == 0 && watchedStream(snap, playing, held) != null)
     }
 
     @Composable
@@ -1843,7 +1855,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         val playing by playingHandle.collectAsState()
         val snap by snapshot.collectAsState()
         val inVoice by voice.state.collectAsState()
-        val now = snap?.streams?.firstOrNull { it.handle == playing }
+        val held by watching.held.collectAsState()
+        val now = watchedStream(snap, playing, held)
         // Keeps drawing the last stream, or the last voice bar, while the bar slides away.
         val last = androidx.compose.runtime.remember { arrayOfNulls<VnStream>(1) }
         val wasVoice = androidx.compose.runtime.remember { booleanArrayOf(false) }
@@ -1857,13 +1870,11 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     }
 
     /**
-     * The stream playing ended while nobody was looking at it (the panel closed, or Matty
-     * minimised): stop it. An open panel on screen shows the moment itself.
+     * The stream playing may have gone from the list, on screen or not: it is waited for a while,
+     * then stopped. See [WatchFeature.look], which an unchanged list has to be told to as well.
      */
     private fun stopIfEnded(s: VnSnapshot) {
-        val h = playingHandle.value ?: return
-        val watched = visible.value > 0 && repo?.appInForeground != false
-        if (!watched && s.streams.none { it.handle == h }) stop()
+        if (_snapshot.value === s) watching.look()
     }
 
     companion object {

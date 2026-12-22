@@ -375,6 +375,12 @@ class WhepPlayer(
         _state.value = WhepState.Idle
     }
 
+    /**
+     * For a stream that is stopped or has failed and is about to be played again by itself: headphones
+     * unplugged meanwhile still mute it, so that it doesn't come back on the loudspeaker.
+     */
+    fun aboutToPlayAgain() = listenForNoisy(true)
+
     fun release() {
         stop()
         scope.cancel()

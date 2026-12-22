@@ -382,13 +382,16 @@ internal class PlansFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
     /**
      * Opens the stream [handle] that plan [planId] leads to. In the panel ([inPanel]) it turns to
      * its Live tab; from anywhere else the panel opens on it. A reader who still has to unlock gets
-     * the lock screen, and the plan after it.
+     * the lock screen, which says what for, and the stream after it (or the plan, if that has ended).
      */
     fun watch(host: PluginHost, handle: String, planId: String?, inPanel: Boolean) {
         val s = plugin.snapshot.value?.streams?.firstOrNull { it.handle == handle }
         closeShown()
         when {
-            plugin.access.value?.canWatch != true -> host.openPanel(VILLANET_ID, if (planId != null) mapOf("plan" to planId) else emptyMap())
+            plugin.access.value?.canWatch != true -> {
+                s?.let { plugin.watching.ask(it) }
+                host.openPanel(VILLANET_ID, if (planId != null) mapOf("plan" to planId) else mapOf(WATCH_ARG to handle))
+            }
             s == null -> repo?.emitNotice("That stream has just ended")
             s.isTwitch -> plugin.openTwitch(host, s)
             else -> {
