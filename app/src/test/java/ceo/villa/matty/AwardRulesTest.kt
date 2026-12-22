@@ -17,6 +17,7 @@ import ceo.villa.matty.plugins.villanet.awardNameOf
 import ceo.villa.matty.plugins.villanet.awardsShownBody
 import ceo.villa.matty.plugins.villanet.familyCounts
 import ceo.villa.matty.plugins.villanet.familyHead
+import ceo.villa.matty.plugins.villanet.mayChoose
 import ceo.villa.matty.plugins.villanet.moved
 import ceo.villa.matty.plugins.villanet.newAwards
 import ceo.villa.matty.plugins.villanet.progressRows
@@ -210,5 +211,15 @@ class AwardRulesTest {
         val app = File("src/main/java/ceo/villa/matty/MattyApp.kt").readText()
         val gone = app.substring(app.indexOf("private fun wipeServersGone()"), app.indexOf("fun wipeOwed()"))
         assertTrue(gone.contains("awardNotes.keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.id })"))
+    }
+
+    @Test
+    fun aChoiceIsOfferedOnlyWhenThereIsSomethingToChoose() {
+        // The server keeps no choice for somebody who holds nothing: the switch would say "Saved" and go back by itself.
+        assertFalse(mayChoose(VnAwardsMine(), null))
+        assertTrue(mayChoose(VnAwardsMine(held = listOf(VnAwardHeld(id = "month", kind = "month"))), null))
+        // A choice made while something was held can still be undone.
+        assertTrue(mayChoose(VnAwardsMine(), listOf("month")))
+        assertTrue("nothing beside the name is a choice too", mayChoose(VnAwardsMine(), emptyList()))
     }
 }

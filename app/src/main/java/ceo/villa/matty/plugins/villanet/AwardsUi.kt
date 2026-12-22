@@ -189,7 +189,8 @@ internal fun AwardPicker(state: AwardsHeld, nameOf: (String) -> String, onChoose
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Nothing is wrong with what they chose; it just can't be read, and nobody sees it meanwhile.
         if (!mine.readable) Text("Your choices could not be read just now, so your awards show automatically.", color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
-        SegmentedPill(listOf("Automatic", "My choice"), selected = if (choice == null) 0 else 1, modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(), onSelect = { at ->
+        // With nothing held there is nothing to choose, and the server keeps no such choice: it would go back to Automatic by itself.
+        if (mayChoose(mine, choice)) SegmentedPill(listOf("Automatic", "My choice"), selected = if (choice == null) 0 else 1, modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(), onSelect = { at ->
             // A choice starts from what Automatic shows, so nothing changes until something is changed.
             if (at == 0 && choice != null) onChoose(null)
             else if (at == 1 && choice == null) onChoose(shownAwards(mine.held, null).map { it.id })
@@ -230,6 +231,9 @@ internal fun AwardPicker(state: AwardsHeld, nameOf: (String) -> String, onChoose
         if (saved[0]) SaveLine(state.save, onSaveAgain)
     }
 }
+
+/** Whether there is a choice to make: something held, or one made while there was. */
+internal fun mayChoose(mine: VnAwardsMine, choice: List<String>?): Boolean = choice != null || mine.held.isNotEmpty()
 
 /** An award in a few words, for the picker: the server's own, or its label from a server that sends none. */
 private fun awardShort(a: VnAwardHeld): String = a.short.ifBlank { a.label }

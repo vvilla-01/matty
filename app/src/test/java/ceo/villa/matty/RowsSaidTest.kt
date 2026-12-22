@@ -35,4 +35,12 @@ class RowsSaidTest {
         assertEquals(4, chips.size)
         chips.forEach { assertTrue(it, it.contains("role = Role.RadioButton")) }
     }
+
+    /** Signing out takes what is unsent with it, so both ways to it on the You page ask first. */
+    @Test fun signingOutIsAskedAboutFromEitherPlace() {
+        val card = File(ui, "profile/ServersCard.kt").readText()
+        assertTrue(card.contains("onSignOut = { leaving = s.id }"))
+        assertTrue(card.contains("tint = c.destructive) { leaving = repo.server.id }"))
+        assertFalse("nothing here signs out without the question", card.contains("sessions.signOut()"))
+    }
 }
