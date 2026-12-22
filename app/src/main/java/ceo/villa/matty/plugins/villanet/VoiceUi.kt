@@ -303,7 +303,8 @@ private fun VoiceJoinSheet(plugin: VillaNetPlugin, host: PluginHost, channelId: 
         onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
-        Column(Modifier.sheetVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
+        // The people scroll, and Join stays in sight below them however many there are.
+        Column(Modifier.weight(1f, fill = false).sheetVerticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).background(c.pill, CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.AutoMirrored.Filled.VolumeUp, null, tint = c.icon, modifier = Modifier.size(22.dp))
@@ -328,7 +329,8 @@ private fun VoiceJoinSheet(plugin: VillaNetPlugin, host: PluginHost, channelId: 
                     }
                 }
             }
-            Spacer(Modifier.height(20.dp))
+        }
+        Column(Modifier.navigationBarsPadding().padding(20.dp)) {
             val label = voiceJoinLabel(action)
             if (label == null) {
                 Text(voiceNoTalkWords(access), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
@@ -433,6 +435,8 @@ internal fun VoiceScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -
     // The room the controls (and the notice over them) take at the bottom, as they are measured.
     val density = LocalDensity.current
     var controlsHeight by remember { mutableStateOf(0.dp) }
+    // The same for the header, which grows with large text.
+    var headerHeight by remember { mutableStateOf(statusTop + 60.dp) }
 
     Box(Modifier.fillMaxSize().background(c.background).semantics { paneTitle = title }) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
@@ -440,7 +444,7 @@ internal fun VoiceScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -
             if (failed != null) {
                 EmptyState(
                     Icons.Filled.CallEnd, "Voice Disconnected", failed.sentence,
-                    Modifier.verticalScroll(rememberScrollState()).padding(top = statusTop + 64.dp),
+                    Modifier.verticalScroll(rememberScrollState()).padding(top = headerHeight + 4.dp),
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         val again = lastChannel
@@ -457,7 +461,7 @@ internal fun VoiceScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -
                     columns = GridCells.Adaptive(150.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = 16.dp, end = 16.dp, top = statusTop + 68.dp,
+                        start = 16.dp, end = 16.dp, top = headerHeight + 8.dp,
                         bottom = navBottom + (if (status.inCall) controlsHeight else 0.dp) + 16.dp,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -486,7 +490,9 @@ internal fun VoiceScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -
                     }
                 }
             }
-            VoiceHeader(title, subtitle, connected = shown == VoiceStatus.Connected && moving == null, onBack = onClose) { SoundboardIcon(plugin) }
+            Box(Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } }) {
+                VoiceHeader(title, subtitle, connected = shown == VoiceStatus.Connected && moving == null, onBack = onClose) { SoundboardIcon(plugin) }
+            }
         }
     }
 }
@@ -498,7 +504,7 @@ private fun VoiceHeader(title: String, subtitle: String, connected: Boolean, onB
     Row(
         // A solid band, so the tiles scrolling under it never show through the words.
         Modifier.fillMaxWidth().background(c.background).statusBarsPadding()
-            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp).height(48.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Pill { PillIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onClick = onBack) }
@@ -633,7 +639,7 @@ internal fun VoiceBarPill(plugin: VillaNetPlugin, host: PluginHost, modifier: Mo
             )
         }
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+        Column(Modifier.weight(1f).padding(vertical = 6.dp).semantics(mergeDescendants = true) {}) {
             Text(
                 bar.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (bar.connected) c.online else c.title,

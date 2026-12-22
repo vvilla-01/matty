@@ -115,10 +115,13 @@ private fun <T> SearchPickSheet(
             ) {
                 Icon(Icons.Outlined.Search, null, tint = c.textSecondary)
                 Spacer(Modifier.width(10.dp))
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(hint, color = c.textTertiary, style = MaterialTheme.typography.bodyLarge)
-                    BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
-                        cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth())
+                BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
+                    cursorBrush = SolidColor(c.accent), modifier = Modifier.weight(1f)) { field ->
+                    // Inside the field, so a screen reader says what it is for while it is empty.
+                    Box {
+                        if (query.isEmpty()) Text(hint, color = c.textTertiary, style = MaterialTheme.typography.bodyLarge)
+                        field()
+                    }
                 }
             }
             val found = list.items

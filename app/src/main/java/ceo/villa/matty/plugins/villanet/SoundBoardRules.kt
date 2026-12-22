@@ -128,15 +128,27 @@ internal fun addTrouble(board: VnSoundBoard?, name: String): String? {
     if (board.voice.why == WHY_BOT_OFFLINE) return soundWhyWords(WHY_BOT_OFFLINE, name, "")
     if (!board.voice.`in` || board.voice.why == WHY_NOT_IN_VOICE) return "Join a voice channel to add sounds."
     val limits = board.limits ?: return null
+    val sounds = board.sounds.orEmpty()
     return when {
-        limits.left <= 0 -> "You have ${limits.perPerson} sounds, the most. Delete one to add another."
-        limits.total > 0 && board.sounds.orEmpty().size >= limits.total -> "The board is full. Ask an admin to make room."
+        limits.perPerson > 0 && sounds.count { it.mine } >= limits.perPerson -> "You have ${limits.perPerson} sounds, the most. Delete one to add another."
+        // Of what is left, the server counts the board's places as well as the reader's own.
+        limits.total > 0 && sounds.size >= limits.total -> "The board is full. Ask an admin to make room."
+        limits.left <= 0 -> UNREADABLE_BOARD
         else -> null
     }
 }
 
-/** Whether the board shown (the last one loaded) lets the reader change their own sounds: the server wants them in voice, in any state. */
-internal fun mayChangeOwn(board: VnSoundBoard?): Boolean = board != null && !board.blocked && board.voice.`in`
+/** What a server that can't read its own list is answered with: it hands out an empty board with no room on it. */
+internal const val UNREADABLE_BOARD = "The server can't read its sounds just now, so none can be played or added. Ask an admin to look at the soundboard."
+
+/** Whether [board] is empty because the server can't read it, not because nobody has added a sound. */
+internal fun unreadable(board: VnSoundBoard): Boolean = board.sounds?.isEmpty() == true && board.limits.let { it != null && it.left <= 0 }
+
+/**
+ * Whether the board shown (the last one loaded) lets the reader change their own sounds: the server
+ * wants them in voice, in any state, and lets somebody it takes no new sounds from change those they have.
+ */
+internal fun mayChangeOwn(board: VnSoundBoard?): Boolean = board != null && board.voice.`in`
 
 // ---- the list ----------------------------------------------------------------------------------
 

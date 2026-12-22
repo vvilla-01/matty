@@ -222,7 +222,8 @@ private fun Soundboard(
                 Text(note.ifEmpty { "\u00a0" }, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = if (note.isEmpty()) Modifier.clearAndSetSemantics {} else Modifier)
             }
-            if (board != null && !(s.sounds.isEmpty() && phase is BoardPhase.Off)) PillButton("Add", icon = Icons.Outlined.Add, onClick = onAdd)
+            // Somebody muted may still add one, the first one too. Out of voice or blocked, the page says why below.
+            if (board?.sounds != null && !board.blocked) PillButton("Add", icon = Icons.Outlined.Add, onClick = onAdd)
         }
         WaitLine(phase)
         s.said?.let { said ->
@@ -245,8 +246,11 @@ private fun Soundboard(
         when {
             board == null && s.trouble != null -> LoadFailed(Icons.Outlined.MusicNote, s.trouble, onAgain)
             board == null -> CenteredLoading()
-            s.sounds.isEmpty() -> if (phase !is BoardPhase.Off || board.sounds != null) EmptyState(
-                Icons.Outlined.MusicNote, "No sounds yet", "Add the first one: a few seconds from a file, your microphone or a clip.",
+            s.sounds.isNotEmpty() || board.sounds == null -> {}
+            unreadable(board) -> EmptyState(Icons.Outlined.MusicNote, "The sounds aren't here", UNREADABLE_BOARD)
+            else -> EmptyState(
+                Icons.Outlined.MusicNote, "No sounds yet",
+                if (board.blocked) "Nobody has added one." else "Add the first one: a few seconds from a file, your microphone or a clip.",
             )
         }
         if (board != null) LazyVerticalGrid(
@@ -376,7 +380,7 @@ private fun SoundMenu(plugin: VillaNetPlugin, host: PluginHost, desk: SoundDesk,
         val most = board.board?.limits?.name?.takeIf { it > 0 } ?: SOUND_NAME_MOST
         WordsDialog(
             "Rename the sound", "Name", "Save", initial = sound.name, icon = Icons.Outlined.DriveFileRenameOutline, max = most,
-            problem = { typed -> if (soundNameOk(typed, most) && soundNameTyped(typed, most) == typed) null else "A name has 1 to $most characters, on one line." },
+            problem = { typed -> if (soundNameOk(typed, most) && soundNameTyped(typed.trim(), most) == typed.trim()) null else "A name has 1 to $most characters, on one line." },
             onDismiss = { renaming = false },
         ) { typed ->
             val new = typed.trim()
