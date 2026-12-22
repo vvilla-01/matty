@@ -895,6 +895,19 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         if (refreshProves(_appRefused.value, _access.value?.app)) tryAppCheckAgain() else resync()
     }
 
+    /** Settings' Check again: the release is verified afresh, and this app proved again where [askAgain] would. */
+    override fun checkAgain() {
+        api?.base?.let { b -> forgetReleases(releaseVerdicts, b); forgetReleases(releaseMissed, b) }
+        releaseJob?.cancel()
+        askAgain()
+    }
+
+    override fun ongoing(): ceo.villa.matty.plugins.Ongoing? {
+        val inVoice = voice.state.value != VoiceStatus.Idle
+        val watching = playingHandle.value != null
+        return if (inVoice || watching) ceo.villa.matty.plugins.Ongoing(inVoice, watching) else null
+    }
+
     /**
      * What an answer of [a]'s said of the app check, on whichever thread it came: [refused] is the
      * server's sentence for a request it refused `app_unverified`, null for an answer to a route the

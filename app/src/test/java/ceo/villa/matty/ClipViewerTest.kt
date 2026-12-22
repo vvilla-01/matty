@@ -73,7 +73,8 @@ class ClipViewerTest {
         assertTrue(viewer.contains("paneTitle = title; dismiss(label = \"Close\") { close(); true }"))
         // Chat media keep media3's own controller.
         val media = File(main, "ui/components/MediaViewer.kt").readText()
-        assertTrue(media.contains("VideoPlayer(item.url, headers, Modifier.fillMaxSize(), onControlsVisible = onControlsVisible)"))
+        assertTrue(media.contains("VideoPlayer(item.url, headers, Modifier.fillMaxSize(), onControlsVisible = onControlsVisible, hold = hold)"))
+        assertFalse(media.contains("controls = "))
         assertTrue(File(main, "ui/components/Media.kt").readText().contains("controls: VideoControls = VideoControls.Full,"))
     }
 

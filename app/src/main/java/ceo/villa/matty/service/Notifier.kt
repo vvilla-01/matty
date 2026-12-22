@@ -246,7 +246,7 @@ class Notifier(private val app: Application, private val c: AppContainer) {
     suspend fun show(note: MessageNote, pushed: Boolean = false) {
         if (!permitted()) return
         if (shown.seen(note.serverId, note.postId)) return
-        val picture = note.avatar?.let { loadAvatar(it) }
+        val picture = note.avatar?.takeIf { c.settings.value.messagePreviews }?.let { loadAvatar(it) }
         val sender = Person.Builder().setName(note.senderName).setKey(note.senderId.ifEmpty { null }).apply {
             picture?.let { setIcon(IconCompat.createWithBitmap(it)) }
         }.build()
@@ -272,7 +272,9 @@ class Notifier(private val app: Application, private val c: AppContainer) {
             is LastLines.Recall.Here -> r.entry
             LastLines.Recall.Dismissed -> null
             LastLines.Recall.Unknown -> showing?.let { n ->
-                val style = runCatching { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) }.getOrNull() ?: return null
+                val style = runCatching { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) }.getOrNull()
+                    // One that names nobody holds no lines to read back: what it is about is known from its tap.
+                    ?: return LastLines.Entry(fallback, emptyList(), 0L)
                 val head = fallback.copy(
                     title = style.conversationTitle?.toString() ?: fallback.title,
                     group = style.isGroupConversation,
@@ -288,9 +290,10 @@ class Notifier(private val app: Application, private val c: AppContainer) {
      * never kept as a line), its tap and its actions built afresh, and remembers what it posted.
      * With more than one server saved, it says whose it is ([NoteRules.whose]). Mark as read
      * carries the time of the newest line from somebody else, which a thread is read up to.
-     * [quiet]: an update that makes no sound and no alert. [shown]: it shows a message; Matty's
-     * own posts again (a reply, "Couldn't send") keep the time one was last shown. Under the
-     * conversation's lock.
+     * With "Show who and what in notifications" off it says only that something came, everywhere
+     * it is shown ([plain]). [quiet]: an update that makes no sound and no alert. [shown]: it shows
+     * a message; Matty's own posts again (a reply, "Couldn't send") keep the time one was last
+     * shown. Under the conversation's lock.
      */
     private fun post(
         head: NoteHead, lines: List<NotificationCompat.MessagingStyle.Message>, silent: Boolean,
@@ -332,7 +335,8 @@ class Notifier(private val app: Application, private val c: AppContainer) {
         val replyIntent = PendingIntent.getBroadcast(app, id, action(ACTION_REPLY), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
         val readIntent = PendingIntent.getBroadcast(app, id, action(ACTION_READ), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-        val n = NotificationCompat.Builder(app, CH_MESSAGES)
+        val n = if (!c.settings.value.messagePreviews) plain(NoteRules.plainText(notSent = notice != null), open, readIntent, silent, quiet)
+        else NotificationCompat.Builder(app, CH_MESSAGES)
             .setSmallIcon(R.drawable.ic_stat_matty)
             .setStyle(style)
             .setSubText(NoteRules.whose(head.serverId, c.sessionStore.servers.value))
@@ -359,6 +363,37 @@ class Notifier(private val app: Application, private val c: AppContainer) {
             .build()
         runCatching { nm.notify(tag, id, n) }
         posted.put(key(tag, id), head, lines, shown)
+    }
+
+    /**
+     * A message notification that names no server, conversation or person, and holds none of the
+     * text: neither in what is seen nor in what another app with notification access can read.
+     * Without Reply, as it can't say who would get the answer.
+     */
+    private fun plain(text: String, open: PendingIntent, read: PendingIntent, silent: Boolean, quiet: Boolean): android.app.Notification =
+        NotificationCompat.Builder(app, CH_MESSAGES)
+            .setSmallIcon(R.drawable.ic_stat_matty)
+            .setContentTitle(NoteRules.PLAIN_TITLE)
+            .setContentText(text)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setSilent(silent || quiet)
+            .setOnlyAlertOnce(quiet)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setColor(0xFF8AB4FF.toInt())
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .addAction(NotificationCompat.Action.Builder(R.drawable.ic_stat_matty, "Mark as read", read)
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+                .setAuthenticationRequired(true).build())
+            .build()
+
+    /**
+     * "Show who and what in notifications" was switched ([on]). Off, the message notifications
+     * already showing go, since they name people and hold what they wrote; "Signed out" and the
+     * test's notice, which name a server, go too.
+     */
+    fun previewsChanged(on: Boolean) {
+        if (!on) clearWhere { true }
     }
 
     /**
@@ -403,7 +438,8 @@ class Notifier(private val app: Application, private val c: AppContainer) {
 
     /** "Push notifications are working", for [server]. */
     fun showTested(server: SavedServer) =
-        notice(server, "Push notifications are working", "Matty can notify you about ${server.name} without staying connected.")
+        notice(server, "Push notifications are working",
+            if (c.settings.value.messagePreviews) "Matty can notify you about ${server.shownName} without staying connected." else NoteRules.PLAIN_TESTED)
 
     /**
      * The session on [server] is over: told once, after its message notifications have gone. The
@@ -413,8 +449,9 @@ class Notifier(private val app: Application, private val c: AppContainer) {
      */
     fun showEnded(server: SavedServer) {
         clearSignedOut(server.url)
-        notice(server, NoteRules.signedOutTitle(server, c.sessionStore.servers.value),
-            "Your session on ${server.name} ended. Sign in again to get notifications.", signedOut = server.url)
+        if (c.settings.value.messagePreviews) notice(server, NoteRules.signedOutTitle(server, c.sessionStore.servers.value),
+            "Your session on ${server.shownName} ended. Sign in again to get notifications.", signedOut = server.url)
+        else notice(server, NoteRules.PLAIN_ENDED_TITLE, NoteRules.PLAIN_ENDED, signedOut = server.url)
     }
 
     /** Signed in to the server at [address]: its "Signed out" notices go. Other servers' stay. */
@@ -474,7 +511,7 @@ class Notifier(private val app: Application, private val c: AppContainer) {
     fun connectionNotification(serverName: String): android.app.Notification =
         NotificationCompat.Builder(app, CH_CONNECTION)
             .setSmallIcon(R.drawable.ic_stat_matty)
-            .setContentTitle("Connected to $serverName")
+            .setContentTitle(if (c.settings.value.messagePreviews) "Connected to $serverName" else "Connected")
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)

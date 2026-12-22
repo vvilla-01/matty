@@ -28,8 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Bookmark
@@ -38,7 +36,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Extension
@@ -424,7 +421,6 @@ fun YouScreen(nav: Navigator) {
     val container = ctx.container
     val me by repo.me.collectAsState()
     val statuses by repo.statuses.collectAsState()
-    val servers by container.sessionStore.servers.collectAsState()
     var statusDialog by remember { mutableStateOf(false) }
     val avatarVersion by repo.avatarVersion.collectAsState()
     val plugins by container.plugins.active.collectAsState()
@@ -493,16 +489,7 @@ fun YouScreen(nav: Navigator) {
                     if (u.isSystemAdmin) ActionRow(Icons.Outlined.AdminPanelSettings, "Server admin", "People, their sessions and passwords, and the Matty Plugin") { nav.push(Route.Admin) }
                 }
                 SectionLabel("Servers")
-                MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
-                    servers.forEach { s ->
-                        ActionRow(Icons.Outlined.Dns, s.name, "@${s.username} · ${s.url.removePrefix("https://")}",
-                            trailing = { if (s.id == repo.server.id) Icon(Icons.Outlined.Check, "Active", tint = c.accent) }) {
-                            container.sessions.switchTo(s.id)
-                        }
-                    }
-                    ActionRow(Icons.Outlined.Add, "Add a server") { nav.push(Route.AddServer) }
-                    ActionRow(Icons.AutoMirrored.Outlined.Logout, "Sign out of ${repo.siteName}", tint = c.destructive) { container.sessions.signOut() }
-                }
+                ServersCard(nav)
                 MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                     ActionRow(Icons.Outlined.Code, "Matty ${BuildConfig.VERSION_NAME}", "Connected to Mattermost ${repo.config.value["Version"].orEmpty()}") {
                         nav.openUrl(ceo.villa.matty.BuildConfig.REPO_URL)

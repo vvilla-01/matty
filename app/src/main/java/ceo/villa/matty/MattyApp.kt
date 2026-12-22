@@ -118,6 +118,8 @@ class AppContainer(val app: Application) {
         .build()
 
     val sessions = SessionManager(this)
+    /** What is unread on the other saved servers, for the lists that show it. */
+    val serverUnreads = ceo.villa.matty.data.repo.ServerUnreads(this)
     val giphy = GiphyClient(baseHttp) { settings.state.value.giphyKeyOverride }
     val plugins = PluginRegistry(this)
     val notifier = Notifier(app, this)
@@ -195,6 +197,7 @@ class AppContainer(val app: Application) {
         ceo.villa.matty.ui.chat.Drafts.map.clear()
         ceo.villa.matty.ui.chat.Drafts.forgetUploads()
         ceo.villa.matty.ui.ShareInbox.clear()
+        ceo.villa.matty.ui.chat.TappedPictures.clear()
         wipeServersGone()
     }
 
@@ -587,7 +590,7 @@ class SessionManager(private val c: AppContainer) {
                 _current.value?.takeIf { it.server.id == server.id }?.let { teardown(it); _current.value = null }
                 c.sessionStore.remove(server.id)
                 c.wipeSessionData()
-                addNotice("Please sign in to ${server.name} again.")
+                addNotice("Please sign in to ${server.shownName} again.")
                 val next = c.sessionStore.active
                 if (next != null && next.id != server.id) return activate(next)
                 ConnectionService.sync(c.app, false)
@@ -595,7 +598,7 @@ class SessionManager(private val c: AppContainer) {
             }
             SessionStore.Unseal.Retry -> {
                 // A passing Keystore hiccup: keep everything, just ask to retry.
-                addNotice("Couldn't unlock your saved sign-in for ${server.name}. Try again in a moment.")
+                addNotice("Couldn't unlock your saved sign-in for ${server.shownName}. Try again in a moment.")
                 return false
             }
         }
@@ -646,6 +649,8 @@ class SessionManager(private val c: AppContainer) {
         val server = SavedServer(
             id = UUID.randomUUID().toString(), url = clean, name = siteName,
             userId = user.id, username = user.username, sealedToken = c.sessionStore.seal(token),
+            // The person's own name for it outlives signing in again.
+            label = c.sessionStore.servers.value.firstOrNull { it.userId == user.id && it.url.equals(clean, ignoreCase = true) }?.label.orEmpty(),
         )
         c.sessionStore.upsert(server)
         // The old session's notifications go with it: their taps and actions would lead nowhere.
@@ -668,6 +673,21 @@ class SessionManager(private val c: AppContainer) {
         c.wipeSessionData()
         revokeLater(server.url, server.sealedToken, tell = true)
         activateOrStop(c.sessionStore.active)
+    }
+
+    /**
+     * Sign out of saved server [serverId], on screen or not. One that isn't goes as [dropEnded] takes
+     * an ended one while another is live: its own data at once (its push registrations as it leaves
+     * the store: [ceo.villa.matty.push.PushCenter.watch]), and what all servers share at the next start.
+     */
+    fun signOutOf(serverId: String) {
+        if (_current.value?.server?.id == serverId) { signOut(); return }
+        val server = c.sessionStore.servers.value.firstOrNull { it.id == serverId } ?: return
+        c.oweSharedWipe()
+        c.sessionStore.remove(server.id)
+        c.wipeServerData()
+        c.serverUnreads.refresh()
+        revokeLater(server.url, server.sealedToken, tell = true)
     }
 
     /** Ends a session on its server; if the server can't be reached, keeps trying on later launches. */
@@ -724,7 +744,7 @@ class SessionManager(private val c: AppContainer) {
         c.sessionStore.remove(server.id)
         c.wipeSessionData()
         ended.value = server
-        addNotice("Your session on ${server.name} ended. Sign in again to keep chatting.")
+        addNotice("Your session on ${server.shownName} ended. Sign in again to keep chatting.")
         activateOrStop(c.sessionStore.active)
     }
 

@@ -171,7 +171,7 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
     }
     val ctx = LocalContext.current
     picker?.let { (mode, insert) ->
-        ExpressionPicker(mode == PickerMode.Gif, repo.gifEnabled, onEmoji = { insert(":$it:"); ctx.container.settings.noteEmojiUsed(it) }, onGif = { g ->
+        ExpressionPicker(mode == PickerMode.Gif, gifsOffered(repo), onEmoji = { insert(":$it:"); ctx.container.settings.noteEmojiUsed(it) }, onGif = { g ->
             val md = GiphyClient.markdownFor(g)
             if (ctx.container.settings.value.sendGifsImmediately && root != null) repo.sendMessage(root.channelId, rootId, md) else insert(md)
             picker = null

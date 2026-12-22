@@ -213,7 +213,7 @@ fun MessageRow(
                         val all = repo.statuses.collectAsState()
                         // Only this author's status: a change to anyone else's doesn't touch this row.
                         val status by remember(post.userId, own) { derivedStateOf { if (own) all.value[post.userId] else null } }
-                        val iconUrl = post.overrideIconUrl(repo.postIconOverride)?.let { repo.client.proxiedImage(it, repo.imageProxyEnabled) }
+                        val iconUrl = rememberSidePicture(post.overrideIconUrl(repo.postIconOverride))
                         // A round ripple without clipping the avatar, so the badges on its edge aren't cut off.
                         Avatar(iconUrl ?: repo.avatarUrl(post.userId), post.overrideUsername(repo.postUsernameOverride) ?: repo.nameOf(user), 40.dp,
                             modifier = Modifier.clickable(

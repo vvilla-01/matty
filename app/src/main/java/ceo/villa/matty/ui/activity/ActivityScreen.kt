@@ -2,6 +2,7 @@ package ceo.villa.matty.ui.activity
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Forum
@@ -71,7 +73,9 @@ fun ActivityScreen(nav: Navigator) {
     var tab by rememberSaveable { mutableStateOf(if (repo.collapsedThreads) 1 else 0) }
     Column(Modifier.fillMaxSize()) {
         FloatingTopBar("Activity", subtitle = repo.siteName)
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Scrolls sideways where the four don't fit (a narrow phone, large text).
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChipPill("Unread", selected = tab == 3) { tab = 3 }
             ChipPill("Mentions", selected = tab == 0) { tab = 0 }
             if (repo.collapsedThreads) ChipPill("Threads", selected = tab == 1) { tab = 1 }
             ChipPill("Saved", selected = tab == 2) { tab = 2 }
@@ -79,6 +83,7 @@ fun ActivityScreen(nav: Navigator) {
         when (tab) {
             0 -> PostFeed(nav, key = "mentions", icon = Icons.Outlined.AlternateEmail, failure = "Couldn't load your mentions", empty = { EmptyState(Icons.Outlined.AlternateEmail, "No mentions yet", "When someone @mentions you, it shows up here.") }) { repo.recentMentions() }
             1 -> ThreadsFeed(nav)
+            3 -> UnreadEverywhere(nav)
             2 -> PostFeed(nav, key = "saved", icon = Icons.Outlined.BookmarkBorder, failure = "Couldn't load your saved messages", empty = { EmptyState(Icons.Outlined.BookmarkBorder, "Nothing saved", "Long-press a message and tap Save to keep it here.") }) { repo.savedPosts() }
         }
     }

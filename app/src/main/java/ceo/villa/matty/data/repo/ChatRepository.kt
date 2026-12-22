@@ -1212,13 +1212,15 @@ class ChatRepository(
         if (!aheadGoesOn()) return
         val previews = settings.value.linkPreviews
         val proxy = imageProxyEnabled
+        val remote = settings.value.remotePictures
         val pictures = aheadPictures(
             pages, customEmojis.value,
             avatar = { id -> users.value[id]?.let { client.avatarUrl(id, it.lastPictureUpdate) } },
             preview = client::filePreviewUrl,
             emoji = client::customEmojiUrl,
-            // A link preview's picture only while previews are on, and only from the server itself.
-            linkImage = { url -> if (!previews) null else client.proxiedImage(url, proxy)?.takeIf(client::isSameOrigin) },
+            // A link preview's picture only while previews are on, and only from the server itself:
+            // another site's through its proxy, unless those wait for a tap.
+            linkImage = { url -> if (!previews || (!remote && !client.isSameOrigin(url))) null else client.proxiedImage(url, proxy)?.takeIf(client::isSameOrigin) },
         )
         // Asked again before each picture: Matty may go to the background, or the switch off, meanwhile.
         if (pictures.isNotEmpty()) preloadPictures(pictures, budget, ::aheadGoesOn)
@@ -1573,6 +1575,17 @@ class ChatRepository(
         // A root post's mentions are drawn by name here too.
         ensureMentioned(t.threads.map { it.post })
         threads.value = t.threads
+    }
+
+    /** With collapsed threads, the unread threads of every team join [threads], for the list of everything unread; what was held of the others stays. */
+    suspend fun loadUnreadThreads() {
+        if (!collapsedThreads) return
+        val found = coroutineScope {
+            teams.value.map { t -> async { client.userThreads(myId, t.id, unreadOnly = true).threads } }.awaitAll()
+        }.flatten().distinctBy { it.id }
+        found.forEach { mergeThreadRoot(it) }
+        val ids = found.mapTo(HashSet()) { it.id }
+        threads.update { l -> found + l.filterNot { it.id in ids } }
     }
 
     /** Thread payloads carry a slimmed root post; only take the thread fields from it. */

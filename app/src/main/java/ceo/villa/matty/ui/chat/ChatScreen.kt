@@ -225,7 +225,7 @@ fun ChatScreen(
     picker?.let { (mode, insert) ->
         val ctx = LocalContext.current
         ExpressionPicker(
-            startOnGif = mode == PickerMode.Gif, gifsEnabled = repo.gifEnabled,
+            startOnGif = mode == PickerMode.Gif, gifsEnabled = gifsOffered(repo),
             onEmoji = { name -> insert(":$name:"); ctx.container.settings.noteEmojiUsed(name) },
             onGif = { g ->
                 val md = GiphyClient.markdownFor(g)

@@ -1,0 +1,144 @@
+package ceo.villa.matty
+
+import ceo.villa.matty.plugins.Ongoing
+import ceo.villa.matty.ui.asksBefore
+import ceo.villa.matty.ui.chat.TappedPictures
+import ceo.villa.matty.ui.chat.pictureWaits
+import ceo.villa.matty.ui.components.dockLine
+import ceo.villa.matty.ui.components.videoClock
+import ceo.villa.matty.ui.realHost
+import ceo.villa.matty.ui.switchWarning
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** What leads out of a conversation: links to other sites, their pictures, a video taken along, another server. */
+class OutsideThingsTest {
+    private val main = generateSequence(File("").absoluteFile) { it.parentFile }
+        .map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
+    private fun source(path: String) = File(main, path).readText()
+    private val own = { url: String -> url.startsWith("https://chat.example/") }
+
+    // ---- links ----------------------------------------------------------------------------
+
+    @Test fun `with the question on, every web address but the server's own asks`() {
+        assertTrue(asksBefore("https://example.com/a", on = true, own = own))
+        assertTrue(asksBefore("http://example.com", on = true, own = own))
+        assertTrue("one without a scheme opens as https", asksBefore("example.com/a", on = true, own = own))
+        assertFalse(asksBefore("https://chat.example/team/pl/abc", on = true, own = own))
+        assertFalse(asksBefore("mailto:a@example.com", on = true, own = own))
+        assertFalse(asksBefore("tel:+4412345", on = true, own = own))
+        assertFalse(asksBefore("https://example.com/a", on = false, own = own))
+    }
+
+    @Test fun `the question names the site the browser would go to`() {
+        assertEquals("example.com", realHost("https://example.com/login?next=bank.example"))
+        assertEquals("what stands before the @ is a name, not the site", "evil.example", realHost("https://bank.example@evil.example/"))
+        assertEquals("a look-alike in another alphabet as it is really called", "xn--exmple-4nf.com", realHost("https://ex\u0430mple.com/"))
+        assertEquals("example.com", realHost("HTTPS://EXAMPLE.com:443/A"))
+    }
+
+    @Test fun `every way out asks, and what was agreed to opens without a second question`() {
+        val nav = source("ui/Navigator.kt")
+        val open = nav.substringAfter("override fun openUrl(url: String) {").substringBefore("\n    }\n")
+        // Permalinks and other places inside Matty are opened before the question is reached.
+        assertTrue(open.indexOf("openChannelByName(") in 0 until open.indexOf("if (asks(target, inApp = false)) return"))
+        assertTrue(open.indexOf("if (asks(target, inApp = false)) return") < open.indexOf("Uri.parse(asOpened(target))"))
+        assertTrue("if (url.toHttpUrlOrNull()?.isHttps != true || asks(url, inApp = true)) return" in nav)
+        val root = source("ui/MattyRoot.kt")
+        assertTrue("nav.pendingLink = null; nav.openAgreed(OutsideLink(url))" in root)
+        assertTrue("nav.heldLink = null; nav.openAgreed(OutsideLink(url))" in root)
+        assertTrue("OutsideLinkDialog(link, onOpen = { nav.outsideLink = null; nav.openAgreed(link) }, onDismiss = { nav.outsideLink = null })" in root)
+    }
+
+    // ---- pictures from other sites --------------------------------------------------------
+
+    @Test fun `another site's picture waits for its tap only while the switch is off`() {
+        val gif = "https://media.giphy.com/media/x/giphy.gif"
+        assertFalse(pictureWaits(gif, remote = true, tapped = false, own = own))
+        assertTrue(pictureWaits(gif, remote = false, tapped = false, own = own))
+        assertFalse(pictureWaits(gif, remote = false, tapped = true, own = own))
+        assertFalse("the server's own", pictureWaits("https://chat.example/api/v4/files/x", remote = false, tapped = false, own = own))
+        assertTrue("words around the address change nothing", pictureWaits(" $gif ", remote = false, tapped = false, own = own))
+    }
+
+    @Test fun `a tapped picture stays shown until the sign-in ends`() {
+        TappedPictures.clear()
+        assertFalse("https://a.example/1.gif" in TappedPictures)
+        TappedPictures.add("https://a.example/1.gif")
+        assertTrue("https://a.example/1.gif" in TappedPictures)
+        assertFalse("https://a.example/2.gif" in TappedPictures)
+        repeat(501) { TappedPictures.add("https://b.example/$it.gif") }
+        assertTrue("https://b.example/500.gif" in TappedPictures)
+        TappedPictures.clear()
+        assertFalse("https://b.example/500.gif" in TappedPictures)
+        assertTrue("ceo.villa.matty.ui.chat.TappedPictures.clear()" in source("MattyApp.kt").substringAfter("fun wipeSessionData()").substringBefore("\n    }\n"))
+    }
+
+    @Test fun `no picture in a message is asked for around the switch`() {
+        // Everywhere a message draws another site's picture, the address passes the check first.
+        val parts = source("ui/chat/MessageParts.kt")
+        assertEquals("only the picture itself, once it doesn't wait", 1, Regex("proxiedImage\\(").findAll(parts).count())
+        assertTrue("val src = remember(url, waits) { if (waits) null else repo.client.proxiedImage(url, repo.imageProxyEnabled) }" in parts)
+        assertTrue("if (waits) null else card.picture?.let { repo.client.proxiedImage(it, repo.imageProxyEnabled) }" in source("ui/chat/MediaCards.kt"))
+        assertFalse("proxiedImage(" in source("ui/chat/MessageItem.kt"))
+        // Nor ahead of time, and GIF search, which shows nothing else, is away.
+        assertTrue("if (!previews || (!remote && !client.isSameOrigin(url))) null else client.proxiedImage(url, proxy)" in source("data/repo/ChatRepository.kt"))
+        listOf("ui/chat/Composer.kt", "ui/chat/ChatScreen.kt", "ui/chat/ThreadScreen.kt").forEach { f ->
+            assertTrue(f, "gifsOffered(repo)" in source(f))
+            assertFalse(f, "repo.gifEnabled" in source(f))
+        }
+    }
+
+    // ---- the small player -----------------------------------------------------------------
+
+    @Test fun `the small player says where the video stands`() {
+        assertEquals("0:00", videoClock(-5))
+        assertEquals("0:42", videoClock(42_900))
+        assertEquals("12:05", videoClock(725_000))
+        assertEquals("1:02:07", videoClock(3_727_000))
+        assertEquals("0:42 of 1:30", dockLine(failed = false, loading = false, playing = true, atMs = 42_000, lengthMs = 90_000))
+        assertEquals("Paused · 0:42 of 1:30", dockLine(failed = false, loading = false, playing = false, atMs = 42_000, lengthMs = 90_000))
+        assertEquals("a video that doesn't say how long it is", "0:42", dockLine(failed = false, loading = false, playing = true, atMs = 42_000, lengthMs = 0))
+        assertEquals("Loading…", dockLine(failed = false, loading = true, playing = true, atMs = 0, lengthMs = 0))
+        assertEquals("Couldn't play. Tap to try again.", dockLine(failed = true, loading = true, playing = false, atMs = 0, lengthMs = 0))
+    }
+
+    @Test fun `a player has one owner, and is let go of exactly once`() {
+        val media = source("ui/components/Media.kt")
+        assertTrue("onDispose { player.removeListener(heard); if (hold?.given != true) player.release() }" in media)
+        val dock = source("ui/components/VideoDock.kt")
+        // Taking a second one along lets go of the first.
+        val take = dock.substringAfter("fun take(").substringBefore("\n    }\n")
+        assertTrue(take.indexOf("close()") in 0 until take.indexOf("hold.given = true"))
+        assertTrue("player == null || hold.given" in take)
+        // It ends with the session's screen, and pauses when Matty leaves the front.
+        assertTrue("DisposableEffect(Unit) { onDispose { VideoDock.close() } }" in dock)
+        assertTrue("LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.playWhenReady = false }" in dock)
+        assertTrue("DockEndsHere()" in source("ui/FloatingBar.kt"))
+    }
+
+    // ---- another server -------------------------------------------------------------------
+
+    @Test fun `leaving a call or a stream for another server is asked about`() {
+        assertNull(switchWarning(null, "Work"))
+        assertNull(switchWarning(Ongoing(voice = false, watching = false), "Work"))
+        val said = listOf(Ongoing(voice = true, watching = false), Ongoing(voice = false, watching = true), Ongoing(voice = true, watching = true)).map { switchWarning(it, "Work")!! }
+        assertEquals(3, said.toSet().size)
+        assertTrue(said.all { "on Work" in it && "switch to another server" in it })
+        assertTrue("voice channel" in said[0] && "stream" !in said[0])
+        assertTrue("stream" in said[1] && "voice channel" !in said[1])
+    }
+
+    @Test fun `every switch the person makes goes through the question`() {
+        // Each place outside the session manager that switches, and what stands before it.
+        val switches = main.walkTopDown().filter { it.extension == "kt" && it.name != "MattyApp.kt" }
+            .flatMap { f -> val text = f.readText(); Regex("sessions\\.switchTo\\(").findAll(text).map { m -> f.name to text.substring(maxOf(0, m.range.first - 420), m.range.first) } }.toList()
+        assertEquals(listOf("LockGate.kt", "LockGate.kt", "MattyRoot.kt", "ServersCard.kt"), switches.map { it.first }.sorted())
+        switches.forEach { (file, before) -> assertTrue(file, "serverSwitch.ask" in before) }
+        assertTrue("serverSwitch.ask { nav.push(Route.AddServer) }" in source("ui/profile/ServersCard.kt"))
+    }
+}
