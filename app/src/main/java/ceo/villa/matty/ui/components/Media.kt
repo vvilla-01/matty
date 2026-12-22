@@ -11,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -103,6 +105,10 @@ fun VideoPlayer(
             // A player that goes on elsewhere mustn't keep this view.
             onRelease = { if (hold?.given == true) it.player = null },
         )
-        if (controls == VideoControls.PlayPause) PlayPauseOverlay(player, startMs)
+        if (controls == VideoControls.PlayPause) {
+            // As in the small player: nothing outside Matty could stop it, so it doesn't play on unseen.
+            LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
+            PlayPauseOverlay(player, startMs)
+        }
     }
 }

@@ -1,5 +1,6 @@
 package ceo.villa.matty
 
+import androidx.media3.common.Player
 import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.plugins.villanet.ClipDesk
 import ceo.villa.matty.plugins.villanet.ClipMaker
@@ -20,8 +21,10 @@ import ceo.villa.matty.plugins.villanet.discardDraft
 import ceo.villa.matty.plugins.villanet.draftVideoUrl
 import ceo.villa.matty.plugins.villanet.drafts
 import ceo.villa.matty.plugins.villanet.makeDraft
+import ceo.villa.matty.plugins.villanet.onlyOwnIsNew
 import ceo.villa.matty.plugins.villanet.publishDraft
 import ceo.villa.matty.plugins.villanet.setDraftPicture
+import ceo.villa.matty.plugins.villanet.streamStaysQuiet
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -381,6 +384,62 @@ class ClipMakingTest {
         assertTrue("after ten seconds it says so", e.slow)
         maker.discard(e.draft!!)
         assertEquals(0, desk.asked.count { it.startsWith("discard") })
+    }
+
+    /** Closed while it is published, its draft stands in the list, where a discard would do nothing. */
+    @Test
+    fun theListSaysWhichDraftIsBeingPublished() {
+        cut()
+        val e = maker.editing.value!!
+        val server = CompletableDeferred<VnClip>()
+        desk.onPublish = { server.await() }
+        maker.publish(e)
+        maker.close()
+        assertEquals("publishing", maker.drafts.value!!.single().state)
+        // The server may not have been asked yet: its picture is still on the way.
+        desk.held = { listOf(draft(), draft(D2)) }
+        maker.refresh()
+        assertEquals(listOf("publishing", "ready"), maker.drafts.value!!.map { it.state })
+        assertEquals("and it goes on", ClipStep.Publishing, e.step)
+        server.completeExceptionally(refused("clip_cap", "There is no room."))
+        assertEquals("it can be discarded again", listOf("ready", "ready"), maker.drafts.value!!.map { it.state })
+        maker.discard(maker.drafts.value!!.first())
+        assertEquals(listOf(D2), maker.drafts.value!!.map { it.id })
+    }
+
+    @Test
+    fun aPublishFollowedFromElsewhereThatFailedThereIsNotSaidToGoOn() {
+        cut()
+        val e = maker.editing.value!!
+        var looks = 0
+        // Being published when the list was read, and waiting again ever since.
+        desk.held = { listOf(draft(state = if (looks++ == 0) "publishing" else "ready")) }
+        maker.lookedAt()
+        assertEquals(ClipStep.Ready, e.step)
+        assertEquals("This clip isn't in Clips yet. If it doesn't show up there in a moment, publish it again.", e.trouble!!.words)
+        assertEquals("ready", maker.drafts.value!!.single().state)
+    }
+
+    @Test
+    fun theReadersOwnClipIsNoNewsWhicheverIsHeardFirst() {
+        // The publish was answered before the server told everybody.
+        assertTrue(onlyOwnIsNew(own = 900, newest = 500, before = null, seen = 500))
+        assertFalse("one of somebody else's they haven't seen", onlyOwnIsNew(own = 900, newest = 700, before = 500, seen = 500))
+        // Everybody was told first: the newest is their own.
+        assertTrue(onlyOwnIsNew(own = 900, newest = 900, before = 500, seen = 500))
+        assertFalse(onlyOwnIsNew(own = 900, newest = 900, before = 700, seen = 500))
+        assertFalse("and another came after it", onlyOwnIsNew(own = 900, newest = 950, before = 900, seen = 500))
+        assertTrue("the first clip there is", onlyOwnIsNew(own = 900, newest = 900, before = 0, seen = 0))
+        assertFalse("no server in hand", onlyOwnIsNew(own = 900, newest = 900, before = 500, seen = null))
+    }
+
+    @Test
+    fun theStreamIsNotHeardOverWhatStoppedThePreview() {
+        val asked = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
+        assertFalse("paused by the reader: the stream is heard again", streamStaysQuiet(asked, Player.PLAYBACK_SUPPRESSION_REASON_NONE))
+        assertTrue("a call has the sound", streamStaysQuiet(asked, Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS))
+        assertTrue(streamStaysQuiet(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY, Player.PLAYBACK_SUPPRESSION_REASON_NONE))
+        assertTrue(streamStaysQuiet(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS, Player.PLAYBACK_SUPPRESSION_REASON_NONE))
     }
 
     @Test
