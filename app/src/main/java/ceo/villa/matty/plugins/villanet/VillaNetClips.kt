@@ -193,6 +193,8 @@ internal class ClipShelf(
     private val jitter: () -> Double = { Math.random() },
     private val batchDelayMs: Long = 120,
     private val retryMs: Long = CARD_RETRY_MS,
+    /** Written here, read by the UI: the clips the server couldn't be asked about the last time. */
+    private val unchecked: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet()),
 ) {
     private val entries = HashMap<String, CardEntry>()
     private val waiting = LinkedHashSet<String>()
@@ -302,7 +304,9 @@ internal class ClipShelf(
                     retryWait = retryMs
                     for (one in ids) entries[one] = CardEntry(if (said[one] == null) CardStatus.Gone else CardStatus.Ok, now)
                     cards.update { held -> held + ids.associateWith { one -> said[one] } }
+                    unchecked.update { it - ids.toSet() }
                 }.onFailure {
+                    unchecked.update { it + ids }
                     // Nothing was learnt about these: they aren't shown as gone, and the ones
                     // still on screen ask again in a while.
                     for (one in ids) entries[one] = CardEntry(CardStatus.Error, now)
@@ -436,6 +440,7 @@ internal class ClipShelf(
         behind = false
         cards.value = emptyMap()
         list.value = ClipList()
+        unchecked.value = emptySet()
     }
 
     companion object {

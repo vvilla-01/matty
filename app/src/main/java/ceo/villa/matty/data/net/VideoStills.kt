@@ -214,6 +214,34 @@ class VideoStills(private val http: () -> OkHttpClient, private val prefs: Share
         record(still.fileId, measured)
     }
 
+    /**
+     * The first frame of the video at [url] that [takes] of those at [timesMs], at most [maxEdge]
+     * across, or null when none does or it can't be read. Nothing of it is kept.
+     */
+    internal suspend fun frameAt(url: String, timesMs: List<Long>, maxEdge: Int, takes: (Bitmap) -> Boolean): Bitmap? {
+        if (!TransportPolicy.isAllowed(url)) return null
+        return gate.withPermit {
+            coroutineScope {
+                val source = HttpRangeSource(http(), url)
+                val work = async(Dispatchers.IO) {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(source)
+                        timesMs.firstNotNullOfOrNull { at ->
+                            retriever.getScaledFrameAtTime(at * 1000, MediaMetadataRetriever.OPTION_CLOSEST, maxEdge, maxEdge)?.takeIf(takes)
+                        }
+                    } catch (e: RuntimeException) {
+                        null
+                    } finally {
+                        runCatching { retriever.release() }
+                        source.close()
+                    }
+                }
+                try { work.await() } catch (e: CancellationException) { source.cancel(); throw e }
+            }
+        }
+    }
+
     /** The size the video behind [source] shows at, from its header alone; null when it can't be had. */
     private fun readSize(source: HttpRangeSource): Pair<Int, Int>? {
         val retriever = MediaMetadataRetriever()

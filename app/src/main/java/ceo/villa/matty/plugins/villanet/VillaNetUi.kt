@@ -279,6 +279,7 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
     val endingNow = if (watched == null && playing != null && snap?.streams?.none { it.handle == playing } == true)
         lastWatched?.takeIf { it.handle == playing } else null
     val endedShown = ended ?: endingNow
+    ClipsAskedFor(plugin) { if (fullscreen) leaveFullscreen(); tab = 1 }
 
     val tabsVisible = outdated == null && me != null && me?.configured == true && me?.access != "locked"
     val name = nameOf(me)
@@ -344,6 +345,7 @@ private fun VillaNetHeader(
     liveCount: Int, wide: Boolean, compactHeight: Boolean, onBack: () -> Unit,
 ) {
     val c = Matty.colors
+    val clipsNews = clipsTabNews(plugin)
     Row(
         Modifier.fillMaxWidth().statusBarsPadding()
             .padding(horizontal = 12.dp, vertical = if (compactHeight) 4.dp else 8.dp).height(48.dp),
@@ -372,6 +374,8 @@ private fun VillaNetHeader(
                     // Someone's live and you're elsewhere: a dot on Live.
                     dotAt = if (liveCount > 0 && tab != 0) 0 else -1,
                     dotLabel = "Live, $liveCount live now",
+                    // Clips not seen yet, or drafts waiting: a dot on Clips.
+                    alsoDotAt = if (clipsNews != null && tab != 1) 1 else -1, alsoDotLabel = clipsNews,
                     modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth(),
                 )
             }
@@ -412,6 +416,8 @@ private val tabIcons = listOf(Icons.Outlined.LiveTv, Icons.Outlined.Movie, Icons
 internal fun SegmentedPill(
     labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
     icons: List<ImageVector>? = null, dotAt: Int = -1, dotLabel: String? = null,
+    /** A second dot, for another reason than the first's. */
+    alsoDotAt: Int = -1, alsoDotLabel: String? = null,
 ) {
     val c = Matty.colors
     val measurer = rememberTextMeasurer()
@@ -471,6 +477,7 @@ internal fun SegmentedPill(
                         .selectable(selected = on, interactionSource = null, indication = null, role = Role.Tab) { onSelect(i) }
                         .semantics {
                             if (i == dotAt && dotLabel != null) contentDescription = dotLabel
+                            else if (i == alsoDotAt && alsoDotLabel != null) contentDescription = alsoDotLabel
                             else if (iconsOnly) contentDescription = label
                         },
                     contentAlignment = Alignment.Center,
@@ -479,7 +486,7 @@ internal fun SegmentedPill(
                         if (iconsOnly) Icon(icons!![i], null, tint = tint, modifier = Modifier.size(22.dp))
                         else Text(label, color = tint, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         // A badge on the corner: shown in either tier, and it never moves the layout.
-                        if (i == dotAt) Box(
+                        if (i == dotAt || i == alsoDotAt) Box(
                             Modifier.align(Alignment.TopEnd).offset(x = 7.dp, y = if (iconsOnly) (-1).dp else 1.dp)
                                 .size(6.dp).background(c.accent, CircleShape),
                         )
