@@ -149,6 +149,35 @@ class OutboxTest {
         assertNull(store["me:1"]!!.held)
     }
 
+    @Test fun askingForOneThatWaitsIsNoWordOnOneThatMayBeThere() {
+        answer = { throw SocketTimeoutException("timeout") }
+        outbox.add(item(1))
+        until("waits") { states["me:1"] == SendState.Waiting }
+        // Nothing on screen has said yet that it may have been sent: "Try now" can't mean "all the same".
+        where = { Whereabouts.Unclear }
+        outbox.again("me:1")
+        until("the person is asked") { store["me:1"]?.held == Held.Unclear && states["me:1"] == SendState.Failed }
+        assertEquals("not posted a second time meanwhile", 1, sent.size)
+    }
+
+    @Test fun whatThePersonDecidedStandsUntilTheServerAnswers() {
+        answer = { throw SocketTimeoutException("timeout") }
+        outbox.add(item(1))
+        until("waits") { states["me:1"] == SendState.Waiting }
+        where = { Whereabouts.Unclear }
+        outbox.wake()
+        until("held") { store["me:1"]?.held == Held.Unclear }
+        // "Send again", said without a connection.
+        where = { Whereabouts.NoAnswer }
+        outbox.again("me:1")
+        until("looked for in vain") { looked.size == 2 && states["me:1"] == SendState.Waiting }
+        where = { Whereabouts.Unclear }
+        answer = { Post(id = "real") }
+        outbox.wake()
+        until("sent without asking again") { arrived.toList() == listOf("me:1 real") }
+        assertEquals("the word was for one time", 2, sent.size)
+    }
+
     @Test fun wokenWhileATryIsFailingItGoesAgainAtOnce() {
         val gate = CompletableDeferred<Unit>()
         answer = { if (sent.size == 1) { gate.await(); throw UnknownHostException("chat") } else Post(id = "real") }
@@ -197,6 +226,46 @@ class OutboxTest {
         until("sent") { arrived.size == 1 }
     }
 
+    @Test fun aDayOldOneThatMayBeThereIsLookedForBeforeItIsCalledNotSent() {
+        val old = now
+        now += UNSENT_BY_ITSELF_MS + 1
+        store.add(item(1, at = old).copy(triedAt = old))
+        store.add(item(2, "c2", at = old).copy(triedAt = old))
+        where = { if (it.id == "me:1") Whereabouts.There(Post(id = "there")) else Whereabouts.NotThere }
+        outbox.start {}
+        until("found") { arrived.toList() == listOf("me:1 there") }
+        until("the other one is held") { store["me:2"]?.held == Held.Old && states["me:2"] == SendState.Failed }
+        assertEquals("known not to be there", 0L, store["me:2"]!!.triedAt)
+        assertEquals("nothing that old goes by itself", 0, sent.size)
+    }
+
+    @Test fun oneThatWentBeforeIsNotTakenForTheNextOneAfterARestart() {
+        // The same word twice in one conversation and once in another, written without a connection.
+        answer = offline
+        outbox.add(item(1).copy(message = "yes", heard = 5))
+        outbox.add(item(2).copy(message = "yes", heard = 5))
+        outbox.add(item(3, "c2").copy(message = "yes", heard = 5))
+        until("all wait") { (1..3).all { states["me:$it"] == SendState.Waiting } }
+        // The first arrives; the app ends while the second is on its way.
+        val first = Post(id = "r1", createAt = now, userId = "me", channelId = "c1", message = "yes")
+        answer = { if (it.id == "me:1") first else CompletableDeferred<Post>().await() }
+        outbox.wake()
+        until("the second left") { sent.any { it.id == "me:2" && it.triedAt > 0 } && arrived.size == 1 && sent.last().id != "me:1" }
+        // The next run knows only what is kept of it.
+        val left = store["me:2"]!!
+        assertEquals(Whereabouts.NotThere, whereIs(left, "me", listOf(first), emptySet(), full = false))
+        assertEquals("nor does it leave a doubt", Whereabouts.NotThere, whereIs(left.copy(message = "no"), "me", listOf(first), emptySet(), full = false))
+        assertEquals("another conversation has nothing to do with it", 5L, store["me:3"]!!.heard)
+    }
+
+    @Test fun oneTheSocketToldOfCountsAsGoneBeforeToo() {
+        answer = { CompletableDeferred<Post>().await() }
+        outbox.add(item(1).copy(heard = 5))
+        outbox.add(item(2).copy(heard = 5))
+        outbox.arrivedByItself("me:1", Post(id = "r1", createAt = 77, channelId = "c1"))
+        assertEquals(77L, store["me:2"]!!.heard)
+    }
+
     @Test fun oneDeletedOnItsWayIsTakenBack() {
         val gate = CompletableDeferred<Post>()
         answer = { gate.await() }
@@ -213,7 +282,7 @@ class OutboxTest {
         answer = { gate.await() }
         outbox.add(item(1))
         until("on its way") { sent.size == 1 }
-        outbox.arrivedByItself("me:1", "real")
+        outbox.arrivedByItself("me:1", Post(id = "real"))
         assertNull(store["me:1"])
         gate.complete(Post(id = "real"))
         until("settled") { arrived.toList() == listOf("me:1 real") }

@@ -176,10 +176,14 @@ internal class Outbox(
         wake(item.channelId)
     }
 
-    /** The person wants [id] sent now: what held it no longer counts, and its day of waiting starts again. */
+    /**
+     * The person wants [id] sent now: what held it no longer counts, and its day of waiting starts
+     * again. Only somebody who was told that it may be there already has decided that it goes all
+     * the same; of any other that is found out first.
+     */
     fun again(id: String) {
         val item = store[id] ?: return
-        synchronized(lock) { asked += id }
+        if (item.held == Held.Unclear) synchronized(lock) { asked += id }
         store.change(id) { it.copy(held = null, words = null, writtenAt = now()) }
         show(id, SendState.Sending)
         wake(item.channelId)
@@ -193,9 +197,10 @@ internal class Outbox(
     }
 
     /** The socket told that [id] is on the server, as the post [real]. */
-    fun arrivedByItself(id: String, real: String) {
-        if (store[id] == null) return
-        synchronized(lock) { early += id; became += real }
+    fun arrivedByItself(id: String, real: Post) {
+        val item = store[id] ?: return
+        synchronized(lock) { early += id }
+        gone(item.channelId, real)
         remove(listOf(id))
     }
 
@@ -239,17 +244,22 @@ internal class Outbox(
         }
     }
 
-    /** The oldest message of the conversation that may go; one that waited too long is held here. */
+    /**
+     * The oldest message of the conversation that may go; one that waited too long is held here,
+     * unless it may be on the server already: that is found out first ([deliver]).
+     */
     private fun next(channelId: String): Unsent? {
         if (!mayGo()) return null
         for (u in store.items.value) {
             if (u.channelId != channelId || u.held != null) continue
-            if (abs(now() - u.writtenAt) < UNSENT_BY_ITSELF_MS) return u
+            if (u.triedAt > 0 || !tooOld(u)) return u
             store.change(u.id) { it.copy(held = Held.Old) }
             show(u.id, SendState.Failed)
         }
         return null
     }
+
+    private fun tooOld(u: Unsent) = abs(now() - u.writtenAt) >= UNSENT_BY_ITSELF_MS
 
     private fun tryLater() {
         if (timer?.isActive == true) return
@@ -263,13 +273,18 @@ internal class Outbox(
 
     /** One try for [u]. False when the server couldn't be reached: the messages behind it wait too. */
     private suspend fun deliver(u: Unsent): Boolean {
-        val byHand = synchronized(lock) { asked.remove(u.id) }
         if (u.triedAt > 0) when (val at = find(u, synchronized(lock) { became.toSet() })) {
             is Whereabouts.There -> { settle(u, at.post); return true }
+            // What the person decided about it still stands when the server answers.
             Whereabouts.NoAnswer -> return false
-            Whereabouts.Unclear -> if (!byHand) { hold(u.id, Held.Unclear, null); return true }
-            Whereabouts.NotThere -> {}
+            Whereabouts.Unclear -> if (synchronized(lock) { u.id !in asked }) { hold(u.id, Held.Unclear, null); return true }
+            Whereabouts.NotThere -> if (store[u.id]?.let(::tooOld) == true) {
+                store.change(u.id) { it.copy(triedAt = 0) }
+                hold(u.id, Held.Old, null)
+                return true
+            }
         }
+        synchronized(lock) { asked -= u.id }
         // Written down before it leaves: should the app end now, it is looked for before it goes again.
         store.change(u.id) { it.copy(triedAt = serverNow().coerceAtLeast(1)) } ?: return true
         store.keep()
@@ -301,8 +316,19 @@ internal class Outbox(
         return true
     }
 
-    private fun settle(u: Unsent, real: Post) {
+    /**
+     * [real] is on the server. What still waits in its conversation and never left the phone comes
+     * after it, so it is never looked for as far back: by its words it could be taken for this one,
+     * also by a later run of the app, which doesn't know what was sent.
+     */
+    private fun gone(channelId: String, real: Post) {
         synchronized(lock) { became += real.id }
+        store.items.value.filter { it.channelId == channelId && it.triedAt == 0L && it.heard < real.createAt }
+            .forEach { u -> store.change(u.id) { it.copy(heard = real.createAt) } }
+    }
+
+    private fun settle(u: Unsent, real: Post) {
+        gone(u.channelId, real)
         remove(listOf(u.id))
         arrived(u, real)
     }

@@ -143,6 +143,34 @@ class OutboxStoreTest {
         assertEquals(0, folder.list()!!.size)
     }
 
+    @Test fun signingInAgainLosesNothing() = runBlocking {
+        val folder = File(tmp.root, "unsent")
+        fun boxes() = Outboxes(folder, { true }, seal, unlock)
+        // Left by an earlier run, for a server that this run has not opened.
+        boxes().of("old").apply { open(); add(first); keep() }
+        val now = boxes()
+        now.signedInAgain("old", "new")
+        val s = now.of("new")
+        s.add(second)
+        s.open()
+        assertEquals("what was there comes first", listOf(first, second), s.items.value)
+        assertEquals("the old sign-in's file went", 1, folder.list()!!.size)
+        s.keep()
+        val later = boxes()
+        later.dropAllBut { listOf("new") }()
+        assertEquals("kept under the new sign-in", listOf(first, second), later.of("new").run { open(); items.value })
+    }
+
+    @Test fun signingInAgainTakesAlongWhatIsOnlyInMemory() = runBlocking {
+        val folder = File(tmp.root, "unsent")
+        val boxes = Outboxes(folder, { false }, seal, unlock)
+        val old = boxes.of("old").apply { open(); add(first) }
+        boxes.signedInAgain("old", "new")
+        assertEquals(listOf(first), boxes.of("new").run { open(); items.value })
+        assertTrue("the old one is over", old.closed)
+        assertEquals(0, folder.list().orEmpty().size)
+    }
+
     @Test fun changingOneLeavesTheOthers() {
         val s = OutboxStore(null, "s1")
         s.add(first)

@@ -1646,7 +1646,7 @@ class ChatRepository(
     }
 
     private fun resolvePending(pendingId: String, real: Post) {
-        outbox.arrivedByItself(pendingId, real.id)
+        outbox.arrivedByItself(pendingId, real)
         sendStates.update { it - pendingId }
         posts.update { it - pendingId + (real.id to real) }
         timelines.update { m ->
