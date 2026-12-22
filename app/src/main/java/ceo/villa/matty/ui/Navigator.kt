@@ -24,6 +24,7 @@ import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.admin.PeopleSearchTerm
 import ceo.villa.matty.ui.home.PanelValue
+import ceo.villa.matty.ui.home.inviteInLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -51,6 +52,16 @@ sealed interface Route {
     data class Pinned(val channelId: String) : Route
     data object NewMessage : Route
     data object BrowseChannels : Route
+    /** Changing a channel, putting people in it, and looking after the ones there. */
+    data class ManageChannel(val channelId: String) : Route
+    data class AddPeople(val channelId: String) : Route
+    data class ChannelMembers(val channelId: String) : Route
+    /** A team's categories in the channel list, one of them put in order, and conversations picked for one. */
+    data class Categories(val teamId: String) : Route
+    data class ArrangeCategory(val teamId: String, val categoryId: String) : Route
+    data class AddToCategory(val teamId: String, val categoryId: String) : Route
+    /** Joining another team; [link] is an invitation that was tapped. */
+    data class Teams(val link: String = "") : Route
     data object EditProfile : Route
     data object AddServer : Route
     /** A system admin's page: the Matty Plugin card and People. */
@@ -203,6 +214,41 @@ class Navigator(
     fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); stack.add(r) } }
     fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); searchKept.keepOnly(stack); true } else false
 
+    /** Closes the pages about [channelId], and the threads whose messages went with it. */
+    fun closePagesOf(channelId: String) {
+        stack.removeAll { r ->
+            when (r) {
+                is Route.ChannelInfo -> r.channelId == channelId
+                is Route.Pinned -> r.channelId == channelId
+                is Route.ManageChannel -> r.channelId == channelId
+                is Route.AddPeople -> r.channelId == channelId
+                is Route.ChannelMembers -> r.channelId == channelId
+                is Route.Thread -> repo.posts.value[r.rootId].let { it == null || it.channelId == channelId }
+                else -> false
+            }
+        }
+        searchKept.keepOnly(stack)
+    }
+
+    /**
+     * The reader left [channelId], or archived it: its pages close, and when it was the open
+     * conversation the channel list comes up in its place. Anything else they went on to stays.
+     */
+    fun conversationGone(channelId: String) {
+        closePagesOf(channelId)
+        if (this.channelId != channelId) return
+        this.channelId = null
+        c.sessions.rememberLocation(repo.currentTeamId.value, null)
+        panelAsked = PanelValue.Start
+    }
+
+    /** The reader is in another team, picked in the rail already: its channel list comes up, to choose where to go. */
+    fun teamJoined() {
+        tab = HomeTab.Home
+        railPages.clear()
+        panelAsked = PanelValue.Start
+    }
+
     fun selectChannel(id: String, reveal: Boolean = true) {
         // Something shared from another app goes into the conversation picked next, even the open one.
         if (ShareInbox.pending) ShareInbox.target = id
@@ -320,6 +366,8 @@ class Navigator(
         val site = repo.client.baseUrl
         if (repo.client.isSameOrigin(target)) c.plugins.resolveLink(target, site)?.let { (p, args) -> push(Route.Plugin(p.id, args)); return }
         if (repo.client.isSameOrigin(target)) {
+            // An invitation to a team of this server: joined here, once the reader has seen what it is.
+            if (inviteInLink(target, repo.client.origin) != null) { push(Route.Teams(target)); return }
             val path = target.toHttpUrlOrNull()?.encodedPath?.removePrefix(repo.client.origin.encodedPath.trimEnd('/')).orEmpty()
             Regex("^/[^/]+/pl/([a-z0-9]{26})").find(path)?.let { m ->
                 scope.launch {

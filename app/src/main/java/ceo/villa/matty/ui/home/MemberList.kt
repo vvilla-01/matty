@@ -51,7 +51,11 @@ import ceo.villa.matty.ui.theme.Matty
 
 /** Discord's member list: grouped by presence, with custom statuses and LIVE rings. */
 @Composable
-fun MemberList(channelId: String?, modifier: Modifier = Modifier) {
+fun MemberList(
+    channelId: String?, modifier: Modifier = Modifier,
+    /** For the ways to add people and look after them, above the list of who may. */
+    nav: ceo.villa.matty.ui.Navigator? = null,
+) {
     val repo = LocalRepo.current
     val c = Matty.colors
     // The list as last read shows at once; opening the panel brings it up to date behind it.
@@ -76,6 +80,7 @@ fun MemberList(channelId: String?, modifier: Modifier = Modifier) {
             item {
                 Text("Members — ${fresh.size}", style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             }
+            if (nav != null) item(key = "manage") { MemberPanelActions(nav, channelId) }
             groups.forEach { (label, people) ->
                 item(key = "h:$label") {
                     Text("${label.uppercase()} — ${people.size}", style = MaterialTheme.typography.labelMedium, color = c.textSecondary,

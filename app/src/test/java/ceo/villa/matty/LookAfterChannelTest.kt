@@ -1,0 +1,188 @@
+package ceo.villa.matty
+
+import ceo.villa.matty.data.api.Channel
+import ceo.villa.matty.data.api.ChannelMember
+import ceo.villa.matty.data.api.Post
+import ceo.villa.matty.data.api.ServerError
+import ceo.villa.matty.data.api.TeamInvite
+import ceo.villa.matty.data.api.User
+import ceo.villa.matty.data.api.searchChannelPeople
+import ceo.villa.matty.data.api.setChannelAdmin
+import ceo.villa.matty.data.api.usersOutside
+import ceo.villa.matty.data.repo.ChannelField
+import ceo.villa.matty.data.repo.ChatCache
+import ceo.villa.matty.data.repo.Timeline
+import ceo.villa.matty.data.repo.attempt
+import ceo.villa.matty.ui.chat.Drafts
+import ceo.villa.matty.ui.home.addPeople
+import ceo.villa.matty.ui.home.addedWords
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.file.Files
+import javax.crypto.spec.SecretKeySpec
+
+/** Changing a channel, its people and its place, and joining a team, as the requests the server gets and what stays on the phone. */
+class LookAfterChannelTest {
+    private val id = "c".padEnd(26, '0')
+    private val other = "d".padEnd(26, '0')
+    private var header = "Old header"
+    private var teams = "[]"
+    private val dir = Files.createTempDirectory("matty-look-after").toFile()
+    private val cache = SecretKeySpec(ByteArray(32) { it.toByte() }, "AES").let { key -> ChatCache(dir, { true }) { key } }
+
+    private fun channel(more: String = "") = """{"id":"$id","team_id":"t","type":"O","name":"plans","display_name":"Plans","header":"$header","total_msg_count":1$more}"""
+
+    private val server = FakeMattermost(cache = cache) { a ->
+        when {
+            a.path == "/channels/$id" && a.method == "GET" -> ok(channel())
+            a.path == "/channels/$id/patch" -> { header = a.json.jsonObject["header"]?.jsonPrimitive?.content ?: header; ok(channel()) }
+            a.path == "/channels/$id/privacy" -> ok(channel(""","x":1""").replace("\"O\"", "\"P\""))
+            a.path == "/channels/$id/members" && "\"u-carol\"" in a.body -> refused(403, "Carol can't be in this channel")
+            a.path == "/users/me/teams" -> ok(teams)
+            a.path == "/teams/members/invite" -> { teams = """[{"id":"t9","display_name":"New"}]"""; Reply(201, """{"team_id":"t9","user_id":"u-me"}""") }
+            a.path == "/teams/t8/members" -> refused(403, "That team needs an invitation")
+            a.path.endsWith("/channels") || a.path.endsWith("/channels/members") -> ok("[]")
+            a.path == "/users" || a.path == "/users/search" -> ok("[]")
+            else -> null
+        }
+    }
+    private val repo = server.repo
+
+    init {
+        repo.channels.value = listOf(Channel(id = id, teamId = "t", type = "O", name = "plans", displayName = "Plans", header = header, totalMsgCount = 7), Channel(id = other, teamId = "t", type = "O")).associateBy { it.id }
+        repo.members.value = mapOf(id to ChannelMember(channelId = id), other to ChannelMember(channelId = other))
+        repo.channelMemberIds.value = mapOf(id to listOf("u-me", "u-bob"))
+        repo.posts.value = listOf(Post(id = "p1", channelId = id), Post(id = "p2", channelId = other)).associateBy { it.id }
+        repo.timelines.value = mapOf(id to Timeline(order = listOf("p1"), loaded = true), other to Timeline(order = listOf("p2"), loaded = true))
+    }
+
+    @After fun stop() { server.close(); dir.deleteRecursively(); Drafts.map.clear() }
+
+    private fun refusal(block: suspend () -> Unit): String? = runBlocking { try { block(); null } catch (e: Exception) { (e as ServerError).serverMessage } }
+
+    @Test fun oneFieldIsSavedAndTheCountsStay() = runBlocking {
+        repo.saveChannelField(id, ChannelField.Header, "Old header", "New header")
+        assertEquals("""{"header":"New header"}""", server.writes().single().body)
+        val ch = repo.channels.value.getValue(id)
+        assertEquals("New header", ch.header)
+        assertEquals("what the phone counts is not the channel's to change", 7, ch.totalMsgCount)
+    }
+
+    @Test fun somebodyElsesWordsAreNotWrittenOver() {
+        header = "Changed on the desktop"
+        assertNotNull(refusal { repo.saveChannelField(id, ChannelField.Header, "Old header", "New header") })
+        assertTrue(server.writes().isEmpty())
+        assertEquals("and theirs show", "Changed on the desktop", repo.channels.value.getValue(id).header)
+    }
+
+    @Test fun aNameLosesTheSpacesAroundItAndATextKeepsThem() {
+        assertEquals("Plans", ChannelField.Name.tidy(" Plans "))
+        assertEquals(" two\nlines ", ChannelField.Purpose.tidy(" two\nlines "))
+    }
+
+    @Test fun privateIsAskedForByItsLetter() = runBlocking {
+        val before = repo.channelRights.changes.value
+        repo.setChannelPrivate(id, true)
+        assertEquals("PUT /channels/$id/privacy", server.writes().single().toString())
+        assertEquals("""{"privacy":"P"}""", server.writes().single().body)
+        assertEquals("P", repo.channels.value.getValue(id).type)
+        assertTrue("what the reader may do goes by the kind of channel", repo.channelRights.changes.value > before)
+    }
+
+    @Test fun nothingOfAChannelLeftStaysOnThePhone() = runBlocking {
+        cache.write(id, ChatCache.Snapshot(collapsed = false, posts = listOf(Post(id = "p1", channelId = id)), users = emptyList(), hasMoreOlder = false, watermark = 1, savedAt = 1))
+        assertNotNull(cache.read(id))
+        Drafts.map["$id|"] = "half a thought"
+        Drafts.map["$id|p1"] = "and a reply"
+        Drafts.map["$other|"] = "this one stays"
+        repo.leaveChannel(id)
+        assertEquals("DELETE /channels/$id/members/u-me", server.writes().first().toString())
+        assertEquals(setOf(other), repo.channels.value.keys)
+        assertEquals(setOf(other), repo.members.value.keys)
+        assertEquals(setOf(other), repo.timelines.value.keys)
+        assertEquals(setOf("p2"), repo.posts.value.keys)
+        assertFalse(id in repo.channelMemberIds.value)
+        assertNull(cache.read(id))
+        assertEquals(setOf("$other|"), Drafts.map.keys.toSet())
+    }
+
+    @Test fun anArchivedChannelGoesTheSameWay() = runBlocking {
+        repo.archiveChannel(id)
+        assertEquals("DELETE /channels/$id", server.writes().first().toString())
+        assertEquals(setOf(other), repo.channels.value.keys)
+    }
+
+    @Test fun aChannelThatCouldNotBeLeftStays() {
+        server.offline = true
+        runBlocking { assertNotNull(repo.attempt("Couldn't leave") { repo.leaveChannel(id) }) }
+        assertTrue(id in repo.channels.value)
+    }
+
+    @Test fun oneRefusedDoesNotKeepTheOthersOut() = runBlocking {
+        val people = listOf("u-bob", "u-carol", "u-dan").map { User(id = it, username = it.removePrefix("u-")) }
+        val r = addPeople(repo, id, people)
+        assertEquals(listOf("u-bob", "u-dan"), r.done.map { it.id })
+        assertEquals("Added 2 people to Plans. Couldn't add carol: Carol can't be in this channel", addedWords(r, "Plans") { it.username })
+        assertEquals("""{"user_id":"u-dan"}""", server.writes().last().body)
+    }
+
+    @Test fun whatIsSaidOfPeopleAdded() {
+        val bob = User(id = "b", username = "bob"); val dan = User(id = "d", username = "dan")
+        fun say(done: List<User>, refused: List<Pair<User, String>>) = addedWords(ceo.villa.matty.ui.home.Added(done, refused), "Plans") { it.username }
+        assertEquals("Added bob to Plans", say(listOf(bob), emptyList()))
+        assertEquals("Couldn't add bob and 1 more: No", say(emptyList(), listOf(bob to "No", dan to "No")))
+        assertEquals("Couldn't add bob", say(emptyList(), listOf(bob to "")))
+    }
+
+    @Test fun somebodyRemovedLeavesTheMemberList() = runBlocking {
+        repo.removeFromChannel(id, "u-bob")
+        assertEquals("DELETE /channels/$id/members/u-bob", server.writes().single().toString())
+        assertEquals(listOf("u-me"), repo.channelMemberIds.value[id])
+        assertTrue("the reader is still in it", id in repo.channels.value)
+    }
+
+    @Test fun aRoleIsSentWhole() = runBlocking {
+        server.client.setChannelAdmin(id, "u-bob", true)
+        assertEquals("PUT /channels/$id/members/u-bob/schemeRoles", server.writes().single().toString())
+        assertEquals("""{"scheme_guest":false,"scheme_user":true,"scheme_admin":true}""", server.writes().single().body)
+    }
+
+    @Test fun peopleToAddAreTheTeamsAndTheGroupsWhereThereAreAny() = runBlocking {
+        server.client.usersOutside(id, "t", groupsOnly = false, page = 1, perPage = 60)
+        assertEquals("GET /users?in_team=t&not_in_channel=$id&active=true&page=1&per_page=60", server.asked.last().toString())
+        server.client.usersOutside(id, "t", groupsOnly = true, page = 0, perPage = 60)
+        assertTrue("group_constrained=true" in server.asked.last().query)
+        server.client.searchChannelPeople("bo", id, "t", outside = true, groupsOnly = false)
+        val sent = server.asked.last().json.jsonObject
+        assertEquals(id, sent["not_in_channel_id"]!!.jsonPrimitive.content)
+        assertEquals("the server asks for the team with it", "t", sent["team_id"]!!.jsonPrimitive.content)
+        assertFalse("group_constrained" in sent)
+    }
+
+    @Test fun anInvitationJoinsAndPicksTheTeam() = runBlocking {
+        assertEquals("t9", repo.joinTeam(TeamInvite.Token("a b&c")))
+        assertEquals("POST /teams/members/invite?token=a+b%26c", server.writes().first().toString())
+        assertEquals("t9", repo.currentTeamId.value)
+        assertEquals(listOf("t9"), repo.teams.value.map { it.id })
+    }
+
+    @Test fun aTeamThatIsNotOpenSaysSo() {
+        assertEquals("That team needs an invitation", refusal { repo.joinTeam("t8") })
+        assertNull(repo.currentTeamId.value)
+    }
+
+    @Test fun whatADialogIsToldWhenItCouldNotBeDone() = runBlocking {
+        assertNull(repo.attempt("Couldn't do it") {})
+        assertEquals("Couldn't join: That team needs an invitation", repo.attempt("Couldn't join") { repo.joinTeam("t8") })
+        server.offline = true
+        assertTrue(repo.attempt("Couldn't join") { repo.joinTeam("t8") }!!.startsWith("Couldn't join. "))
+    }
+}

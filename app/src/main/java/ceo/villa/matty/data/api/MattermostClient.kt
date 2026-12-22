@@ -355,7 +355,6 @@ class MattermostClient(
 
     suspend fun myTeams(): List<Team> = get("/users/me/teams", ListSerializer(Team.serializer()))
     suspend fun myTeamUnreads(): List<TeamUnread> = get("/users/me/teams/unread", ListSerializer(TeamUnread.serializer()))
-    suspend fun joinableTeams(): List<Team> = get("/teams?page=0&per_page=100", ListSerializer(Team.serializer()))
     suspend fun joinTeam(teamId: String, userId: String) =
         send("POST", "/teams/$teamId/members", buildJsonObject { put("team_id", teamId); put("user_id", userId) })
 
@@ -371,14 +370,6 @@ class MattermostClient(
 
     suspend fun channel(id: String): Channel = get("/channels/$id", Channel.serializer())
     suspend fun myChannelMember(channelId: String): ChannelMember = get("/channels/$channelId/members/me", ChannelMember.serializer())
-
-    suspend fun categories(userId: String, teamId: String): SidebarCategories =
-        get("/users/$userId/teams/$teamId/channels/categories", SidebarCategories.serializer())
-
-    suspend fun updateCategory(userId: String, teamId: String, category: SidebarCategory) {
-        put("/users/$userId/teams/$teamId/channels/categories/${category.id}",
-            MattermostJson.encodeToJsonElement(SidebarCategory.serializer(), category), SidebarCategory.serializer())
-    }
 
     suspend fun viewChannel(channelId: String) = ceo.villa.matty.data.runCatchingCancellable {
         send("POST", "/channels/members/me/view", buildJsonObject { put("channel_id", channelId); put("collapsed_threads_supported", true) })
@@ -403,9 +394,6 @@ class MattermostClient(
             put("team_id", teamId); put("name", name); put("display_name", displayName)
             put("purpose", purpose); put("type", if (private) "P" else "O")
         }, Channel.serializer())
-
-    suspend fun browseChannels(teamId: String): List<Channel> =
-        get("/teams/$teamId/channels?page=0&per_page=200", ListSerializer(Channel.serializer()))
 
     suspend fun joinChannel(channelId: String, userId: String) =
         send("POST", "/channels/$channelId/members", buildJsonObject { put("user_id", userId) })

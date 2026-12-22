@@ -77,7 +77,8 @@ class ListLoadTest {
         .map { File(it, "app/src/main/java/ceo/villa/matty/ui") }.first { it.isDirectory }
 
     @Test fun noPageTurnsAFailureIntoAnEmptyList() {
-        val pages = mapOf("activity/ActivityScreen.kt" to 2, "home/ChannelScreens.kt" to 3, "settings/SettingsScreen.kt" to 1, "chat/ThreadScreen.kt" to 2)
+        val pages = mapOf("activity/ActivityScreen.kt" to 2, "home/ChannelScreens.kt" to 3, "settings/SettingsScreen.kt" to 1, "chat/ThreadScreen.kt" to 2,
+            "home/CategoriesScreen.kt" to 3, "home/ChannelPeopleScreens.kt" to 2, "home/TeamsScreen.kt" to 1)
         for ((name, places) in pages) {
             val text = File(ui, name).readText()
             assertFalse(name, "getOrDefault(emptyList())" in text)
