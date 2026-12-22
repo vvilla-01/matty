@@ -47,16 +47,26 @@ class SidebarEdits(private val repo: ChatRepository) {
      * (null) what is there stays, and a team that had nothing has no categories: a plain list.
      */
     fun show(teamId: String, read: Read?) {
-        synchronized(shownAt) {
-            if (read != null) {
-                if ((shownAt[teamId] ?: 0) > read.asked) return
-                shownAt[teamId] = read.asked
-            }
-            repo.categories.update { m -> if (read != null) m + (teamId to read.documents.list) else if (teamId in m) m else m + (teamId to emptyList()) }
-        }
+        if (!put(teamId, read)) return
         // The server answers again: a fold it couldn't be told before goes to it now.
         read?.documents?.list?.forEach { c -> folds.value[c.id]?.let { if (!c.isManaged && c.id !in sending) sendFold(teamId, c.id, it) } }
     }
+
+    /**
+     * [show], and nothing sent: a fold on its way reads the list too, and two that the server turns
+     * down would send each other again for ever. False when something newer is there already.
+     */
+    private fun put(teamId: String, read: Read?): Boolean = synchronized(shownAt) {
+        if (read != null) {
+            if ((shownAt[teamId] ?: 0) > read.asked) return false
+            shownAt[teamId] = read.asked
+        }
+        repo.categories.update { m -> if (read != null) m + (teamId to read.documents.list) else if (teamId in m) m else m + (teamId to emptyList()) }
+        true
+    }
+
+    /** Only these [teams] are the reader's now: what was held of any other goes, a direct message's place in it as well. */
+    fun keepOnly(teams: Set<String>) = repo.categories.update { m -> if (teams.containsAll(m.keys)) m else m.filterKeys { it in teams } }
 
     suspend fun refresh(teamId: String) = show(teamId, read(teamId))
 
@@ -183,11 +193,11 @@ class SidebarEdits(private val repo: ChatRepository) {
         // Tapped again meanwhile: that tap's own write follows, with the last word.
         if (folds.value[id] != collapsed) return@withLock
         val now = read(teamId)
-        show(teamId, now)
+        put(teamId, now)
         val c = now.documents.list.firstOrNull { it.id == id }
         if (c != null && !c.isManaged && c.collapsed != collapsed) {
             repo.client.putCategories(repo.myId, teamId, listOf(now.documents.whole(c.copy(collapsed = collapsed))))
-            refresh(teamId)
+            put(teamId, read(teamId))
         }
         folds.update { if (it[id] == collapsed && c?.isManaged != true) it - id else it }
     }

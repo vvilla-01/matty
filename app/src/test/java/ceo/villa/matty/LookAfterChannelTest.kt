@@ -4,8 +4,11 @@ import ceo.villa.matty.data.api.Channel
 import ceo.villa.matty.data.api.ChannelMember
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.api.ServerError
+import ceo.villa.matty.data.api.SidebarCategory
+import ceo.villa.matty.data.api.Team
 import ceo.villa.matty.data.api.TeamInvite
 import ceo.villa.matty.data.api.User
+import ceo.villa.matty.data.api.WsEvent
 import ceo.villa.matty.data.api.searchChannelPeople
 import ceo.villa.matty.data.api.setChannelAdmin
 import ceo.villa.matty.data.api.usersOutside
@@ -13,12 +16,15 @@ import ceo.villa.matty.data.repo.ChannelField
 import ceo.villa.matty.data.repo.ChatCache
 import ceo.villa.matty.data.repo.Timeline
 import ceo.villa.matty.data.repo.attempt
+import ceo.villa.matty.data.repo.isFavorite
 import ceo.villa.matty.ui.chat.Drafts
 import ceo.villa.matty.ui.home.addPeople
 import ceo.villa.matty.ui.home.addedWords
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,6 +41,9 @@ class LookAfterChannelTest {
     private val other = "d".padEnd(26, '0')
     private var header = "Old header"
     private var teams = "[]"
+    /** What the server says of the channel once the reader is out of it. */
+    private var archived = false
+    private var left = false
     private val dir = Files.createTempDirectory("matty-look-after").toFile()
     private val cache = SecretKeySpec(ByteArray(32) { it.toByte() }, "AES").let { key -> ChatCache(dir, { true }) { key } }
 
@@ -42,7 +51,12 @@ class LookAfterChannelTest {
 
     private val server = FakeMattermost(cache = cache) { a ->
         when {
-            a.path == "/channels/$id" && a.method == "GET" -> ok(channel())
+            a.path == "/channels/$id" && a.method == "GET" -> ok(channel(if (archived) ""","delete_at":5""" else ""))
+            a.path == "/channels/$id/members/me" && !left -> ok("""{"channel_id":"$id","user_id":"u-me"}""")
+            a.path == "/channels/$id/members/me" -> refused(404, "No such member")
+            a.path == "/channels/new-dm" -> ok("""{"id":"new-dm","type":"D","name":"u-bob__u-me"}""")
+            // Mattermost refuses everything about a team to somebody who isn't on it.
+            a.path.startsWith("/users/me/teams/gone/") || a.path.startsWith("/users/u-me/teams/gone/") -> refused(403, "Not on that team")
             a.path == "/channels/$id/patch" -> { header = a.json.jsonObject["header"]?.jsonPrimitive?.content ?: header; ok(channel()) }
             a.path == "/channels/$id/privacy" -> ok(channel(""","x":1""").replace("\"O\"", "\"P\""))
             a.path == "/channels/$id/members" && "\"u-carol\"" in a.body -> refused(403, "Carol can't be in this channel")
@@ -118,6 +132,63 @@ class LookAfterChannelTest {
         repo.archiveChannel(id)
         assertEquals("DELETE /channels/$id", server.writes().first().toString())
         assertEquals(setOf(other), repo.channels.value.keys)
+    }
+
+    private fun posted(channelId: String) = server.repo.handle(WsEvent("posted", buildJsonObject {
+        put("post", """{"id":"last-$channelId","channel_id":"$channelId","user_id":"u-me","type":"system_leave_channel"}"""); put("channel_type", "O")
+    }, buildJsonObject { put("channel_id", channelId) }, 1))
+
+    /** The server says who left, and who archived it, in the channel itself: that message may come after the answer. */
+    @Test fun theLastMessageOfAChannelDoesNotBringItBack() = runBlocking {
+        repo.archiveChannel(id)
+        archived = true
+        posted(id)
+        assertFalse("archived", waitFor(30) { id in repo.channels.value })
+        archived = false
+        left = true
+        posted(id)
+        assertFalse("left", waitFor(30) { id in repo.channels.value })
+        posted("new-dm")
+        assertTrue("a new conversation still comes up", waitFor { "new-dm" in repo.channels.value })
+    }
+
+    private fun onTwoTeams() {
+        repo.teams.value = listOf(Team("gone", displayName = "Gone"), Team("t", displayName = "Team"))
+        repo.categories.value = mapOf(
+            "gone" to listOf(SidebarCategory("fav", type = "favorites", channelIds = listOf("bob"))),
+            "t" to listOf(SidebarCategory("fav2", type = "favorites")),
+        )
+        teams = """[{"id":"t","display_name":"Team"}]"""
+    }
+
+    @Test fun aTeamTheReaderIsOutOfIsNotTheOpenOneAnyMore() = runBlocking {
+        onTwoTeams()
+        repo.currentTeamId.value = "gone"
+        repo.handle(WsEvent("leave_team", buildJsonObject { put("team_id", "gone"); put("user_id", "u-me") }, buildJsonObject { put("user_id", "u-me") }, 1))
+        assertTrue(waitFor { repo.teams.value.size == 1 && repo.currentTeamId.value == "t" })
+        val bob = Channel(id = "bob", type = "D", name = "u-bob__u-me")
+        assertFalse("a favorite only there is none any more", isFavorite(repo.categories.value, bob))
+        // With direct messages open, they stay open; out of every team, there is nothing else.
+        repo.currentTeamId.value = null
+        repo.loadTeams()
+        assertNull(repo.currentTeamId.value)
+        repo.currentTeamId.value = "t"
+        teams = "[]"
+        repo.loadTeams()
+        assertNull(repo.currentTeamId.value)
+    }
+
+    @Test fun beingTakenOutOfATeamWhileAwayDoesNotStopCatchingUp() = runBlocking {
+        onTwoTeams()
+        repo.currentTeamId.value = "t"
+        repo.resync()
+        assertEquals(listOf("t"), repo.teams.value.map { it.id })
+        assertTrue("the other team is read all the same", server.asked.any { it.path == "/users/me/teams/t/channels" })
+    }
+
+    private suspend fun waitFor(times: Int = 200, what: () -> Boolean): Boolean {
+        repeat(times) { if (what()) return true; kotlinx.coroutines.delay(10) }
+        return what()
     }
 
     @Test fun aChannelThatCouldNotBeLeftStays() {
