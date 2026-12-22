@@ -2,6 +2,7 @@ package ceo.villa.matty.plugins.villanet
 
 import android.app.Activity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.TimePickerDialogDefaults
 import androidx.compose.material3.TimePickerDisplayMode
@@ -58,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -346,7 +350,8 @@ private fun TitleFields(plugin: VillaNetPlugin, draft: TitleDraft, label: String
     val query = titleQuery(draft.title)
     var found by remember { mutableStateOf<TitleLookup>(TitleLookup.Idle) }
     var looking by remember { mutableStateOf(false) }
-    LaunchedEffect(kind, query) {
+    var tries by remember { mutableIntStateOf(0) }
+    LaunchedEffect(kind, query, tries) {
         // What was found for a movie says nothing of a game; for other words of the same kind it stays until the next answer.
         if (kind == null || query == null || (found as? TitleLookup.Found)?.kind != kind) found = TitleLookup.Idle
         if (kind != null && query != null) plugin.plans.titles.look(kind, query, { looking = it }) { found = it }
@@ -371,7 +376,7 @@ private fun TitleFields(plugin: VillaNetPlugin, draft: TitleDraft, label: String
     )
     val picked = draft.picked
     if (picked != null) PickedTitle(plugin, picked, enabled = !draft.busy) { draft.unlink() }
-    else if (kind != null) FoundTitles(plugin, found, lookups, draft.title.trim(), onPick = { focus.clearFocus(); draft.pick(it) }, onKeep = { focus.clearFocus(); draft.keepWords() })
+    else if (kind != null) FoundTitles(plugin, found, lookups, draft.title.trim(), onPick = { focus.clearFocus(); draft.pick(it) }, onKeep = { focus.clearFocus(); draft.keepWords() }, onAgain = { tries++ })
     // Words kept as they are, or a plan's from before: looked up only when asked.
     else if (query != null && lookupKind(draft.category, lookups) != null) TextButton(onClick = { draft.lookUp() }, enabled = !draft.busy) { Text("Find its title and cover") }
     else if (draft.category.isEmpty() && (lookups == null || lookups.movies || lookups.games))
@@ -382,8 +387,8 @@ private fun TitleFields(plugin: VillaNetPlugin, draft: TitleDraft, label: String
 private fun KindChip(text: String, kind: String, icon: ImageVector, draft: TitleDraft) {
     val on = draft.category == kind
     val c = Matty.colors
-    // Pressed again it is let go: a plan needn't say what kind it is.
-    Box(Modifier.clip(CircleShape).background(c.card)) {
+    // Pressed again it is let go: a plan needn't say what kind it is. The rim is the box's below: the chip's own ground is the dialog's.
+    Box(if (on) Modifier else Modifier.border(1.dp, c.rim, CircleShape)) {
         ChipPill(text, selected = on, role = Role.RadioButton, leading = { Icon(icon, null, tint = if (on) c.title else c.textSecondary, modifier = Modifier.size(18.dp)) }) { if (!draft.busy) draft.choose(kind) }
     }
 }
@@ -405,14 +410,17 @@ private fun PickedTitle(plugin: VillaNetPlugin, t: VnTitle, enabled: Boolean, on
 
 /** What a search found for the words, under them. */
 @Composable
-private fun FoundTitles(plugin: VillaNetPlugin, found: TitleLookup, lookups: VnLookups?, typed: String, onPick: (VnTitle) -> Unit, onKeep: () -> Unit) {
+private fun FoundTitles(plugin: VillaNetPlugin, found: TitleLookup, lookups: VnLookups?, typed: String, onPick: (VnTitle) -> Unit, onKeep: () -> Unit, onAgain: () -> Unit) {
     val c = Matty.colors
     val small = MaterialTheme.typography.bodySmall
     val heard = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }
     when (found) {
         TitleLookup.Idle -> {}
         is TitleLookup.Off -> Text(found.words, color = c.textSecondary, style = small, modifier = heard)
-        is TitleLookup.Failed -> Text(found.words, color = c.error, style = small, modifier = heard)
+        is TitleLookup.Failed -> {
+            Text(found.words, color = c.error, style = small, modifier = heard)
+            TextButton(onClick = onAgain) { Text("Try again") }
+        }
         is TitleLookup.Found -> {
             val list = found.titles.results
             if (list.isNotEmpty()) Text(titlesHead(found.kind, lookups), color = c.textSecondary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
@@ -499,8 +507,11 @@ internal fun DayPicker(day: LocalDate, days: ClosedRange<LocalDate>, onDismiss: 
         },
     )
     val colors = DatePickerDefaults.colors(containerColor = c.pill)
+    // Material's calendar is always 360dp wide. In a narrower window its edges, OK among them, would be cut off, so there it's drawn smaller.
+    val fits = ((LocalConfiguration.current.screenWidthDp - 16) / 360f).coerceAtMost(1f)
     DatePickerDialog(
         onDismissRequest = onDismiss, colors = colors,
+        modifier = if (fits < 1f) Modifier.graphicsLayer { scaleX = fits; scaleY = fits } else Modifier,
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         confirmButton = {
             val picked = state.selectedDateMillis
@@ -516,11 +527,14 @@ internal fun TimeOfDayPicker(time: LocalTime, onDismiss: () -> Unit, onPick: (Lo
     val tall = LocalConfiguration.current.screenHeightDp.dp >= TimePickerDialogDefaults.MinHeightForTimePicker
     var typed by rememberSaveable { mutableStateOf(false) }
     val mode = if (tall && !typed) TimePickerDisplayMode.Picker else TimePickerDisplayMode.Input
+    // AM and PM as every other choice here: Material's own ground for them is a colour Matty has nowhere else.
+    val c = Matty.colors
+    val colors = TimePickerDefaults.colors(periodSelectorSelectedContainerColor = c.selected, periodSelectorSelectedContentColor = c.title)
     TimePickerDialog(
-        onDismissRequest = onDismiss, containerColor = Matty.colors.pill,
+        onDismissRequest = onDismiss, containerColor = c.pill,
         title = { TimePickerDialogDefaults.Title(displayMode = mode) },
         modeToggleButton = if (tall) { { TimePickerDialogDefaults.DisplayModeToggle(onDisplayModeChange = { typed = !typed }, displayMode = mode) } } else null,
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         confirmButton = { TextButton(onClick = { onPick(LocalTime.of(state.hour, state.minute)) }) { Text("OK") } },
-    ) { if (mode == TimePickerDisplayMode.Picker) TimePicker(state) else TimeInput(state) }
+    ) { if (mode == TimePickerDisplayMode.Picker) TimePicker(state, colors = colors) else TimeInput(state, colors = colors) }
 }
