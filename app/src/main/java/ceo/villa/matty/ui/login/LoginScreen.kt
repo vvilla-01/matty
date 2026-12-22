@@ -190,6 +190,9 @@ sealed interface ServerAddress {
     data class Rejected(val reason: String) : ServerAddress
 }
 
+/** The pages a Mattermost server sends people to before they are signed in, as they end the links people are given. */
+private val SIGN_IN_PAGE = Regex("(?<=[^/])/(login|landing|signup_user_complete|signup_email|reset_password)(/.*)?$")
+
 fun parseServerAddress(raw: String): ServerAddress {
     var u = raw.trim().trimEnd('/')
     if (u.isEmpty()) return ServerAddress.Rejected("Enter your server's address.")
@@ -199,9 +202,10 @@ fun parseServerAddress(raw: String): ServerAddress {
         val host = u.substringBefore('/').substringBefore(':').lowercase()
         u = (if (BuildConfig.DEBUG && TransportPolicy.isDevHost(host)) "http://" else "https://") + u
     }
-    // People paste sign-in links; the server is everything before them.
-    u = u.replace(Regex("/(login|signup_user_complete)$"), "")
-    val parsed = u.toHttpUrlOrNull() ?: return ServerAddress.Rejected("That doesn't look like a server address.")
+    // People paste sign-in links and invitations; the server is everything before them.
+    val parsed = u.toHttpUrlOrNull()?.newBuilder()?.query(null)?.fragment(null)?.build()?.toString()
+        ?.replace(SIGN_IN_PAGE, "")?.toHttpUrlOrNull()
+        ?: return ServerAddress.Rejected("That doesn't look like a server address.")
     if (!TransportPolicy.isAllowed(parsed)) return ServerAddress.Rejected(NetErrors.HTTPS_REQUIRED)
     // Canonical form (lower-case scheme and host, punycode) is what gets saved and used everywhere.
     return ServerAddress.Ok(parsed.toString().trimEnd('/'))

@@ -538,18 +538,8 @@ internal fun LinkForm(plugin: VillaNetPlugin, button: String, onLinked: () -> Un
     var status by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val linked by rememberUpdatedState(onLinked)
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            "Paste the bearer token your streaming software publishes with. It is checked once by Broadcast Box and never stored on this phone.",
-            style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
-        )
-        Spacer(Modifier.height(16.dp))
-        TokenField(token, sending = busy) { token = it; status = null }
-        AnimatedVisibility(status != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-            Text(status.orEmpty(), color = c.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
-        }
-        Spacer(Modifier.height(16.dp))
-        PillButton(button, primary = true, loading = busy, modifier = Modifier.fillMaxWidth(), height = 56.dp) {
+    val send = {
+        if (!busy) {
             busy = true
             scope.launch {
                 status = plugin.myStream.link(token)
@@ -557,6 +547,19 @@ internal fun LinkForm(plugin: VillaNetPlugin, button: String, onLinked: () -> Un
                 busy = false
             }
         }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            "Paste the bearer token your streaming software publishes with. It is checked once by Broadcast Box and never stored on this phone.",
+            style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
+        )
+        Spacer(Modifier.height(16.dp))
+        TokenField(token, sending = busy, onSend = send) { token = it; status = null }
+        AnimatedVisibility(status != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            Text(status.orEmpty(), color = c.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
+        }
+        Spacer(Modifier.height(16.dp))
+        PillButton(button, primary = true, loading = busy, modifier = Modifier.fillMaxWidth(), height = 56.dp, onClick = send)
     }
 }
 

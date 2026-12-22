@@ -69,6 +69,11 @@ class TransportPolicyTest {
     @Test fun serverAddresses() {
         assertEquals(ServerAddress.Ok("https://chat.example.com"), parseServerAddress(" chat.example.com/ "))
         assertEquals(ServerAddress.Ok("https://chat.example.com/mm"), parseServerAddress("https://chat.example.com/mm/login"))
+        // What an invitation or a sign-in link looks like when it is pasted whole.
+        assertEquals(ServerAddress.Ok("https://chat.example.com"), parseServerAddress("https://chat.example.com/signup_user_complete/?id=k5nqh7&sbr=su"))
+        assertEquals(ServerAddress.Ok("https://chat.example.com/mm"), parseServerAddress("chat.example.com/mm/login?redirect_to=%2Fgame-night#top"))
+        assertEquals(ServerAddress.Ok("https://chat.example.com"), parseServerAddress("https://chat.example.com/landing#/login"))
+        assertEquals(ServerAddress.Ok("https://login.example.com"), parseServerAddress("login.example.com"))
         assertIs<ServerAddress.Rejected>(parseServerAddress("http://chat.example.com"), "typed http is refused, not downgraded to")
         assertIs<ServerAddress.Rejected>(parseServerAddress(""))
         assertIs<ServerAddress.Rejected>(parseServerAddress("not a url at all"))

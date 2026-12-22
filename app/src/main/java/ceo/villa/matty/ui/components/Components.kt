@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -63,6 +65,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -327,6 +330,8 @@ fun FloatingTopBar(
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
+    /** Two for a page whose own title is too long for a narrow phone. */
+    titleLines: Int = 1,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val c = Matty.colors
@@ -334,7 +339,8 @@ fun FloatingTopBar(
         modifier.fillMaxWidth().statusBarsPadding()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)
-            .height(48.dp),
+            // Taller when the text is: with large text the line under the title, a sign-in page's address among them, was cut off.
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
@@ -343,7 +349,7 @@ fun FloatingTopBar(
         }
         leading?.invoke()
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleLarge, color = c.title, maxLines = titleLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -358,7 +364,7 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
         text,
         style = MaterialTheme.typography.labelLarge,
         color = Matty.colors.textSecondary,
-        modifier = modifier.padding(start = 8.dp, bottom = 6.dp, top = 4.dp),
+        modifier = modifier.padding(start = 8.dp, bottom = 6.dp, top = 4.dp).semantics { heading() },
     )
 }
 
@@ -380,7 +386,8 @@ fun MattyCard(
 fun SwitchRow(label: String, hint: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     val c = Matty.colors
     Row(
-        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable { onChange(!checked) }.padding(vertical = 6.dp, horizontal = 4.dp),
+        // The row is the switch: one stop for a screen reader, which says the label and whether it is on.
+        Modifier.fillMaxWidth().clip(Matty.RowShape).toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -388,7 +395,7 @@ fun SwitchRow(label: String, hint: String?, checked: Boolean, onChange: (Boolean
             if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = null, modifier = Modifier.minimumInteractiveComponentSize())
     }
 }
 
@@ -401,7 +408,7 @@ fun ActionRow(
 ) {
     val c = Matty.colors
     Row(
-        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable(enabled = enabled, onClick = onClick).padding(vertical = 10.dp, horizontal = 8.dp),
+        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(vertical = 10.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))

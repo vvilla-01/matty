@@ -77,7 +77,8 @@ fun ServersCard(nav: Navigator) {
             )
         }
         ActionRow(Icons.Outlined.Add, "Add a server") { serverSwitch.ask { nav.push(Route.AddServer) } }
-        ActionRow(Icons.AutoMirrored.Outlined.Logout, "Sign out of ${rememberServerName(repo)}", tint = c.destructive) { container.sessions.signOut() }
+        // Asked first, as from the server's own menu: what is unsent and kept on the phone goes with it.
+        ActionRow(Icons.AutoMirrored.Outlined.Logout, "Sign out of ${rememberServerName(repo)}", tint = c.destructive) { leaving = repo.server.id }
     }
     serverSwitch.Question()
     servers.firstOrNull { it.id == renaming }?.let { s ->
@@ -139,7 +140,7 @@ private fun RenameServerDialog(s: SavedServer, onDismiss: () -> Unit, onSave: (S
 private fun SignOutOfDialog(s: SavedServer, onDismiss: () -> Unit, onSignOut: () -> Unit) {
     MattyDialog("Sign out of ${s.shownName}?", onDismiss = onDismiss, icon = Icons.AutoMirrored.Outlined.Logout, actions = {
         TextButton(onClick = onDismiss) { Text("Cancel") }
-        TextButton(onClick = onSignOut) { Text("Sign out") }
+        TextButton(onClick = onSignOut) { Text("Sign out", color = Matty.colors.destructive) }
     }) {
         Text("Its messages and notifications are removed from this phone.", style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary)
     }
