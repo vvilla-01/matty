@@ -9,6 +9,8 @@ package ceo.villa.matty.data.media
 internal object OggCleaner {
     /** The most bytes of comment pages written over: far more than any cover art. */
     private const val MOST_REWRITTEN = 32L * 1024 * 1024
+    /** The most streams beside or after one another: more than a radio recording has songs, and never a list of millions. */
+    private const val MOST_STREAMS = 10_000
 
     private enum class Codec(val start: ByteArray, val comments: ByteArray) {
         Vorbis(byteArrayOf(1) + ascii("vorbis"), byteArrayOf(3) + ascii("vorbis")),
@@ -52,6 +54,7 @@ internal object OggCleaner {
                 val codec = Codec.entries.firstOrNull { first.startsWith(it.start) } ?: throw NotFollowed("a sound this doesn't know")
                 if (codec == Codec.Theora) video = true
                 streams[serial] = Stream(codec)
+                if (streams.size > MOST_STREAMS) throw NotFollowed("too many streams")
             }
             val stream = streams[serial] ?: throw NotFollowed("a page of no stream")
             if (stream.done) {

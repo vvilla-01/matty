@@ -10,6 +10,7 @@ import ceo.villa.matty.data.api.MattermostSocket
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.api.Preference
 import ceo.villa.matty.data.api.ServerError
+import ceo.villa.matty.data.api.THREADS_ASKED
 import ceo.villa.matty.data.api.Team
 import ceo.villa.matty.data.api.User
 import ceo.villa.matty.data.api.UserThread
@@ -231,6 +232,27 @@ class ServerUnreadsTest {
         } finally { scope.cancel() }
     }
 
+    @Test fun `a thread read elsewhere doesn't stay in the list of everything unread`() = runBlocking {
+        fun thread(id: String) = "{\"id\":\"$id\",\"last_reply_at\":5,\"unread_replies\":1,\"post\":{\"id\":\"$id\",\"channel_id\":\"town\"}}"
+        val full = "{\"threads\":[" + (1..THREADS_ASKED).joinToString(",") { thread("other$it") } + "]}"
+        val client = client(mapOf("GET /users/me/teams/t1/threads" to "{\"threads\":[${thread("a")}]}", "GET /users/me/teams/t2/threads" to full))
+        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        try {
+            val repo = ChatRepository(server, client, MattermostSocket(client, OkHttpClient(), scope), Prefs().settings(), scope)
+            repo.config.value = mapOf("CollapsedThreads" to "always_on")
+            repo.teams.value = listOf(team, team.copy(id = "t2"))
+            repo.channels.value = listOf(channel("town"), channel("far", team = "t2"), channel("dm", "D", team = "")).associateBy { it.id }
+            fun held(id: String, channel: String) = UserThread(id = id, post = Post(id = id, channelId = channel), unreadReplies = 2, unreadMentions = 1)
+            repo.threads.value = listOf(held("a", "town"), held("read", "town"), held("readDm", "dm"), held("further", "far"), held("unknown", "gone"))
+            repo.loadUnreadThreads()
+            val now = repo.threads.value.associateBy { it.id }
+            assertEquals(1, now["a"]!!.unreadReplies)
+            for (id in listOf("read", "readDm")) assertEquals(id, 0, now[id]!!.let { it.unreadReplies + it.unreadMentions })
+            assertEquals("a full answer may go on", 2, now["further"]!!.unreadReplies)
+            assertEquals("nothing is known of its team", 2, now["unknown"]!!.unreadReplies)
+        } finally { scope.cancel() }
+    }
+
     @Test fun `the new switches are kept, and start as they did before them`() {
         val kept = Prefs()
         val first = kept.settings().state.value
@@ -288,6 +310,14 @@ class ServerUnreadsTest {
         // Its push registrations are taken back wherever a server leaves the store.
         assertTrue("sessionStore.servers" in File(main, "push/PushCenter.kt").readText().substringAfter("fun watch("))
         assertTrue("container.sessions.signOutOf(s.id)" in File(main, "ui/profile/ServersCard.kt").readText())
+        // What is noted of the person's awards there goes with it, not at the next session.
+        inOrder(app.substringAfter("private fun wipeServersGone() {").substringBefore("\n    }\n"), "AwardNotes {", ".keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.id })")
+    }
+
+    @Test fun `what is said of a server that was let go of calls it by the person's name for it`() {
+        val app = File(main, "MattyApp.kt").readText()
+        for (said in listOf("Your session on ${'$'}{it.shownName} ended.", "Your session on ${'$'}{server.shownName} ended.", "insecureNotice(insecure.map { it.shownName })", "insecureNotice(listOf(server.shownName))")) assertTrue(said, said in app)
+        assertFalse(Regex("(it|server)\\.name\\}").containsMatchIn(app))
     }
 
     @Test fun `a new name outlives signing in again`() {

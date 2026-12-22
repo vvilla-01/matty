@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ceo.villa.matty.ui.chat.siteOf
 import ceo.villa.matty.ui.chat.webAddressOf
 import ceo.villa.matty.ui.components.MattyDialog
 import ceo.villa.matty.ui.theme.Matty
@@ -24,10 +25,20 @@ data class OutsideLink(val url: String, val inApp: Boolean = false)
  * address but this server's own. Mail and phone numbers open an app that asks for itself.
  */
 internal fun asksBefore(url: String, on: Boolean, own: (String) -> Boolean): Boolean =
-    on && webAddressOf(url) != null && !own(url)
+    on && siteOf(url) != null && !own(url)
 
 /** The site an address really goes to, as a browser names it (another alphabet's look-alike as its xn-- name). */
-internal fun realHost(url: String): String = webAddressOf(url)?.host ?: url
+internal fun realHost(url: String): String = siteOf(url) ?: url
+
+/**
+ * Whether [url], written out, says by itself where it goes: its real site comes first, in the
+ * letters a browser names it with. Not one with a name before an @, or a look-alike.
+ */
+internal fun saysItsSite(url: String): Boolean {
+    val real = webAddressOf(url)?.host ?: return false
+    val written = url.trim().substringAfter("://", "").takeWhile { it !in "/\\?#" }
+    return written.replace(Regex(":\\d+$"), "").equals(real, ignoreCase = true)
+}
 
 /** The question itself: the site first, then the whole address. */
 @Composable

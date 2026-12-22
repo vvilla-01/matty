@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.container
+import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.theme.Matty
@@ -25,7 +26,8 @@ import ceo.villa.matty.ui.theme.Matty
 /**
  * Whether the picture at [url] waits for a tap: it is another site's, and pictures from other
  * sites don't load by themselves ([remote] off). The same through the server's image proxy, which
- * would ask that site just as well. The server's own files, emoji and avatars always load.
+ * would ask that site just as well ([own] is [MattermostClient.isOwnPicture]). The server's own
+ * files, emoji and avatars always load.
  */
 internal fun pictureWaits(url: String, remote: Boolean, tapped: Boolean, own: (String) -> Boolean): Boolean =
     !remote && !tapped && !own(url.trim())
@@ -48,7 +50,7 @@ object TappedPictures {
 internal fun rememberPictureWaits(url: String): Boolean {
     val repo = LocalRepo.current
     val settings by LocalContext.current.container.settings.state.collectAsState()
-    return pictureWaits(url, settings.remotePictures, url in TappedPictures, repo.client::isSameOrigin)
+    return pictureWaits(url, settings.remotePictures, url in TappedPictures, repo.client::isOwnPicture)
 }
 
 /**
@@ -67,9 +69,10 @@ internal fun rememberSidePicture(url: String?): String? {
 @Composable
 internal fun WaitingPicture(url: String, modifier: Modifier = Modifier) {
     val c = Matty.colors
+    val from = LocalRepo.current.client.behindProxy(url) ?: url
     Column(modifier.fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("Tap to load", style = MaterialTheme.typography.labelLarge, color = c.title, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(webAddressOf(url)?.host ?: "Another site", style = MaterialTheme.typography.labelSmall, color = c.textSecondary, textAlign = TextAlign.Center,
+        Text(webAddressOf(from)?.host ?: "Another site", style = MaterialTheme.typography.labelSmall, color = c.textSecondary, textAlign = TextAlign.Center,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
