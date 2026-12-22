@@ -57,6 +57,7 @@ import ceo.villa.matty.ui.chat.SearchResult
 import ceo.villa.matty.ui.chat.dayLabel
 import ceo.villa.matty.ui.chat.plainPreview
 import ceo.villa.matty.ui.chat.sameDay
+import ceo.villa.matty.ui.chat.stillThere
 import ceo.villa.matty.ui.chat.timeLabel
 import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.CenteredLoading
@@ -72,11 +73,15 @@ import ceo.villa.matty.ui.home.DmRow
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.launch
 
+/** The pages of Activity. */
+internal object ActivityPage { const val MENTIONS = 0; const val THREADS = 1; const val SAVED = 2; const val UNREAD = 3 }
+
 /** Discord's "Notifications" tab, Mattermost-style: mentions, followed threads, saved posts. */
 @Composable
 fun ActivityScreen(nav: Navigator) {
     val repo = LocalRepo.current
-    var tab by rememberSaveable { mutableStateOf(if (repo.collapsedThreads) 1 else 0) }
+    var tab by rememberSaveable { mutableStateOf(if (repo.collapsedThreads) ActivityPage.THREADS else ActivityPage.MENTIONS) }
+    LaunchedEffect(nav.activityAsked) { nav.activityAsked?.let { tab = it; nav.activityAsked = null } }
     Column(Modifier.fillMaxSize()) {
         FloatingTopBar("Activity", subtitle = repo.siteName)
         // Scrolls sideways where the four don't fit (a narrow phone, large text).
@@ -90,7 +95,7 @@ fun ActivityScreen(nav: Navigator) {
             0 -> PostFeed(nav, key = "mentions", icon = Icons.Outlined.AlternateEmail, failure = "Couldn't load your mentions", empty = { EmptyState(Icons.Outlined.AlternateEmail, "No mentions yet", "When someone @mentions you, it shows up here.") }, more = { repo.recentMentions(it) }) { repo.recentMentions() }
             1 -> ThreadsTab(nav)
             3 -> UnreadEverywhere(nav)
-            2 -> PostFeed(nav, key = "saved", icon = Icons.Outlined.BookmarkBorder, failure = "Couldn't load your saved messages", empty = { EmptyState(Icons.Outlined.BookmarkBorder, "Nothing saved", "Long-press a message and tap Save to keep it here.") }) { repo.savedPosts() }
+            2 -> PostFeed(nav, key = "saved", icon = Icons.Outlined.BookmarkBorder, failure = "Couldn't load your saved messages", empty = { EmptyState(Icons.Outlined.BookmarkBorder, "Nothing saved", "Long-press a message and tap Save to keep it here.") }, belong = { repo.isFlagged(it.id) }) { repo.savedPosts() }
         }
     }
 }
@@ -98,7 +103,9 @@ fun ActivityScreen(nav: Navigator) {
 @Composable
 private fun PostFeed(nav: Navigator, key: String, icon: ImageVector, failure: String, empty: @Composable () -> Unit,
     /** The pages after the first one, for a list that comes in pages. */
-    more: (suspend (Int) -> ceo.villa.matty.data.repo.SearchPage)? = null, load: suspend () -> List<Post>) {
+    more: (suspend (Int) -> ceo.villa.matty.data.repo.SearchPage)? = null,
+    /** Whether a message still belongs in the list (one no longer saved doesn't). */
+    belong: (Post) -> Boolean = { true }, load: suspend () -> List<Post>) {
     val repo = LocalRepo.current
     val users by repo.users.collectAsState()
     val list = remember(key) { ListLoad<Post>() }
@@ -112,6 +119,10 @@ private fun PostFeed(nav: Navigator, key: String, icon: ImageVector, failure: St
         next.after(list.items.takeIf { more != null })
     }
     val l = list.items?.let { later ?: it }
+    val held by repo.posts.collectAsState()
+    val prefs by repo.preferences.collectAsState()
+    // One deleted, or taken out of the saved ones, from here or elsewhere leaves the list.
+    val shown = remember(l, held, prefs) { stillThere(l.orEmpty(), held, belong) }
     val why = list.failed
     val scope = rememberCoroutineScope()
     val loadMore = { scope.launch { if (more != null) next.load(l.orEmpty(), { repo.failureText("Couldn't load more", it) }, more)?.let { later = it } }; Unit }
@@ -119,11 +130,11 @@ private fun PostFeed(nav: Navigator, key: String, icon: ImageVector, failure: St
     when {
         why != null -> LoadFailed(icon, why) { tries++ }
         l == null -> CenteredLoading()
-        l.isEmpty() -> empty()
+        shown.isEmpty() && next.ended -> empty()
         else -> {
             MoreAtEnd(scroll, l.size, next, loadMore)
             LazyColumn(state = scroll, contentPadding = PaddingValues(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.barSpace)) {
-                items(l, key = { it.id }) { SearchResult(nav, it, users) }
+                items(shown, key = { it.id }) { SearchResult(nav, it, users) }
                 item(key = "more") { MoreFooter(next, loadMore) }
             }
         }

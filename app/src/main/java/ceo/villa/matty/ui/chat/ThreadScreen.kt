@@ -110,7 +110,11 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
             if (repo.collapsedThreads && root != null) Pill {
                 PillIconButton(if (following) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsNone, if (following) "Unfollow thread" else "Follow thread") {
                     val teamId = ch?.teamId?.ifEmpty { null } ?: repo.currentTeamId.value ?: return@PillIconButton
-                    scope.launch { runCatching { repo.client.followThread(repo.myId, teamId, rootId, !following) }.onSuccess { following = !following } }
+                    val follow = !following
+                    scope.launch {
+                        val done = repo.runAction(if (follow) "Couldn't follow the thread" else "Couldn't unfollow the thread") { repo.client.followThread(repo.myId, teamId, rootId, follow) }
+                        if (done != null) following = follow
+                    }
                 }
             }
         }
@@ -208,7 +212,9 @@ class SearchKept {
         /** The one conversation searched in; null: everywhere. */
         var channelId by mutableStateOf(channelId)
         /** What was searched for last: the pages after the first are of it, whatever is typed since. */
-        private var searched = "" to channelId
+        private var searched by mutableStateOf("" to channelId)
+        /** The words the results are of. */
+        val searchedWords: String get() = searched.first
         val more = MorePosts()
         var results by mutableStateOf<List<Post>?>(null)
         /** Why the last search came to nothing, when it failed; never shown as no results. */
@@ -311,10 +317,15 @@ fun SearchScreen(nav: Navigator, route: Route.Search) {
             Icon(Icons.Outlined.Search, null, tint = c.textSecondary)
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text(if (place != null) "Messages, from:user, #tags" else "Messages, from:user, in:channel, #tags", color = c.textTertiary, style = MaterialTheme.typography.bodyLarge)
                 BasicTextField(query, { page.query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
                     cursorBrush = SolidColor(c.accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { run() }), modifier = Modifier.fillMaxWidth().focusRequester(focus))
+                    keyboardActions = KeyboardActions(onSearch = { run() }), modifier = Modifier.fillMaxWidth().focusRequester(focus)) { field ->
+                    // Inside the field, so a screen reader says what it is for while it is empty.
+                    Box {
+                        if (query.isEmpty()) Text(if (place != null) "Messages, from:user, #tags" else "Messages, from:user, in:channel, #tags", color = c.textTertiary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        field()
+                    }
+                }
             }
         }
         // The one conversation searched in, by the name people know it by; without it, everywhere.
@@ -323,14 +334,16 @@ fun SearchScreen(nav: Navigator, route: Route.Search) {
             if (page.asked) run()
         }
         val loadMore = { scope.launch { page.loadMore({ repo.failureText("Couldn't load more", it) }, repo::searchPage) }; Unit }
-        val r = results
+        // One deleted since, here or by somebody else, leaves the list.
+        val held by repo.posts.collectAsState()
+        val r = remember(results, held) { results?.let { stillThere(it, held) } }
         val why = page.failed
         when {
             busy -> CenteredLoading()
             why != null -> LoadFailed(Icons.Outlined.Search, why) { run() }
             r == null && place != null -> EmptyState(Icons.Outlined.Search, "Search this conversation", "Try a word, from:alice, or a #hashtag.")
             r == null -> EmptyState(Icons.Outlined.Search, "Search everything", "Try from:alice, in:off-topic, or a #hashtag.")
-            r.isEmpty() -> EmptyState(Icons.Outlined.Search, "No results", "Nothing matched “$query”.")
+            r.isEmpty() -> EmptyState(Icons.Outlined.Search, "No results", if (results.isNullOrEmpty()) "Nothing matched “${page.searchedWords}”." else null)
             else -> {
                 MoreAtEnd(list, r.size, page.more, loadMore)
                 LazyColumn(state = list, contentPadding = PaddingValues(bottom = 32.dp)) {

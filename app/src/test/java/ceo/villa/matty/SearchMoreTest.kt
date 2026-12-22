@@ -5,6 +5,7 @@ import ceo.villa.matty.data.repo.SearchPage
 import ceo.villa.matty.ui.Route
 import ceo.villa.matty.ui.chat.MorePosts
 import ceo.villa.matty.ui.chat.SearchKept
+import ceo.villa.matty.ui.chat.stillThere
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -116,5 +117,15 @@ class SearchMoreTest {
         assertEquals("nobody sees a channel's inner name", SearchKept.OnShow.Type, page.onShow())
         val main = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
         assertFalse("Route.Search(\"in:" in File(main, "ui/home/ChannelScreens.kt").readText())
+    }
+
+    @Test fun whatIsGoneLeavesTheList() {
+        val found = listOf(Post(id = "a", isPinned = true), Post(id = "b", isPinned = true), Post(id = "c", isPinned = true))
+        // Deleted or unpinned from the list's own menu, or by somebody else: the list was read before that.
+        // What is deleted is no longer held (the lists are of messages held a moment ago).
+        val held = mapOf("a" to Post(id = "a", message = "edited", isPinned = true), "c" to Post(id = "c"))
+        assertEquals(listOf("a", "c"), stillThere(found, held).ids())
+        assertEquals("and as it is now", "found", stillThere(found, held).first().message.ifEmpty { "found" })
+        assertEquals(listOf("a"), stillThere(found, held) { it.isPinned }.ids())
     }
 }

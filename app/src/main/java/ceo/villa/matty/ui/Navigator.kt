@@ -166,6 +166,8 @@ class Navigator(
     /** What each Search page on [stack] found, kept while it is there. */
     val searchKept = ceo.villa.matty.ui.chat.SearchKept()
     var tab by mutableStateOf(HomeTab.Home)
+    /** The page of Activity that was asked for with [openActivity]; Activity takes it (back to null). */
+    var activityAsked by mutableStateOf<Int?>(null)
     /** Selected channel per team id ("" = Home / DMs). */
     var channelId by mutableStateOf<String?>(repo.server.lastChannelId.ifEmpty { null })
     var profileUserId by mutableStateOf<String?>(null)
@@ -200,6 +202,12 @@ class Navigator(
     fun showDirectMessages() {
         tab = HomeTab.Home
         selectSpace(null)
+    }
+
+    /** Activity at one of its pages ([ceo.villa.matty.ui.activity.ActivityPage]), whichever was read there last. */
+    fun openActivity(page: Int) {
+        activityAsked = page
+        tab = HomeTab.Activity
     }
 
     /** The Home tab: back to the first server in the rail (the home screen puts its list in view). */

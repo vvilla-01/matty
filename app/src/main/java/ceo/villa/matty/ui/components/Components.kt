@@ -309,7 +309,8 @@ fun CountBadge(count: Int, modifier: Modifier = Modifier, color: Color = Matty.c
         modifier.heightIn(min = 18.dp).background(color, RoundedCornerShape(9.dp)).padding(horizontal = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(if (count > 99) "99+" else count.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        // Its own line height: the body text's made the badge a tall bar over the icon with large text.
+        Text(if (count > 99) "99+" else count.toString(), color = Color.White, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -400,7 +401,7 @@ fun ActionRow(
 ) {
     val c = Matty.colors
     Row(
-        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable(enabled = enabled, onClick = onClick).padding(vertical = 10.dp, horizontal = 8.dp),
+        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable(enabled = enabled, onClick = onClick).heightIn(min = 48.dp).padding(vertical = 10.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))

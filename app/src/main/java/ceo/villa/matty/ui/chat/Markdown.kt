@@ -40,6 +40,9 @@ object Markdown {
     private val ordered = Regex("^(\\s*)(\\d{1,9})[.)]\\s+(.*)$")
     private val task = Regex("^\\[([ xX])]\\s+(.*)$")
     private val tableSep = Regex("^\\s*\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?\\s*$")
+    /** Between bars one dash is enough, as Mattermost takes it ("|:-:|"). */
+    private val tableSepBars = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
+    private fun isTableSep(line: String) = tableSep.matches(line) || line.contains('|') && tableSepBars.matches(line)
     private val imageOnly = Regex("^\\s*!\\[([^\\]]*)]\\((\\S+?)(?:\\s+\"[^\"]*\")?\\)\\s*$")
 
     /** Leading whitespace in columns, a tab reaching the next multiple of four (as CommonMark counts it). */
@@ -181,7 +184,7 @@ object Markdown {
                 out += MdBlock.ListBlock(isOrdered, start, parsed, tasks)
                 continue
             }
-            if (line.contains('|') && i + 1 < lines.size && tableSep.matches(lines[i + 1])) {
+            if (line.contains('|') && i + 1 < lines.size && isTableSep(lines[i + 1])) {
                 flush()
                 val header = splitRow(line)
                 val align = splitRow(lines[i + 1]).map { c ->

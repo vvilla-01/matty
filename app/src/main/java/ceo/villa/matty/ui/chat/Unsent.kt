@@ -116,7 +116,7 @@ internal fun UnsentRow(post: Post, state: SendState, inThread: Boolean) {
 @Composable
 private fun UnsentAction(label: String, color: Color, onClick: () -> Unit) {
     Row(
-        Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp),
+        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) { Text(label, color = color, style = MaterialTheme.typography.labelLarge) }
 }

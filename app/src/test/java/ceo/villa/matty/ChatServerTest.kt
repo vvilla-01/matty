@@ -321,4 +321,16 @@ class ChatServerTest {
         assertEquals("Summer", repo().client.openGraph("https://open.spotify.com/track/x").title)
         assertEquals("POST /opengraph {\"url\":\"https://open.spotify.com/track/x\"}", asked.last())
     }
+
+    @Test fun whatWasSavedElsewhereIsKnownAsSaved() {
+        answer = { line, _ -> if (line.startsWith("GET /users/me/posts/flagged")) 200 to """{"order":["p1"],"posts":{"p1":{"id":"p1","channel_id":"c1","user_id":"u","message":"keep","create_at":5}}}""" else null }
+        val repo = repo()
+        assertFalse(repo.isFlagged("p1"))
+        assertEquals(listOf("p1"), runBlocking { repo.savedPosts() }.map { it.id })
+        // Its menu then says "Remove from saved", and doing so asks for just that.
+        assertTrue(repo.isFlagged("p1"))
+        runBlocking { repo.toggleFlag("p1") }
+        assertFalse(repo.isFlagged("p1"))
+        assertTrue(asked.any { it.startsWith("POST /users/me/preferences/delete") && "p1" in it })
+    }
 }

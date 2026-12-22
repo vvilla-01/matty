@@ -1858,6 +1858,9 @@ class ChatRepository(
     suspend fun savedPosts(): List<Post> {
         val list = client.flaggedPosts(myId)
         mergePosts(list)
+        // Saved elsewhere while nothing told this device: its menus say so too from now on.
+        val untold = list.order.filterNot(::isFlagged)
+        if (untold.isNotEmpty()) preferences.update { l -> l + untold.map { Preference(myId, "flagged_post", it, "true") } }
         return list.ordered().sortedByDescending { it.createAt }
     }
 

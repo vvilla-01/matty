@@ -337,7 +337,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
             OutsideLinkDialog(link, onOpen = { nav.outsideLink = null; nav.openAgreed(link) }, onDismiss = { nav.outsideLink = null })
         }
         nav.pendingDownload?.let { f ->
-            MattyDialog("Save File", onDismiss = { nav.pendingDownload = null }, icon = Icons.Outlined.Download, actions = {
+            MattyDialog("Save file", onDismiss = { nav.pendingDownload = null }, icon = Icons.Outlined.Download, actions = {
                 TextButton(onClick = { nav.pendingDownload = null }) { Text("Cancel") }
                 TextButton(onClick = { nav.pendingDownload = null; nav.downloadAttachment(f.id, f.name, f.mimeType) }) { Text("Save") }
             }) {
