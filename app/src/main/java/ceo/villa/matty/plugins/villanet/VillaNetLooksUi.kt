@@ -163,8 +163,9 @@ private fun RankCard(plugin: VillaNetPlugin, userId: String, listed: Int, versio
     val words = rankWords(listed, person)
     val bar = (if (c.isDark) look?.accentOnDark else look?.accentOnLight) ?: c.accent
     MattyCard(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(words.title, color = c.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        // The standing goes under the level when large text leaves no room beside it.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(words.title, color = c.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 12.dp))
             if (words.standing.isNotEmpty()) Text(words.standing, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }
         Spacer(Modifier.height(10.dp))
