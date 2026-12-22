@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -90,6 +89,7 @@ import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.MattyDialog
 import ceo.villa.matty.ui.components.PillButton
+import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -123,7 +123,8 @@ internal fun YouWhatsOnSection(plugin: VillaNetPlugin, host: PluginHost) {
     val said = rememberOnNow(plugin, mine?.nowPlaying) ?: return
     val next = rememberOwnNext(plugin, host)
     val now = rememberNow()
-    MattyCard(Modifier.fillMaxWidth(), padding = PaddingValues(8.dp)) {
+    SectionLabel("What's on")
+    MattyCard(Modifier.fillMaxWidth(), padding = RowsPadding) {
         OnNowRow(plugin, said, mine?.nowPlaying, live = mine != null, next = null,
             onRetry = { host.repo.launchSafe { plugin.plans.readOnNow() } }, onSay = { plugin.plans.say() })
         if (next != null) TitleRow(plugin, next.media?.ref.orEmpty(), next.category, next.title, "Next · ${planWhen(next, now, live = false)}", "Details") { plugin.plans.show(next, inPanel = false) }
@@ -164,14 +165,16 @@ private fun TitleRow(
 ) {
     val c = Matty.colors
     Row(
-        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable(onClickLabel = action, role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 4.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable(onClickLabel = action, role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Box(Modifier.size(32.dp, 44.dp), contentAlignment = Alignment.Center) { Icon(icon, null, tint = c.icon, modifier = Modifier.size(22.dp)) }
-        else TitlePicture(plugin, ref, category, tallSize(ref), Modifier.size(32.dp, 44.dp), iconSize = 18.dp)
-        Spacer(Modifier.width(12.dp))
+        // As far in, and as wide, as an ActionRow's icon, so the rows on the reader's page stand in one line; a picture has the same place.
+        Box(Modifier.width(38.dp), contentAlignment = Alignment.CenterStart) {
+            if (icon != null) Icon(icon, null, tint = c.icon, modifier = Modifier.size(22.dp))
+            else TitlePicture(plugin, ref, category, tallSize(ref), Modifier.size(28.dp, 40.dp), iconSize = 18.dp)
+        }
         Column(Modifier.weight(1f)) {
-            Text(title, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = c.text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(hint, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }

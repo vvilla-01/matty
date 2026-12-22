@@ -146,7 +146,7 @@ object NetErrors {
         "This server's security certificate isn't trusted, so Matty won't connect. The certificate may have expired, be self-signed, or someone may be intercepting the connection."
 
     const val NO_TLS =
-        "Couldn't make a secure connection. The server may not support HTTPS at this address — check the address and port."
+        "Couldn't make a secure connection. The server may not support HTTPS at this address. Check the address and port."
 
     fun describe(t: Throwable, siteName: String): String = when {
         isCleartextRefused(t) -> HTTPS_REQUIRED

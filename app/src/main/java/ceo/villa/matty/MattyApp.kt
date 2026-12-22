@@ -395,7 +395,7 @@ class SessionManager(private val c: AppContainer) {
 
     private fun insecureNotice(names: List<String>) = addNotice(
         "Signed out of ${names.joinToString()}: it doesn't use HTTPS, which Matty now requires. Your old session there " +
-            "may still be active — end it from the web app (Profile › Security › View and log out of active sessions), " +
+            "may still be active. End it from the web app (Profile › Security › View and log out of active sessions), " +
             "then sign in again once the server has HTTPS."
     )
 

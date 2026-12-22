@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -66,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
@@ -472,9 +474,9 @@ fun YouScreen(nav: Navigator) {
                             })
                         }
                         Spacer(Modifier.height(10.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("online", "away", "dnd", "offline").forEach { st ->
-                                ChipPill(if (st == "offline") "Invisible" else statusLabel(st), selected = myStatus == st,
+                                ChipPill(if (st == "offline") "Invisible" else statusLabel(st), selected = myStatus == st, role = Role.RadioButton,
                                     leading = { Box(Modifier.size(10.dp).background(statusColor(st), CircleShape)) }) {
                                     repo.launchAction("Couldn't change your status") { repo.setMyStatus(st) }
                                 }
@@ -511,6 +513,11 @@ fun YouScreen(nav: Navigator) {
     if (youPageKeepsProfileOver(u.id, nav.profileUserId)) ProfileOvers(u.id, nav, plugins)
 }
 
+/** When a custom status goes: Mattermost's own words for it, of which it refuses any others, and the ones shown. Nothing at all is never. */
+internal val STATUS_DURATIONS = listOf(
+    "thirty_minutes" to "30 min", "one_hour" to "1 hour", "four_hours" to "4 hours", "today" to "Today", "this_week" to "This week", "" to "Never",
+)
+
 @Composable
 private fun CustomStatusDialog(u: User, onDismiss: () -> Unit) {
     val repo = LocalRepo.current
@@ -518,21 +525,21 @@ private fun CustomStatusDialog(u: User, onDismiss: () -> Unit) {
     val current = u.customStatus
     var emoji by remember { mutableStateOf(current?.emoji?.ifBlank { null } ?: "speech_balloon") }
     var text by remember { mutableStateOf(current?.text.orEmpty()) }
-    var duration by remember { mutableStateOf("today") }
+    var duration by remember { mutableStateOf(current?.duration?.takeIf { now -> STATUS_DURATIONS.any { it.first == now } } ?: "today") }
     var pickEmoji by remember { mutableStateOf(false) }
     val presets = listOf(
         Triple("calendar", "In a meeting", "one_hour"), Triple("hamburger", "Out for lunch", "thirty_minutes"),
         Triple("video_game", "Gaming", "four_hours"), Triple("movie_camera", "Streaming", "four_hours"),
         Triple("palm_tree", "On vacation", "this_week"), Triple("face_with_thermometer", "Out sick", "today"),
     )
-    MattyDialog("Custom Status", onDismiss = onDismiss, icon = Icons.Outlined.EmojiEmotions, actions = {
+    MattyDialog("Custom status", onDismiss = onDismiss, icon = Icons.Outlined.EmojiEmotions, actions = {
         androidx.compose.material3.IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Cancel") }
         androidx.compose.material3.IconButton(onClick = {
             val e = emoji; val t = text.trim(); val d = duration; val expires = expiryFor(duration)
             repo.launchAction("Couldn't set your status") { repo.setCustomStatus(e, t, d, expires) }
             onDismiss()
         }) { Icon(Icons.Outlined.Check, "Save") }
-    }) {
+    }) { Column(Modifier.verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(52.dp).clip(CircleShape).background(c.selected).clickable { pickEmoji = true }, contentAlignment = Alignment.Center) { EmojiGlyph(emoji, 26.dp) }
             Spacer(Modifier.width(10.dp))
@@ -552,15 +559,15 @@ private fun CustomStatusDialog(u: User, onDismiss: () -> Unit) {
             Text("Clear after", color = c.textSecondary, style = MaterialTheme.typography.labelLarge)
         }
         Spacer(Modifier.height(6.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("thirty_minutes" to "30 min", "one_hour" to "1 hour", "four_hours" to "4 hours", "today" to "Today", "this_week" to "This week", "dont_clear" to "Never")
-                .forEach { (k, label) -> ChipPill(label, selected = duration == k) { duration = k } }
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            STATUS_DURATIONS
+                .forEach { (k, label) -> ChipPill(label, selected = duration == k, role = Role.RadioButton) { duration = k } }
         }
-    }
+    } }
     if (pickEmoji) ExpressionPicker(false, false, { emoji = it; pickEmoji = false }, null) { pickEmoji = false }
 }
 
-private fun expiryFor(duration: String): String? {
+internal fun expiryFor(duration: String): String? {
     val now = ZonedDateTime.now()
     val t = when (duration) {
         "thirty_minutes" -> now.plusMinutes(30)
@@ -587,7 +594,7 @@ fun EditProfileScreen(nav: Navigator) {
     var busy by remember { mutableStateOf(false) }
     val fieldColors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim)
     Column(Modifier.fillMaxSize().background(c.background).verticalScroll(rememberScrollState())) {
-        FloatingTopBar("Edit Profile", onBack = { nav.pop() })
+        FloatingTopBar("Edit profile", onBack = { nav.pop() })
         MattyCard(Modifier.padding(16.dp).fillMaxWidth()) {
             SectionLabel("Display name")
             OutlinedTextField(nick, { nick = it.take(64) }, label = { Text("Nickname") }, singleLine = true, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())

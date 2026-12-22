@@ -2,8 +2,10 @@ package ceo.villa.matty.plugins.villanet
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -54,6 +57,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -158,15 +162,18 @@ private fun LinkedStream(plugin: VillaNetPlugin, host: PluginHost) {
     var relinking by rememberSaveable { mutableStateOf(false) }
     var unlinking by rememberSaveable { mutableStateOf(false) }
     val live = ownStream(snap, self?.id.orEmpty()) != null
-    MattyCard(Modifier.fillMaxWidth()) {
-        StreamTitleRow(info, onEdit = { editing = true }, onAgain = mine::readInfo)
-        if (info.hidden && !live) {
-            Spacer(Modifier.height(8.dp))
-            Text(HIDDEN, style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary)
-            Spacer(Modifier.height(10.dp))
-            PillButton("Show me in the list", loading = info.saving, onClick = mine::listAgain)
+    MattyCard(Modifier.fillMaxWidth(), padding = RowsPadding) {
+        // In as far as the rows under it, so what is said and their icons share an edge.
+        Column(Modifier.padding(start = 8.dp, top = 8.dp, bottom = 4.dp)) {
+            StreamTitleRow(info, onEdit = { editing = true }, onAgain = mine::readInfo)
+            if (info.hidden && !live) {
+                Spacer(Modifier.height(8.dp))
+                Text(HIDDEN, style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary, modifier = Modifier.padding(end = 8.dp))
+                Spacer(Modifier.height(10.dp))
+                PillButton("Show me in the list", loading = info.saving, onClick = mine::listAgain)
+                Spacer(Modifier.height(4.dp))
+            }
         }
-        Spacer(Modifier.height(8.dp))
         ActionRow(Icons.Outlined.Link, "Link another stream", "It takes the place of the one linked now") { relinking = true }
         ActionRow(Icons.Outlined.LinkOff, "Unlink my stream", tint = Matty.colors.destructive) { unlinking = true }
     }
@@ -289,7 +296,7 @@ private fun ClipsOfMyStream(plugin: VillaNetPlugin, host: PluginHost, access: Vn
     )
     if (clips == null) return NoteCard(CLIPS_OFF)
     var wiping by rememberSaveable { mutableStateOf(false) }
-    MattyCard(Modifier.fillMaxWidth()) {
+    MattyCard(Modifier.fillMaxWidth(), padding = RowsPadding) {
         OwnClipsBody(
             clips, ofMyStreamLine(list.clips), busy = changes.busy,
             onAllow = mine::allowClips, onDownloads = mine::allowDownloads, onWipe = { wiping = true },
@@ -315,15 +322,16 @@ internal fun OwnClipsBody(
     clips: OwnClips, count: String, busy: Boolean, onAllow: (Boolean) -> Unit, onDownloads: (Boolean) -> Unit, onWipe: () -> Unit,
 ) {
     val c = Matty.colors
+    // A switch's row goes less far in than one with an icon: made up here, so everything in the card begins at one edge.
     clips.allowed?.let { on ->
-        SwitchRow("Allow clips of my stream", if (on) "Switching this off drops what is kept, and the drafts made from it" else null, on) { if (!busy) onAllow(it) }
+        Box(Modifier.padding(horizontal = 4.dp)) { SwitchRow("Allow clips of my stream", if (on) "Switching this off drops what is kept, and the drafts made from it." else null, on) { if (!busy) onAllow(it) } }
     }
-    Text(clips.line, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp))
+    Text(clips.line, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
     if (clips.wipe != null) ActionRow(Icons.Outlined.DeleteOutline, "Wipe the last ${clips.wipeTime}", tint = c.destructive, enabled = !busy, onClick = onWipe)
     clips.downloads?.let { on ->
-        SwitchRow("Let people download clips of my stream", downloadsHint(on), on) { if (!busy) onDownloads(it) }
+        Box(Modifier.padding(horizontal = 4.dp)) { SwitchRow("Let people download clips of my stream", downloadsHint(on), on) { if (!busy) onDownloads(it) } }
     }
-    if (count.isNotEmpty()) Text(count, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp))
+    if (count.isNotEmpty()) Text(count, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
 }
 
 /** Asks before the reader's stream is unlinked, and says what goes and what stays. From the panel's menu too. */
@@ -363,7 +371,7 @@ private fun WordList(title: String, lines: List<String>) {
  * screenshot or recording can be made while it can be read.
  */
 @Composable
-internal fun TokenField(token: String, sending: Boolean, onChange: (String) -> Unit) {
+internal fun TokenField(token: String, sending: Boolean, onSend: () -> Unit, onChange: (String) -> Unit) {
     val c = Matty.colors
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(shown) { if (shown) { delay(TOKEN_SHOWN_MS); shown = false } }
@@ -379,7 +387,8 @@ internal fun TokenField(token: String, sending: Boolean, onChange: (String) -> U
         value = token, onValueChange = onChange,
         placeholder = { Text("Bearer token") }, singleLine = true,
         visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onDone = { onSend() }),
         trailingIcon = {
             IconButton(onClick = { shown = !shown }) {
                 Icon(if (shown) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (shown) "Hide token" else "Show token for 15 seconds", tint = c.icon)
@@ -415,7 +424,7 @@ internal fun YouAccountsSection(plugin: VillaNetPlugin, host: PluginHost) {
     val rows = accountRows(mine, a.linked, accounts?.people?.get(self?.id.orEmpty())?.steam)
     var leaving by rememberSaveable { mutableStateOf<String?>(null) }
     if (rows.isEmpty()) NoteCard(if (a.linked) "There is no account to connect on this server." else "Connecting an account is for people who have linked their stream.")
-    else MattyCard(Modifier.fillMaxWidth()) {
+    else MattyCard(Modifier.fillMaxWidth(), padding = RowsPadding) {
         rows.forEach { row ->
             AccountRowLine(
                 row, busy = row.service in busy,
@@ -540,6 +549,9 @@ internal fun MyStreamControls(plugin: VillaNetPlugin, host: PluginHost, s: VnStr
     }
     if (editing) StreamTitleDialog(plugin, title) { editing = false }
 }
+
+/** Round a card of rows, which bring the rest of it themselves, as the cards on the profile page have it. */
+internal val RowsPadding = PaddingValues(8.dp)
 
 private const val HIDDEN = "Broadcast Box has your stream hidden from the list, so nobody here sees you go live."
 

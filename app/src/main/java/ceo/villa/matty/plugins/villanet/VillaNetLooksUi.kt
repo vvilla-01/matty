@@ -137,7 +137,7 @@ internal fun VillaNetProfileCards(plugin: VillaNetPlugin, userId: String, host: 
     }
     if (confirm) {
         val c = Matty.colors
-        MattyDialog("Remove Look", onDismiss = { confirm = false }, icon = Icons.Outlined.Delete, actions = {
+        MattyDialog("Remove look", onDismiss = { confirm = false }, icon = Icons.Outlined.Delete, actions = {
             TextButton(onClick = { confirm = false }) { Text("Cancel") }
             TextButton(onClick = {
                 confirm = false
@@ -359,7 +359,7 @@ internal fun LookEditor(plugin: VillaNetPlugin, draft: LookDraft) {
         if (uri != null) plugin.pickedLookPicture(cr, uri, screenPixels)
     })
     val edit = { d: LookDraft -> plugin.lookEditing.value = d }
-    MattyDialog("Your Look", onDismiss = { if (!busy) plugin.closeLookEditor() }, icon = Icons.Outlined.Palette, actions = {
+    MattyDialog("Your look", onDismiss = { if (!busy) plugin.closeLookEditor() }, icon = Icons.Outlined.Palette, actions = {
         if (saved != null && (saved.name != null || saved.background != null || saved.accent != null)) {
             TextButton(enabled = !busy, onClick = { plugin.clearMyLook() }) { Text("Remove", color = c.destructive) }
             Spacer(Modifier.weight(1f))

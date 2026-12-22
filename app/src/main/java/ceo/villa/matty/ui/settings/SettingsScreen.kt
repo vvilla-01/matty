@@ -141,26 +141,26 @@ fun SettingsScreen(nav: Navigator) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionLabel("Appearance")
             MattyCard(Modifier.fillMaxWidth()) {
-                Text("Theme", style = MaterialTheme.typography.bodyLarge, color = c.text)
+                Text("Theme", style = MaterialTheme.typography.bodyLarge, color = c.text, modifier = Modifier.padding(horizontal = 4.dp))
                 Spacer(Modifier.padding(top = 8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(horizontal = 4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(ThemeMode.Oled to "OLED black", ThemeMode.Dim to "Dim", ThemeMode.Light to "Light", ThemeMode.System to "System").forEach { (m, label) ->
-                        ChipPill(label, selected = s.theme == m) { upd { it.copy(theme = m) } }
+                        ChipPill(label, selected = s.theme == m, role = Role.RadioButton) { upd { it.copy(theme = m) } }
                     }
                 }
                 // What the phone's night mode looks like under System; a fixed theme has no say in it.
                 AnimatedVisibility(s.theme == ThemeMode.System, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Dark style", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.weight(1f))
                         DarkStylePill(dim = s.systemDim) { v -> upd { it.copy(systemDim = v) } }
                     }
                 }
                 Spacer(Modifier.padding(top = 14.dp))
-                Text("Accent", style = MaterialTheme.typography.bodyLarge, color = c.text)
+                Text("Accent", style = MaterialTheme.typography.bodyLarge, color = c.text, modifier = Modifier.padding(horizontal = 4.dp))
                 Spacer(Modifier.padding(top = 8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(horizontal = 4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(AccentMode.MaterialYou to "Material You", AccentMode.Matty to "Matty blue", AccentMode.VillaNet to "Red").forEach { (m, label) ->
-                        ChipPill(label, selected = s.accent == m, leading = {
+                        ChipPill(label, selected = s.accent == m, role = Role.RadioButton, leading = {
                             Box(Modifier.size(14.dp).background(accentFor(ctx, m, c.isDark), CircleShape))
                         }) { upd { it.copy(accent = m) } }
                     }
@@ -180,9 +180,9 @@ fun SettingsScreen(nav: Navigator) {
                     Text("Video quality", style = MaterialTheme.typography.bodyLarge, color = c.text)
                     Text(videoQualityWords(s.videoQuality), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     Spacer(Modifier.padding(top = 8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(VideoQuality.Standard to "Standard", VideoQuality.High to "High", VideoQuality.Original to "Original").forEach { (q, label) ->
-                            ChipPill(label, selected = s.videoQuality == q) { upd { it.copy(videoQuality = q) } }
+                            ChipPill(label, selected = s.videoQuality == q, role = Role.RadioButton) { upd { it.copy(videoQuality = q) } }
                         }
                     }
                 }
@@ -190,9 +190,9 @@ fun SettingsScreen(nav: Navigator) {
                     Text("Photo quality", style = MaterialTheme.typography.bodyLarge, color = c.text)
                     Text(photoQualityWords(s.photoQuality), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     Spacer(Modifier.padding(top = 8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(PhotoQuality.Smaller to "Smaller", PhotoQuality.Original to "Original").forEach { (q, label) ->
-                            ChipPill(label, selected = s.photoQuality == q) { upd { it.copy(photoQuality = q) } }
+                            ChipPill(label, selected = s.photoQuality == q, role = Role.RadioButton) { upd { it.copy(photoQuality = q) } }
                         }
                     }
                 }
@@ -446,7 +446,7 @@ fun PluginsScreen(
                 Text("How plugins work in Matty", style = MaterialTheme.typography.titleSmall, color = c.title)
                 Spacer(Modifier.padding(top = 6.dp))
                 Text(
-                    "Mattermost's mobile app can't run web plugins, so their features vanish on phones. Matty handles every plugin's slash commands, message buttons and menus, and pop-up dialogs, and ships native modules for plugins it knows — Matty Plugin first. New modules are a small Kotlin file; see docs/PLUGINS.md.",
+                    "Plugins are made for the web, so much of what they add is missing on phones. In Matty every plugin's slash commands, message buttons, menus and pop-up forms work, and the plugins marked Native have screens of their own, the Matty Plugin first.",
                     style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
                 )
             }

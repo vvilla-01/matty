@@ -52,7 +52,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +70,7 @@ import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.PillIconButton
+import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.components.nameColor
 import ceo.villa.matty.ui.home.AwardBadges
 import ceo.villa.matty.ui.home.HeaderLine
@@ -99,7 +99,7 @@ internal fun YouAwardsSection(plugin: VillaNetPlugin, host: PluginHost) {
     val boards = boardsHeld.boards
     val kinds = boards?.achievementKinds.orEmpty()
 
-    SectionHead("By your name")
+    SectionLabel("By your name")
     MattyCard(Modifier.fillMaxWidth()) {
         NamePreview(plugin, host, held)
         Spacer(Modifier.height(14.dp))
@@ -110,7 +110,7 @@ internal fun YouAwardsSection(plugin: VillaNetPlugin, host: PluginHost) {
     }
 
     if (kinds.isNotEmpty()) {
-        SectionHead("Your achievements")
+        SectionLabel("Your achievements")
         MattyCard(Modifier.fillMaxWidth()) {
             ProgressList(
                 progressRows(kinds, boards?.achievements?.firstOrNull { it.userId == host.repo.myId }?.have.orEmpty(), progress.rows),
@@ -118,17 +118,11 @@ internal fun YouAwardsSection(plugin: VillaNetPlugin, host: PluginHost) {
             )
         }
     } else if (boards == null && boardsHeld.error != null) {
-        SectionHead("Your achievements")
+        SectionLabel("Your achievements")
         MattyCard(Modifier.fillMaxWidth()) {
             Trouble(plugin.repo?.failureText("Couldn't load the achievements", boardsHeld.error!!) ?: "Couldn't load the achievements") { plugin.reloadBoards() }
         }
     }
-}
-
-@Composable
-private fun SectionHead(text: String) {
-    Text(text, color = Matty.colors.textSecondary, style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.padding(start = 8.dp, top = 6.dp).semantics { heading() })
 }
 
 /** What went wrong, and a way to try it once more. */
@@ -190,6 +184,7 @@ internal fun AwardPicker(state: AwardsHeld, nameOf: (String) -> String, onChoose
         return
     }
     val haptics = LocalHapticFeedback.current
+    val saved = remember { booleanArrayOf(false) }
     val choice = state.shown
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Nothing is wrong with what they chose; it just can't be read, and nobody sees it meanwhile.
@@ -229,7 +224,10 @@ internal fun AwardPicker(state: AwardsHeld, nameOf: (String) -> String, onChoose
                 rest.forEach { a -> AwardToAdd(a, fresh = a.id in state.fresh, enabled = room) { onChoose(toggled(choice, a.id)) } }
             }
         }
-        SaveLine(state.save, onSaveAgain)
+        // No room is kept for it until something is saved: that was a gap under the rest. From then on
+        // it stays, so nothing moves with each change.
+        if (state.save != AwardSave.None) saved[0] = true
+        if (saved[0]) SaveLine(state.save, onSaveAgain)
     }
 }
 

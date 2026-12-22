@@ -274,7 +274,7 @@ class MyStreamTest {
         assertFalse(ui.contains("LocalContext.current as"))
         // The one form for a token uses it, and the token itself is never kept over a rebuild.
         val form = File(main, "VillaNetUi.kt").readText().let { it.substring(it.indexOf("internal fun LinkForm("), it.indexOf("\n}\n", it.indexOf("internal fun LinkForm("))) }
-        assertTrue(form.contains("TokenField(token, sending = busy) { token = it; status = null }"))
+        assertTrue(form.contains("TokenField(token, sending = busy, onSend = send) { token = it; status = null }"))
         assertTrue(form.contains("var token by remember { mutableStateOf(\"\") }"))
         // Closed before the server has answered, the form still has what was known of the stream before dropped.
         assertTrue(form.contains("status = plugin.myStream.link(token)"))
