@@ -107,6 +107,10 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     private val _meTrouble = MutableStateFlow<Throwable?>(null)
     internal val meTrouble: StateFlow<Throwable?> = _meTrouble
 
+    /** Counts the reads of [me]: how many were asked for, and which of them is shown. */
+    private var meAsked = 0
+    private var meTaken = 0
+
     // The features that keep something of their own, each in its own file.
     internal val awards = AwardsFeature(this)
     internal val clipMaking = ClipMaking(this)
@@ -643,9 +647,12 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     internal suspend fun refreshMe(): Boolean {
         val a = asking ?: return false
         if (!meOffered(_access.value?.version)) { _me.value = null; return false }
+        val asked = ++meAsked
         return runCatchingCancellable { a.me() }
             .onSuccess { now ->
-                if (api !== a) return@onSuccess
+                // One that set out before the one already shown is behind it.
+                if (api !== a || asked < meTaken) return@onSuccess
+                meTaken = asked
                 _meTrouble.value = null
                 _me.value = now
                 features.forEach { it.meShown(now) }
@@ -1615,6 +1622,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         if (args[VOICE_ARG] != null) VillaNetColors { VoiceScreen(this, host, onClose) }
         // So is the Twitch screen: a Twitch live played inside Matty.
         else if (args[TWITCH_ARG] != null) VillaNetColors { TwitchScreen(this, host, args[TWITCH_ARG].orEmpty(), args[TWITCH_NAME_ARG].orEmpty(), onClose) }
+        // And signing in to a Twitch, Steam or Hytale account to connect it.
+        else if (SignInService.of(args[CONNECT_ARG]) != null) VillaNetColors { SignInService.of(args[CONNECT_ARG])?.let { ConnectScreen(this, host, it, onClose) } }
         // And the reader's own page: their stream, accounts, awards and sounds.
         else if (args[YOU_ARG] != null) VillaNetColors { YouScreen(this, host, onClose) }
         else VillaNetPanel(this, host, args, onClose)

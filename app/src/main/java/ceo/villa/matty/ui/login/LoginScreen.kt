@@ -432,7 +432,7 @@ private fun CredentialsStep(s: Step.Credentials, onBack: () -> Unit, onSso: (Str
 }
 
 /** Forget everything a web sign-in left behind: cookies (incl. the session cookie), storage, cache. */
-private fun wipeWebSession(webView: WebView?) {
+internal fun wipeWebSession(webView: WebView?) {
     runCatching { CookieManager.getInstance().apply { removeAllCookies(null); flush() } }
     runCatching { WebStorage.getInstance().deleteAllData() }
     webView?.let { runCatching { it.stopLoading(); it.clearHistory(); it.clearCache(true); it.clearFormData(); it.destroy() } }
