@@ -89,7 +89,10 @@ class VillaNetMemberTest {
         assertTrue(menu.contains("whipShown(me)?.let { address ->"))
         assertTrue(menu.contains("clipboard.setText(AnnotatedString(address))"))
         assertTrue(menu.contains("if (linkOffered(me)) DropdownMenuItem("))
-        assertTrue(menu.contains("LinkForm(plugin, \"Link\") { linking = false }"))
+        assertTrue(menu.contains("LinkStreamDialog(plugin, \"Link your stream\", null) { linking = false }"))
+        val page = java.io.File(generateSequence(java.io.File("").absoluteFile) { it.parentFile }
+            .map { java.io.File(it, "app/src/main/java/ceo/villa/matty/plugins/villanet") }.first { it.isDirectory }, "MyStreamUi.kt").readText()
+        assertTrue(page.substringAfter("internal fun LinkStreamDialog(").substringBefore("\n}\n").contains("LinkForm(plugin, \"Link\", onDismiss)"))
     }
 
     @Test

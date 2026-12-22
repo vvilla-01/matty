@@ -30,6 +30,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * The reader's own awards: what the server says they hold, what a choice of theirs will look
@@ -205,5 +206,9 @@ class AwardRulesTest {
         assertNull(again.steps(alice))
         assertEquals(mapOf("streamed" to 1), again.steps(AwardNotes.who("s2", "alice")))
         assertEquals("the board last looked at is the device's", "Chat", again.board)
+        // At once, whether or not another server with the plugin is opened afterwards.
+        val app = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "app/src/main/java/ceo/villa/matty/MattyApp.kt") }.first { it.isFile }.readText()
+        assertTrue("awardNotes.keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.id })" in app.substringAfter("private fun wipeServersGone()").substringBefore("\n    }\n"))
     }
 }

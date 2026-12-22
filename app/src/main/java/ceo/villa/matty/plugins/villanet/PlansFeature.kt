@@ -110,6 +110,32 @@ internal class OnNowDraft(val was: VnNowPlaying?) : TitleDraft(was?.title.orEmpt
     }
 }
 
+/**
+ * What was being written when something from outside the app took the screen (a share, a tapped
+ * notification): the next time the same thing is asked for, it opens as it was left.
+ */
+internal class DraftsAside {
+    private var plan: PlanDraft? = null
+    private var onNow: OnNowDraft? = null
+
+    fun put(draft: PlanDraft) { if (draft.saved == null && (draft.changed || draft.busy)) plan = draft }
+    fun put(draft: OnNowDraft) { if (draft.changed || draft.busy) onNow = draft }
+
+    /** The change left of the plan [of], or the new plan left (null); it is the caller's from then on. */
+    fun plan(of: VnPlan?): PlanDraft? = plan?.takeIf { it.plan?.id == of?.id }?.also { plan = null }
+
+    /** What was left while [was] was what the reader had said. */
+    fun onNow(was: VnNowPlaying?): OnNowDraft? = onNow?.takeIf { it.was == was }?.also { onNow = null }
+
+    /** [draft] was still being saved when it was put here, and is saved: nothing is left of it. */
+    fun saved(draft: TitleDraft) {
+        if (plan === draft) plan = null
+        if (onNow === draft) onNow = null
+    }
+
+    fun clear() { plan = null; onNow = null }
+}
+
 /** What the details sheet is about. */
 internal sealed interface TitleShown {
     /** A plan, followed in the snapshot; [last] is how it was when it was opened, and [inPanel] whether that was in the panel. */
@@ -154,10 +180,12 @@ internal class PlansFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
     /** The reader's own word on what is on: their card carries it only while they are live. */
     val onNow: StateFlow<OnNowRead> = _onNow
 
+    private val aside = DraftsAside()
+
     /** Moves whenever [onNow] is known better than by a read still on its way. */
     private var onNowTurn = 0
 
-    /** Said when a stream has been started from a plan inside the panel: it turns to its Live tab. */
+    /** Said when a stream has been started from a plan or a profile: a panel that is open turns to its Live tab. */
     private val _toLive = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val toLive: SharedFlow<Unit> = _toLive
 
@@ -171,6 +199,7 @@ internal class PlansFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
     override fun forget() {
         _editing.value = null
         _saying.value = null
+        aside.clear()
         closeSheets()
         onNowTurn++
         _onNow.value = OnNowRead()
@@ -184,11 +213,11 @@ internal class PlansFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
 
     // ---- what is open ----------------------------------------------------------------------------
 
-    fun planNew() { _editing.value = PlanDraft(null, defaultStart(System.currentTimeMillis(), ZoneId.systemDefault())) }
-    fun change(p: VnPlan) { _editing.value = PlanDraft(p, p.startsAt) }
+    fun planNew() { _editing.value = aside.plan(null) ?: PlanDraft(null, defaultStart(System.currentTimeMillis(), ZoneId.systemDefault())) }
+    fun change(p: VnPlan) { _editing.value = aside.plan(p) ?: PlanDraft(p, p.startsAt) }
     fun closeEditor() { _editing.value = null }
 
-    fun say() { _saying.value = OnNowDraft(_onNow.value.said) }
+    fun say() { _saying.value = _onNow.value.said.let { aside.onNow(it) ?: OnNowDraft(it) } }
     fun closeSaying() { _saying.value = null }
 
     fun show(p: VnPlan, inPanel: Boolean) { _word.value = null; _shown.value = TitleShown.OfPlan(p, inPanel) }
@@ -207,9 +236,11 @@ internal class PlansFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
         _sharing.value = null
     }
 
-    /** Something else is to be seen: all of it goes. */
+    /** Something else is to be seen: all of it goes. What was typed is there when it is asked for again. */
     fun closeOverlays() {
         closeSheets()
+        _editing.value?.let(aside::put)
+        _saying.value?.let(aside::put)
         _editing.value = null
         _saying.value = null
     }
@@ -246,6 +277,7 @@ internal class PlansFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
                 draft.busy = false
             }
             if (draft.trouble != null) return@launchSafe
+            aside.saved(draft)
             if (_editing.value === draft) {
                 // An answer without an id leaves nothing to share it by.
                 if (was == null && isPlanId(id)) draft.saved = VnPlan(id = id, title = title, startsAt = startsAt, category = category)
@@ -347,6 +379,7 @@ internal class PlansFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
             if (draft.trouble != null) return@launchSafe
             onNowTurn++
             _onNow.value = OnNowRead(known = true, said = said)
+            aside.saved(draft)
             if (_saying.value === draft) _saying.value = null
             val mine = r.myId
             // Only a card of theirs that is on the air shows it: with none there is nothing to wait for.
@@ -380,7 +413,7 @@ internal class PlansFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
     // ---- watching --------------------------------------------------------------------------------
 
     /**
-     * Opens the stream [handle] that plan [planId] leads to. In the panel ([inPanel]) it turns to
+     * Opens the stream [handle] that plan [planId] leads to (null: a profile did). In the panel ([inPanel]) it turns to
      * its Live tab; from anywhere else the panel opens on it. A reader who still has to unlock gets
      * the lock screen, and the plan after it.
      */
@@ -393,7 +426,9 @@ internal class PlansFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
             s.isTwitch -> plugin.openTwitch(host, s)
             else -> {
                 plugin.play(s.handle)
-                if (inPanel) _toLive.tryEmit(Unit) else host.openPanel(VILLANET_ID)
+                // Heard only by a panel that is open, which may be the one a profile lies over.
+                _toLive.tryEmit(Unit)
+                if (!inPanel) host.openPanel(VILLANET_ID)
             }
         }
     }

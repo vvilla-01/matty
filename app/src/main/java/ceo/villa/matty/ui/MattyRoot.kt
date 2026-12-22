@@ -396,6 +396,7 @@ private fun handleIntent(intent: Intent, nav: Navigator, repo: ChatRepository, o
             val serverId = intent.getStringExtra(MainActivity.EXTRA_SERVER_ID)
             val channelId = intent.getStringExtra(MainActivity.EXTRA_CHANNEL_ID) ?: return
             if (serverId != null && serverId != repo.server.id) return // handled after the switch
+            nav.clearTheWay()
             nav.openChannel(channelId)
             // A collapsed thread's notification opens the thread, over its channel.
             intent.getStringExtra(ceo.villa.matty.service.Notifier.EXTRA_ROOT_ID)?.ifEmpty { null }?.let { nav.openThread(it) }
@@ -404,6 +405,7 @@ private fun handleIntent(intent: Intent, nav: Navigator, repo: ChatRepository, o
         MainActivity.ACTION_OPEN_VOICE -> {
             val serverId = intent.getStringExtra(MainActivity.EXTRA_SERVER_ID)
             if (serverId != null && serverId != repo.server.id) return // handled after the switch
+            nav.clearTheWay()
             nav.openPanel(ceo.villa.matty.plugins.villanet.VILLANET_ID, mapOf("voice" to "1"))
             // Its Unmute while the call's service had no microphone: unmuted now, with Matty on screen.
             if (intent.getBooleanExtra(MainActivity.EXTRA_UNMUTE, false)) {

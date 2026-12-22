@@ -98,8 +98,7 @@ fun VillaNetProfileExtras(plugin: VillaNetPlugin, userId: String, host: PluginHo
                 .clickable {
                     // Start the stream, then open the panel; the profile sheet slides away by itself.
                     // Twitch on its own screen when the server allows it (it slides away for that too), else on Twitch.
-                    if (s.isTwitch) plugin.openTwitch(host, s)
-                    else { plugin.play(s.handle); host.openPanel(VILLANET_ID) }
+                    plugin.plans.watch(host, s.handle, planId = null, inPanel = false)
                 }.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

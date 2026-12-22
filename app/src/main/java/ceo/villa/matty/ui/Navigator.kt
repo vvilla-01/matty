@@ -277,9 +277,17 @@ class Navigator(
         if (keepPlace) sharePlace = SharePlace(tab, stack.toList(), railPages.pages, panelShown, profileUserId)
         tab = HomeTab.Home
         stack.clear()
+        clearTheWay()
+        panelAsked = PanelValue.Start
+    }
+
+    /**
+     * Something asked for from outside the app (a share, a tapped notification) is to be seen: the
+     * profile sheet and what plugins float over the app, which would lie over it, close.
+     */
+    fun clearTheWay() {
         profileUserId = null
         c.plugins.active.value.forEach { it.closeOverlays() }
-        panelAsked = PanelValue.Start
     }
 
     /** Cancel on the share's banner: nothing is shared, and the person is back where they were. */
@@ -488,5 +496,9 @@ class Navigator(
 
     // ---- PluginHost ----------------------------------------------------------------------
 
-    override fun openPanel(pluginId: String, args: Map<String, String>) = openPlugin(pluginId, args)
+    override fun openPanel(pluginId: String, args: Map<String, String>) {
+        // From a profile over that very panel nothing opens, which is what makes the profile step aside.
+        if (top == Route.Plugin(pluginId, args)) profileUserId = null
+        openPlugin(pluginId, args)
+    }
 }

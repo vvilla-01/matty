@@ -227,7 +227,7 @@ private fun PlanDetails(plugin: VillaNetPlugin, host: PluginHost, about: TitleSh
 private fun PersonRow(host: PluginHost, w: VnWatcher, planned: Boolean, onOpen: () -> Unit) {
     val c = Matty.colors
     Row(
-        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable(enabled = w.userId.isNotEmpty(), onClickLabel = "Profile", role = Role.Button, onClick = onOpen).heightIn(min = 48.dp).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable(enabled = w.userId.isNotEmpty(), onClickLabel = "Open profile", role = Role.Button, onClick = onOpen).heightIn(min = 48.dp).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(if (w.userId.isNotEmpty()) host.repo.avatarUrl(w.userId) else null, w.who, 36.dp, ringColor = c.card)

@@ -75,7 +75,9 @@ class OutsideThingsTest {
         assertTrue("https://b.example/500.gif" in TappedPictures)
         TappedPictures.clear()
         assertFalse("https://b.example/500.gif" in TappedPictures)
-        assertTrue("ceo.villa.matty.ui.chat.TappedPictures.clear()" in source("MattyApp.kt").substringAfter("fun wipeSessionData()").substringBefore("\n    }\n"))
+        val wipe = source("MattyApp.kt").substringAfter("fun wipeSessionData()").substringBefore("\n    }\n")
+        assertTrue("ceo.villa.matty.ui.chat.TappedPictures.clear()" in wipe)
+        assertTrue("nor which songs were linked", "ceo.villa.matty.ui.chat.SnippetPreviews.clear()" in wipe)
     }
 
     @Test fun `no picture in a message is asked for around the switch`() {

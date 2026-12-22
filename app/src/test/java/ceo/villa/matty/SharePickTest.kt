@@ -61,7 +61,16 @@ class SharePickTest {
             "ShareInbox.uris = shared.filter", "ShareInbox.target = null", "if (ShareInbox.pending)", "nav.shareArrived(keepPlace = !before)", "closeDialog()")
         val arrived = body(nav, "fun shareArrived(keepPlace: Boolean)")
         inOrder(arrived, "if (keepPlace) sharePlace = SharePlace(tab, stack.toList(), railPages.pages, panelShown, profileUserId)",
-            "tab = HomeTab.Home", "stack.clear()", "profileUserId = null", "c.plugins.active.value.forEach { it.closeOverlays() }", "panelAsked = PanelValue.Start")
+            "tab = HomeTab.Home", "stack.clear()", "clearTheWay()", "panelAsked = PanelValue.Start")
+        inOrder(body(nav, "fun clearTheWay()"), "profileUserId = null", "c.plugins.active.value.forEach { it.closeOverlays() }")
+    }
+
+    @Test
+    fun aTappedNotificationIsNotOpenedUnderWhatLiesOverTheApp() {
+        val intent = body(root, "private fun handleIntent(")
+        // Both the conversation's and the call's, and only once it is known to be for this server.
+        inOrder(intent, "MainActivity.ACTION_OPEN_CHANNEL ->", "return // handled after the switch", "nav.clearTheWay()", "nav.openChannel(channelId)",
+            "MainActivity.ACTION_OPEN_VOICE ->", "return // handled after the switch", "nav.clearTheWay()", "nav.openPanel(")
     }
 
     @Test

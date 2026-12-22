@@ -202,6 +202,7 @@ class AppContainer(val app: Application) {
         ceo.villa.matty.ui.chat.Drafts.forgetUploads()
         ceo.villa.matty.ui.ShareInbox.clear()
         ceo.villa.matty.ui.chat.TappedPictures.clear()
+        ceo.villa.matty.ui.chat.SnippetPreviews.clear()
         wipeServersGone()
     }
 
@@ -227,6 +228,7 @@ class AppContainer(val app: Application) {
     private fun wipeServersGone() {
         forgetNameColors()
         ceo.villa.matty.plugins.villanet.ClipsSeen.keepOnly(clipsSeenPrefs, sessionStore.servers.value.mapTo(HashSet()) { it.id })
+        awardNotes.keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.id })
         notifier.clearDropped(sessionStore.servers.value.mapTo(HashSet()) { it.id })
         reactions.keepOnly(sessionStore.servers.value.map { it.id })
         // Off the main thread. The folders are listed before the saved servers are read: a folder
@@ -270,6 +272,11 @@ class AppContainer(val app: Application) {
     private val clipsSeenPrefs get() = app.getSharedPreferences(ceo.villa.matty.plugins.villanet.ClipsSeen.PREFS, Context.MODE_PRIVATE)
 
     internal fun clipsSeen(serverId: String) = ceo.villa.matty.plugins.villanet.ClipsSeen(clipsSeenPrefs, serverId)
+
+    /** What this device remembers of the reader's awards on each signed-in server. */
+    private val awardNotes get() = ceo.villa.matty.plugins.villanet.AwardNotes {
+        app.getSharedPreferences(ceo.villa.matty.plugins.villanet.AwardNotes.FILE, Context.MODE_PRIVATE)
+    }
 
     /** The name colours of every server no longer signed in to go (the others' stay as they were). */
     private fun forgetNameColors() {
