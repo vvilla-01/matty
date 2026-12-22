@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.theme.Matty
+import ceo.villa.matty.ui.theme.VillaNetRed
 import ceo.villa.matty.ui.theme.VillaNetRedOnBlack
 
 /**
@@ -101,7 +102,7 @@ fun VillaNetProfileExtras(plugin: VillaNetPlugin, userId: String, host: PluginHo
                     Text(profileLiveLine(s, rememberNow()), color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OnNowCover(plugin, s, Modifier.padding(end = 4.dp))
-                Text("Watch", color = VillaNetRedOnBlack, style = MaterialTheme.typography.labelLarge)
+                Text("Watch", color = if (c.isDark) VillaNetRedOnBlack else VillaNetRed, style = MaterialTheme.typography.labelLarge)
             }
             // Under the row a tap watches from: what a tap in the title opens is its own.
             FoldedTitle(host, s, Modifier.padding(start = 10.dp, end = 10.dp, bottom = 6.dp))

@@ -10,6 +10,7 @@ import ceo.villa.matty.plugins.villanet.VnPersonFacts
 import ceo.villa.matty.plugins.villanet.VnSnapshot
 import ceo.villa.matty.plugins.villanet.VnSteamService
 import ceo.villa.matty.plugins.villanet.VnSteamStatus
+import ceo.villa.matty.plugins.villanet.VillaNetException
 import ceo.villa.matty.plugins.villanet.VnStream
 import ceo.villa.matty.plugins.villanet.VnVoice
 import ceo.villa.matty.plugins.villanet.VnVoiceChannel
@@ -33,6 +34,8 @@ import ceo.villa.matty.plugins.villanet.voiceDetail
 import ceo.villa.matty.plugins.villanet.voiceHere
 import ceo.villa.matty.plugins.villanet.voiceWords
 import ceo.villa.matty.plugins.villanet.watchersShown
+import ceo.villa.matty.plugins.villanet.playTroubleWords
+import ceo.villa.matty.plugins.villanet.watchingCount
 import ceo.villa.matty.plugins.villanet.watchingWords
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,6 +111,26 @@ class StreamFactsTest {
         assertEquals("4 watching", watchingWords(s))
         assertEquals("4 watching on Twitch", watchingWords(s.copy(source = "twitch", twitchLogin = "bob")))
         assertNull(watchingWords(s.copy(viewers = 0)))
+    }
+
+    @Test
+    fun oneNumberIsSaidOfWhoeverIsWatching() {
+        // Somebody with the panel open twice: two players to the server, one person in the list.
+        val s = VnStream(handle = "a", title = "Dave", viewers = 2, watchers = listOf(VnWatcher("u-bob", "Bob")))
+        assertEquals(1, watchingCount(s))
+        assertEquals("1 watching", watchingWords(s))
+        assertTrue(streamDescription(s), streamDescription(s).startsWith("Dave, live, 1 watching."))
+        assertEquals("somebody nobody can be named for", 2, watchingCount(s.copy(others = 1)))
+        assertEquals("the server names nobody", 2, watchingCount(s.copy(watchers = null)))
+        assertEquals(2, watchingCount(s.copy(watchers = emptyList())))
+        assertEquals("Twitch's own count", 9, watchingCount(s.copy(source = "twitch", viewers = 9)))
+    }
+
+    @Test
+    fun aStreamThatDoesNotStartSaysWhyInWordsForPeople() {
+        assertEquals("That stream is not live right now.", playTroubleWords(VillaNetException("not_live", "That stream is not live right now.", 404)))
+        assertEquals("Couldn't reach the server. Check your connection, then try again.", playTroubleWords(java.net.UnknownHostException("Unable to resolve host \"chat.example.com\"")))
+        assertEquals("Couldn't play this stream.", playTroubleWords(IllegalStateException("Failed to set remote answer sdp: called in wrong state")))
     }
 
     @Test
