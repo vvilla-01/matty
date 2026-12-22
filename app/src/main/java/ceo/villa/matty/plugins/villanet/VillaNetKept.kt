@@ -1,5 +1,6 @@
 package ceo.villa.matty.plugins.villanet
 
+import ceo.villa.matty.BuildConfig
 import kotlinx.serialization.Serializable
 
 /** The kind of kept file (data.repo.KeptFiles) that holds the plugin's boards and banners ([KeptPlugin]). */
@@ -12,12 +13,20 @@ const val KEPT_VILLANET = "villanet"
  */
 @Serializable
 data class KeptPlugin(
-    val v: Int = 1,
+    /** The version of Matty that kept it. */
+    val v: Int = BuildConfig.VERSION_CODE,
     val boards: VnBoards? = null,
     val boardsTag: String? = null,
     val banners: VnBanners? = null,
     val bannersTag: String? = null,
-)
+) {
+    /**
+     * As this Matty may take it. Another version kept only what it knew of the server's answer, and
+     * under that answer's tag the server would go on saying that nothing has changed: its copies
+     * are shown, but without their tags, so that the next read brings them whole.
+     */
+    fun forThisVersion(): KeptPlugin = if (v == BuildConfig.VERSION_CODE) this else copy(boardsTag = null, bannersTag = null)
+}
 
 /**
  * Whether what was kept of the boards and banners may be shown on this [access] answer: only

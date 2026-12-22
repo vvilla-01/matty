@@ -64,17 +64,16 @@ internal class AwardDesk(
     /** Says that a save failed when nobody is on the page to read it there. */
     private val tell: (String) -> Unit = {},
     private val saveMs: Long = AWARDS_SAVE_MS,
+    /** How many places show the picker just now. */
+    private var open: Int = 0,
 ) {
     private var reading: Job? = null
     private var waiting: Job? = null
     private var saving: Job? = null
     private var again = false
 
-    /** How many places show the picker just now. */
-    private var open = 0
-
     /** The picker was opened and nothing has answered yet: the next answer says which awards are new. */
-    private var unmarked = false
+    private var unmarked = open > 0
 
     /** Choices stored so far: a read asked for before one was may answer with the choice it replaced. */
     private var stored = 0
@@ -89,6 +88,16 @@ internal class AwardDesk(
 
     /** The boards have changed, so what the reader holds may have too: asked again while they are looking. */
     fun boardsMoved() { if (open > 0 && held.value.mine != null) reload() }
+
+    /**
+     * The reader may choose, as the server just said. A page that stayed on screen while what it
+     * showed was let go of (the plugin was updated, or their access was gone for a while, with
+     * Matty minimised) asks again: nothing else would.
+     */
+    fun allowed() {
+        val now = held.value
+        if (open > 0 && now.mine == null && now.trouble == null && reading?.isActive != true) reload()
+    }
 
     /** Asks for the reader's awards again: Try again, after a read that failed. */
     fun reload() {
