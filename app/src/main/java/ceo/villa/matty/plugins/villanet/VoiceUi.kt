@@ -521,7 +521,7 @@ private fun VoiceTile(host: PluginHost, m: VoiceMember, modifier: Modifier) {
     val edge by animateColorAsState(if (m.speaking) c.online else c.online.copy(alpha = 0f), label = "tileEdge")
     Box(
         modifier.aspectRatio(1f).clip(TileShape).background(c.card).border(2.dp, edge, TileShape)
-            .then(if (m.userId.isNotEmpty()) Modifier.clickable(onClickLabel = "Profile") { actions.openUser(m.userId) } else Modifier)
+            .then(if (m.userId.isNotEmpty()) Modifier.clickable(onClickLabel = "Open profile") { actions.openUser(m.userId) } else Modifier)
             .semantics(mergeDescendants = true) { contentDescription = voiceMemberWords(m, m.speaking) },
     ) {
         Avatar(

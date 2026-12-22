@@ -40,6 +40,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -190,6 +191,32 @@ class ChatServerTest {
         } finally {
             ceo.villa.matty.ui.chat.Drafts.clear()
         }
+    }
+
+    @Test fun whatWaitsForAChannelGoesWithTheChannel() {
+        answer = { line, _ -> if (line == "POST /posts") 403 to """{"id":"api.context.permissions.app_error","message":"No.","status_code":403}""" else null }
+        val repo = repo()
+        repo.sendMessage("c1", "", "hello")
+        repo.sendMessage("d1", "", "to bob")
+        until { repo.unsent.value.count { it.held != null } == 2 }
+        runBlocking { repo.leaveChannel("c1") }
+        val left = repo.unsent.value.single()
+        assertEquals("nothing is counted as not sent to a channel that was left", "to bob", left.message)
+        assertEquals(setOf(left.id), repo.sendStates.value.keys)
+    }
+
+    @Test fun aMessageThatGotThereAsItsChannelWasLeftIsNotTakenBack() {
+        val onItsWay = java.util.concurrent.CountDownLatch(1)
+        val left = java.util.concurrent.CountDownLatch(1)
+        answer = { line, body -> if (line == "POST /posts") { onItsWay.countDown(); left.await(10, java.util.concurrent.TimeUnit.SECONDS); 201 to saved("real", body) } else null }
+        val repo = repo()
+        repo.sendMessage("c1", "", "bye all")
+        assertTrue(onItsWay.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        runBlocking { repo.leaveChannel("c1") }
+        left.countDown()
+        // Long enough for the answer to be read, and for what it would set off.
+        Thread.sleep(500)
+        assertFalse(asked.any { it.startsWith("DELETE /posts/") })
     }
 
     // ---- searching ----

@@ -83,8 +83,6 @@ import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.TextButton
-import ceo.villa.matty.ui.components.MattyDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -193,7 +191,7 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
     }
     var tab by rememberSaveable { mutableStateOf(if (args.containsKey("clip")) 1 else if (args.containsKey("plan")) 2 else 0) }
     var openClip by remember { mutableStateOf(args["clip"]) }
-    // A stream started from a plan plays on the Live tab.
+    // A stream started from a plan, or from a profile over the panel, plays on the Live tab.
     LaunchedEffect(plugin) { plugin.plans.toLive.collect { tab = 0 } }
     val c = Matty.colors
 
@@ -621,13 +619,7 @@ private fun PanelMenu(plugin: VillaNetPlugin, host: PluginHost, me: VnAccess) {
         }
     }
     // Closes by itself once linked: the menu then offers Unlink.
-    if (linking && linkOffered(me)) {
-        MattyDialog("Link Stream", onDismiss = { linking = false }, icon = Icons.Outlined.Link, actions = {
-            TextButton(onClick = { linking = false }) { Text("Cancel") }
-        }) {
-            LinkForm(plugin, "Link") { linking = false }
-        }
-    }
+    if (linking && linkOffered(me)) LinkStreamDialog(plugin, "Link your stream", null) { linking = false }
     if (confirm) UnlinkDialog(plugin, host) { confirm = false }
 }
 

@@ -362,7 +362,7 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
         host.repo.launchAction("Couldn't delete the clip") {
             try {
                 plugin.deleteClip(cl)
-                host.repo.emitNotice("Clip deleted.")
+                host.repo.emitNotice("Clip deleted")
                 if (open[0]) closeViewer()
             } finally {
                 deleting = false

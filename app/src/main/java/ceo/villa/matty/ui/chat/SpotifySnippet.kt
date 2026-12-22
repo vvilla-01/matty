@@ -62,13 +62,16 @@ internal fun snippetCard(link: MediaLink.Spotify, preview: OpenGraph?): MediaCar
         ?: OpenGraph(title = "${link.kindLabel} on Spotify").let { MediaCard(link, it, embed(it)) }
 }
 
-/** Previews the server was asked for, for as long as the app runs: scrolling doesn't ask again. */
-private object SnippetPreviews {
+/** Previews the server was asked for, until signing out: scrolling doesn't ask again. */
+internal object SnippetPreviews {
     private val held = object : LinkedHashMap<String, OpenGraph>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, OpenGraph>?) = size > 100
     }
 
     fun of(repo: ChatRepository, link: MediaLink): OpenGraph? = held[key(repo, link)]
+
+    /** Signed out: which links the server's messages held goes too. */
+    fun clear() = held.clear()
 
     suspend fun ask(repo: ChatRepository, link: MediaLink): OpenGraph? {
         if (repo.config.value["EnableLinkPreviews"] == "false") return null

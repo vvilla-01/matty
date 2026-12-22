@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -351,6 +352,42 @@ class PlanLogicTest {
         assertEquals("Say what you are streaming first.", d.missing(now))
         d.unlink()
         assertNull(d.picked)
+    }
+
+    @Test
+    fun whatWasTypedIsThereAgainAfterSomethingElseTookTheScreen() {
+        val aside = DraftsAside()
+        val new = PlanDraft(null, now + hour)
+        aside.put(new)
+        assertNull("nothing was typed", aside.plan(null))
+        new.type("Heat, together")
+        aside.put(new)
+        val p = plan("p", now + hour)
+        assertNull("another plan is not that one", aside.plan(p))
+        assertSame(new, aside.plan(null))
+        assertNull("once", aside.plan(null))
+
+        val change = PlanDraft(p, p.startsAt).apply { type("Heat, again") }
+        aside.put(change)
+        assertNull(aside.plan(null))
+        assertSame("the plan as the list has it by now", change, aside.plan(p.copy(joined = emptyList())))
+
+        // One that was on its way when the screen was taken, and got there.
+        aside.put(change)
+        aside.saved(change)
+        assertNull(aside.plan(p))
+        new.saved = p
+        aside.put(new)
+        assertNull("saved, and only sharing it was left", aside.plan(null))
+
+        val heat = VnNowPlaying("movie", "Heat")
+        val said = OnNowDraft(heat).apply { type("Heat 2") }
+        aside.put(said)
+        assertNull("something else was said meanwhile", aside.onNow(null))
+        assertSame(said, aside.onNow(heat))
+        aside.put(said)
+        aside.clear()
+        assertNull("another server's by now", aside.onNow(heat))
     }
 
     @Test

@@ -311,7 +311,7 @@ class ServerUnreadsTest {
         assertTrue("sessionStore.servers" in File(main, "push/PushCenter.kt").readText().substringAfter("fun watch("))
         assertTrue("container.sessions.signOutOf(s.id)" in File(main, "ui/profile/ServersCard.kt").readText())
         // What is noted of the person's awards there goes with it, not at the next session.
-        inOrder(app.substringAfter("private fun wipeServersGone() {").substringBefore("\n    }\n"), "AwardNotes {", ".keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.id })")
+        inOrder(app.substringAfter("private fun wipeServersGone() {").substringBefore("\n    }\n"), "awardNotes.keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.id })")
     }
 
     @Test fun `what is said of a server that was let go of calls it by the person's name for it`() {

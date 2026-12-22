@@ -60,8 +60,6 @@ internal fun heldEnd(snap: VnSnapshot?, myId: String, own: VnStream?, handle: St
     return mine?.let { HeldEnd(it.handle, it.until, it.heldMs) }
 }
 
-private fun count(n: Long, one: String, more: String = one + "s") = "$n ${if (n == 1L) one else more}"
-
 private fun lengthMs(clips: VnClipsInfo?): Long = (clips?.lengthSeconds?.takeIf { it > 0 } ?: CLIP_SECONDS) * 1000L
 
 /** What is held of a stream that has stopped, never more than a clip's length. */
@@ -122,7 +120,7 @@ private fun keptWords(clips: VnClipsInfo?): String =
 
 private fun heldWords(end: HeldEnd, clips: VnClipsInfo?, now: Long): String {
     val minutes = ((end.until - now + MINUTE_MS - 1) / MINUTE_MS).coerceAtLeast(1)
-    return "Your stream has stopped. Its last ${end.shown(clips)} is held here for ${count(minutes, "more minute")}, so viewers who were watching can clip it."
+    return "Your stream has stopped. Its last ${end.shown(clips)} is held here for ${counted(minutes, "more minute")}, so viewers who were watching can clip it."
 }
 
 /**
@@ -159,7 +157,7 @@ internal const val WIPED = "What was held is gone, and so are the drafts made fr
 /** "3 clips of your stream"; "" for none. */
 internal fun ofMyStreamLine(clips: List<VnClip>?): String {
     val n = clips.orEmpty().count { it.ofMyStream }
-    return if (n == 0) "" else "${count(n.toLong(), "clip")} of your stream. You can delete ${if (n == 1) "it" else "them"} from Clips."
+    return if (n == 0) "" else "${counted(n.toLong(), "clip")} of your stream. You can delete ${if (n == 1) "it" else "them"} from Clips."
 }
 
 /** What unlinking does: what the reader can still do, what goes, and what stays. */

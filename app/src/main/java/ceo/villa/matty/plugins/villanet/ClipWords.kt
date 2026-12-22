@@ -37,8 +37,6 @@ internal fun clipTime(ms: Long): String = minutesAndSeconds((ms.coerceAtLeast(0)
 /** A point in a clip, "0:12": rounded down, as a player's clock is. */
 internal fun clipClock(ms: Long): String = minutesAndSeconds(ms.coerceAtLeast(0) / 1000)
 
-private fun counted(n: Long, one: String): String = "$n $one${if (n == 1L) "" else "s"}"
-
 /** A length as a sentence says it: "45 seconds", "2 minutes", "2 minutes 30 seconds". */
 internal fun lengthWords(seconds: Long): String {
     val whole = seconds.coerceAtLeast(0)

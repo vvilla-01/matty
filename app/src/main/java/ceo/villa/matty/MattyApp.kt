@@ -201,6 +201,7 @@ class AppContainer(val app: Application) {
         ceo.villa.matty.ui.chat.Drafts.clear()
         ceo.villa.matty.ui.ShareInbox.clear()
         ceo.villa.matty.ui.chat.TappedPictures.clear()
+        ceo.villa.matty.ui.chat.SnippetPreviews.clear()
         wipeServersGone()
     }
 
@@ -271,8 +272,10 @@ class AppContainer(val app: Application) {
 
     internal fun clipsSeen(serverId: String) = ceo.villa.matty.plugins.villanet.ClipsSeen(clipsSeenPrefs, serverId)
 
-    /** What is remembered of the reader's awards on each signed-in server. */
-    private val awardNotes get() = ceo.villa.matty.plugins.villanet.AwardNotes { app.getSharedPreferences(ceo.villa.matty.plugins.villanet.AwardNotes.FILE, Context.MODE_PRIVATE) }
+    /** What this device remembers of the reader's awards on each signed-in server. */
+    private val awardNotes get() = ceo.villa.matty.plugins.villanet.AwardNotes {
+        app.getSharedPreferences(ceo.villa.matty.plugins.villanet.AwardNotes.FILE, Context.MODE_PRIVATE)
+    }
 
     /** The name colours of every server no longer signed in to go (the others' stay as they were). */
     private fun forgetNameColors() {

@@ -793,7 +793,8 @@ class ChatRepository(
 
     /**
      * [channelId] is no longer the reader's, by their own doing (left, archived): it goes from the
-     * lists, and what the phone kept of it goes too, its messages and what was being written there.
+     * lists, and what the phone kept of it goes too, its messages, what was being written there and
+     * what was still to be sent there.
      */
     suspend fun forgetConversation(channelId: String) {
         channels.update { it - channelId }
@@ -805,6 +806,10 @@ class ChatRepository(
         dropTimeline(channelId)
         behind -= channelId
         posts.update { m -> m.filterValues { it.channelId != channelId } }
+        // The server would refuse these now, and they would be counted as not sent for good.
+        val unsent = unsentStore.items.value.filter { it.channelId == channelId }.mapTo(HashSet()) { it.id }
+        outbox.remove(unsent)
+        sendStates.update { it - unsent }
         ceo.villa.matty.ui.chat.Drafts.forget(channelId)
         val cache = chatCache
         if (cache != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cache.remove(channelId) }
@@ -1538,7 +1543,8 @@ class ChatRepository(
         },
         show = { id, state -> sendStates.update { it + (id to state) } },
         refused = { _, e -> _notices.tryEmit(failureText("Message not sent", e)) },
-        unwanted = { real -> launchSafe { deletePost(real.id) } },
+        // Not one that got there just before its channel was left: that one was meant to.
+        unwanted = { real -> if (real.channelId in channels.value) launchSafe { deletePost(real.id) } },
         mayGo = { appNeed.value == null },
         worthTrying = { appInForeground || socket.state.value == ceo.villa.matty.data.api.SocketState.Connected },
         serverNow = { System.currentTimeMillis() + client.clockOffsetMs },
