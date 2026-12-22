@@ -56,6 +56,7 @@ import ceo.villa.matty.data.repo.categoryOf
 import ceo.villa.matty.data.repo.isCustom
 import ceo.villa.matty.data.repo.isFavorite
 import ceo.villa.matty.data.repo.isManaged
+import ceo.villa.matty.data.repo.sortings
 import ceo.villa.matty.data.repo.stepped
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.Navigator
@@ -158,7 +159,7 @@ internal fun CategoryMenu(nav: Navigator, teamId: String, categoryId: String, un
         CategoryStep.Sort -> RowsSheet("Sort $title", null, onDone) {
             val now = CategorySorting.of(cat.sorting)
             Column(Modifier.selectableGroup()) {
-                CategorySorting.entries.forEach { s ->
+                cat.sortings.forEach { s ->
                     ChoiceRow(sortingWords(s), picked = s == now, hint = when (s) {
                         CategorySorting.Manual -> "In the order you put them"
                         CategorySorting.Recent -> "The latest messages first"

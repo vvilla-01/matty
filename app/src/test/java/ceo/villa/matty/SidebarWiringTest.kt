@@ -42,6 +42,11 @@ class SidebarWiringTest {
         assertTrue("onLongClickLabel = \"More options\"" in sidebar)
     }
 
+    @Test fun aCategoryIsOfferedTheSortingsItCanHave() {
+        assertTrue("cat.sortings.forEach { s ->" in sheets)
+        assertFalse("CategorySorting.entries" in sheets)
+    }
+
     @Test fun reorderingHasAWayWithoutDragging() {
         assertTrue("\"Move up\"" in sheets && "\"Move down\"" in sheets)
         val list = source("ui/components/ReorderList.kt")

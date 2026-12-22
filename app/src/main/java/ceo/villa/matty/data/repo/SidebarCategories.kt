@@ -41,6 +41,10 @@ enum class CategorySorting(val key: String) {
     }
 }
 
+/** The ways this one can be sorted: Mattermost keeps no order made by hand for the direct messages. */
+val SidebarCategory.sortings: List<CategorySorting>
+    get() = CategorySorting.entries.filter { it != CategorySorting.Manual || type != CATEGORY_DIRECT }
+
 /**
  * One team's categories as the server gave them at one moment, in order. Mattermost replaces a
  * category with what it is sent, so what goes back is the whole document as it came with only the
