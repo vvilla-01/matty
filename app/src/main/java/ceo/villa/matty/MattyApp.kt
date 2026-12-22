@@ -183,7 +183,7 @@ class AppContainer(val app: Application) {
     /**
      * Everything private a signed-in session leaves on the device: cached pictures and files,
      * web sign-in cookies, drafts, pending shares, message notifications and name colours. Run
-     * once the server is removed: the message notifications of the servers still signed in stay.
+     * once the server is removed: the message notifications and drafts of the servers still signed in stay.
      * It settles a wipe owed by [oweSharedWipe].
      */
     fun wipeSessionData() {
@@ -198,7 +198,9 @@ class AppContainer(val app: Application) {
             android.webkit.CookieManager.getInstance().apply { removeAllCookies(null); flush() }
             android.webkit.WebStorage.getInstance().deleteAllData()
         }
-        ceo.villa.matty.ui.chat.Drafts.clear()
+        // Nobody signed in any more: every draft goes. Otherwise only those of the accounts that went
+        // ([wipeServersGone] below): the words waiting on another server are not this one's.
+        if (sessionStore.servers.value.isEmpty()) ceo.villa.matty.ui.chat.Drafts.clear()
         ceo.villa.matty.ui.ShareInbox.clear()
         ceo.villa.matty.ui.chat.TappedPictures.clear()
         ceo.villa.matty.ui.chat.SnippetPreviews.clear()
