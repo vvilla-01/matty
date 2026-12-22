@@ -74,9 +74,15 @@ class AwardBadgesTest {
         assertEquals(0, fit(0, 500))
         assertEquals("a line as wide as it likes", 4, fit(4, Int.MAX_VALUE))
         // What a post's header leaves for the time, longer with its day, and for Live.
-        assertEquals(60.dp, headerRest(live = false, today = true))
-        assertTrue(headerRest(live = true, today = true) > headerRest(live = false, today = true))
-        assertTrue(headerRest(live = false, today = false) > headerRest(live = false, today = true))
+        fun rest(live: Boolean = false, today: Boolean = true, emoji: Boolean = false, pinned: Boolean = false) = headerRest(live, today, emoji, pinned)
+        assertEquals(60.dp, rest())
+        assertTrue(rest(live = true) > rest())
+        assertTrue(rest(today = false) > rest())
+        // And for a status's emoji (16 wide, 4 before it) and a pin (13 and 4), which come after them too.
+        assertEquals(rest() + 20.dp, rest(emoji = true))
+        assertEquals(rest(live = true, today = false) + 37.dp, rest(live = true, today = false, emoji = true, pinned = true))
+        val item = File("src/main/java/ceo/villa/matty/ui/chat/MessageItem.kt").readText()
+        assertTrue(item.contains("sameDay(post.createAt, System.currentTimeMillis()), marks.emoji != null, post.isPinned))"))
         assertEquals("2nd for airtime, all time, Top Snooper", awardsSaid(listOf(PersonAward(1, says = "2nd for airtime, all time"), PersonAward(2, says = " "), PersonAward(3, says = "Top Snooper"))))
     }
 
