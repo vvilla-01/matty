@@ -127,7 +127,7 @@ internal fun YouWhatsOnSection(plugin: VillaNetPlugin, host: PluginHost) {
         OnNowRow(plugin, said, mine?.nowPlaying, live = mine != null, next = null,
             onRetry = { host.repo.launchSafe { plugin.plans.readOnNow() } }, onSay = { plugin.plans.say() })
         if (next != null) TitleRow(plugin, next.media?.ref.orEmpty(), next.category, next.title, "Next · ${planWhen(next, now, live = false)}", "Details") { plugin.plans.show(next, inPanel = false) }
-        else TitleRow(plugin, "", "", "Plan a stream", "Nothing planned next. Say what and when, and everybody sees it.", "Plan") { plugin.plans.planNew() }
+        else TitleRow(plugin, "", "", "Plan a stream", "Nothing planned next. Say what and when, and everybody sees it.", "Plan", Icons.Outlined.CalendarMonth) { plugin.plans.planNew() }
     }
 }
 

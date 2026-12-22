@@ -105,10 +105,8 @@ fun VideoPlayer(
             // A player that goes on elsewhere mustn't keep this view.
             onRelease = { if (hold?.given == true) it.player = null },
         )
-        if (controls == VideoControls.PlayPause) {
-            // As in the small player: nothing outside Matty could stop it, so it doesn't play on unseen.
-            LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
-            PlayPauseOverlay(player, startMs)
-        }
+        // As in the small player: nothing outside Matty could stop it, so it doesn't play on unseen.
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
+        if (controls == VideoControls.PlayPause) PlayPauseOverlay(player, startMs)
     }
 }

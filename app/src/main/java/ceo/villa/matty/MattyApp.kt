@@ -216,8 +216,8 @@ class AppContainer(val app: Application) {
 
     /**
      * Only what is kept by server, of the servers no longer saved: their message notifications,
-     * name colours and kept messages. What is shared by every server (drafts, uploads, the pending
-     * share, caches, cookies) stays owed to the next start of the process ([oweSharedWipe]):
+     * name colours, kept messages and drafts. What is shared by every server (the pending share,
+     * caches, cookies) stays owed to the next start of the process ([oweSharedWipe]):
      * another server is live and using it.
      */
     fun wipeServerData() {
@@ -230,6 +230,7 @@ class AppContainer(val app: Application) {
         awardNotes.keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.id })
         notifier.clearDropped(sessionStore.servers.value.mapTo(HashSet()) { it.id })
         reactions.keepOnly(sessionStore.servers.value.map { it.id })
+        ceo.villa.matty.ui.chat.Drafts.keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.userId })
         // Off the main thread. The folders are listed before the saved servers are read: a folder
         // is made only for a server already saved, so one signed in meanwhile keeps its own.
         val dropUnsent = outboxes.dropAllBut { sessionStore.servers.value.map { it.id } }

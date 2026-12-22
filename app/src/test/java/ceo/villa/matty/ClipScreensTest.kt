@@ -120,10 +120,11 @@ class ClipScreensTest {
     }
 
     @Test
-    fun aClipPausesWhenMattyIsLeft() {
-        val shown = file("ui/components/Media.kt").substringAfter("if (controls == VideoControls.PlayPause) {").substringBefore("\n        }")
-        assertTrue(shown.contains("LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }"))
-        assertTrue(shown.contains("PlayPauseOverlay(player, startMs)"))
+    fun aVideoPausesWhenMattyIsLeft() {
+        // Whatever its controls: a clip's one button, and the full ones of a video in the chat.
+        assertTrue(file("ui/components/Media.kt").contains(
+            "\n        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }\n        if (controls == VideoControls.PlayPause) PlayPauseOverlay(player, startMs)\n",
+        ))
     }
 
     @Test

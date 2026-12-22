@@ -166,7 +166,7 @@ fun AddPeopleScreen(nav: Navigator, channelId: String) {
                 busy = false
                 when {
                     result == null -> {}
-                    result.refused.isEmpty() -> nav.pop()
+                    result.refused.isEmpty() -> nav.close(Route.AddPeople(channelId))
                     // Whoever wasn't let in stays picked; the others are gone from the list.
                     else -> {
                         val inNow = result.done.mapTo(HashSet()) { it.id }

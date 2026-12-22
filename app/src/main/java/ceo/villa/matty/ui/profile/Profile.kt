@@ -603,7 +603,7 @@ fun EditProfileScreen(nav: Navigator) {
                 busy = true
                 val f = first.trim(); val l = last.trim(); val n = nick.trim(); val p = position.trim()
                 scope.launch {
-                    if (repo.runAction("Couldn't save your profile") { repo.updateProfile(f, l, n, p) } != null) nav.pop()
+                    if (repo.runAction("Couldn't save your profile") { repo.updateProfile(f, l, n, p) } != null) nav.close(Route.EditProfile)
                     busy = false
                 }
             }

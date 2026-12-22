@@ -65,6 +65,7 @@ import ceo.villa.matty.data.repo.sidebarSections
 import ceo.villa.matty.data.runCatchingCancellable
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.Navigator
+import ceo.villa.matty.ui.Route
 import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.CenteredLoading
@@ -215,7 +216,7 @@ fun ArrangeCategoryScreen(nav: Navigator, teamId: String, categoryId: String) {
     val users by repo.users.collectAsState()
     val (all, trouble) = rememberCategories(teamId)
     val cat = all?.firstOrNull { it.id == categoryId }
-    LaunchedEffect(all, cat) { if (!all.isNullOrEmpty() && cat == null) nav.pop() }
+    LaunchedEffect(all, cat) { if (!all.isNullOrEmpty() && cat == null) nav.close(Route.ArrangeCategory(teamId, categoryId)) }
     val shown = remember(all, channels, users) { sidebarSections(all.orEmpty(), channels, teamId, repo::channelTitle).firstOrNull { it.category.id == categoryId }?.channels.orEmpty() }
     var menuOf by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -277,7 +278,7 @@ fun AddToCategoryScreen(nav: Navigator, teamId: String, categoryId: String) {
     val users by repo.users.collectAsState()
     val (all, trouble) = rememberCategories(teamId)
     val cat = all?.firstOrNull { it.id == categoryId }
-    LaunchedEffect(all, cat) { if (!all.isNullOrEmpty() && cat == null) nav.pop() }
+    LaunchedEffect(all, cat) { if (!all.isNullOrEmpty() && cat == null) nav.close(Route.AddToCategory(teamId, categoryId)) }
     var query by rememberSaveable { mutableStateOf("") }
     var picked by remember { mutableStateOf(emptySet<String>()) }
     var busy by remember { mutableStateOf(false) }
@@ -318,7 +319,7 @@ fun AddToCategoryScreen(nav: Navigator, teamId: String, categoryId: String) {
             scope.launch {
                 val done = repo.runAction("Couldn't add them") { repo.sidebar.move(teamId, going, categoryId) }
                 busy = false
-                if (done != null) nav.pop()
+                if (done != null) nav.close(Route.AddToCategory(teamId, categoryId))
             }
         }
     }

@@ -87,4 +87,22 @@ class DraftsTest {
         assertEquals(null, Drafts.map["c|"])
         assertNotSame(hers, Drafts.uploads("c|"))
     }
+
+    @Test
+    fun aServerSignedOutOfTakesItsDraftsAndNoOthers() {
+        Drafts.of("alice")
+        Drafts.map["c|"] = "from alice"
+        Drafts.append("c|", "more")
+        Drafts.of("bob")
+        Drafts.map["c|"] = "from bob"
+        Drafts.append("c|", "more")
+        Drafts.keepOnly(setOf("bob"))
+        assertEquals("from bob more", Drafts.map["c|"])
+        assertEquals("more", Drafts.added?.text)
+        Drafts.of("alice")
+        assertEquals(null, Drafts.map["c|"])
+        Drafts.append("c|", "later")
+        Drafts.keepOnly(setOf("bob"))
+        assertEquals("nothing of a draft that is gone goes into a box", null, Drafts.added)
+    }
 }

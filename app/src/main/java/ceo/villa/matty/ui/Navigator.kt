@@ -215,6 +215,9 @@ class Navigator(
     fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); stack.add(r) } }
     fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); searchKept.keepOnly(stack); true } else false
 
+    /** Closes [page] if it is the one on top. What closes a page by itself, or once the server answered, may be late: the reader has gone back already, and the page under it would close too. */
+    fun close(page: Route): Boolean = if (top == page) pop() else false
+
     /** Closes the pages about [channelId], and the threads whose messages went with it. */
     fun closePagesOf(channelId: String) {
         stack.removeAll { r ->

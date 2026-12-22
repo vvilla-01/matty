@@ -217,6 +217,15 @@ object Drafts {
         added = null
     }
 
+    /** What the accounts that are signed in nowhere any more were writing goes; [signedIn] are the ids of the others. */
+    fun keepOnly(signedIn: Set<String>) {
+        val gone = books.keys.filter { it.isNotEmpty() && it !in signedIn }
+        if (gone.isEmpty()) return
+        for (id in gone) books.remove(id)?.uploads?.values?.forEach { list -> list.forEach { it.job?.cancel() } }
+        if (account in gone) added = null
+        PastedPictures.tidy()
+    }
+
     /** What was being written in [channelId], and in its threads, goes with it (the channel left or archived). */
     fun forget(channelId: String) {
         val mine = "$channelId|"
