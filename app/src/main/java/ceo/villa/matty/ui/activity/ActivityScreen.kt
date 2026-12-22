@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,6 +57,8 @@ import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.CountBadge
 import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.FloatingTopBar
+import ceo.villa.matty.ui.components.ListLoad
+import ceo.villa.matty.ui.components.LoadFailed
 import ceo.villa.matty.ui.components.Pill
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.home.DmRow
@@ -73,21 +77,24 @@ fun ActivityScreen(nav: Navigator) {
             ChipPill("Saved", selected = tab == 2) { tab = 2 }
         }
         when (tab) {
-            0 -> PostFeed(nav, key = "mentions", empty = { EmptyState(Icons.Outlined.AlternateEmail, "No mentions yet", "When someone @mentions you, it shows up here.") }) { repo.recentMentions() }
+            0 -> PostFeed(nav, key = "mentions", icon = Icons.Outlined.AlternateEmail, failure = "Couldn't load your mentions", empty = { EmptyState(Icons.Outlined.AlternateEmail, "No mentions yet", "When someone @mentions you, it shows up here.") }) { repo.recentMentions() }
             1 -> ThreadsFeed(nav)
-            2 -> PostFeed(nav, key = "saved", empty = { EmptyState(Icons.Outlined.BookmarkBorder, "Nothing saved", "Long-press a message and tap Save to keep it here.") }) { repo.savedPosts() }
+            2 -> PostFeed(nav, key = "saved", icon = Icons.Outlined.BookmarkBorder, failure = "Couldn't load your saved messages", empty = { EmptyState(Icons.Outlined.BookmarkBorder, "Nothing saved", "Long-press a message and tap Save to keep it here.") }) { repo.savedPosts() }
         }
     }
 }
 
 @Composable
-private fun PostFeed(nav: Navigator, key: String, empty: @Composable () -> Unit, load: suspend () -> List<Post>) {
+private fun PostFeed(nav: Navigator, key: String, icon: ImageVector, failure: String, empty: @Composable () -> Unit, load: suspend () -> List<Post>) {
     val repo = LocalRepo.current
     val users by repo.users.collectAsState()
-    var list by remember(key) { mutableStateOf<List<Post>?>(null) }
-    LaunchedEffect(key) { list = runCatching { load() }.getOrDefault(emptyList()) }
-    val l = list
+    val list = remember(key) { ListLoad<Post>() }
+    var tries by remember(key) { mutableIntStateOf(0) }
+    LaunchedEffect(key, tries) { list.read({ repo.failureText(failure, it) }) { load() } }
+    val l = list.items
+    val why = list.failed
     when {
+        why != null -> LoadFailed(icon, why) { tries++ }
         l == null -> CenteredLoading()
         l.isEmpty() -> empty()
         else -> LazyColumn(contentPadding = PaddingValues(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.barSpace)) { items(l, key = { it.id }) { SearchResult(nav, it, users) } }
@@ -98,10 +105,14 @@ private fun PostFeed(nav: Navigator, key: String, empty: @Composable () -> Unit,
 private fun ThreadsFeed(nav: Navigator) {
     val repo = LocalRepo.current
     val threads by repo.threads.collectAsState()
-    var loaded by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { runCatching { repo.refreshThreads() }; loaded = true }
+    val list = remember { ListLoad<UserThread>() }
+    var tries by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tries) { list.read({ repo.failureText("Couldn't load your threads", it) }) { repo.refreshThreads(); repo.threads.value } }
+    val why = list.failed
     when {
-        !loaded && threads.isEmpty() -> CenteredLoading()
+        // Threads already held stay up, whatever became of asking for them again.
+        threads.isEmpty() && why != null -> LoadFailed(Icons.Outlined.Forum, why) { tries++ }
+        threads.isEmpty() && list.items == null -> CenteredLoading()
         threads.isEmpty() -> EmptyState(Icons.Outlined.Forum, "No followed threads", "Threads you start, reply to or are mentioned in land here.")
         else -> LazyColumn(contentPadding = PaddingValues(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.barSpace)) { items(threads, key = { it.id }) { ThreadRow(nav, it) } }
     }

@@ -219,8 +219,8 @@ class PostJumpTest {
         val thread = code(source("chat/ThreadScreen.kt"))
         assertTrue(thread.contains("JumpToPost(nav, threadList, rows, ours = { it.inThread && it.rootId == rootId })"))
         // The thread waits for its own load, pages on to the reply, and says why when it does not get there.
-        assertTrue(thread.contains("LaunchedEffect(rootId) { runCatching { repo.loadThread(rootId) }.onSuccess { loaded = true }.onFailure { failed = true } }"))
-        assertTrue(thread.contains("kotlinx.coroutines.withTimeoutOrNull(JUMP_WAIT_MS) { androidx.compose.runtime.snapshotFlow { loaded || failed }.first { it } }"))
+        assertTrue(thread.contains("ceo.villa.matty.data.runCatchingCancellable { repo.loadThread(rootId) }.onSuccess { loaded = true }.onFailure { failed = it }"))
+        assertTrue(thread.contains("kotlinx.coroutines.withTimeoutOrNull(JUMP_WAIT_MS) { androidx.compose.runtime.snapshotFlow { loaded || failed != null }.first { it } }"))
         assertTrue(thread.contains("val paged = if (loaded) repo.loadThreadUntil(rootId, f.postId) else ceo.villa.matty.data.repo.PagedTo.Failed"))
         assertTrue(thread.contains("threadJumpNotice(paged)?.let { repo.emitNotice(it) }"))
         assertTrue(thread.contains("paged == ceo.villa.matty.data.repo.PagedTo.Found"))

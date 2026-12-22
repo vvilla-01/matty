@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +68,8 @@ import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.FloatingTopBar
+import ceo.villa.matty.ui.components.ListLoad
+import ceo.villa.matty.ui.components.LoadFailed
 import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.SectionLabel
@@ -127,12 +130,15 @@ fun ChannelInfoScreen(nav: Navigator, channelId: String) {
 fun PinnedScreen(nav: Navigator, channelId: String) {
     val repo = LocalRepo.current
     val users by repo.users.collectAsState()
-    var list by remember { mutableStateOf<List<Post>?>(null) }
-    LaunchedEffect(channelId) { list = runCatching { repo.pinnedPosts(channelId) }.getOrDefault(emptyList()) }
+    val list = remember(channelId) { ListLoad<Post>() }
+    var tries by remember { mutableIntStateOf(0) }
+    LaunchedEffect(channelId, tries) { list.read({ repo.failureText("Couldn't load the pinned messages", it) }) { repo.pinnedPosts(channelId) } }
     Column(Modifier.fillMaxSize().background(Matty.colors.background)) {
         FloatingTopBar("Pinned", onBack = { nav.pop() })
-        val l = list
+        val l = list.items
+        val why = list.failed
         when {
+            why != null -> LoadFailed(Icons.Outlined.PushPin, why) { tries++ }
             l == null -> CenteredLoading()
             l.isEmpty() -> EmptyState(Icons.Outlined.PushPin, "Nothing pinned", "Long-press a message and pin it so everyone can find it.")
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) { items(l, key = { it.id }) { SearchResult(nav, it, users) } }
@@ -148,17 +154,18 @@ fun NewMessageScreen(nav: Navigator) {
     val scope = rememberCoroutineScope()
     val statuses by repo.statuses.collectAsState()
     var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<User>>(emptyList()) }
+    val people = remember { ListLoad<User>() }
+    var tries by remember { mutableIntStateOf(0) }
     val picked = remember { mutableStateListOf<User>() }
     var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(query) {
+    LaunchedEffect(query, tries) {
         delay(200)
-        results = ceo.villa.matty.data.runCatchingCancellable {
-            if (query.isBlank()) repo.client.autocompleteUsers("", repo.currentTeamId.value, null)
+        people.read({ repo.failureText("Couldn't load people", it) }) {
+            val found = if (query.isBlank()) repo.client.autocompleteUsers("", repo.currentTeamId.value, null)
             else repo.client.searchUsers(query.trim(), null)
-        }.getOrDefault(emptyList()).filter { it.id != repo.myId && it.deleteAt == 0L }
-        repo.users.value = repo.users.value + results.associateBy { it.id }
-        repo.refreshStatuses(results.map { it.id })
+            found.filter { it.id != repo.myId && it.deleteAt == 0L }.also { l -> repo.users.value = repo.users.value + l.associateBy { it.id } }
+        }
+        people.items?.let { l -> repo.refreshStatuses(l.map { it.id }) }
     }
     Column(Modifier.fillMaxSize().background(c.background).navigationBarsPadding()) {
         FloatingTopBar("New Message", subtitle = if (picked.size > 1) "Group of ${picked.size + 1}" else null, onBack = { nav.pop() })
@@ -176,8 +183,12 @@ fun NewMessageScreen(nav: Navigator) {
         if (picked.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             picked.forEach { u -> ChipPill(repo.nameOf(u), selected = true, leading = { Icon(Icons.Outlined.Close, null, modifier = Modifier.size(14.dp)) }) { picked.remove(u) } }
         }
+        val results = people.items
+        val why = people.failed
         LazyColumn(Modifier.weight(1f)) {
-            items(results, key = { it.id }) { u ->
+            if (why != null) item { LoadFailed(Icons.Outlined.Groups, why) { tries++ } }
+            else if (results == null) item { CenteredLoading() }
+            else items(results, key = { it.id }) { u ->
                 val sel = picked.any { it.id == u.id }
                 Row(Modifier.fillMaxWidth().clickable { if (sel) picked.removeAll { it.id == u.id } else picked += u }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(repo.avatarUrl(u.id), repo.nameOf(u), 40.dp, status = statuses[u.id] ?: "offline")
@@ -225,10 +236,13 @@ fun BrowseChannelsScreen(
     val scope = rememberCoroutineScope()
     val teamId = repo.currentTeamId.value ?: repo.teams.value.firstOrNull()?.id
     val mine by repo.channels.collectAsState()
-    var list by remember { mutableStateOf<List<Channel>?>(null) }
+    val list = remember(teamId) { ListLoad<Channel>() }
+    var tries by remember { mutableIntStateOf(0) }
     var creating by remember { mutableStateOf(false) }
-    LaunchedEffect(teamId) {
-        list = if (teamId == null) emptyList() else runCatching { repo.client.browseChannels(teamId) }.getOrDefault(emptyList()).filter { it.deleteAt == 0L }.sortedBy { it.displayName.lowercase() }
+    LaunchedEffect(teamId, tries) {
+        list.read({ repo.failureText("Couldn't load the channels", it) }) {
+            if (teamId == null) emptyList() else repo.client.browseChannels(teamId).filter { it.deleteAt == 0L }.sortedBy { it.displayName.lowercase() }
+        }
     }
     PageColumn(Modifier.fillMaxSize().background(c.background)) {
         item {
@@ -241,8 +255,10 @@ fun BrowseChannelsScreen(
                 if (ch != null) { repo.channels.value = repo.channels.value + (ch.id to ch); repo.launchSafe { teamId?.let { repo.loadTeam(it) } }; nav.openChannel(ch.id) }
             }) else Row(Modifier.padding(16.dp)) { PillButton("Create a channel", icon = Icons.Outlined.Add, primary = true) { creating = true } }
         }
-        val l = list
-        if (l == null) item { CenteredLoading() }
+        val l = list.items
+        val why = list.failed
+        if (why != null) item { LoadFailed(Icons.Outlined.Tag, why) { tries++ } }
+        else if (l == null) item { CenteredLoading() }
         else items(l, key = { it.id }) { ch ->
             val joined = mine.containsKey(ch.id)
             Row(Modifier.fillMaxWidth().clickable {

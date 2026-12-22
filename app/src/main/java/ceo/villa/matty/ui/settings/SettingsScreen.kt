@@ -378,7 +378,8 @@ fun PluginsScreen(
     val ctx = LocalContext.current
     val server by repo.webappPlugins.collectAsState()
     val active by ctx.container.plugins.active.collectAsState()
-    var commands by remember { mutableStateOf<List<SlashCommand>?>(null) }
+    val commands = remember { ceo.villa.matty.ui.components.ListLoad<SlashCommand>() }
+    var tries by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     // The install whose question is open (a plugin's newer release: see MattyPlugin.update).
     var asking by remember { mutableStateOf<ceo.villa.matty.plugins.PluginInstall?>(null) }
     asking?.let { ask ->
@@ -391,8 +392,10 @@ fun PluginsScreen(
     }
     LaunchedEffect(Unit) {
         ctx.container.plugins.active.value.forEach { it.onPluginsShown() }
+    }
+    LaunchedEffect(tries) {
         val teamId = repo.currentTeamId.value ?: repo.teams.value.firstOrNull()?.id
-        commands = if (teamId == null) emptyList() else runCatching { repo.client.teamCommands(teamId) }.getOrDefault(emptyList())
+        commands.read({ repo.failureText("Couldn't load the slash commands", it) }) { if (teamId == null) emptyList() else repo.client.teamCommands(teamId) }
     }
     ceo.villa.matty.ui.home.PageColumn(Modifier.fillMaxSize().background(c.background)) {
         item {
@@ -470,8 +473,10 @@ fun PluginsScreen(
             }
         }
         item { SectionLabel("Slash commands", Modifier.padding(start = 16.dp, top = 16.dp)) }
-        val cmds = commands
-        if (cmds == null) item { CenteredLoading() }
+        val cmds = commands.items
+        val why = commands.failed
+        if (why != null) item { ceo.villa.matty.ui.components.LoadFailed(Icons.Outlined.Terminal, why) { tries++ } }
+        else if (cmds == null) item { CenteredLoading() }
         else items(cmds.filter { it.autoComplete || it.trigger.isNotBlank() }.sortedBy { it.trigger }, key = { "cmd:" + it.trigger + it.id }) { cmd ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Terminal, null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
