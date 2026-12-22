@@ -146,6 +146,11 @@ class AnnounceLogicTest {
         assertEquals(listOf("America/New_York"), zoneChoices("new york", all))
         assertTrue("the phone knows some", "Europe/London" in zoneChoices("lond"))
         assertEquals("America/New York", zoneShown("America/New_York"))
+        val zones = listOf("America/New_York", "Asia/Tokyo", "Europe/London", "UTC")
+        assertEquals(listOf("Europe/London", "Asia/Tokyo", "America/New_York", "UTC"), likelyFirst(zones, "Europe/London", "Asia/Tokyo"))
+        assertEquals("the phone's own is the one chosen", listOf("UTC", "America/New_York", "Asia/Tokyo", "Europe/London"), likelyFirst(zones, "UTC", "UTC"))
+        assertEquals("a chosen one the list leaves out", listOf("GMT") + zones, likelyFirst(zones, "GMT", "GMT+01:00"))
+        assertEquals("none is chosen", zones, likelyFirst(zones, "", "nowhere"))
         assertEquals("UTC", zoneShown("Etc/UTC"))
     }
 

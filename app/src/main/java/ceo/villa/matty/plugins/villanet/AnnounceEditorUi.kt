@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -124,7 +125,8 @@ internal fun AnnounceEditor(plugin: VillaNetPlugin, host: PluginHost, draft: Ann
     val leave = { if (draft.busy != AnnounceDraft.SAVING) { if (draft.changed) leaving = true else desk.close() } }
     BackHandler { leave() }
     Column(Modifier.fillMaxSize().imePadding().semantics { paneTitle = title }, horizontalAlignment = Alignment.CenterHorizontally) {
-        FloatingTopBar(title, onBack = leave) {
+        // The long title doesn't fit beside Save on a narrow phone.
+        FloatingTopBar("Announcement", subtitle = draft.was?.view?.name?.ifBlank { null } ?: "New", onBack = leave) {
             Spacer(Modifier.width(8.dp))
             PillButton("Save", primary = true, height = 44.dp, loading = draft.busy == AnnounceDraft.SAVING, enabled = draft.busy == null) { desk.save(draft) }
         }
@@ -348,7 +350,7 @@ private fun WeekdayChip(n: Int, on: Boolean, enabled: Boolean, onChange: (Boolea
 private fun ZoneSheet(now: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val c = Matty.colors
     var query by rememberSaveable { mutableStateOf("") }
-    val zones = remember(query) { zoneChoices(query) }
+    val zones = remember(query, now) { zoneChoices(query).let { if (query.isBlank()) likelyFirst(it, now, ZoneId.systemDefault().id) else it } }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding()) {
             Text("Time zone", style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() })
@@ -357,7 +359,8 @@ private fun ZoneSheet(now: String, onDismiss: () -> Unit, onPick: (String) -> Un
             LazyColumn(Modifier.weight(1f)) {
                 items(zones, key = { it }) { z ->
                     Row(Modifier.fillMaxWidth().selectable(z == now, role = Role.RadioButton) { onPick(z) }.heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(zoneShown(z), style = MaterialTheme.typography.bodyLarge, color = if (z == now) c.accent else c.text)
+                        Text(zoneShown(z), style = MaterialTheme.typography.bodyLarge, color = if (z == now) c.accent else c.text, modifier = Modifier.weight(1f))
+                        if (z == now) Icon(Icons.Outlined.Check, null, tint = c.accent, modifier = Modifier.size(20.dp))
                     }
                 }
             }

@@ -202,6 +202,10 @@ internal fun zoneChoices(query: String, all: Collection<String> = ZoneId.getAvai
     return all.filter { (it == "UTC" || '/' in it) && !it.startsWith("Etc/") && !it.startsWith("SystemV/") && it.contains(q, ignoreCase = true) }.sorted()
 }
 
+/** [zones] with the one chosen [now] and the phone's [own] at the top, where they are seen before the whole world's. The chosen one is there whatever it is called. */
+internal fun likelyFirst(zones: List<String>, now: String, own: String): List<String> =
+    (listOfNotNull(now.takeIf { zoneOf(it) != null }, own.takeIf { it in zones }) + zones).distinct()
+
 private fun dayName(n: Int): String? = weekdayOf(n)?.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
 
 /** A zone's name as people read it: "America/New York", "UTC". */
