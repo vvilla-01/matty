@@ -90,6 +90,15 @@ internal fun clipShownAfter(opened: ClipOpen, playFailed: Boolean, known: VnClip
         else -> ClipShown(null, why)
     }
 
+/**
+ * Whether the clip viewer offers Report: the clip says the reader may report it, and they are
+ * still linked (the server takes reports from nobody else).
+ */
+internal fun clipReportShown(clip: VnClip?, access: VnAccess?): Boolean = clip?.canReport == true && access?.linked == true
+
+/** What a report the server took is answered with, in the web panel's words. */
+internal const val CLIP_REPORTED_WORDS = "Reported. The admins will take a look."
+
 // ---- how long a shared clip's card is good for (the web panel's rules, its clipLogic.ts) -------
 
 /** What the server said about a clip is asked again once it is this old, when its card is next shown. */
@@ -384,6 +393,11 @@ internal class ClipShelf(
     fun voted(id: String, vote: VnVote) {
         cards.update { held -> held[id]?.let { held + (id to it.copy(upvotes = vote.upvotes, voted = vote.voted)) } ?: held }
         list.update { held -> held.copy(clips = held.clips?.map { if (it.id == id) it.copy(upvotes = vote.upvotes, voted = vote.voted) else it }) }
+    }
+
+    /** The reader has reported [id]: the list says so too. A card has no word for it. */
+    fun reported(id: String) {
+        list.update { held -> held.copy(clips = held.clips?.map { if (it.id == id) it.copy(reported = true) else it }) }
     }
 
     /** One clip, read fresh for the viewer: the list and its card take its word. */

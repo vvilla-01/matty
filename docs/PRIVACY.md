@@ -160,6 +160,10 @@ where your file manager
 and other apps allowed to see videos can find it. It stays there after you sign out; delete it
 like any other video. Your server notes that you downloaded that clip.
 
+**Reporting a clip.** Only when you tap the flag on a clip and then **Report**. Matty tells your
+server which clip, with your session; your server keeps that you reported it and when, and shows
+its admins how many people did.
+
 **Requests the app didn't decide to make.** A picture, a video or a download is an address
 somebody else chose. Those are loaded with the session token only (and only for your server's
 exact origin), never with the header that marks a request as the app's own, so a post can't make
