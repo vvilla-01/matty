@@ -22,17 +22,20 @@ internal object FrameCleaner {
         var following = false
         var between = 0L
         var frames = 0L
+        var first = 0
         while (at < end) {
             val h = header(c, at, end)
             val length = frame(h)
-            val same = length > 0 && (kind == 0 || kindOf(h) == kind)
-            // The first frame, and the first after something else, has to be followed by another
-            // one: two bytes alone turn up anywhere.
-            if (same && (following || at + length == end || (at + length < end && header(c, at + length, end).let { frame(it) > 0 && kindOf(it) == kindOf(h) }))) {
+            val same = kind == 0 || kindOf(h) == kind
+            // The first frame, the first after something else and the first of another kind (two
+            // files joined, at two sample rates) has to be followed by another one: two bytes alone
+            // turn up anywhere.
+            if (length > 0 && ((same && (following || at + length == end)) || (at + length < end && header(c, at + length, end).let { frame(it) > 0 && kindOf(it) == kindOf(h) }))) {
                 val n = minOf(length.toLong(), end - at)
                 out.copy(at, n)
                 at += n
                 kind = kindOf(h)
+                if (frames == 0L) first = kind
                 following = true
                 frames++
                 continue
@@ -45,7 +48,7 @@ internal object FrameCleaner {
             at = next
         }
         if (frames == 0L) throw NotFollowed("no frames")
-        return LooseCleaned(out.build(), if (kind and 0x0006_0000 == 0) "audio/aac" else "audio/mpeg")
+        return LooseCleaned(out.build(), if (first and 0x0006_0000 == 0) "audio/aac" else "audio/mpeg")
     }
 
     /** The six bytes that say how long a frame is, zero past the end. */
@@ -100,6 +103,8 @@ internal object FlacCleaner {
             val type = ((h ushr 24) and 0x7F).toInt()
             val length = h and 0xFFFFFF
             if (type == 127 || first != (type == STREAM_INFO) || (first && length != 34L)) throw NotFollowed("not a FLAC's blocks")
+            // One at most, and a file of nothing but tables mustn't make a list of millions.
+            if (type == SEEK_TABLE && kept.size > 1) throw NotFollowed("two seek tables")
             if (type == STREAM_INFO || type == SEEK_TABLE) kept += c.pos to length
             c.skip(length)
             if (c.pos > end) throw NotFollowed("a block past the end")

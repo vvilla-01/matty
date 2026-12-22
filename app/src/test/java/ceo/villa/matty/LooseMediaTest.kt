@@ -115,6 +115,19 @@ class LooseMediaTest {
         assertArrayEquals(sound, clean(sound))
     }
 
+    @Test fun `two sounds joined at two sample rates both stay`() {
+        // An MPEG-1 frame at 128 kbit/s and 44.1 kHz, and an MPEG-2 one at 64 kbit/s and 22.05 kHz.
+        fun frames(n: Int, length: Int, vararg head: Int) = (1..n).fold(ByteArray(0)) { all, i -> all + ByteArray(length) { k -> if (k < 4) head[k].toByte() else (i + k and 0x3F).toByte() } }
+        val high = frames(6, 417, 0xFF, 0xFB, 0x90, 0x00)
+        val low = frames(6, 208, 0xFF, 0xF3, 0x80, 0x00)
+        val tag = latin("ID3") + byteArrayOf(3, 0, 0, 0, 0, 0, 12) + latin("SecretTitle ")
+        assertArrayEquals(high + low, clean(tag + high + low))
+        assertArrayEquals("with a tag between", high + low + high, clean(high + tag + low + high))
+        assertEquals("audio/mpeg", mimeOf(high + low))
+        // One mark of a frame in what stands between is still not a frame.
+        assertArrayEquals(high + high, clean(high + low.copyOf(150) + high))
+    }
+
     @Test fun `what only looks like an MP3 isn't touched`() {
         // An ID3 tag in front of something else, and noise that starts like a frame.
         val tag = latin("ID3") + byteArrayOf(3, 0, 0, 0, 0, 0, 4) + ByteArray(4)
@@ -271,6 +284,20 @@ class LooseMediaTest {
     }
 
     // ---- broken files ---------------------------------------------------------------------
+
+    @Test fun `a file of nothing but tiny blocks is let go of, before it fills the memory`() {
+        // 36 bytes each: a page that starts a stream, every one another's.
+        val page = latin("OggS") + byteArrayOf(0, 2) + ByteArray(20) + byteArrayOf(1, 8) + latin("fishead\u0000")
+        fun pages(n: Int) = ByteArray(n * page.size) { page[it % page.size] }.also { b -> for (i in 0 until n) for (k in 0..3) b[i * page.size + 14 + k] = (i ushr (8 * k)).toByte() }
+        assertNotNull("a recording of many songs", clean(pages(2_000)))
+        assertNull(clean(pages(20_000)))
+        // A FLAC has one seek table at most.
+        val facts = sample("sound.flac").let { it.copyOfRange(it.at(latin("fLaC")), it.at(latin("fLaC")) + 42) }.also { it[4] = 0 }
+        val sound = byteArrayOf(-1, -8) + ByteArray(30)
+        fun tables(n: Int) = (1..n).fold(ByteArray(0)) { all, i -> all + byteArrayOf(if (i == n) 0x83.toByte() else 3, 0, 0, 0) }
+        assertNotNull(clean(facts + tables(1) + sound))
+        assertNull(clean(facts + tables(2) + sound))
+    }
 
     @Test fun `a broken file never crashes it, wherever it is cut or changed`() {
         val random = Random(41)

@@ -512,7 +512,7 @@ class SessionManager(private val c: AppContainer) {
         insecure.forEach { c.sessionStore.remove(it.id) }
         // Dropped as a sign-out drops a server: what it left on the phone goes too.
         if (insecure.isNotEmpty()) c.wipeSessionData()
-        if (insecure.isNotEmpty()) insecureNotice(insecure.map { it.name })
+        if (insecure.isNotEmpty()) insecureNotice(insecure.map { it.shownName })
     }
 
     fun clientFor(url: String, token: String? = null) = MattermostClient(url, token, c.baseHttp)
@@ -575,7 +575,7 @@ class SessionManager(private val c: AppContainer) {
             if (all) c.wipeSessionData() else c.wipeServerData()
         }
         gone.lastOrNull()?.let { ended.value = it }
-        gone.forEach { addNotice("Your session on ${it.name} ended. Sign in again to keep chatting.") }
+        gone.forEach { addNotice("Your session on ${it.shownName} ended. Sign in again to keep chatting.") }
         synchronized(this) { endedPrefs.edit().putStringSet(KEY_ENDED, endedIds() - ids).commit() }
         if (live != null) activateOrStop(c.sessionStore.active)
     }
@@ -609,7 +609,7 @@ class SessionManager(private val c: AppContainer) {
         if (!TransportPolicy.isAllowed(server.url)) {
             c.sessionStore.remove(server.id)
             c.wipeSessionData()
-            insecureNotice(listOf(server.name))
+            insecureNotice(listOf(server.shownName))
             return false
         }
         val token = when (val u = c.sessionStore.unlock(server.sealedToken)) {

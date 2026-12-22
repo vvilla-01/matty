@@ -64,6 +64,9 @@ private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 /** How long a plugin upload may wait for Mattermost's answer, in minutes. */
 internal const val PLUGIN_UPLOAD_READ_MINUTES = 2L
 
+/** How many threads of a team are asked for at a time: an answer with fewer named them all. */
+internal const val THREADS_ASKED = 40
+
 /**
  * The moment by which every request a coroutine makes through [MattermostClient] must be over,
  * on [clock] (by default the one that counts the phone's sleep). Work that Android gives a few
@@ -493,7 +496,7 @@ class MattermostClient(
     // ---- threads (collapsed reply threads) ------------------------------------------------
 
     suspend fun userThreads(userId: String, teamId: String, unreadOnly: Boolean = false): UserThreads =
-        get("/users/$userId/teams/$teamId/threads?extended=true&deleted=false&per_page=40&unread=$unreadOnly", UserThreads.serializer())
+        get("/users/$userId/teams/$teamId/threads?extended=true&deleted=false&per_page=$THREADS_ASKED&unread=$unreadOnly", UserThreads.serializer())
 
     /** Marks the thread read up to [at] (Unix ms): its replies made then or before count as read. */
     suspend fun markThreadRead(userId: String, teamId: String, threadId: String, at: Long = System.currentTimeMillis()) = runCatching {
@@ -643,6 +646,21 @@ class MattermostClient(
             TransportPolicy.isAllowed(u) -> u
             else -> null
         }
+    }
+
+    /**
+     * Whether the picture at [url] is this server's own. One it fetches from another site for the
+     * reader ("/api/v4/image?url=…") is not, though it comes from the same address: a server with
+     * its image proxy on writes every picture in a post and in a link preview that way.
+     */
+    fun isOwnPicture(url: String): Boolean = isSameOrigin(url.trim()) && behindProxy(url) == null
+
+    /** The address the image proxy of this server is asked for by [url]; null when [url] doesn't ask it. */
+    fun behindProxy(url: String): String? {
+        val u = url.trim().toHttpUrlOrNull()?.takeIf { TransportPolicy.sameOrigin(it, origin) } ?: return null
+        // The path as the server reads it: decoded, and doubled slashes count as one.
+        if (u.pathSegments.filter { it.isNotEmpty() }.takeLast(3) != listOf("api", "v4", "image")) return null
+        return u.queryParameter("url").orEmpty()
     }
 
     @Suppress("unused")

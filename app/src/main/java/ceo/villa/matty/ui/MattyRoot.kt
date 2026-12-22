@@ -195,8 +195,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
         repo.gotoLocations.collect { url ->
             if (repo.client.isSameOrigin(url) || url.startsWith("/")) nav.openUrl(if (url.startsWith("/")) repo.client.baseUrl + url else url)
             else {
-                val host = runCatching { Uri.parse(url).host }.getOrNull() ?: url
-                if (snackbar.showSnackbar("Open $host?", actionLabel = "Open", withDismissAction = true) == SnackbarResult.ActionPerformed) nav.openAgreed(OutsideLink(url))
+                if (snackbar.showSnackbar("Open ${realHost(url)}?", actionLabel = "Open", withDismissAction = true) == SnackbarResult.ActionPerformed) nav.openAgreed(OutsideLink(url))
             }
         }
     }
@@ -326,7 +325,8 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
             val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
             MattyDialog("Link", onDismiss = { nav.heldLink = null }, icon = Icons.Outlined.Link, actions = {
                 TextButton(onClick = { nav.heldLink = null; clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)) }) { Text("Copy link") }
-                TextButton(onClick = { nav.heldLink = null; nav.openAgreed(OutsideLink(url)) }) { Text("Open") }
+                // Seen in full is agreed to, unless what was seen doesn't say where it goes: then openUrl asks.
+                TextButton(onClick = { nav.heldLink = null; if (saysItsSite(url)) nav.openAgreed(OutsideLink(url)) else nav.openUrl(url) }) { Text("Open") }
             }) {
                 Text(url, style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary, maxLines = 6,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

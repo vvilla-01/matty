@@ -1,5 +1,6 @@
 package ceo.villa.matty
 
+import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.plugins.Ongoing
 import ceo.villa.matty.ui.asksBefore
 import ceo.villa.matty.ui.chat.TappedPictures
@@ -7,7 +8,9 @@ import ceo.villa.matty.ui.chat.pictureWaits
 import ceo.villa.matty.ui.components.dockLine
 import ceo.villa.matty.ui.components.videoClock
 import ceo.villa.matty.ui.realHost
+import ceo.villa.matty.ui.saysItsSite
 import ceo.villa.matty.ui.switchWarning
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -41,6 +44,33 @@ class OutsideThingsTest {
         assertEquals("example.com", realHost("HTTPS://EXAMPLE.com:443/A"))
     }
 
+    @Test fun `an address that can't be read is asked about too, by the site written in it`() {
+        // Not a name by the rules, so nothing here can read it. A browser opens it all the same.
+        for ((url, site) in listOf(
+            "https://xn--zzzzzzzzz99999.evil.example/login" to "xn--zzzzzzzzz99999.evil.example",
+            "https://bank.example@xn--0.evil.example/" to "xn--0.evil.example",
+            "https://ev\til.example/" to "evil.example",
+            "https:\\\\${"a".repeat(64)}.example?x" to "${"a".repeat(64)}.example",
+        )) {
+            assertTrue(url, asksBefore(url, on = true, own = own))
+            assertFalse(url, asksBefore(url, on = false, own = own))
+            assertEquals(url, site, realHost(url))
+        }
+        assertFalse(asksBefore("/team/pl/abc", on = true, own = own))
+        assertFalse(asksBefore("", on = true, own = own))
+    }
+
+    @Test fun `an address held down is agreed to only when it says where it goes`() {
+        assertTrue(saysItsSite("https://example.com/login"))
+        assertTrue(saysItsSite("HTTPS://Example.com:443"))
+        assertTrue(saysItsSite("https://xn--exmple-4nf.com/"))
+        assertFalse("a name before the @", saysItsSite("https://bank.example@evil.example/"))
+        assertFalse("a look-alike in another alphabet", saysItsSite("https://ex\u0430mple.com/"))
+        assertFalse("letters written as numbers", saysItsSite("https://%65vil.example/"))
+        assertFalse("one that can't be read", saysItsSite("https://xn--0.evil.example/"))
+        assertFalse(saysItsSite("example.com/a"))
+    }
+
     @Test fun `every way out asks, and what was agreed to opens without a second question`() {
         val nav = source("ui/Navigator.kt")
         val open = nav.substringAfter("override fun openUrl(url: String) {").substringBefore("\n    }\n")
@@ -50,7 +80,8 @@ class OutsideThingsTest {
         assertTrue("if (url.toHttpUrlOrNull()?.isHttps != true || asks(url, inApp = true)) return" in nav)
         val root = source("ui/MattyRoot.kt")
         assertTrue("nav.pendingLink = null; nav.openAgreed(OutsideLink(url))" in root)
-        assertTrue("nav.heldLink = null; nav.openAgreed(OutsideLink(url))" in root)
+        assertTrue("nav.heldLink = null; if (saysItsSite(url)) nav.openAgreed(OutsideLink(url)) else nav.openUrl(url)" in root)
+        assertTrue("a command's address is asked about by the site it goes to", "showSnackbar(\"Open ${'$'}{realHost(url)}?\"" in root)
         assertTrue("OutsideLinkDialog(link, onOpen = { nav.outsideLink = null; nav.openAgreed(link) }, onDismiss = { nav.outsideLink = null })" in root)
     }
 
@@ -63,6 +94,27 @@ class OutsideThingsTest {
         assertFalse(pictureWaits(gif, remote = false, tapped = true, own = own))
         assertFalse("the server's own", pictureWaits("https://chat.example/api/v4/files/x", remote = false, tapped = false, own = own))
         assertTrue("words around the address change nothing", pictureWaits(" $gif ", remote = false, tapped = false, own = own))
+    }
+
+    @Test fun `another site's picture waits behind the server's image proxy too`() {
+        // A server with its proxy on writes every picture in a post and a link preview this way.
+        val client = MattermostClient("https://chat.example/mm", "token", OkHttpClient())
+        val gif = "https://media.giphy.com/media/x/giphy.gif"
+        val proxied = "https://chat.example/mm/api/v4/image?url=https%3A%2F%2Fmedia.giphy.com%2Fmedia%2Fx%2Fgiphy.gif"
+        assertEquals(gif, client.behindProxy(proxied))
+        for (url in listOf(proxied, " $proxied ", proxied.replace("/api/", "//api/"), proxied.replace("/image", "/im%61ge"), "https://chat.example/mm/api/v4/image")) {
+            assertTrue(url, pictureWaits(url, remote = false, tapped = false, own = client::isOwnPicture))
+        }
+        assertFalse("tapped", pictureWaits(proxied, remote = false, tapped = true, own = client::isOwnPicture))
+        for (url in listOf("https://chat.example/mm/api/v4/files/x/preview", "https://chat.example/mm/api/v4/emoji/x/image", "https://chat.example/mm/api/v4/users/x/image?_=5")) {
+            assertNull(url, client.behindProxy(url))
+            assertFalse(url, pictureWaits(url, remote = false, tapped = false, own = client::isOwnPicture))
+        }
+        assertFalse("another site's own path means nothing", client.isOwnPicture("https://other.example/api/v4/files/x"))
+        assertNull(client.behindProxy("https://other.example/api/v4/image?url=x"))
+        val pictures = source("ui/chat/RemotePictures.kt")
+        assertTrue("url in TappedPictures, repo.client::isOwnPicture)" in pictures)
+        assertTrue("the site named is the one it would come from", "webAddressOf(from)?.host" in pictures && "client.behindProxy(url) ?: url" in pictures)
     }
 
     @Test fun `a tapped picture stays shown until the sign-in ends`() {
@@ -86,7 +138,7 @@ class OutsideThingsTest {
         assertTrue("if (waits) null else card.picture?.let { repo.client.proxiedImage(it, repo.imageProxyEnabled) }" in source("ui/chat/MediaCards.kt"))
         assertFalse("proxiedImage(" in source("ui/chat/MessageItem.kt"))
         // Nor ahead of time, and GIF search, which shows nothing else, is away.
-        assertTrue("if (!previews || (!remote && !client.isSameOrigin(url))) null else client.proxiedImage(url, proxy)" in source("data/repo/ChatRepository.kt"))
+        assertTrue("if (!previews || (!remote && !client.isOwnPicture(url))) null else client.proxiedImage(url, proxy)" in source("data/repo/ChatRepository.kt"))
         listOf("ui/chat/Composer.kt", "ui/chat/ChatScreen.kt", "ui/chat/ThreadScreen.kt").forEach { f ->
             assertTrue(f, "gifsOffered(repo)" in source(f))
             assertFalse(f, "repo.gifEnabled" in source(f))

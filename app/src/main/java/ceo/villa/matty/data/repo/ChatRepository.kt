@@ -1336,7 +1336,7 @@ class ChatRepository(
             emoji = client::customEmojiUrl,
             // A link preview's picture only while previews are on, and only from the server itself:
             // another site's through its proxy, unless those wait for a tap.
-            linkImage = { url -> if (!previews || (!remote && !client.isSameOrigin(url))) null else client.proxiedImage(url, proxy)?.takeIf(client::isSameOrigin) },
+            linkImage = { url -> if (!previews || (!remote && !client.isOwnPicture(url))) null else client.proxiedImage(url, proxy)?.takeIf(client::isSameOrigin) },
         )
         // Asked again before each picture: Matty may go to the background, or the switch off, meanwhile.
         if (pictures.isNotEmpty()) preloadPictures(pictures, budget, ::aheadGoesOn)
@@ -1795,15 +1795,31 @@ class ChatRepository(
         return t.threads
     }
 
-    /** With collapsed threads, the unread threads of every team join [threads], for the list of everything unread; what was held of the others stays. */
+    /**
+     * With collapsed threads, the unread threads of every team join [threads], for the list of
+     * everything unread; what was held of the others stays. One held as unread that the server no
+     * longer names was read elsewhere, while nothing told this device.
+     */
     suspend fun loadUnreadThreads() {
         if (!collapsedThreads) return
-        val found = coroutineScope {
-            teams.value.map { t -> async { client.userThreads(myId, t.id, unreadOnly = true).threads } }.awaitAll()
-        }.flatten().distinctBy { it.id }
+        val before = threads.value
+        val told = coroutineScope {
+            teams.value.map { t -> async { t.id to client.userThreads(myId, t.id, unreadOnly = true).threads } }.awaitAll()
+        }
+        val found = told.flatMap { it.second }.distinctBy { it.id }
         found.forEach { mergeThreadRoot(it) }
         val ids = found.mapTo(HashSet()) { it.id }
-        threads.update { l -> found + l.filterNot { it.id in ids } }
+        // Only a team that named all it has: a full page may go on. Direct messages are in every team's.
+        val whole = told.filter { it.second.size < ceo.villa.matty.data.api.THREADS_ASKED }.mapTo(HashSet()) { it.first }
+        fun readElsewhere(t: UserThread): Boolean {
+            if (t.unreadReplies == 0 && t.unreadMentions == 0) return false
+            val team = channels.value[t.post.channelId]?.teamId ?: return false
+            // One an event changed meanwhile is newer than the answer.
+            return (if (team.isEmpty()) whole.isNotEmpty() else team in whole) && before.any { it === t }
+        }
+        threads.update { l ->
+            found + l.filterNot { it.id in ids }.map { if (readElsewhere(it)) it.copy(unreadReplies = 0, unreadMentions = 0) else it }
+        }
     }
 
     /** Thread payloads carry a slimmed root post; only take the thread fields from it. */
