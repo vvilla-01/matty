@@ -2,6 +2,7 @@ package ceo.villa.matty
 
 import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.plugins.villanet.HISTORY_COUNT_FRESH_MS
+import ceo.villa.matty.plugins.villanet.HISTORY_COUNT_STUCK_MS
 import ceo.villa.matty.plugins.villanet.Tone
 import ceo.villa.matty.plugins.villanet.VillaNetApi
 import ceo.villa.matty.plugins.villanet.VnHistory
@@ -64,6 +65,18 @@ class HistoryCleanupTest {
         assertTrue(historyCanCount(counted))
         assertFalse(historyCanCount(counted.copy(count = VnHistoryCount("counting"))))
         assertFalse(historyCanCount(counted.copy(on = false)))
+    }
+
+    @Test
+    fun aCountTheServerNeverFinishedDoesNotStandInTheWayForGood() {
+        fun begun(ago: Long) = counted.copy(count = VnHistoryCount("counting", startedAt = now - ago))
+        assertTrue(historyBusy(begun(60_000)))
+        assertFalse(historyCanCount(begun(60_000)))
+        val stuck = begun(HISTORY_COUNT_STUCK_MS)
+        assertFalse(historyBusy(stuck))
+        assertTrue("the server takes another by then", historyCanCount(stuck))
+        assertEquals("The last count did not finish. Count again.", stuck.says().last())
+        assertTrue(stuck.copy(voided = VnHistoryVoided("the settings changed", 1)).says()[0].endsWith(" Count and confirm again."))
     }
 
     @Test

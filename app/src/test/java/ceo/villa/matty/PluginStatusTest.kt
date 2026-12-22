@@ -2,6 +2,7 @@ package ceo.villa.matty
 
 import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.plugins.villanet.AlertSection
+import ceo.villa.matty.plugins.villanet.ModerationTopic
 import ceo.villa.matty.plugins.villanet.StatusCard
 import ceo.villa.matty.plugins.villanet.Tone
 import ceo.villa.matty.plugins.villanet.VerdictState
@@ -86,6 +87,8 @@ class PluginStatusTest {
             listOf(AlertSection.Push, AlertSection.Access, AlertSection.Voice, AlertSection.Voice, AlertSection.Birthdays, AlertSection.Airtime, AlertSection.Clips, AlertSection.Soundboard, AlertSection.Airtime, null, AlertSection.Twitch),
             alerts.map { it.section },
         )
+        // Reported clips and the list of the let in are dealt with on their own pages, not in the settings.
+        assertEquals(listOf(1 to ModerationTopic.Access, 6 to ModerationTopic.Clips), alerts.mapIndexedNotNull { i, a -> a.topic?.let { i to it } })
         assertEquals("Push notifications need attention: Mattermost pushes to nobody.", alerts[0].text)
         assertEquals("The list could not be read.", alerts[1].text)
         assertEquals("Talking from Matty is down: the port is taken.", alerts[2].text)

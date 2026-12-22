@@ -18,6 +18,7 @@ import ceo.villa.matty.plugins.villanet.VillaNetException
 import ceo.villa.matty.plugins.villanet.VnSettingOption
 import ceo.villa.matty.plugins.villanet.VnSettingsForm
 import ceo.villa.matty.plugins.villanet.VnSettingsSaved
+import ceo.villa.matty.plugins.villanet.SignInService
 import ceo.villa.matty.plugins.villanet.adminPlaceOf
 import ceo.villa.matty.plugins.villanet.drafted
 import ceo.villa.matty.plugins.villanet.helpRuns
@@ -161,6 +162,10 @@ class PluginSettingsTest {
         assertNotNull(settingProblem(field("MinimumAppVersion"), chosen))
         // Choosing it again keeps what was typed.
         assertEquals("0.1.41", minimumValue(MinimumChoice.Version, now = "0.1.41"))
+        // And coming back to it brings the server's, where it has one.
+        assertEquals("0.1.40", minimumValue(MinimumChoice.Version, now = "", saved = "0.1.40"))
+        assertEquals("0.1.41", minimumValue(MinimumChoice.Version, now = "0.1.41", saved = "0.1.40"))
+        assertEquals(chosen, minimumValue(MinimumChoice.Version, now = "", saved = "latest"))
         assertEquals("", minimumValue(MinimumChoice.None, now = "0.1.41"))
         assertEquals("latest", minimumValue(MinimumChoice.Latest, now = ""))
     }
@@ -230,12 +235,18 @@ class PluginSettingsTest {
 
     @Test
     fun whatTheConsoleHasAndMattyToo() {
-        assertEquals("history", adminPlaceOf("history", "Count and confirm")?.page)
+        // The cleanup's page is told where it was opened from: its way to the settings is then the way back.
+        assertEquals("history" to "settings", adminPlaceOf("history", "Count and confirm")?.let { it.page to it.of })
         assertEquals("status" to "push", adminPlaceOf("push", "Status")?.let { it.page to it.of })
         assertEquals("status" to "updates", adminPlaceOf("updates", "Status")?.let { it.page to it.of })
         assertNull(adminPlaceOf("origin", "Status"))
         assertEquals("people" to "clips", adminPlaceOf("clips", "Clips on the server")?.let { it.page to it.of })
-        assertEquals("people" to "accounts", adminPlaceOf("steam", "Steam connections")?.let { it.page to it.of })
+        // Each service's connections open at its own, not at the first of the three.
+        SignInService.entries.forEach { s ->
+            val place = adminPlaceOf(s.id, "${s.title} connections")
+            assertEquals("people" to "accounts", place?.let { it.page to it.of })
+            assertEquals(s, place?.service)
+        }
         assertNull(adminPlaceOf("backup", "Settings file"))
     }
 
@@ -415,6 +426,73 @@ class PluginSettingsTest {
         assertEquals(emptyMap<String, String>(), e.state.drafts)
         assertNull(e.state.read)
         assertNull(e.state.section)
+    }
+
+    @Test
+    fun aPageThatHasOnlyNowSlidAwayTakesNothingFromTheNextOne() = runBlocking {
+        val e = SettingsEditing(Port { small("a", number(10)) })
+        val first = Any()
+        val second = Any()
+        e.opened("s", first)
+        e.left()
+        e.opened("s", second)
+        e.covered(first)
+        assertNotNull("the page on screen keeps its settings", e.state.read)
+        e.covered(second)
+        assertNull(e.state.read)
+    }
+
+    @Test
+    fun thePageIsFoundWhereItWas() = runBlocking {
+        val e = SettingsEditing(Port { form("""{"revision":"a","sections":[{"key":"s","title":"S","settings":[${number(10)}]},{"key":"t","title":"T","settings":[${text("x")}]}]}""") })
+        e.opened("s")
+        e.show("t")
+        e.search("days")
+        // The phone was turned, or another page was over it.
+        e.covered(); e.opened("s")
+        assertEquals("t", e.state.section)
+        assertEquals("days", e.state.query)
+        e.edit("N", "15"); e.save()
+        assertEquals("days", e.state.query)
+        // Opened for something else, or again after it was left, it is where it was asked for.
+        e.covered(); e.opened("u")
+        assertEquals("u", e.state.section)
+        e.left(); e.opened("u")
+        assertEquals("u", e.state.section)
+        assertEquals("", e.state.query)
+    }
+
+    @Test
+    fun aQuestionAboutOlderValuesIsAskedAnew() = runBlocking {
+        var now = small("a", text("x"), number(1))
+        val port = Port { now }
+        port.onSave = { throw refusal("confirm", 409, "This change needs confirming.", warnings = listOf("The web panel stops working.")) }
+        val e = SettingsEditing(port)
+        e.opened(null)
+        e.edit("T", "y")
+        e.save()
+        // The page made again (a turned phone) over the same values: the question stands.
+        e.covered(); e.opened(null)
+        assertEquals(listOf("The web panel stops working."), e.state.warnings)
+        now = small("b", text("z"), number(1))
+        e.covered(); e.opened(null)
+        assertEquals(emptyList<String>(), e.state.warnings)
+        assertEquals(setOf("T"), e.state.moved)
+        e.save(confirm = true)
+        assertEquals("a yes to the old question saves nothing", 1, port.bodies.size)
+    }
+
+    @Test
+    fun aRefusalThatIsNotThePluginsKeepsWhatWasTyped() = runBlocking {
+        val port = Port { small("a", number(10), secret(true)) }
+        port.onSave = { throw VillaNetException("", "Matty returned 403", 403) }
+        val e = SettingsEditing(port)
+        e.opened(null)
+        e.edit("N", "15"); e.edit("P", "typed")
+        e.save()
+        assertEquals("Couldn't save the settings", e.state.trouble)
+        assertEquals(mapOf("N" to "15", "P" to "typed"), e.state.drafts)
+        assertNotNull(e.state.read)
     }
 
     @Test

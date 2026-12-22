@@ -101,13 +101,14 @@ internal fun PluginSettingsScreen(plugin: VillaNetPlugin, host: PluginHost, of: 
     var gone by remember { mutableStateOf<SettingsShown?>(null) }
     val s = gone ?: editing.state
     val autofill = LocalAutofillManager.current
-    LaunchedEffect(editing) { editing.opened(of) }
+    // What the settings know this page by.
+    val page = remember { Any() }
+    LaunchedEffect(editing) { editing.opened(of, page) }
     // Opened again before it had slid away, it is this very page that comes back: it starts over.
-    LaunchedEffect(gone) { if (gone != null) { delay(SLIDES_AWAY_MS); gone = null; editing.opened(of) } }
+    LaunchedEffect(gone) { if (gone != null) { delay(SLIDES_AWAY_MS); gone = null; editing.opened(of, page) } }
     // A password typed here belongs to the server's setup, never to a password manager's list.
-    DisposableEffect(editing) { onDispose { autofill?.cancel(); editing.covered() } }
+    DisposableEffect(editing) { onDispose { autofill?.cancel(); editing.covered(page) } }
 
-    var query by remember { mutableStateOf("") }
     var leaving by remember { mutableStateOf(false) }
     val listScroll = rememberScrollState()
     val section = s.read?.section(s.section)
@@ -148,10 +149,10 @@ internal fun PluginSettingsScreen(plugin: VillaNetPlugin, host: PluginHost, of: 
         }
         else -> AdminFrame(
             SETTINGS_TITLE, { back() }, scroll = listScroll, bottom = bottom,
-            header = { SearchBox(query, "Find a setting") { query = it } },
+            header = { SearchBox(s.query, "Find a setting") { editing.search(it) } },
         ) {
             s.note?.let { Note(it) }
-            val rows = sectionRows(s.read, s.drafts, query)
+            val rows = sectionRows(s.read, s.drafts, s.query)
             if (rows.isEmpty()) EmptyState(Icons.Outlined.Search, "No settings found.")
             else MattyCard(padding = PaddingValues(8.dp)) {
                 rows.forEach { row -> key(row.key) { SectionRowView(row) { editing.show(row.key) } } }
@@ -248,7 +249,7 @@ private fun SettingCard(
             SettingKind.Minimum -> {
                 val choice = minimumOf(value)
                 SettingChoices(field.name, MinimumChoice.entries.map { it.name to it.label }, choice.name, enabled) { picked ->
-                    onChange(minimumValue(MinimumChoice.valueOf(picked), value))
+                    onChange(minimumValue(MinimumChoice.valueOf(picked), value, field.value))
                 }
                 if (choice == MinimumChoice.Version) SettingText(
                     "Version", value.trim(), "0.1.41", enabled, wrong = problem != null || refused != null,
@@ -323,6 +324,8 @@ private fun SettingText(
 ) {
     val c = Matty.colors
     var show by remember { mutableStateOf(false) }
+    // Shown in the clear once is not shown in the clear for good: the next one typed starts hidden.
+    LaunchedEffect(value.isEmpty()) { if (value.isEmpty()) show = false }
     OutlinedTextField(
         value, onChange, label = { Text(name) }, enabled = enabled, isError = wrong,
         singleLine = lines == 1, minLines = if (lines > 1) 3 else 1, maxLines = lines, shape = Matty.FieldShape,

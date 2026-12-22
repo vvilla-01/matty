@@ -26,6 +26,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.data.runCatchingCancellable
 import ceo.villa.matty.plugins.PluginHost
@@ -110,9 +112,10 @@ internal fun checkNowRefusal(e: Throwable): String? = when {
  * (`GET /admin/update`), Check now while Look for updates is on, and the Plugins screen's own
  * update line (the same install and the same question). Opening it, and every Check now that
  * answers, reads `/access` again as opening the Plugins screen does, so its offer follows.
+ * [settings]: with a way to the updates' settings; not where the way back is that way.
  */
 @Composable
-internal fun AdminUpdateCard(plugin: VillaNetPlugin, host: PluginHost) {
+internal fun AdminUpdateCard(plugin: VillaNetPlugin, host: PluginHost, settings: Boolean = true) {
     val access by plugin.access.collectAsState()
     val running = access?.version.orEmpty()
     val api = plugin.api ?: return
@@ -144,7 +147,7 @@ internal fun AdminUpdateCard(plugin: VillaNetPlugin, host: PluginHost) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.SystemUpdate, null, tint = c.icon, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(12.dp))
-            Text(UPDATE_PRODUCT, style = MaterialTheme.typography.titleSmall, color = c.title)
+            Text(UPDATE_PRODUCT, style = MaterialTheme.typography.titleSmall, color = c.title, modifier = Modifier.semantics { heading() })
         }
         Spacer(Modifier.padding(top = 6.dp))
         val v = view
@@ -172,7 +175,7 @@ internal fun AdminUpdateCard(plugin: VillaNetPlugin, host: PluginHost) {
         checkSaid?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.dnd, modifier = Modifier.padding(top = 6.dp)) }
         val install = line?.install
         // Looking for updates is turned on in the plugin's settings, which this server has here.
-        if (v?.enabled == false && settingsOffered(running)) PillButton("Updates settings", Modifier.padding(top = 12.dp), height = 40.dp) {
+        if (settings && v?.enabled == false && settingsOffered(running)) PillButton("Updates settings", Modifier.padding(top = 12.dp), height = 40.dp) {
             host.openAdmin(ADMIN_SETTINGS, "updates")
         }
         if (install != null || v?.enabled == true) {

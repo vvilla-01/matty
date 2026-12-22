@@ -74,6 +74,8 @@ import kotlinx.coroutines.launch
 
 /** The panel's route with this among its arguments is one of a system admin's pages about people: [ModerationTopic] by its id, or their list. */
 internal const val MODERATION_ARG = "people"
+/** Whose accounts [ModerationTopic.Accounts] opens with: a [SignInService] by its id. */
+internal const val MODERATION_SERVICE = "service"
 
 /** What a system admin looks after about people, each with a page of its own. [since]: the first plugin that can. */
 internal enum class ModerationTopic(val id: String, val title: String, val hint: String, val icon: ImageVector, val since: String? = null) {
@@ -98,10 +100,10 @@ internal const val MODERATION_TITLE = "People and moderation"
 internal fun ModerationEntry(plugin: VillaNetPlugin, host: PluginHost) =
     ActionRow(Icons.Outlined.ManageAccounts, MODERATION_TITLE, "Who may watch, clips and reports, sounds, accounts, levels and announcements") { openModeration(plugin, host, null) }
 
-/** Opens [topic]'s page, or (null) their list. The sounds have a sheet, the same one the soundboard opens. */
-internal fun openModeration(plugin: VillaNetPlugin, host: PluginHost, topic: ModerationTopic?) =
+/** Opens [topic]'s page, or (null) their list. The sounds have a sheet, the same one the soundboard opens. [service]: whose accounts. */
+internal fun openModeration(plugin: VillaNetPlugin, host: PluginHost, topic: ModerationTopic?, service: SignInService? = null) =
     if (topic == ModerationTopic.Sounds) plugin.sounds.adminSheet.value = true
-    else host.openPanel(VILLANET_ID, mapOf(MODERATION_ARG to topic?.id.orEmpty()))
+    else host.openPanel(VILLANET_ID, listOfNotNull(MODERATION_ARG to topic?.id.orEmpty(), service?.let { MODERATION_SERVICE to it.id }).toMap())
 
 /** The page [args] name. It closes as soon as the reader is no longer a system admin; the server refuses anybody else in any case. */
 @Composable
@@ -120,7 +122,7 @@ internal fun ModerationScreen(plugin: VillaNetPlugin, host: PluginHost, args: Ma
             ModerationTopic.Access -> AccessPage(plugin, host, onClose)
             ModerationTopic.Clips -> ClipsPage(plugin, host, onClose)
             ModerationTopic.Stills -> StillsPage(plugin, host, onClose)
-            ModerationTopic.Accounts -> AccountsPage(plugin, host, onClose)
+            ModerationTopic.Accounts -> AccountsPage(plugin, host, SignInService.of(args[MODERATION_SERVICE].orEmpty()) ?: SignInService.Twitch, onClose)
             ModerationTopic.Levels -> LevelsPage(plugin, host, onClose)
             ModerationTopic.Announcements -> AnnouncementsPage(plugin, host, onClose)
         }
