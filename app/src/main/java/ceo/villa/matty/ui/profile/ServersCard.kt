@@ -78,6 +78,7 @@ fun ServersCard(nav: Navigator) {
             )
         }
         ActionRow(Icons.Outlined.Add, "Add a server") { serverSwitch.ask { nav.push(Route.AddServer) } }
+        // Asked first, as from the server's own menu: what is unsent and kept on the phone goes with it.
         ActionRow(Icons.AutoMirrored.Outlined.Logout, "Sign out of ${rememberServerName(repo)}", tint = c.destructive) { leaving = repo.server.id }
     }
     serverSwitch.Question()
@@ -151,7 +152,7 @@ private fun SignOutOfDialog(s: SavedServer, onDismiss: () -> Unit, onSignOut: ()
     val unsent by store.items.collectAsState()
     MattyDialog("Sign out of ${s.shownName}?", onDismiss = onDismiss, icon = Icons.AutoMirrored.Outlined.Logout, actions = {
         TextButton(onClick = onDismiss) { Text("Cancel") }
-        TextButton(onClick = onSignOut) { Text("Sign out") }
+        TextButton(onClick = onSignOut) { Text("Sign out", color = Matty.colors.destructive) }
     }) {
         Text(signOutWords(unsent.size), style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary)
     }

@@ -525,7 +525,7 @@ private fun CustomStatusDialog(u: User, onDismiss: () -> Unit) {
         Triple("video_game", "Gaming", "four_hours"), Triple("movie_camera", "Streaming", "four_hours"),
         Triple("palm_tree", "On vacation", "this_week"), Triple("face_with_thermometer", "Out sick", "today"),
     )
-    MattyDialog("Custom status", onDismiss = onDismiss, icon = Icons.Outlined.EmojiEmotions, actions = {
+    MattyDialog("Custom Status", onDismiss = onDismiss, icon = Icons.Outlined.EmojiEmotions, actions = {
         androidx.compose.material3.IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Cancel") }
         androidx.compose.material3.IconButton(onClick = {
             val e = emoji; val t = text.trim(); val d = duration; val expires = expiryFor(duration)
@@ -587,7 +587,7 @@ fun EditProfileScreen(nav: Navigator) {
     var busy by remember { mutableStateOf(false) }
     val fieldColors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim)
     Column(Modifier.fillMaxSize().background(c.background).verticalScroll(rememberScrollState())) {
-        FloatingTopBar("Edit profile", onBack = { nav.pop() })
+        FloatingTopBar("Edit Profile", onBack = { nav.pop() })
         MattyCard(Modifier.padding(16.dp).fillMaxWidth()) {
             SectionLabel("Display name")
             OutlinedTextField(nick, { nick = it.take(64) }, label = { Text("Nickname") }, singleLine = true, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
