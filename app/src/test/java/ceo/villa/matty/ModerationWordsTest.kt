@@ -43,6 +43,13 @@ class ModerationWordsTest {
     }
 
     @Test
+    fun aSearchThatStillHidesRowsKeepsItsBox() {
+        assertFalse(searchShown(SEARCH_FROM - 1, ""))
+        assertTrue(searchShown(SEARCH_FROM, ""))
+        assertTrue("the ninth was taken away while the list was searched", searchShown(SEARCH_FROM - 1, "ann"))
+    }
+
+    @Test
     fun theLetInListSaysHowFullItIsOnlyNearTheEnd() {
         val one = VnLetInPerson("1")
         assertEquals("Nobody is let in", letInHead(VnLetInList(max = 500)))

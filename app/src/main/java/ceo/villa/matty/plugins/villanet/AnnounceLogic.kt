@@ -293,9 +293,11 @@ internal fun pausedWords(a: VnAnnouncement): String = when {
     else -> "Resumed “${a.name}”. It is posted from its next time on."
 }
 
-internal fun savedWords(s: AnnounceSaved): String = listOfNotNull(
+/** [copies]: the copies already posted were to be changed too. */
+internal fun savedWords(s: AnnounceSaved, copies: Boolean = false): String = listOfNotNull(
     "Saved “${s.announcement.view.name}”.",
-    if (s.edited > 0) "The last copy was changed in ${if (s.edited == 1) "one channel" else "${s.edited} channels"}." else null,
+    if (s.edited > 0) "The last copy was changed in ${if (s.edited == 1) "one channel" else "${s.edited} channels"}."
+    else "No copy was changed: none could be found where it was posted.".takeIf { copies },
 ).plus(s.warnings).joinToString(" ")
 
 internal fun deleteAnnouncementWords(a: VnAnnouncement): AskWords = AskWords(

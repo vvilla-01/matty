@@ -207,6 +207,8 @@ class AnnounceLogicTest {
         val a = Announcement(good, JsonObject(emptyMap()))
         assertEquals("Saved “Movie night”.", savedWords(AnnounceSaved(a, emptyList(), 0)))
         assertEquals("Saved “Movie night”. The last copy was changed in 2 channels. Careful.", savedWords(AnnounceSaved(a, listOf("Careful."), 2)))
+        assertEquals("Saved “Movie night”. The last copy was changed in one channel.", savedWords(AnnounceSaved(a, emptyList(), 1), copies = true))
+        assertEquals("what was asked for and not done is said", "Saved “Movie night”. No copy was changed: none could be found where it was posted.", savedWords(AnnounceSaved(a, emptyList(), 0), copies = true))
     }
 
     @Test
@@ -270,5 +272,6 @@ class AnnounceLogicTest {
         assertTrue(draft.changed)
         assertFalse(draft.hasCopy)
         assertTrue(AnnounceDraft(good, Announcement(good.copy(last = VnAnnounceCopy(state = "posted")), JsonObject(emptyMap()))).hasCopy)
+        assertTrue("one channel failed, and the copies in the others stand", AnnounceDraft(good, Announcement(good.copy(last = VnAnnounceCopy(state = "failed")), JsonObject(emptyMap()))).hasCopy)
     }
 }

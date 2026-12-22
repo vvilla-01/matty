@@ -66,7 +66,7 @@ private fun ServicePage(plugin: VillaNetPlugin, host: PluginHost, service: SignI
     ) { d ->
         if (d.problem.isNotBlank()) item(key = "problem") { PageLine(d.problem, error = true) }
         item(key = "head") { SectionLabel(connectionsHead(service, d), Modifier.padding(start = 16.dp, top = 8.dp)) }
-        if (d.people.size >= SEARCH_FROM) item(key = "search") { SearchBox(query, "Search names") { query = it } }
+        if (searchShown(d.people.size, query)) item(key = "search") { SearchBox(query, "Search names") { query = it } }
         val people = matching(d.people, query) { listOf(it.name, accountCalled(service, it), it.login) }
         if (people.isEmpty() && d.people.isNotEmpty()) item(key = "nobody") { PageLine("Nobody matches “${query.trim()}”.") }
         items(people, key = { "on:" + it.userId }) { p ->

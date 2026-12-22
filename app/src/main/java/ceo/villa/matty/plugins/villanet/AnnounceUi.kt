@@ -49,6 +49,9 @@ import java.time.ZoneId
 /** The most announcements the server keeps. */
 private const val ANNOUNCEMENTS_MOST = 100
 
+/** How often the list looks again while it is open: when one is posted next moves as it is posted. */
+private const val ANNOUNCEMENTS_EVERY_MS = 30_000L
+
 /** The bot's announcements, or, while one is being written, its editor. */
 @Composable
 internal fun AnnouncementsPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> Unit) {
@@ -63,7 +66,7 @@ private fun AnnouncementList(plugin: VillaNetPlugin, host: PluginHost, onClose: 
     val work = rememberWork(plugin, host)
     val read = rememberRead<AnnounceList>(plugin)
     val refreshes = remember { Refreshes() }
-    KeepRead(plugin, host.repo, read, work, refreshes, "Couldn't read the announcements") { it.announcements() }
+    KeepRead(plugin, host.repo, read, work, refreshes, "Couldn't read the announcements", everyMs = ANNOUNCEMENTS_EVERY_MS) { it.announcements() }
     val now = rememberNow()
 
     var chosen by remember { mutableStateOf<Announcement?>(null) }

@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDataType
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -400,11 +401,12 @@ fun ManageUserScreen(nav: Navigator, userId: String) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(team, style = MaterialTheme.typography.bodyLarge, color = c.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            TextButton(enabled = !busy, onClick = {
+                            // Its words name the team only to a screen reader: a long name beside itself left no room for the team's own.
+                            TextButton(enabled = !busy, modifier = Modifier.semantics { contentDescription = "Remove from $team" }, onClick = {
                                 ask(AdminWords.removeFromTeam(name, team), "Remove", destructive = true) {
                                     act("Couldn't remove them from the team") { repo.client.removeFromTeam(t.id, userId); "$name is no longer in $team." }
                                 }
-                            }) { Text("Remove from $team", color = c.destructive, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            }) { Text("Remove", color = c.destructive) }
                         }
                     }
                 }

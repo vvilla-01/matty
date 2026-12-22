@@ -43,8 +43,8 @@ internal class AnnounceDraft(private val opened: VnAnnouncement, val was: Announ
     var said by mutableStateOf<String?>(null)
 
     val changed: Boolean get() = tidied(now) != tidied(opened)
-    /** Whether a copy of it was posted, which can then be changed with it. */
-    val hasCopy: Boolean get() = was?.view?.last?.state == "posted"
+    /** Whether it has a history. The newest line may be of a channel it couldn't be posted in while its copies stand in the others, so any will do: the server changes those that stand. */
+    val hasCopy: Boolean get() = was?.view?.last != null
 
     fun change(with: (VnAnnouncement) -> VnAnnouncement) {
         now = with(now)
@@ -85,9 +85,10 @@ internal class AnnounceDesk(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
         if (d.busy != null) return
         announceProblem(d.now, d.was?.view, System.currentTimeMillis(), origin())?.let { d.trouble = it; return }
         working(d, AnnounceDraft.SAVING, "Couldn't save it") { api, repo ->
-            val saved = api.saveAnnouncement(tidied(d.now), d.like, d.editLast && d.hasCopy)
+            val copies = d.editLast && d.hasCopy
+            val saved = api.saveAnnouncement(tidied(d.now), d.like, copies)
             if (_draft.value === d) _draft.value = null
-            repo.emitNotice(savedWords(saved))
+            repo.emitNotice(savedWords(saved, copies))
         }
     }
 

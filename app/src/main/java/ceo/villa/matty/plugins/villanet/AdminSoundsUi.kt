@@ -122,6 +122,7 @@ internal fun AdminSoundsSheet(plugin: VillaNetPlugin, host: PluginHost, onDismis
                 sounds.desk.value?.read()
             } finally {
                 busy = false
+                plugin.personDesk.changed()
             }
         }
     }

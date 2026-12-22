@@ -72,6 +72,28 @@ class ModerationWiringTest {
         assertEquals(1, Regex("""\.run\(\)""").findAll(pages.joinToString("\n") { source(it) } + source("ModerationPages.kt")).count())
     }
 
+    /** Some routes take a username. One kept on the phone may be somebody else's by now, so it is asked of the server by id each time. */
+    @Test
+    fun aNameThatChangedHandsHitsNobodyElse() {
+        val name = part(source("ModerationPages.kt"), "internal suspend fun usernameOf(", "\n\n")
+        assertTrue("repo.client.user(userId).username" in name)
+        assertFalse("users.value" in name)
+        val byName = Regex("""\.(letIn|unlinkPerson|resetXp|setXp|blockFromSounds)\(""")
+        for (file in pages + "AdminSoundsUi.kt") for (line in source(file).lines()) {
+            if (byName.containsMatchIn(line)) assertTrue("$file: $line", "usernameOf(repo, " in line)
+        }
+    }
+
+    /** What is held about the person of Manage user is read again once anything was done from any of these pages. */
+    @Test
+    fun aChangeMadeOnOnePageShowsOnTheOthers() {
+        assertTrue("plugin.personDesk.changed()" in part(source("ModerationPages.kt"), "fun run(key: String", "\n    }\n"))
+        assertTrue("plugin.personDesk.changed()" in part(source("AdminSoundsUi.kt"), "fun change(", "\n    }\n"))
+        val cards = source("ModerationUserCards.kt")
+        assertTrue("LaunchedEffect(about, plugin.personDesk.changes, levels, tries)" in cards)
+        assertTrue("readChange != changes()" in cards)
+    }
+
     @Test
     fun aDraftIsNotLostByABackSwipe() {
         val editor = part(source("AnnounceEditorUi.kt"), "fun AnnounceEditor(", "\n}\n")

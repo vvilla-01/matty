@@ -85,7 +85,7 @@ internal fun AccessPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () ->
         }
         if (d.problem.isNotBlank()) item(key = "problem") { PageLine(d.problem, error = true) }
         item(key = "head") { SectionLabel(letInHead(d), Modifier.padding(start = 16.dp, top = 8.dp)) }
-        if (d.people.size >= SEARCH_FROM) item(key = "search") { SearchBox(query, "Search the list") { query = it } }
+        if (searchShown(d.people.size, query)) item(key = "search") { SearchBox(query, "Search the list") { query = it } }
         val shown = matching(d.people, query) { listOf(it.name, it.username) }
         if (d.people.isEmpty()) item(key = "none") { PageLine("Everybody needs a stream of their own to watch" + if (everybodyIn?.on == true) ", or to be a member." else ".") }
         else if (shown.isEmpty()) item(key = "nobody") { PageLine("Nobody matches “${query.trim()}”.") }

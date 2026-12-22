@@ -99,7 +99,7 @@ internal fun ClipsPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> 
 
         item(key = "clips") { SectionLabel(clipsHead(d), Modifier.padding(start = 16.dp, top = 16.dp)) }
         if (d.clips.isEmpty()) item(key = "noclips") { PageLine("No clips are kept right now.") }
-        if (d.clips.size >= SEARCH_FROM) item(key = "search") { SearchBox(query, "Search clips by name or person") { query = it } }
+        if (searchShown(d.clips.size, query)) item(key = "search") { SearchBox(query, "Search clips by name or person") { query = it } }
         val others = matching(d.clips, query) { listOf(it.title, it.clipper.name, it.clipper.username, it.streamer.name, it.streamer.username, it.tag?.title.orEmpty()) }
             .filter { query.isNotBlank() || (it.reports ?: 0) == 0 }
         if (others.isEmpty() && d.clips.isNotEmpty()) item(key = "nomatch") { PageLine(if (query.isBlank()) "Every clip is reported." else "No clip matches “${query.trim()}”.") }
@@ -163,11 +163,11 @@ internal fun stopClipping(work: PageWork, userId: String, who: String) = work.ru
 internal fun letClip(work: PageWork, userId: String, who: String) = work.run("clip:$userId", "Couldn't let them clip again") { it.unblockClipping(userId); "$who can make clips again." }
 internal fun resetScore(work: PageWork, userId: String, who: String) = work.run("score:$userId", "Couldn't reset their score") { it.resetClipScore(userId); "The score of $who starts again from nothing." }
 
-/** Stops somebody clipping, or lets them again. */
+/** Stops somebody clipping, or lets them again. [who]: their name, where the page is of a clip, which is of a streamer too. */
 @Composable
-internal fun ClippingRow(stopped: Boolean, enabled: Boolean = true, onClick: () -> Unit) =
-    if (stopped) ActionRow(Icons.Outlined.LockOpen, "Let them clip again", "They can't make clips now", enabled = enabled, onClick = onClick)
-    else ActionRow(Icons.Outlined.Block, "Stop them from clipping", "Their drafts are thrown away, their clips stay", tint = Matty.colors.destructive, enabled = enabled, onClick = onClick)
+internal fun ClippingRow(stopped: Boolean, enabled: Boolean = true, who: String = "them", onClick: () -> Unit) =
+    if (stopped) ActionRow(Icons.Outlined.LockOpen, "Let $who clip again", "They can't make clips now", enabled = enabled, onClick = onClick)
+    else ActionRow(Icons.Outlined.Block, "Stop $who from clipping", "Their drafts are thrown away, their clips stay", tint = Matty.colors.destructive, enabled = enabled, onClick = onClick)
 
 @Composable
 private fun KeptRow(title: String, line: String, enabled: Boolean, onWipe: () -> Unit) =
@@ -234,7 +234,7 @@ private fun AdminClipViewer(plugin: VillaNetPlugin, clip: VnClip, now: Long, sto
             if (clip.thumb.isNotEmpty()) ClipAction(Icons.Outlined.HideImage, "Remove its picture", "The clip stays", busy) {
                 onAsk(Asking(removePictureWords(clip)) { work.run("picture", "Couldn't remove the picture") { it.removeClipPicture(clip.id); plugin.reloadClips(); "The clip's picture is gone." } })
             }
-            if (clip.clipper.userId.isNotEmpty()) ClippingRow(stopped, enabled = !busy) {
+            if (clip.clipper.userId.isNotEmpty()) ClippingRow(stopped, enabled = !busy, who = clipper) {
                 if (stopped) letClip(work, clip.clipper.userId, clipper) else onAsk(Asking(blockClippingWords(clipper)) { stopClipping(work, clip.clipper.userId, clipper) })
             }
         }
