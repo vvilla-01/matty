@@ -75,7 +75,10 @@ class PlanWiringTest {
     @Test
     fun aSearchEndsWithTheWordsItWasFor() {
         val fields = part(source("PlansEditUi.kt"), "private fun TitleFields(", "\n}\n")
-        assertTrue("LaunchedEffect(kind, query) {" in fields)
+        assertTrue("LaunchedEffect(kind, query, tries) {" in fields)
         assertTrue("plugin.plans.titles.look(kind, query" in fields)
+        // One that failed is asked for again with the same words.
+        assertTrue("onAgain = { tries++ }" in fields)
+        assertTrue("TextButton(onClick = onAgain) { Text(\"Try again\") }" in part(source("PlansEditUi.kt"), "is TitleLookup.Failed -> {", "\n        }"))
     }
 }

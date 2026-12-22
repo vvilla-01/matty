@@ -65,6 +65,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -222,19 +223,26 @@ internal fun ClipTailsSection(plugin: VillaNetPlugin, snap: VnSnapshot) {
 @Composable
 private fun TailRow(words: TailWords, name: String, picture: String?, busy: Boolean, onClip: () -> Unit) {
     val c = Matty.colors
-    Row(
-        Modifier.fillMaxWidth().clip(Matty.CardShape).background(c.card).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Avatar(picture, name, 36.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-            Text(words.title, color = c.title, style = MaterialTheme.typography.titleSmall)
-            Text(words.body, color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
-        }
-        Spacer(Modifier.width(8.dp))
+    // In large text the button goes under the words, which it would otherwise squeeze until they break mid-word.
+    val under = LocalDensity.current.fontScale > 1.3f
+    val clip: @Composable () -> Unit = {
         PillButton("Clip", icon = Icons.Outlined.ContentCut, loading = busy, height = 40.dp,
             modifier = Modifier.minimumInteractiveComponentSize().semantics { contentDescription = words.label }, onClick = onClip)
+    }
+    Column(Modifier.fillMaxWidth().clip(Matty.CardShape).background(c.card).padding(12.dp), horizontalAlignment = Alignment.End) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(picture, name, 36.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                Text(words.title, color = c.title, style = MaterialTheme.typography.titleSmall)
+                Text(words.body, color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+            if (!under) {
+                Spacer(Modifier.width(8.dp))
+                clip()
+            }
+        }
+        if (under) clip()
     }
 }
 

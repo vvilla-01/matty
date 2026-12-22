@@ -41,6 +41,9 @@ class ClipViewerTest {
         // On the video itself, which is always there: a double tap plays or pauses, said as such.
         val overlay = File(main, "ui/components/PlayPause.kt").readText()
         assertTrue(overlay.contains("onClick(label = playPauseLabel(playing)) { toggle(); true }"))
+        assertTrue("with a name of its own", overlay.contains("contentDescription = \"Video\""))
+        // The button that fades is no second one for it: what comes after a clear on a node is cleared, what comes before is kept.
+        assertTrue(overlay.contains(".clearAndSetSemantics {}\n                .clickable(onClick = toggle)"))
     }
 
     @Test
@@ -107,6 +110,18 @@ class ClipViewerTest {
         assertTrue(viewer.contains("null -> if (cl != null && !videoFailed) api.clipVideoUrl(cl.id).let { url ->"))
         assertTrue(viewer.contains("val shown = clipShownAfter(plugin.openClip(clipId), afterFailure, clip)"))
         assertTrue(viewer.contains("if (!afterFailure) videoFailed = false"))
+    }
+
+    /** The viewer is a window over the app: what became of a vote, a report or a share is told in it, not behind it. */
+    @Test
+    fun whatBecameOfAVoteIsToldInTheViewer() {
+        val viewer = body("internal fun ClipViewer(")
+        val window = viewer.substring(viewer.indexOf("ui.window.Dialog(onDismissRequest = onClose"), viewer.indexOf("// Composed after the viewer"))
+        assertTrue(window.contains("NoticesHere(Modifier.align(Alignment.BottomCenter))"))
+        // One place at a time: the app's own foot leaves them to a window that draws them.
+        assertTrue(File(main, "ui/MattyRoot.kt").readText().contains("if (notices.windows == 0) NoticeHost(notices, "))
+        val notices = File(main, "ui/Notices.kt").readText()
+        assertTrue(notices.contains("notices.windows++\n        onDispose { notices.windows-- }"))
     }
 
     @Test

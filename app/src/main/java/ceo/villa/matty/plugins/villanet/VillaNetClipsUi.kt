@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.TextButton
+import ceo.villa.matty.ui.NoticesHere
 import ceo.villa.matty.ui.components.MattyDialog
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.ThumbUp
@@ -400,7 +402,8 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
         val cl = clip
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, color = c.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // The one place that has a long name in full; what is under the video scrolls.
+                Text(title, color = c.title, style = MaterialTheme.typography.titleMedium)
                 if (cl != null) ClippedBy(plugin, cl)
             }
             if (cl != null && cl.canShare) PillIconButton(Icons.Outlined.Share, "Share") { sharing = cl }
@@ -428,10 +431,11 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
     // The thumbs up, and Download beside it for a linked reader of a clip that may be downloaded, centred.
     val thumbs: @Composable () -> Unit = {
         clip?.let { cl ->
-            Row(
+            // Under each other when large text leaves no room for both, so that neither is cut off.
+            FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ThumbsUpButton(cl.voted, cl.upvotes, enabled = cl.canVote && mayDo(access, CAN_VOTE), busy = voting) { vote(cl) }
                 if (clipDownloadShown(cl, access)) ClipDownloadButton(downloads[cl.id]) {
@@ -482,11 +486,13 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
                     }
                 }
             }
+            // A vote that didn't count, a report that was sent: told here, over the card, not behind this window.
+            NoticesHere(Modifier.align(Alignment.BottomCenter))
         }
     }
     // Composed after the viewer, so its window opens over it.
     confirmReport?.let { cl ->
-        MattyDialog("Report Clip", onDismiss = { confirmReport = null }, icon = Icons.Outlined.Flag, actions = {
+        MattyDialog("Report this clip?", onDismiss = { confirmReport = null }, icon = Icons.Outlined.Flag, actions = {
             TextButton(onClick = { confirmReport = null }) { Text("Cancel") }
             TextButton(onClick = { confirmReport = null; report(cl) }) { Text("Report", color = c.destructive) }
         }) {
@@ -655,14 +661,17 @@ fun ClipPostCard(plugin: VillaNetPlugin, post: Post, host: PluginHost) {
             }
             if (card != null && !gone) {
                 Row(
-                    Modifier.clip(RoundedCornerShape(16.dp)).background(if (card.voted) VillaNetRed.copy(alpha = 0.2f) else c.pill)
-                        .clickable(enabled = card.canVote && mayDo(me, CAN_VOTE)) { host.repo.launchAction("Couldn't vote") { plugin.vote(id, !card.voted) } }
+                    Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(16.dp)).background(if (card.voted) VillaNetRed.copy(alpha = 0.2f) else c.pill)
+                        .clickable(enabled = card.canVote && mayDo(me, CAN_VOTE), onClickLabel = if (card.voted) "Take back your thumbs up" else "Give it a thumbs up") {
+                            host.repo.launchAction("Couldn't vote") { plugin.vote(id, !card.voted) }
+                        }
+                        .semantics(mergeDescendants = true) { contentDescription = thumbsUpDescription(card.upvotes) }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(if (card.voted) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Upvote", tint = if (card.voted) VillaNetRedOnBlack else c.textSecondary, modifier = Modifier.size(16.dp))
+                    Icon(if (card.voted) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, null, tint = if (card.voted) VillaNetRedOnBlack else c.textSecondary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(card.upvotes.toString(), color = c.textSecondary, style = MaterialTheme.typography.labelMedium)
+                    Text(card.upvotes.toString(), color = c.textSecondary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.clearAndSetSemantics {})
                 }
             }
         }

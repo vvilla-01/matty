@@ -68,7 +68,7 @@ internal fun ClippedBy(plugin: VillaNetPlugin, clip: VnClip) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             "${clip.streamer.name} · clipped by ${clip.clipper.name}", color = Matty.colors.textSecondary, style = MaterialTheme.typography.bodySmall,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
         )
         AwardBadges(clapperOf(snap, clip.clipper.userId), 14.sp, leaves = PANEL_NAME_LEAST)
     }

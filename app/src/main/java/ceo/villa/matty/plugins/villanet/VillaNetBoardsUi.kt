@@ -60,8 +60,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -315,6 +318,11 @@ private fun PersonRow(
     below: String?, share: Float, afterName: @Composable () -> Unit = {}, lead: @Composable () -> Unit,
 ) {
     val c = Matty.colors
+    // In large text the figure goes under the name, which it would otherwise leave no room for.
+    val under = LocalDensity.current.fontScale > 1.3f
+    val amount: @Composable (Modifier) -> Unit = { m ->
+        Text(figure, color = c.textSecondary, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false, modifier = m.semantics { contentDescription = figureSaid })
+    }
     BoardRow(mine, profileOf(host, userId)) {
         lead()
         Avatar(if (userId.isNotEmpty()) host.repo.avatarUrl(userId) else null, name, 36.dp)
@@ -322,9 +330,9 @@ private fun PersonRow(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BoardName(name, userId, mine, awards, Modifier.weight(1f), afterName)
-                Text(figure, color = c.textSecondary, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
-                    modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = figureSaid })
+                if (!under) amount(Modifier.padding(start = 8.dp))
             }
+            if (under) amount(Modifier)
             ShareBar(share, Modifier.padding(top = 5.dp))
             if (below != null) Text(below, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 3.dp))
         }
@@ -383,10 +391,14 @@ private fun FanRow(host: PluginHost, f: VnFan, me: String) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             BoardName(f.fan, f.fanId, mine = me.isNotEmpty() && f.fanId == me, awards = emptyList())
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Biggest fan of ", color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false)
-                Text(f.streamer, color = chosenNameColor(f.streamerId, c.background) ?: c.text, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            val whose = chosenNameColor(f.streamerId, c.background) ?: c.text
+            Text(
+                buildAnnotatedString {
+                    append("Biggest fan of ")
+                    withStyle(SpanStyle(color = whose)) { append(f.streamer) }
+                },
+                color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
         }
         Text("${f.hours} h", color = c.textSecondary, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
             modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = VillaNetAwardLogic.hoursInWords(f.hours) })

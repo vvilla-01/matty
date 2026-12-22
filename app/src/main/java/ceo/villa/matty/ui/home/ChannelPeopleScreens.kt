@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ceo.villa.matty.data.api.ChannelMember
 import ceo.villa.matty.data.api.User
 import ceo.villa.matty.data.api.channelMembersByIds
@@ -189,6 +190,7 @@ private fun PersonRow(repo: ChatRepository, u: User, status: String?, tap: Modif
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(repo.nameOf(u), style = MaterialTheme.typography.bodyLarge, color = c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                AwardBadges(ceo.villa.matty.plugins.personOf(u.id).awards, 15.sp, leaves = HEADER_NAME_LEAST)
                 if (u.isBot) BotTag()
             }
             Text("@${u.username}" + if (tags != null) " · $tags" else "", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

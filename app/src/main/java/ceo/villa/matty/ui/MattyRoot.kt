@@ -45,9 +45,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -170,7 +167,8 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
     val container = ctx.container
     val ready by repo.ready.collectAsState()
     val fatal by repo.fatalError.collectAsState()
-    val snackbar = remember { SnackbarHostState() }
+    val notices = remember { Notices() }
+    val snackbar = notices.state
     var dialog by remember { mutableStateOf<OpenDialogRequest?>(null) }
     var addingServer by remember { mutableStateOf(false) }
     val serverSwitch = rememberServerSwitch(repo)
@@ -232,7 +230,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
         handleIntent(intent, nav, repo, ctx.packageName, container) { dialog = null }
     }
 
-    CompositionLocalProvider(LocalRepo provides repo, LocalActions provides nav) {
+    CompositionLocalProvider(LocalRepo provides repo, LocalActions provides nav, LocalNotices provides notices) {
         if (!ready) {
             Splash(fatal, onRetry = { container.sessions.activate(repo.server) }, onSignOut = { container.sessions.signOut() })
             return@CompositionLocalProvider
@@ -294,7 +292,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
             }
             val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val keyboard = androidx.compose.foundation.layout.WindowInsets.ime
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).offset {
+            if (notices.windows == 0) NoticeHost(notices, Modifier.align(Alignment.BottomCenter).offset {
                 // Above the tab pill, and above the player bar when that's higher (read while placing,
                 // so the screen doesn't redraw for it). The snackbar keeps 12dp around its surface.
                 val resting = maxOf(navBottom + 92.dp, BottomChrome.barTop - 4.dp).roundToPx()
@@ -303,9 +301,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
                 val keys = keyboard.getBottom(this)
                 val typing = if (keys > 0) keys + (pillHeight(nav) - 4.dp).roundToPx() else 0
                 androidx.compose.ui.unit.IntOffset(0, -maxOf(resting, typing))
-            }) { data ->
-                Snackbar(data, shape = RoundedCornerShape(20.dp), containerColor = Matty.colors.selected, contentColor = Matty.colors.title)
-            }
+            })
         }
         nav.profileUserId?.let { uid -> ProfileSheet(nav, uid) { nav.profileUserId = null } }
         // What plugins float over the app (VillaNET's clip popout).
