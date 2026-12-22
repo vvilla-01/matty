@@ -64,7 +64,7 @@ class VillaNetClipsTest {
     fun `a clip with no picture shows a frame of its own video`() {
         val api = VillaNetApi(MattermostClient("https://chat.example.test", "token", OkHttpClient()))
         assertEquals(api.clipThumbUrl(A, "c2c26490"), api.clipPicture(A, "c2c26490"))
-        assertEquals(VideoStill("clip-$A", api.clipVideoUrl(A)), api.clipPicture(A, ""))
+        assertEquals(VideoStill("clip-$A", api.clipVideoUrl(A), refusalPasses = true), api.clipPicture(A, ""))
     }
 
     // ---- why a clip didn't open ------------------------------------------------------------------

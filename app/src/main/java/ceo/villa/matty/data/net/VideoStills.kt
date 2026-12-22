@@ -29,8 +29,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 
-/** A still from the video attachment [fileId] (at [url]), as something the image loader can show. */
-data class VideoStill(val fileId: String, val url: String)
+/**
+ * A still from the video attachment [fileId] (at [url]), as something the image loader can show.
+ * With [refusalPasses], a 403 says nothing about the video and it is asked for again later: a
+ * plugin's clip is refused while the plugin is locked or the app check has yet to pass.
+ */
+data class VideoStill(val fileId: String, val url: String, val refusalPasses: Boolean = false)
 
 /**
  * The size a video of [width] by [height] shows at, turned by its [rotation] in degrees (a phone
@@ -245,7 +249,7 @@ class VideoStills(private val http: () -> OkHttpClient, private val prefs: Share
             if (givenUpOn(data.fileId)) throw IOException("No still for this video")
             val frame = gate.withPermit {
                 if (!TransportPolicy.isAllowed(data.url)) null else coroutineScope {
-                    val source = HttpRangeSource(http(), data.url)
+                    val source = HttpRangeSource(http(), data.url, refusalPasses = data.refusalPasses)
                     val work = async(Dispatchers.IO) { grab(source) }
                     // The tile scrolled away: the read stops there, and the slot is free for one on screen.
                     try { work.await() } catch (e: CancellationException) { source.cancel(); throw e }
@@ -287,7 +291,12 @@ class VideoStills(private val http: () -> OkHttpClient, private val prefs: Share
  * up (end of file) past [limit] bytes ([BUDGET] for a still), or when the server won't serve
  * ranges, rather than pull a whole video down for one frame.
  */
-private class HttpRangeSource(private val http: OkHttpClient, private val url: String, limit: Long = BUDGET) : MediaDataSource() {
+private class HttpRangeSource(
+    private val http: OkHttpClient,
+    private val url: String,
+    limit: Long = BUDGET,
+    private val refusalPasses: Boolean = false,
+) : MediaDataSource() {
     private var total = -1L
     private var spent = 0L
     private var budget = limit
@@ -374,7 +383,8 @@ private class HttpRangeSource(private val http: OkHttpClient, private val url: S
                     return buffer.readByteArray()
                 }
                 // Gone, or not this reader's to see: that won't change by asking again.
-                403, 404, 410, 416 -> return null
+                403 -> { interrupted = refusalPasses; return null }
+                404, 410, 416 -> return null
                 // Busy, signed out for a moment, a gateway hiccup: nothing to hold against the video.
                 else -> { interrupted = true; return null }
             }

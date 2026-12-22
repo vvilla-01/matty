@@ -1348,7 +1348,7 @@ class VillaNetApi(
      * none for it ([thumb] is empty), a frame of its own video.
      */
     fun clipPicture(id: String, thumb: String): Any =
-        if (thumb.isNotEmpty()) clipThumbUrl(id, thumb) else VideoStill("clip-$id", clipVideoUrl(id))
+        if (thumb.isNotEmpty()) clipThumbUrl(id, thumb) else VideoStill("clip-$id", clipVideoUrl(id), refusalPasses = true)
     fun mediaImageUrl(ref: String, size: String = "thumb") = "$api/media/image?ref=${enc(ref)}&size=$size"
     val iconUrl get() = "$base/static/brand/icon"
     val logoUrl get() = "$base/static/brand/logo"
