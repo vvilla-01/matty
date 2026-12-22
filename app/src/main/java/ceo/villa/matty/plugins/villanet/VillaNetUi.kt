@@ -71,7 +71,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -88,8 +87,6 @@ import androidx.compose.material3.TextButton
 import ceo.villa.matty.ui.components.MattyDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -113,8 +110,6 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.plugins.PluginHost
@@ -525,7 +520,7 @@ private fun LockScreen(plugin: VillaNetPlugin, top: Dp, bottom: Dp) {
  * [button]. On the lock screen, and in Link my stream's dialog, which [onLinked] closes.
  */
 @Composable
-private fun LinkForm(plugin: VillaNetPlugin, button: String, onLinked: () -> Unit = {}) {
+internal fun LinkForm(plugin: VillaNetPlugin, button: String, onLinked: () -> Unit = {}) {
     val c = Matty.colors
     var token by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -538,14 +533,7 @@ private fun LinkForm(plugin: VillaNetPlugin, button: String, onLinked: () -> Uni
             style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
         )
         Spacer(Modifier.height(16.dp))
-        OutlinedTextField(
-            value = token, onValueChange = { token = it; status = null },
-            placeholder = { Text("Bearer token") }, singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            shape = Matty.FieldShape, modifier = Modifier.fillMaxWidth(),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = VillaNetRedOnBlack, unfocusedBorderColor = c.rim),
-        )
+        TokenField(token, sending = busy) { token = it; status = null }
         AnimatedVisibility(status != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             Text(status.orEmpty(), color = c.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
         }
@@ -554,7 +542,7 @@ private fun LinkForm(plugin: VillaNetPlugin, button: String, onLinked: () -> Uni
             busy = true
             scope.launch {
                 status = plugin.link(token)
-                if (status == null) { token = ""; linked() }
+                if (status == null) { token = ""; plugin.myStream.relinked(); linked() }
                 busy = false
             }
         }
@@ -640,19 +628,7 @@ private fun PanelMenu(plugin: VillaNetPlugin, host: PluginHost, me: VnAccess) {
             LinkForm(plugin, "Link") { linking = false }
         }
     }
-    if (confirm) {
-        MattyDialog("Unlink Stream", onDismiss = { confirm = false }, icon = Icons.Outlined.LinkOff, actions = {
-            TextButton(onClick = { confirm = false }) { Text("Cancel") }
-            TextButton(onClick = {
-                confirm = false
-                // On the session's scope, not this dialog's: a failure is reported, never thrown.
-                host.repo.launchSafe { plugin.unlink()?.let { host.repo.emitNotice(it) } }
-            }) { Text("Unlink", color = c.destructive) }
-        }) {
-            Text("Your Broadcast Box stream will no longer be linked to this account. You can link it again with your bearer token.",
-                style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
-        }
-    }
+    if (confirm) UnlinkDialog(plugin, host) { confirm = false }
 }
 
 /** A full-panel message under the header; it scrolls, so a short window never squeezes it. */

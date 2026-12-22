@@ -221,6 +221,8 @@ private fun StreamFeed(
             ) {
                 val nothing = live.isEmpty() && channels.isEmpty() && voice == null && upcoming.isEmpty() && tails.isEmpty()
                 if (!compact && nothing) {
+                    // A stream hidden from the list is one reason for there being nothing.
+                    item(key = "mine", span = full) { MyStreamNotices(plugin, host, snap) }
                     // Inside the grid, so pulling down still refreshes.
                     item(key = "empty", span = full) {
                         Box(Modifier.fillMaxWidth().heightIn(min = (viewport - padding.calculateTopPadding() - padding.calculateBottomPadding()).coerceAtLeast(0.dp)), contentAlignment = Alignment.Center) {
