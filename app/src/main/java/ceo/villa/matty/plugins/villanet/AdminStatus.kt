@@ -502,9 +502,9 @@ internal enum class StatusCard(val section: String, val title: String, val icon:
 internal const val APP_CHECK_CARD_SINCE = "4.4.0"
 
 /** Where in Matty something is that the settings only name as being in the System Console. */
-internal data class AdminPlace(val page: String, val of: String?, val icon: ImageVector) {
+internal data class AdminPlace(val page: String, val of: String?, val icon: ImageVector, val service: SignInService? = null) {
     fun open(plugin: VillaNetPlugin, host: PluginHost) =
-        if (page == ADMIN_PEOPLE) openModeration(plugin, host, ModerationTopic.of(of)) else host.openAdmin(page, of)
+        if (page == ADMIN_PEOPLE) openModeration(plugin, host, ModerationTopic.of(of), service) else host.openAdmin(page, of)
 }
 
 /**
@@ -523,10 +523,12 @@ internal fun adminPlaceOf(section: String, name: String): AdminPlace? = when (se
     "clips" to "Clips on the server" -> placeOf(ModerationTopic.Clips)
     "panel" to "Preview pictures in use" -> placeOf(ModerationTopic.Stills)
     "soundboard" to "Sounds on the server" -> placeOf(ModerationTopic.Sounds)
-    "twitch" to "Twitch connections", "steam" to "Steam connections", "hytale" to "Hytale connections" -> placeOf(ModerationTopic.Accounts)
+    "twitch" to "Twitch connections" -> placeOf(ModerationTopic.Accounts, SignInService.Twitch)
+    "steam" to "Steam connections" -> placeOf(ModerationTopic.Accounts, SignInService.Steam)
+    "hytale" to "Hytale connections" -> placeOf(ModerationTopic.Accounts, SignInService.Hytale)
     "levels" to "XP on the server" -> placeOf(ModerationTopic.Levels)
     "announcements" to "Announcements" -> placeOf(ModerationTopic.Announcements)
-    "history" to "Count and confirm" -> AdminPlace(ADMIN_HISTORY, null, Icons.Outlined.AutoDelete)
+    "history" to "Count and confirm" -> AdminPlace(ADMIN_HISTORY, ADMIN_SETTINGS, Icons.Outlined.AutoDelete)
     else -> null
 }
 
@@ -534,4 +536,4 @@ internal fun adminPlaceOf(section: String, name: String): AdminPlace? = when (se
 internal const val STATUS_UPDATES = "updates"
 
 private fun placeOf(card: StatusCard) = AdminPlace(ADMIN_STATUS, card.section, card.icon)
-private fun placeOf(topic: ModerationTopic) = AdminPlace(ADMIN_PEOPLE, topic.id, topic.icon)
+private fun placeOf(topic: ModerationTopic, service: SignInService? = null) = AdminPlace(ADMIN_PEOPLE, topic.id, topic.icon, service)

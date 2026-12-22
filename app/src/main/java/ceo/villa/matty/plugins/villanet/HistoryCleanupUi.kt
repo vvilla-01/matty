@@ -58,10 +58,10 @@ private const val PAUSING = "pause"
 /**
  * The nightly cleanup of old messages: what goes and what stays, how it stands, and counting,
  * confirming and pausing it. Nothing is deleted from here: confirming lets the server's nightly
- * runs do it, and asks first.
+ * runs do it, and asks first. [fromSettings]: opened from the settings, where the way back leads.
  */
 @Composable
-internal fun HistoryCleanupScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> Unit) {
+internal fun HistoryCleanupScreen(plugin: VillaNetPlugin, host: PluginHost, fromSettings: Boolean, onClose: () -> Unit) {
     val access by plugin.access.collectAsState()
     val state = rememberCard<VnHistory>(plugin, host)
     var reads by remember { mutableIntStateOf(0) }
@@ -83,7 +83,7 @@ internal fun HistoryCleanupScreen(plugin: VillaNetPlugin, host: PluginHost, onCl
             state.missing -> EmptyState(Icons.Outlined.AutoDelete, "This needs Matty Plugin $HISTORY_SINCE or newer on the server.")
             held != null -> {
                 HistoryNow(held, state, onConfirm = { confirming = held }) { host.repo.emitNotice(it) }
-                HistoryRules(held, if (settingsOffered(access?.version.orEmpty())) { { host.openAdmin(ADMIN_SETTINGS, "history") } } else null)
+                HistoryRules(held, if (!fromSettings && settingsOffered(access?.version.orEmpty())) { { host.openAdmin(ADMIN_SETTINGS, "history") } } else null)
                 held.count?.tally?.channels?.takeIf { it.isNotEmpty() }?.let { HistoryChannels(it, held.count?.tally?.channelCount ?: 0) }
                 HistoryRuns(held.runs)
             }
@@ -109,7 +109,7 @@ private fun HistoryNow(v: VnHistory, state: CardState<VnHistory>, onConfirm: () 
     state.refused?.let { AdminText(AdminLine(it, Tone.Error)) }
     val free = state.busy == null
     FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val counting = state.busy == COUNTING || v.count?.state == "counting"
+        val counting = state.busy == COUNTING || historyCounting(v)
         PillButton("Count", enabled = free && historyCanCount(v) || counting, loading = counting, height = 40.dp) {
             state.run(COUNTING, "Couldn't count") { countHistory() }
         }

@@ -37,6 +37,8 @@ internal data class SettingsShown(
     val warnings: List<String> = emptyList(),
     /** The section shown, or null for the list of them. */
     val section: String? = null,
+    /** What is looked for in that list. */
+    val query: String = "",
 ) {
     val problems: Map<String, String> get() = read?.let { settingProblems(it, drafts) }.orEmpty()
     val canSave: Boolean get() = read != null && drafts.isNotEmpty() && !saving && !loading && problems.isEmpty()
@@ -73,30 +75,43 @@ internal class SettingsEditing(private val port: SettingsPort) {
     var state by mutableStateOf(SettingsShown())
         private set
 
-    /** The page is on screen. */
-    private var shown = false
+    /** The page on screen, by the mark it opened with; null while none is. */
+    private var page: Any? = null
+    private val shown get() = page != null
+    /** What it was opened for. */
+    private var place: String? = null
     /** Counts what was dropped: an answer to a question from before is dropped too. */
     private var era = 0
 
-    /** The page opened, at [section] when it was opened for one. Reads the settings again, over what is held. */
-    suspend fun opened(section: String?) {
-        shown = true
-        if (section != null) state = state.copy(section = section)
+    /** The page [by] opened, at [section] when it was opened for one. Reads the settings again, over what is held. */
+    suspend fun opened(section: String?, by: Any = this) {
+        page = by
+        // The same page shown again (a turned phone, the page over it closed) is found where it was.
+        if (section != null && (section != place || state.section == null)) state = state.copy(section = section)
+        place = section
         if (!state.saving) load()
     }
 
-    /** The page went, or another covers it: with nothing changed there is nothing to keep but the place. */
-    fun covered() {
-        shown = false
+    /**
+     * The page [by] went, or another covers it: with nothing changed there is nothing to keep but
+     * the place. One that has only now slid away takes nothing from the page opened after it.
+     */
+    fun covered(by: Any = this) {
+        if (page !== by) return
+        page = null
+        putAway()
+    }
+
+    private fun putAway() {
         if (state.drafts.isEmpty() && !state.saving) {
             era++
-            state = SettingsShown(section = state.section)
+            state = SettingsShown(section = state.section, query = state.query)
         }
     }
 
     /** The page was left, and what was changed on it given up. A save on its way still is. */
     fun left() {
-        shown = false
+        page = null
         if (state.saving) state = state.copy(section = null) else forget()
     }
 
@@ -108,6 +123,10 @@ internal class SettingsEditing(private val port: SettingsPort) {
 
     fun show(section: String?) {
         state = state.copy(section = section, note = null)
+    }
+
+    fun search(query: String) {
+        state = state.copy(query = query)
     }
 
     suspend fun load() {
@@ -143,15 +162,21 @@ internal class SettingsEditing(private val port: SettingsPort) {
         state = held.copy(
             read = fresh, loading = false, drafts = over.drafts, refused = emptyMap(),
             moved = over.moved + held.moved.filter { it in over.drafts },
-            warnings = if (over.drafts.isEmpty()) emptyList() else held.warnings,
+            // The server's question was about a change to other values than these: a save asks it anew.
+            warnings = if (over.drafts.isEmpty() || fresh.revision != held.read?.revision) emptyList() else held.warnings,
             trouble = SETTINGS_CONFLICT.takeIf { conflict && over.drafts.isNotEmpty() },
             note = SETTINGS_SAME.takeIf { conflict && over.drafts.isEmpty() },
         )
     }
 
-    /** What the server refuses this reader or this Matty altogether, or null: nothing it said before is shown then. */
+    /**
+     * What the server refuses this reader or this Matty altogether, or null: nothing it said before
+     * is shown then. A 403 without the plugin's own sentence is not its refusal but that of something
+     * on the way (a proxy that takes a value for an attack, say): what was typed stays.
+     */
     private fun refusedAll(e: Exception): String? =
-        (e as? VillaNetException)?.takeIf { it.status == 403 || it.code == VillaNetApi.APP_UNVERIFIED || it.code == VillaNetApi.APP_OUTDATED }?.let { port.words("Couldn't load the settings", it) }
+        (e as? VillaNetException)?.takeIf { it.status == 403 && it.serverMessage != null || it.code == VillaNetApi.APP_UNVERIFIED || it.code == VillaNetApi.APP_OUTDATED }
+            ?.let { port.words("Couldn't load the settings", it) }
 
     /** [key] was changed to [typed]. */
     fun edit(key: String, typed: String) {
@@ -200,10 +225,10 @@ internal class SettingsEditing(private val port: SettingsPort) {
         port.notice(settingsSavedWords(saved))
         port.saved()
         if (mine != era) return
-        state = SettingsShown(section = state.section, note = settingsSavedNote(saved))
+        state = SettingsShown(section = state.section, query = state.query, note = settingsSavedNote(saved))
         val fresh = settingsReadOf(saved.form)
         if (fresh != null) state = state.copy(read = fresh) else if (shown) load()
-        if (!shown) covered()
+        if (!shown) putAway()
     }
 
     private suspend fun notSaved(e: Exception) {

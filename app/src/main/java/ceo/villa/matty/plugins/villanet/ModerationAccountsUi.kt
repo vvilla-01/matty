@@ -36,10 +36,11 @@ import ceo.villa.matty.ui.theme.Matty
 /**
  * Who has connected a Twitch, Steam or Hytale account, one service at a time, and who may not. All
  * of it works while a service is switched off, so that a connection can always be taken away.
+ * [first]: the service it opens with.
  */
 @Composable
-internal fun AccountsPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> Unit) {
-    var shown by rememberSaveable { mutableStateOf(SignInService.Twitch.id) }
+internal fun AccountsPage(plugin: VillaNetPlugin, host: PluginHost, first: SignInService, onClose: () -> Unit) {
+    var shown by rememberSaveable { mutableStateOf(first.id) }
     val service = SignInService.of(shown) ?: SignInService.Twitch
     key(service) { ServicePage(plugin, host, service, onService = { shown = it.id }, onClose = onClose) }
 }

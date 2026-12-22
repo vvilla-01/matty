@@ -52,7 +52,7 @@ import ceo.villa.matty.ui.theme.Matty
 
 /** The panel's route with this among its arguments is one of the plugin's admin pages, by the names below. */
 internal const val PLUGIN_ADMIN_ARG = "pluginAdmin"
-/** What the page is opened at: a section of the settings, or one card of the status page. */
+/** What the page is opened at: a section of the settings, or one card of the status page. For the history cleanup, [ADMIN_SETTINGS] when it was opened from there. */
 internal const val PLUGIN_ADMIN_OF = "of"
 
 internal const val ADMIN_SETTINGS = "settings"
@@ -92,7 +92,7 @@ internal fun PluginAdminScreen(plugin: VillaNetPlugin, host: PluginHost, args: M
             }
         }
         page == ADMIN_SETTINGS -> PluginSettingsScreen(plugin, host, args[PLUGIN_ADMIN_OF], onClose)
-        page == ADMIN_HISTORY -> HistoryCleanupScreen(plugin, host, onClose)
+        page == ADMIN_HISTORY -> HistoryCleanupScreen(plugin, host, fromSettings = args[PLUGIN_ADMIN_OF] == ADMIN_SETTINGS, onClose)
         else -> PluginStatusScreen(plugin, host, args[PLUGIN_ADMIN_OF], onClose)
     }
 }

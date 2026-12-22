@@ -40,10 +40,12 @@ import kotlinx.serialization.Serializable
 /**
  * One thing on the server that needs a system admin's attention: [text], the server's own words
  * where it gave them, with the [files] it is about. [section] is where it is put right in the
- * plugin's settings (its key in the form, and its title), and [card] the card of the status page
- * that says more.
+ * plugin's settings (its key in the form, and its title), [card] the card of the status page that
+ * says more, and [topic] the page about people where it is dealt with (reported clips).
  */
-internal data class AdminAlert(val text: String, val section: AlertSection? = null, val card: StatusCard? = null, val files: List<String> = emptyList())
+internal data class AdminAlert(
+    val text: String, val section: AlertSection? = null, val card: StatusCard? = null, val files: List<String> = emptyList(), val topic: ModerationTopic? = null,
+)
 
 /** The sections of the plugin's settings the alerts point to, by the names they have there and in the System Console. */
 internal enum class AlertSection(val key: String, val title: String) {
@@ -61,12 +63,12 @@ internal fun consoleWords(section: AlertSection): String = "Put it right in Syst
  */
 internal fun adminAlerts(me: VnMe?): List<AdminAlert> {
     if (me == null || !me.isAdmin) return emptyList()
-    fun said(words: String, section: AlertSection, card: StatusCard? = null, lead: String = "") =
-        asSentence(words).ifEmpty { null }?.let { AdminAlert(if (lead.isEmpty()) it else "$lead: $it", section, card) }
+    fun said(words: String, section: AlertSection, card: StatusCard? = null, lead: String = "", topic: ModerationTopic? = null) =
+        asSentence(words).ifEmpty { null }?.let { AdminAlert(if (lead.isEmpty()) it else "$lead: $it", section, card, topic = topic) }
     return listOfNotNull(
         releaseAlertOf(me.releaseAlert),
         said(me.pushAlert, AlertSection.Push, StatusCard.Push, "Push notifications need attention"),
-        said(me.letInAlert, AlertSection.Access),
+        said(me.letInAlert, AlertSection.Access, topic = ModerationTopic.Access),
         said(me.voiceTalkAlert, AlertSection.Voice, StatusCard.Voice, "Talking from Matty is down"),
         said(me.voiceAlert, AlertSection.Voice, null, "The voice server is not answering"),
         said(me.birthdayAlert, AlertSection.Birthdays, null, "The birthday list could not be read, so nobody is being greeted"),
@@ -77,7 +79,7 @@ internal fun adminAlerts(me: VnMe?): List<AdminAlert> {
                 AlertSection.Airtime, StatusCard.Airtime,
             )
         },
-        said(me.clipsAlert, AlertSection.Clips, null, "Clips need attention"),
+        said(me.clipsAlert, AlertSection.Clips, null, "Clips need attention", ModerationTopic.Clips),
         said(me.soundAlert, AlertSection.Soundboard),
         said(me.achievementsAlert, AlertSection.Airtime),
     ) + ledgerLines(me.ledgerAlert).map { AdminAlert(it, card = StatusCard.Airtime) } + listOfNotNull(
@@ -202,12 +204,12 @@ internal fun AdminAlertsCard(plugin: VillaNetPlugin, host: PluginHost) {
     val access by plugin.access.collectAsState()
     val version = access?.version.orEmpty()
     LaunchedEffect(plugin.api, version) { if (version.isNotBlank()) plugin.attention.look() }
-    AlertsCard(adminAlertsNow(plugin), settings = settingsOffered(version)) { page, of -> host.openAdmin(page, of) }
+    AlertsCard(adminAlertsNow(plugin), settings = settingsOffered(version), people = { openModeration(plugin, host, it) }) { page, of -> host.openAdmin(page, of) }
 }
 
 /** [settings]: this server's plugin has its settings to change from here. */
 @Composable
-private fun AlertsCard(alerts: List<AdminAlert>, settings: Boolean, open: (page: String, of: String) -> Unit) {
+private fun AlertsCard(alerts: List<AdminAlert>, settings: Boolean, people: (ModerationTopic) -> Unit, open: (page: String, of: String) -> Unit) {
     if (alerts.isEmpty()) return
     val c = Matty.colors
     MattyCard(Modifier.fillMaxWidth()) {
@@ -225,7 +227,8 @@ private fun AlertsCard(alerts: List<AdminAlert>, settings: Boolean, open: (page:
             alert.files.forEach { Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = c.textSecondary, modifier = Modifier.padding(top = 2.dp)) }
             val section = alert.section
             if (section != null && !settings) Text(consoleWords(section), style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(top = 4.dp))
-            if (alert.card != null || section != null && settings) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (alert.topic != null || alert.card != null || section != null && settings) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                alert.topic?.let { topic -> TextButton(onClick = { people(topic) }) { Text(topic.title) } }
                 alert.card?.let { card -> TextButton(onClick = { open(ADMIN_STATUS, card.section) }) { Text("${card.title} status") } }
                 if (section != null && settings) TextButton(onClick = { open(ADMIN_SETTINGS, section.key) }) { Text("${section.title} settings") }
             }

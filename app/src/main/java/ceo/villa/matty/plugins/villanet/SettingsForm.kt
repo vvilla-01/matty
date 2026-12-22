@@ -196,11 +196,11 @@ internal fun minimumOf(value: String): MinimumChoice = when {
     else -> MinimumChoice.Version
 }
 
-/** The value [choice] stands for, keeping a version already in [now]. */
-internal fun minimumValue(choice: MinimumChoice, now: String): String = when (choice) {
+/** The value [choice] stands for, keeping a version already in [now], else the one the server has ([saved]). */
+internal fun minimumValue(choice: MinimumChoice, now: String, saved: String = ""): String = when (choice) {
     MinimumChoice.None -> ""
     MinimumChoice.Latest -> MINIMUM_LATEST
-    MinimumChoice.Version -> if (minimumOf(now) == MinimumChoice.Version) now else MINIMUM_UNTYPED
+    MinimumChoice.Version -> listOf(now, saved).firstOrNull { minimumOf(it) == MinimumChoice.Version } ?: MINIMUM_UNTYPED
 }
 
 /** What a save sends: only what changed, from the values [read] was made of. */

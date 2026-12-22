@@ -157,7 +157,7 @@ internal fun PluginStatusScreen(plugin: VillaNetPlugin, host: PluginHost, of: St
     AdminFrame(title, onClose, subtitle = plugin.displayName(), actions = {
         Pill { PillIconButton(Icons.Outlined.Refresh, "Refresh") { reads++ } }
     }) {
-        if (of == STATUS_UPDATES) { key(reads) { AdminUpdateCard(plugin, host) }; return@AdminFrame }
+        if (of == STATUS_UPDATES) { key(reads) { AdminUpdateCard(plugin, host, settings = false) }; return@AdminFrame }
         // Opened from the settings, the way back is the way to them.
         val settings: ((StatusCard) -> Unit)? = if (of == null && settingsOffered(version)) { { host.openAdmin(ADMIN_SETTINGS, it.section) } } else null
         val at = CardsAt(reads, alone = of != null, settings)

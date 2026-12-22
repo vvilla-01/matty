@@ -155,8 +155,15 @@ internal const val HISTORY_COUNT_FRESH_MS = 24 * 60 * 60 * 1000L
 
 private fun fresh(c: VnHistoryCount, now: Long) = now - (if (c.endedAt > 0) c.endedAt else c.startedAt) <= HISTORY_COUNT_FRESH_MS
 
+/** How long a count may say it is under way before another may start, as the server has it: one the server stopped in the middle of never ends. */
+internal const val HISTORY_COUNT_STUCK_MS = 60 * 60 * 1000L
+
+/** Whether a count is under way, and not merely left behind as one. */
+internal fun historyCounting(v: VnHistory): Boolean =
+    v.count?.state == "counting" && (v.count.startedAt <= 0 || v.now - v.count.startedAt < HISTORY_COUNT_STUCK_MS)
+
 /** Whether something can be counted now. */
-internal fun historyCanCount(v: VnHistory): Boolean = v.on && v.databaseProblem.isBlank() && v.count?.state != "counting"
+internal fun historyCanCount(v: VnHistory): Boolean = v.on && v.databaseProblem.isBlank() && !historyCounting(v)
 
 /**
  * Whether there is anything to confirm: a finished count less than a day old, made with the
@@ -169,7 +176,7 @@ internal fun historyCanConfirm(v: VnHistory): Boolean {
 }
 
 /** Whether to look again soon: while a count or a run is under way. */
-internal fun historyBusy(v: VnHistory): Boolean = v.running != null || v.count?.state == "counting"
+internal fun historyBusy(v: VnHistory): Boolean = v.running != null || historyCounting(v)
 
 /** How it stands, top to bottom. */
 internal fun historyLines(v: VnHistory): List<AdminLine> = buildList {
@@ -192,7 +199,7 @@ internal fun historyLines(v: VnHistory): List<AdminLine> = buildList {
         // A count made since then needs no other; one still under way only has to finish.
         val next = when {
             historyCanConfirm(v) -> " The new count can be confirmed."
-            v.count?.state == "counting" && v.count.startedAt > v.voided.at -> ""
+            historyCounting(v) && (v.count?.startedAt ?: 0) > v.voided.at -> ""
             else -> " Count and confirm again."
         }
         add(AdminLine("The confirmation no longer holds, because ${oneParagraph(v.voided.reason).orEmpty().trimEnd('.').ifEmpty { "something changed" }}.$next", Tone.Warning))
@@ -201,7 +208,8 @@ internal fun historyLines(v: VnHistory): List<AdminLine> = buildList {
     val c = v.count ?: return@buildList
     val tally = c.tally
     when {
-        c.state == "counting" -> add(AdminLine("Counting…", Tone.Quiet))
+        historyCounting(v) -> add(AdminLine("Counting…", Tone.Quiet))
+        c.state == "counting" -> add(AdminLine("The last count did not finish. Count again.", Tone.Error))
         c.state == "failed" -> add(AdminLine("The count did not finish because ${oneParagraph(c.error)?.trimEnd('.') ?: "something went wrong"}. Count again.", Tone.Error))
         tally != null -> {
             add(AdminLine("Counted ${historyWhen(c.startedAt, v.zone)}: ${historyGoes(tally)}"))
