@@ -76,6 +76,7 @@ import ceo.villa.matty.ui.LocalActions
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.leftBar
+import ceo.villa.matty.ui.components.menuChoiceName
 import ceo.villa.matty.ui.theme.Matty
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
@@ -433,12 +434,17 @@ private fun AttachmentActionView(post: Post, act: AttachmentAction) {
     }
     if (act.type == "select") {
         var open by remember { mutableStateOf(false) }
-        var chosen by remember { mutableStateOf(act.options?.firstOrNull { it.value == act.defaultOption }?.text) }
+        // A menu of people or channels has no options of its own: the server is searched for them.
+        val source = ceo.villa.matty.ui.components.MenuSource.of(act.dataSource)
+        var chosen by remember { mutableStateOf(if (source != null) repo.menuChoiceName(source, act.defaultOption) else act.options?.firstOrNull { it.value == act.defaultOption }?.text) }
         Box {
             PillButton(chosen ?: act.name.ifBlank { "Choose…" }, icon = Icons.Outlined.ArrowDropDown, height = 40.dp, loading = busy, enabled = !act.disabled) { open = true }
-            DropdownMenu(open, onDismissRequest = { open = false }, shape = RoundedCornerShape(20.dp), containerColor = Matty.colors.pill) {
+            if (source != null) {
+                if (open) ceo.villa.matty.ui.components.MenuPickSheet(repo, source, repo.channels.value[post.channelId]?.teamId?.ifEmpty { null } ?: repo.currentTeamId.value,
+                    act.name.ifBlank { if (source == ceo.villa.matty.ui.components.MenuSource.People) "Choose a person" else "Choose a channel" }, onDismiss = { open = false }) { id, name -> open = false; chosen = name; run(id) }
+            } else DropdownMenu(open, onDismissRequest = { open = false }, shape = RoundedCornerShape(20.dp), containerColor = Matty.colors.pill) {
                 val opts = act.options.orEmpty()
-                if (opts.isEmpty()) DropdownMenuItem(text = { Text(if (act.dataSource.isNotBlank()) "Pick from ${act.dataSource} on desktop" else "No options") }, onClick = { open = false })
+                if (opts.isEmpty()) DropdownMenuItem(text = { Text("No options") }, onClick = { open = false })
                 opts.forEach { o ->
                     DropdownMenuItem(text = { Text(o.text) }, onClick = { open = false; chosen = o.text; run(o.value) })
                 }
@@ -468,7 +474,7 @@ fun ReactionsRow(post: Post, onAdd: () -> Unit, onShowWho: (String) -> Unit) {
                 Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
                     .background(if (mine) c.accent.copy(alpha = 0.18f) else c.pill)
                     .border(1.dp, if (mine) c.accent else Color.Transparent, RoundedCornerShape(15.dp))
-                    .combinedClickable(onClick = { repo.toggleReaction(post.id, emoji) }, onLongClick = { onShowWho(emoji) })
+                    .combinedClickable(onClick = { repo.toggleReaction(post.id, emoji) }, onLongClickLabel = "See who reacted", onLongClick = { onShowWho(emoji) })
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

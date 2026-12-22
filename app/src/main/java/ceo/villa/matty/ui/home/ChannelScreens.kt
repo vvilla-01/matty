@@ -104,7 +104,7 @@ fun ChannelInfoScreen(nav: Navigator, channelId: String) {
                 }
                 MattyCard(Modifier.fillMaxWidth(), padding = PaddingValues(8.dp)) {
                     ActionRow(Icons.Outlined.PushPin, "Pinned messages") { nav.push(Route.Pinned(channelId)) }
-                    ActionRow(Icons.Outlined.Search, "Search in channel") { nav.push(Route.Search("in:${ch.name} ")) }
+                    ActionRow(Icons.Outlined.Search, if (ch.isDmOrGm) "Search in this conversation" else "Search in channel") { nav.push(Route.Search(channelId = channelId)) }
                     SwitchRow("Mute channel", "No unread dot or notifications unless you're mentioned", muted) { v ->
                         repo.launchAction(if (v) "Couldn't mute the channel" else "Couldn't unmute the channel") { repo.setChannelMuted(channelId, v) }
                     }

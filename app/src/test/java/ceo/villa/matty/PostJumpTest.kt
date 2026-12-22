@@ -119,7 +119,9 @@ class PostJumpTest {
     @Test
     fun aResultHeldDownGivesTheMenuWithoutEdit() {
         val result = code(function(source("chat/ThreadScreen.kt"), "SearchResult"))
-        assertTrue(result.contains("onLongPress = { menu = true }, onReact = { reacting = true }, onShowReactions = { _, _ -> },"))
+        assertTrue(result.contains("onLongPress = { menu = true }, onReact = { reacting = true }, onShowReactions = { _, emoji -> who = emoji },"))
+        // A reaction held down shows who reacted, as in the chat.
+        assertTrue(result.contains("who?.let { emoji -> ReactionsWhoSheet(post, emoji) { who = null } }"))
         assertTrue(result.contains("if (menu) MessageActionsSheet(nav, post, onDismiss = { menu = false }, onMoreReactions = { reacting = true }, onEdit = {},"))
         assertTrue(result.contains("inThread = false, canEdit = false)"))
         assertTrue(result.contains("if (reacting) ExpressionPicker(false, false, { repo.toggleReaction(post.id, it); reacting = false }, null) { reacting = false }"))

@@ -70,9 +70,18 @@ data class Timeline(
     val loaded: Boolean = false,
     /** Member's last_viewed_at when the channel was opened, for the "new messages" divider. */
     val lastViewedAt: Long = 0,
+    /** The message the person marked the channel unread from: the divider stands there, whoever wrote it. */
+    val unreadFrom: String? = null,
 )
 
-enum class SendState { Sending, Failed }
+/** One page of a search's messages; [last]: the server had none for it, so nothing follows. */
+class SearchPage(val posts: List<Post>, val last: Boolean)
+
+/** The followed threads with something unread in one team ([teamId]; null: asked for from direct messages). */
+data class UnreadThreads(val teamId: String?, val threads: List<UserThread>)
+
+/** How a message that isn't on the server yet stands: on its way, waiting for the connection ([Waiting] goes by itself), or not sent. */
+enum class SendState { Sending, Failed, Waiting }
 
 /**
  * What [ChatRepository.loadUntil] came to: the message is in the timeline ([Found]); it is further
@@ -135,6 +144,8 @@ class ChatRepository(
     private val startWait: suspend (Long) -> Unit = { delay(it) },
     /** Milliseconds for the start's tries ([startUntilReady]), sleep included; only ever compared with itself. */
     private val startClock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    /** This server's messages that aren't sent yet (see [Outbox]); it outlives this session. */
+    private val unsentStore: OutboxStore = OutboxStore(null, server.id),
 ) {
     val me = MutableStateFlow<User?>(null)
     val config = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -173,6 +184,8 @@ class ChatRepository(
     val preferences = MutableStateFlow<List<Preference>>(emptyList())
     val webappPlugins = MutableStateFlow<List<WebappPlugin>>(emptyList())
     val threads = MutableStateFlow<List<UserThread>>(emptyList())
+    /** Only the unread ones, once they were asked for ([refreshUnreadThreads]). */
+    val unreadThreads = MutableStateFlow<UnreadThreads?>(null)
     val ready = MutableStateFlow(false)
     val fatalError = MutableStateFlow<String?>(null)
 
@@ -312,6 +325,10 @@ class ChatRepository(
         scope.launch { keepNameColors() }
         scope.launch { keepPeople() }
         scope.launch { startUntilReady() }
+        outbox.start(::bringBackUnsent)
+        scope.launch { socket.state.collect { if (it == ceo.villa.matty.data.api.SocketState.Connected) outbox.wake() } }
+        // Closed behind the update page nothing is sent; what waited goes once it opens again.
+        scope.launch { appNeed.collect { if (it == null) outbox.wake() } }
         socket.connect()
     }
 
@@ -808,6 +825,7 @@ class ChatRepository(
         activeChannelId.value = channelId
         val existing = timelines.value[channelId]
         if (existing == null && restore(channelId)) {
+            showUnsent(channelId)
             // What was kept on the device is on screen already: ask only what changed since.
             catchUp(channelId)
             keepOlderAhead(channelId)
@@ -815,10 +833,13 @@ class ChatRepository(
             loadLatest(channelId)
             keepOlderAhead(channelId)
         } else {
-            timelines.update { it + (channelId to existing.copy(lastViewedAt = members.value[channelId]?.lastViewedAt ?: existing.lastViewedAt)) }
+            // The mark set by hand is still there the first time the channel is opened again.
+            val mark = existing.unreadFrom.takeIf { channelId in leftUnread }
+            timelines.update { it + (channelId to existing.copy(lastViewedAt = members.value[channelId]?.lastViewedAt ?: existing.lastViewedAt, unreadFrom = mark)) }
             // Saved messages that were never brought up to date (left before the answer came, or offline then).
             if (channelId in behind) catchUp(channelId)
         }
+        leftUnread -= channelId
         markViewed(channelId)
         channels.value[channelId]?.teamId?.takeIf { it.isNotEmpty() }?.let { /* stays on the current team */ }
     }
@@ -830,6 +851,7 @@ class ChatRepository(
             val m = members.value[channelId]
             // Whatever is still on its way out (or failed to send) stays through the reload.
             timelines.update { it + (channelId to Timeline(order = it[channelId]?.order.orEmpty().filter { id -> id.contains(':') }, loading = true, lastViewedAt = m?.lastViewedAt ?: 0)) }
+            showUnsent(channelId)
             try {
                 val list = client.channelPosts(channelId, collapsed = collapsedThreads)
                 mergePosts(list)
@@ -1161,7 +1183,10 @@ class ChatRepository(
     }
 
     /** Matty came to the front: [loadAhead], unless a round began within [AHEAD_EVERY_MS]. */
-    fun cameToFront(): Job? = loadAhead(front = true)
+    fun cameToFront(): Job? {
+        outbox.wake()
+        return loadAhead(front = true)
+    }
 
     /**
      * Load ahead (Settings › Chat), after the start, after each reconnect and on coming to the
@@ -1332,7 +1357,7 @@ class ChatRepository(
     suspend fun loadThread(rootId: String) {
         val list = client.thread(rootId)
         mergePosts(list)
-        threadOrders.update { it + (rootId to list.posts.values.sortedBy { p -> p.createAt }.map { p -> p.id }) }
+        threadOrders.update { it + (rootId to list.posts.values.sortedBy { p -> p.createAt }.map { p -> p.id } + unsentIn(rootId)) }
         noteThreadNext(rootId, list)
         val root = list.posts[rootId]
         val teamId = root?.let { channels.value[it.channelId]?.teamId }?.ifEmpty { null } ?: currentTeamId.value
@@ -1369,7 +1394,15 @@ class ChatRepository(
 
     /** One pending "viewed" per channel: marking B read must never cancel marking A read. */
     private val viewJobs = HashMap<String, Job>()
+
+    /**
+     * Channels marked unread by hand: they stay so while they are looked at, and count as read
+     * again when they are opened anew or written in.
+     */
+    private val leftUnread: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     fun markViewed(channelId: String) {
+        if (channelId in leftUnread) return
         viewJobs.remove(channelId)?.cancel()
         viewJobs[channelId] = scope.launch {
             try {
@@ -1396,40 +1429,111 @@ class ChatRepository(
 
     // ---- sending ---------------------------------------------------------------------------
 
-    fun sendMessage(channelId: String, rootId: String, text: String, fileIds: List<String> = emptyList(), props: JsonObject? = null) {
+    /**
+     * What this server hasn't got yet: sent in the order written, kept until it is there or
+     * deleted, tried again when the connection is back (see [Outbox]).
+     */
+    private val outbox = Outbox(
+        unsentStore, scope,
+        send = { u -> client.createPost(u.channelId, u.message, u.rootId, u.fileIds, u.id, u.props) },
+        find = ::findOnServer,
+        arrived = { u, real ->
+            resolvePending(u.id, real)
+            // It may be older than what came while it waited, or deleted on another device since.
+            if (real.deleteAt != 0L) removeLocal(real.id)
+            else timelines.update { m -> m[u.channelId]?.let { t -> m + (u.channelId to t.copy(order = newestFirst(t.order))) } ?: m }
+        },
+        show = { id, state -> sendStates.update { it + (id to state) } },
+        refused = { _, e -> _notices.tryEmit(failureText("Message not sent", e)) },
+        unwanted = { real -> launchSafe { deletePost(real.id) } },
+        mayGo = { appNeed.value == null },
+        worthTrying = { appInForeground || socket.state.value == ceo.villa.matty.data.api.SocketState.Connected },
+        serverNow = { System.currentTimeMillis() + client.clockOffsetMs },
+    )
+
+    /** The messages this server hasn't got yet, oldest first. */
+    val unsent: StateFlow<List<Unsent>> get() = unsentStore.items
+
+    private var lastStamp = 0L
+
+    /** The phone's clock, and never the same twice: a message's id until the server gives it one is made of it. */
+    private fun stamp(): Long = maxOf(System.currentTimeMillis(), lastStamp + 1).also { lastStamp = it }
+
+    /**
+     * Sends a message: it is in the conversation at once, and stays there until the server has it
+     * or it is deleted. [files] are the uploads it goes with, so that it shows them meanwhile;
+     * [fileIds] names them where only their ids are known.
+     */
+    fun sendMessage(
+        channelId: String, rootId: String, text: String, fileIds: List<String> = emptyList(), props: JsonObject? = null,
+        files: List<ceo.villa.matty.data.api.FileInfo> = fileIds.map { ceo.villa.matty.data.api.FileInfo(it) },
+    ) {
         val trimmed = text.trimEnd()
-        if (trimmed.isBlank() && fileIds.isEmpty()) return
-        if (trimmed.startsWith("/") && !trimmed.startsWith("//") && fileIds.isEmpty()) {
+        if (trimmed.isBlank() && files.isEmpty()) return
+        if (trimmed.startsWith("/") && !trimmed.startsWith("//") && files.isEmpty()) {
             runCommand(channelId, rootId, trimmed)
             return
         }
-        val now = System.currentTimeMillis()
+        val now = stamp()
         val pendingId = "$myId:$now"
         // Never behind what the phone holds of the channel, whatever its clock says (see pendingCreateAt).
         val at = pendingCreateAt(now, posts.value.values.filter { it.channelId == channelId }.maxOfOrNull { it.createAt })
-        val pending = Post(
-            id = pendingId, createAt = at, updateAt = at, userId = myId, channelId = channelId,
-            rootId = rootId, message = trimmed, pendingPostId = pendingId, fileIds = fileIds,
-            props = props ?: JsonObject(emptyMap()),
-        )
-        posts.update { it + (pendingId to pending) }
-        sendStates.update { it + (pendingId to SendState.Sending) }
+        val heard = posts.value.values.filter { it.channelId == channelId && !it.id.contains(':') }.maxOfOrNull { it.createAt } ?: 0
+        val unsent = Unsent(pendingId, channelId, rootId, trimmed, files, props, writtenAt = now, shownAt = at, heard = heard)
+        posts.update { it + (pendingId to pendingPost(unsent)) }
         if (rootId.isEmpty() || !collapsedThreads) prependToTimeline(channelId, pendingId)
         if (rootId.isNotEmpty()) threadOrders.update { m -> m[rootId]?.let { m + (rootId to it + pendingId) } ?: m }
-        scope.launch {
-            runCatching { client.createPost(channelId, trimmed, rootId, fileIds, pendingId, props) }
-                .onSuccess { real -> resolvePending(pendingId, real) }
-                .onFailure { e ->
-                    sendStates.update { it + (pendingId to SendState.Failed) }
-                    _notices.tryEmit(e.message ?: "Message not sent")
-                }
-        }
+        outbox.add(unsent)
     }
 
-    fun retry(pendingId: String) {
-        val p = posts.value[pendingId] ?: return
-        removeLocal(pendingId)
-        sendMessage(p.channelId, p.rootId, p.message, p.fileIds)
+    /** A message on its way as a post of its conversation, with its files. */
+    private fun pendingPost(u: Unsent): Post {
+        val pendingId = u.id
+        val at = u.shownAt
+        return Post(
+            id = pendingId, createAt = at, updateAt = at, userId = myId, channelId = u.channelId,
+            rootId = u.rootId, message = u.message, pendingPostId = pendingId, fileIds = u.fileIds,
+            props = u.props ?: JsonObject(emptyMap()),
+            metadata = ceo.villa.matty.data.api.PostMetadata(files = u.files.filter { it.name.isNotEmpty() }.ifEmpty { null }),
+        )
+    }
+
+    /** Sends a message that wasn't sent, at the person's word: the same one, under the same id. */
+    fun retry(pendingId: String) = outbox.again(pendingId)
+
+    /** What an earlier run, or an earlier session on this server, left unsent is in its conversations again. */
+    private fun bringBackUnsent(left: List<Unsent>) {
+        posts.update { m -> left.filter { it.id !in m }.associate { it.id to pendingPost(it) } + m }
+        sendStates.update { m -> left.associate { it.id to if (it.held == null) SendState.Waiting else SendState.Failed } + m }
+        left.map { it.channelId }.distinct().forEach { if (timelines.value[it] != null) showUnsent(it) }
+        threadOrders.update { m -> m.mapValues { (root, order) -> (order + unsentIn(root)).distinct() } }
+    }
+
+    /** What is still to be sent to [channelId] stands in its timeline, at the newest end, whatever that was loaded from. */
+    private fun showUnsent(channelId: String) {
+        val ids = unsentStore.items.value
+            .filter { it.channelId == channelId && it.id in posts.value && (it.rootId.isEmpty() || !collapsedThreads) }
+            .map { it.id }.reversed()
+        if (ids.isEmpty()) return
+        timelines.update { m -> m[channelId]?.let { t -> m + (channelId to t.copy(order = ids + t.order.filterNot { it in ids })) } ?: m }
+    }
+
+    /** The replies still to be sent to the thread of [rootId], oldest first. */
+    private fun unsentIn(rootId: String): List<String> =
+        unsentStore.items.value.filter { it.rootId == rootId && it.id in posts.value }.map { it.id }
+
+    /** Looks for [u] among the server's messages ([whereIs]). */
+    private suspend fun findOnServer(u: Unsent, others: Set<String>): Whereabouts = try {
+        // Replies too: with threads folded away the server would leave them out.
+        val list = client.postsSince(u.channelId, lookFrom(u), collapsed = false)
+        whereIs(u, myId, list.posts.values, others, full = list.posts.size >= SINCE_LIMIT)
+    } catch (e: ceo.villa.matty.data.api.ApiException) {
+        // No such channel for this person any more: sending it brings the server's own reason.
+        if (e.status == 403 || e.status == 404) Whereabouts.NotThere else Whereabouts.NoAnswer
+    } catch (e: java.io.IOException) {
+        Whereabouts.NoAnswer
+    } catch (e: kotlinx.serialization.SerializationException) {
+        Whereabouts.NoAnswer
     }
 
     /** A message deleted on the server, in a conversation that may only exist as saved messages. */
@@ -1447,11 +1551,13 @@ class ChatRepository(
         val gone = posts.value.values.filter { it.rootId == id }.mapTo(HashSet()) { it.id } + id
         posts.update { it - gone }
         sendStates.update { it - gone }
+        outbox.remove(gone)
         timelines.update { m -> m.mapValues { (_, t) -> if (t.order.any { it in gone }) t.copy(order = t.order.filterNot { it in gone }) else t } }
         threadOrders.update { m -> m.mapValues { (_, l) -> if (l.any { it in gone }) l.filterNot { it in gone } else l } }
     }
 
     private fun resolvePending(pendingId: String, real: Post) {
+        outbox.arrivedByItself(pendingId, real.id)
         sendStates.update { it - pendingId }
         posts.update { it - pendingId + (real.id to real) }
         timelines.update { m ->
@@ -1531,6 +1637,12 @@ class ChatRepository(
 
     suspend fun markUnread(post: Post) {
         client.markPostUnread(myId, post.id)
+        // With threads folded away a reply marks its thread, not the channel.
+        if (post.rootId.isEmpty() || !collapsedThreads) {
+            leftUnread += post.channelId
+            viewJobs.remove(post.channelId)?.cancel()
+            timelines.update { m -> m[post.channelId]?.let { m + (post.channelId to it.copy(lastViewedAt = post.createAt - 1, unreadFrom = post.id)) } ?: m }
+        }
         runCatching { client.myChannelMember(post.channelId) }.onSuccess { m -> members.update { it + (m.channelId to m) } }
     }
 
@@ -1565,14 +1677,25 @@ class ChatRepository(
 
     suspend fun refreshThreads() {
         val teamId = currentTeamId.value ?: teams.value.firstOrNull()?.id ?: return
-        val t = client.userThreads(myId, teamId)
+        threads.value = heard(client.userThreads(myId, teamId))
+    }
+
+    /** The followed threads with something unread, as the server has them. */
+    suspend fun refreshUnreadThreads() {
+        val selected = currentTeamId.value
+        val teamId = selected ?: teams.value.firstOrNull()?.id
+        unreadThreads.value = UnreadThreads(selected, if (teamId == null) emptyList() else heard(client.userThreads(myId, teamId, unreadOnly = true)))
+    }
+
+    /** Takes in what a list of threads tells of messages and people, and gives back the threads. */
+    private fun heard(t: ceo.villa.matty.data.api.UserThreads): List<UserThread> {
         t.threads.forEach { th -> mergeThreadRoot(th) }
         t.threads.flatMap { it.participants }.filter { it.username.isNotEmpty() }
             .forEach { u -> users.update { m -> if (m[u.id]?.username.isNullOrEmpty()) m + (u.id to u) else m } }
         ensureUsers(t.threads.map { it.post.userId })
         // A root post's mentions are drawn by name here too.
         ensureMentioned(t.threads.map { it.post })
-        threads.value = t.threads
+        return t.threads
     }
 
     /** Thread payloads carry a slimmed root post; only take the thread fields from it. */
@@ -1592,12 +1715,14 @@ class ChatRepository(
         }
     }
 
-    suspend fun recentMentions(): List<Post> {
-        val teamId = currentTeamId.value ?: teams.value.firstOrNull()?.id ?: return emptyList()
-        val username = me.value?.username ?: return emptyList()
-        val list = client.searchPosts(teamId, "@$username")
+    suspend fun recentMentions(): List<Post> = recentMentions(0).posts
+
+    suspend fun recentMentions(page: Int): SearchPage {
+        val teamId = currentTeamId.value ?: teams.value.firstOrNull()?.id ?: return SearchPage(emptyList(), last = true)
+        val username = me.value?.username ?: return SearchPage(emptyList(), last = true)
+        val list = client.searchPosts(teamId, "@$username", page)
         mergePosts(list)
-        return list.ordered().sortedByDescending { it.createAt }
+        return SearchPage(list.ordered().sortedByDescending { it.createAt }, last = list.order.isEmpty())
     }
 
     suspend fun savedPosts(): List<Post> {
@@ -1616,17 +1741,28 @@ class ChatRepository(
      * Search: in the current team, or from direct messages (no current team) in every team. A
      * server without the search across teams (404 or 405) is searched in the first team instead.
      */
-    suspend fun search(terms: String): List<Post> {
-        val team = currentTeamId.value
-        val list = if (team != null) client.searchPosts(team, terms) else try {
-            client.searchPosts(null, terms)
+    suspend fun search(terms: String): List<Post> = searchPage(terms).posts
+
+    /**
+     * [search], its [page]th page, in the whole team or only in the conversation [channelId]. The
+     * server is asked for the conversation by the name it has for it (a direct message has one
+     * too), in the team it belongs to; one of the same name in another team is left out here.
+     */
+    suspend fun searchPage(terms: String, page: Int = 0, channelId: String? = null): SearchPage {
+        val inside = channelId?.let { channels.value[it] }
+        if (channelId != null && inside == null) return SearchPage(emptyList(), last = true)
+        val words = if (inside == null) terms else "in:${inside.name} $terms"
+        val team = inside?.teamId?.ifEmpty { null } ?: currentTeamId.value
+        val list = if (team != null) client.searchPosts(team, words, page) else try {
+            client.searchPosts(null, words, page)
         } catch (e: ceo.villa.matty.data.api.ApiException) {
             if (e.status != 404 && e.status != 405) throw e
-            client.searchPosts(teams.value.firstOrNull()?.id ?: return emptyList(), terms)
+            client.searchPosts(teams.value.firstOrNull()?.id ?: return SearchPage(emptyList(), last = true), words, page)
         }
         mergePosts(list)
         // Channels from search results may be ones we have not loaded (e.g. archived).
-        return list.ordered().sortedByDescending { it.createAt }
+        val found = list.ordered().filter { channelId == null || it.channelId == channelId }
+        return SearchPage(found.sortedByDescending { it.createAt }, last = list.order.isEmpty())
     }
 
     // ---- typing ----------------------------------------------------------------------------
@@ -1754,10 +1890,19 @@ class ChatRepository(
             "thread_updated" -> e.decodeString("thread", UserThread.serializer())?.let { th ->
                 mergeThreadRoot(th)
                 threads.update { l -> listOf(th) + l.filterNot { it.id == th.id } }
+                // One of the team the list is of (or of direct messages, which belong to every team).
+                val team = channels.value[th.post.channelId]?.teamId
+                unreadThreads.update { u -> if (u == null || (!team.isNullOrEmpty() && u.teamId != null && team != u.teamId)) u else u.copy(threads = unreadThreadsWith(u.threads, th)) }
             }
             "thread_read_changed" -> {
-                val tid = e.data.str("thread_id") ?: return
-                threads.update { l -> l.map { if (it.id == tid) it.copy(unreadReplies = 0, unreadMentions = 0) else it } }
+                // One thread with what is left unread in it, every thread of a channel, or all of them.
+                val tid = e.data.str("thread_id")
+                val shown = currentTeamId.value ?: teams.value.firstOrNull()?.id
+                if (tid == null && e.channelId.isEmpty() && e.teamId.isNotEmpty() && e.teamId != shown) return
+                fun count(key: String) = (e.data[key] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
+                val read = { l: List<UserThread> -> threadsRead(l, tid, e.channelId, count("unread_replies"), count("unread_mentions")) }
+                threads.update(read)
+                unreadThreads.update { u -> u?.copy(threads = read(u.threads).filter { it.unreadReplies > 0 || it.unreadMentions > 0 }) }
             }
             // A plugin switched on, off or replaced by another version: which native modules apply
             // (and what they may expect of their plugin) follows the server's list.
@@ -1835,6 +1980,7 @@ class ChatRepository(
         val mentioned = myId in mentions
         val viewing = readingChannel == post.channelId
         if (post.userId == myId) {
+            leftUnread -= post.channelId
             markViewed(post.channelId)
             return
         }

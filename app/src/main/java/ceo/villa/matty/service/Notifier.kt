@@ -364,16 +364,17 @@ class Notifier(private val app: Application, private val c: AppContainer) {
     /**
      * Reply or Mark as read did not reach the server: the conversation's notification, if it is
      * still there, is posted again, quietly, with Matty's line "Couldn't send" after its lines
-     * (which also ends the reply's spinner). [head] names the server, the conversation and the team.
+     * (which also ends the reply's spinner), or [words] when there is more to say. [head] names the
+     * server, the conversation and the team.
      */
-    suspend fun couldNotSend(head: NoteHead, now: Long = System.currentTimeMillis()) {
+    suspend fun couldNotSend(head: NoteHead, words: String = NoteRules.COULD_NOT_SEND, now: Long = System.currentTimeMillis()) {
         val tag = NoteIdentity.tag(head.serverId)
         val id = NoteIdentity.id(head.conversation)
         lockOf(tag, id).withLock {
             val entry = current(tag, id, head) ?: return
             val matty = Person.Builder().setName(NoteRules.NOTICE_NAME).setKey(NoteRules.NOTICE_KEY).build()
             post(entry.head, entry.lines, silent = true, quiet = true,
-                notice = NotificationCompat.MessagingStyle.Message(NoteRules.COULD_NOT_SEND, now, matty))
+                notice = NotificationCompat.MessagingStyle.Message(words, now, matty))
         }
     }
 
@@ -565,6 +566,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
             else c.notifier.cancel(serverId, head.conversation)
             return false
         }
+        // The message box refuses these too: a sign-in pasted by mistake goes to nobody.
+        if (text != null && holdsSignIn(c, one, text)) {
+            c.notifier.couldNotSend(head, NoteRules.HOLDS_SIGN_IN)
+            return false
+        }
         val outcome = if (text != null) NotificationActions.reply(one.client, one.server.userId, head.channelId, head.threadRoot, text,
             NotificationActions.replyId(serverId, one.server.userId, head.conversation, shownAt, text))
         else NotificationActions.markRead(one.client, one.server.userId, head.channelId, head.threadRoot, head.team, shownAt)
@@ -573,6 +579,18 @@ class NotificationActionReceiver : BroadcastReceiver() {
             NotificationActions.Outcome.Failed -> { c.notifier.couldNotSend(head); false }
             NotificationActions.Outcome.Ended -> { c.sessions.endedAway(serverId); false }
         }
+    }
+
+    /**
+     * Whether [text] has one of this phone's own sessions in it, or is Matty Plugin's bearer token
+     * and nothing else. Only a server with the plugin has such a token, so it is asked for its
+     * plugins, and only for a text of that shape; without an answer it counts as one.
+     */
+    private suspend fun holdsSignIn(c: AppContainer, one: OneOff, text: String): Boolean {
+        if (withContext(Dispatchers.Default) { c.ownTokens.inside(text) }) return true
+        if (!ceo.villa.matty.plugins.villanet.VillaNetApi.looksLikeToken(text)) return false
+        val plugins = ceo.villa.matty.data.runCatchingCancellable { one.client.webappPlugins() }.getOrNull() ?: return true
+        return plugins.any { it.id == ceo.villa.matty.plugins.villanet.VILLANET_ID || it.id == ceo.villa.matty.plugins.villanet.PREDECESSOR_ID }
     }
 
     private companion object {

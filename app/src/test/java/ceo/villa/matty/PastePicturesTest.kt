@@ -1,0 +1,79 @@
+package ceo.villa.matty
+
+import ceo.villa.matty.ui.chat.PICTURE_TYPES
+import ceo.villa.matty.ui.chat.copyUpTo
+import ceo.villa.matty.ui.chat.holdsPicture
+import ceo.villa.matty.ui.chat.pastesPicture
+import ceo.villa.matty.ui.chat.tooBigHere
+import ceo.villa.matty.ui.chat.tooManyFiles
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+/** A picture from the keyboard or the clipboard becomes an attachment, within what the server takes. */
+class PastePicturesTest {
+    @Test fun onlyAPictureIsOffered() {
+        assertTrue(holdsPicture(listOf("image/png")))
+        assertTrue(holdsPicture(listOf("text/uri-list", "image/gif")))
+        assertFalse(holdsPicture(listOf("text/plain", "text/html")))
+        assertFalse(holdsPicture(emptyList()))
+    }
+
+    @Test fun wordsCopiedWithAPictureArePastedAsWords() {
+        assertTrue(pastesPicture(listOf("image/png")))
+        assertTrue("a browser's Copy image", pastesPicture(listOf("text/html", "image/png")))
+        assertFalse(pastesPicture(listOf("text/plain", "image/png")))
+        assertFalse(pastesPicture(listOf("text/plain")))
+    }
+
+    @Test fun theKeyboardIsToldOfPicturesOnly() {
+        assertTrue("image/gif" in PICTURE_TYPES && "image/png" in PICTURE_TYPES)
+        assertTrue(PICTURE_TYPES.all { it.startsWith("image/") })
+    }
+
+    @Test fun aCopyStopsAtTheServersLimit() {
+        val bytes = ByteArray(200_000) { it.toByte() }
+        val whole = ByteArrayOutputStream()
+        assertTrue(copyUpTo(ByteArrayInputStream(bytes), whole, 200_000))
+        assertArrayEquals(bytes, whole.toByteArray())
+        val part = ByteArrayOutputStream()
+        assertFalse(copyUpTo(ByteArrayInputStream(bytes), part, 199_999))
+        assertTrue(part.size() <= 199_999)
+    }
+
+    @Test fun theLimitsAreExplained() {
+        assertEquals("A message can have 10 files, so one more wasn't added.", tooManyFiles(1))
+        assertEquals("A message can have 10 files, so 3 more weren't added.", tooManyFiles(3))
+        assertEquals("beach.png is too big. This server takes files of up to 50 MB.", tooBigHere("beach.png", 50L shl 20))
+    }
+
+    private val main = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
+    private val composer = File(main, "ui/chat/Composer.kt").readText()
+
+    @Test fun everyWayOfPickingIsHeldToTenFilesAndToTheServersSize() {
+        val start = composer.substringAfter("fun startUploads(").substringBefore("fun pastePictures(")
+        val counted = start.indexOf(">= FILES_PER_MESSAGE")
+        assertTrue("counted right before it is added", counted > 0 && start.indexOf("chips += up") in counted..(counted + 200))
+        val size = start.indexOf("sending > limit")
+        assertTrue("before it is uploaded for nothing", size > 0 && size < start.indexOf("repo.client.uploadFile("))
+        for (way in listOf("PickedFrom.PhotosAndVideos)", "PickedFrom.Files)", "PickedFrom.Share)")) assertTrue(way, way in composer)
+        assertTrue("startUploads(taken.uris" in composer.substringAfter("fun pastePictures("))
+    }
+
+    @Test fun aPastedPictureIsCopiedAtOnceAndTheCopyGoesWithItsChip() {
+        assertTrue("PictureInput(clipboard, { pastePictures(it) })" in composer)
+        assertTrue("\"Paste picture\"" in composer)
+        assertTrue("PastedPictures.forget()" in composer.substringAfter("fun forgetUploads()").substringBefore("internal fun holds"))
+        assertTrue("PastedPictures.tidy()" in composer.substringAfter("fun send() {").substringBefore("/** A line break at the cursor"))
+        assertTrue("uploads.remove(up); PastedPictures.tidy()" in composer)
+        val file = File(main, "ui/chat/PastePictures.kt").readText()
+        val take = file.substringAfter("suspend fun take(").substringBefore("/** [uris] have their chips")
+        assertTrue("what was lent is given back however it went", take.indexOf("finally") < take.indexOf("picture.release()"))
+        assertTrue("only what an app hands over, never a path", "it.scheme == \"content\"" in file)
+    }
+}

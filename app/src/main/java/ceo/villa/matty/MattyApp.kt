@@ -101,6 +101,10 @@ class AppContainer(val app: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + NeverCrash)
     val settings = AppSettings(app)
     val sessionStore = SessionStore(app)
+    /** Knows this phone's own sign-ins when a message would give one away. */
+    val ownTokens by lazy { ceo.villa.matty.data.session.OwnTokens({ sessionStore.servers.value.map { it.sealedToken } }, sessionStore::unseal) }
+    /** The reactions kept at hand, for all servers and for each. */
+    val reactions by lazy { ceo.villa.matty.data.session.ReactionPrefs(app) }
 
     private val userAgent = "Matty/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE}; Mattermost client)"
 
@@ -220,9 +224,12 @@ class AppContainer(val app: Application) {
     private fun wipeServersGone() {
         forgetNameColors()
         notifier.clearDropped(sessionStore.servers.value.mapTo(HashSet()) { it.id })
+        reactions.keepOnly(sessionStore.servers.value.map { it.id })
         // Off the main thread. The folders are listed before the saved servers are read: a folder
         // is made only for a server already saved, so one signed in meanwhile keeps its own.
+        val dropUnsent = outboxes.dropAllBut { sessionStore.servers.value.map { it.id } }
         appScope.launch(Dispatchers.IO) {
+            runCatching { dropUnsent() }
             val folders = chatsDir.list()?.toList().orEmpty()
             val saved = sessionStore.servers.value.map { it.id }
             for (name in chatFoldersGone(folders, saved)) runCatching { File(chatsDir, name).deleteRecursively() }
@@ -295,6 +302,20 @@ class AppContainer(val app: Application) {
         return ceo.villa.matty.data.repo.KeptFiles(File(File(chatsDir, safe), "kept"), serverId, { settings.value.keepMessages }) { sessionStore.cacheKey() }
     }
 
+    /**
+     * Messages not sent yet, one file per signed-in server, encrypted like the session tokens and
+     * apart from the caches: they exist nowhere else. They go with their server at a sign-out, and
+     * are only in memory while "Keep recent messages" is off.
+     */
+    val outboxes by lazy {
+        ceo.villa.matty.data.repo.Outboxes(File(app.noBackupFilesDir, "unsent"), { settings.value.keepMessages }, sessionStore::seal, sessionStore::unlock)
+    }
+
+    /** "Keep recent messages" was switched: the messages not sent yet follow it. */
+    fun keepUnsentOrNot() {
+        appScope.launch { runCatching { outboxes.followSetting(sessionStore.servers.value.map { it.id }) } }
+    }
+
     /** Load ahead's pictures (see ImagePreloads). */
     val preloads by lazy { ceo.villa.matty.data.net.ImagePreloads(app, { imageLoader }) { videoStills } }
 
@@ -316,6 +337,8 @@ class AppContainer(val app: Application) {
     /** Clean-ups for data older builds may have left behind; each runs until it succeeds once. */
     fun migrate() {
         if (devicePrefs.getBoolean("wipe_pending", false)) appScope.launch(Dispatchers.IO) { wipeDiskCaches() }
+        // Unsent messages of a server that went while the app was being ended.
+        appScope.launch(Dispatchers.IO) { runCatching { outboxes.dropAllBut { sessionStore.servers.value.map { it.id } }() } }
         // Before 0.1.1, GitLab sign-in left the session cookie in the WebView's cookie store.
         val p = app.getSharedPreferences("matty_migrations", Context.MODE_PRIVATE)
         if (!p.getBoolean("webview_wiped_v1", false)) runCatching {
@@ -616,6 +639,7 @@ class SessionManager(private val c: AppContainer) {
             preloadPictures = { urls, budget, wanted -> c.preloads.load(urls, budget, wanted) },
             videoShapeKnown = c.videoStills::nothingToMeasure,
             measureVideos = { videos, budget, wanted -> c.preloads.measure(videos, budget, wanted) },
+            unsentStore = c.outboxes.of(server.id),
         )
         client.onUnauthorized = { c.appScope.launch { confirmSessionEnded(repo) } }
         repo.appInForeground = foreground

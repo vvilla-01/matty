@@ -73,6 +73,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Compress
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Gif
@@ -185,7 +186,11 @@ object Drafts {
     fun forgetUploads() {
         uploads.values.forEach { list -> list.forEach { it.job?.cancel() } }
         uploads.clear()
+        PastedPictures.forget()
     }
+
+    /** Whether a chip of any draft shows the file at [uri]. */
+    internal fun holds(uri: Uri): Boolean = uploads.values.any { list -> list.any { it.uri == uri } }
 
     /** Drafts whose message box exists right now: those boxes add text to what's in them. */
     internal val live = HashSet<String>()
@@ -373,7 +378,7 @@ fun Composer(
         val quality = if (ceo.villa.matty.data.media.compressesVideos(from)) container.settings.value.videoQuality else ceo.villa.matty.data.media.VideoQuality.Original
         val limit = ceo.villa.matty.data.media.maxFileSizeOf(repo.config.value)
         repo.scope.launch {
-            for (uri in uris) {
+            for ((i, uri) in uris.withIndex()) {
                 // Look before showing a chip: a file that can't be opened (a recording still being
                 // saved, access the picker didn't grant) is reported, never silently skipped. Off
                 // the main thread, as a provider can take its time answering.
@@ -392,6 +397,7 @@ fun Composer(
                         cr.getType(uri)?.let { mime = it }
                     }
                 }
+                PastedPictures.of(uri)?.let { name = it.name; mime = it.mime }
                 if (readable.isFailure) {
                     repo.emitNotice("Couldn't open ${if (name == "file") "that file" else name}. If it's a recording you just made, give it a moment to finish saving, then try again.")
                     continue
@@ -405,6 +411,7 @@ fun Composer(
                 val claimedMime = mime
                 fun mediaName(type: String) = if (ceo.villa.matty.data.net.MediaNames.isMedia(type)) ceo.villa.matty.data.net.MediaNames.random(type, shownName) else shownName
                 val up = PendingUpload(uri, mediaName(mime), mime, size)
+                if (chips.count { !it.failed } >= FILES_PER_MESSAGE) { repo.emitNotice(tooManyFiles(uris.size - i)); break }
                 chips += up
                 // A video that may be made smaller keeps Matty working in the background from now
                 // (Matty is on screen, as Android asks) until it is sent, or turns out to need no work.
@@ -451,6 +458,12 @@ fun Composer(
                                 }
                             }
                             val r = ready
+                            val sending = r?.size ?: size
+                            if (limit != null && sending > limit) {
+                                chips.remove(up)
+                                repo.emitNotice(tooBigHere(if (shownName == "file") "That file" else shownName, limit))
+                                return@launch
+                            }
                             // Measured now, learned under the id the upload returns: the tile is right at once.
                             val shown = withContext(Dispatchers.IO) {
                                 if (r != null) ceo.villa.matty.data.media.SentShape.of(r) else ceo.villa.matty.data.media.SentShape.of(appContext, uri, up.mime)
@@ -474,8 +487,20 @@ fun Composer(
                 // Let go however the work ends, even one cancelled before it began.
                 hold?.let { h -> up.job?.invokeOnCompletion { h.release() } }
             }
+            PastedPictures.settled(uris)
         }
     }
+
+    /** Pictures from the keyboard or the clipboard, for the conversation they were pasted in. */
+    fun pastePictures(handed: List<HandedPicture>) {
+        val limit = ceo.villa.matty.data.media.maxFileSizeOf(repo.config.value)
+        repo.scope.launch {
+            val taken = PastedPictures.take(context.applicationContext, handed, limit)
+            taken.notices.forEach(repo::emitNotice)
+            startUploads(taken.uris, ceo.villa.matty.data.media.PickedFrom.Files)
+        }
+    }
+    val clipboard = rememberPictureClipboard()
     // Contracts made once (a new one on every redraw re-registers the launcher each time), and ones
     // that tell "backed out" from "said OK but handed nothing over", which is worth saying.
     val mediaContract = remember { PickMedia() }
@@ -532,7 +557,10 @@ fun Composer(
         val ready = uploads.filter { it.info != null }
         if (uploads.any { it.info == null && !it.failed }) { repo.emitNotice("Still uploading…"); return }
         if (text.isBlank() && ready.isEmpty()) return
+        // Files put back from a message that wasn't sent come on top of what was picked since.
+        if (editing == null && ready.size > FILES_PER_MESSAGE) { repo.emitNotice("A message can have $FILES_PER_MESSAGE files. Remove ${ready.size - FILES_PER_MESSAGE} of them to send it."); return }
         container.plugins.checkOutgoing(text)?.let { blocked = it; return }
+        if (container.ownTokens.inside(text)) { blocked = ceo.villa.matty.data.session.HOLDS_SIGN_IN; return }
         if (editing != null) {
             // The edit stays in the box until the server has it: if it's refused (too old to edit
             // here, no connection…) the words are still there, under a notice saying why.
@@ -556,9 +584,11 @@ fun Composer(
             return
         }
         if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        repo.sendMessage(channelId, rootId, text, ready.mapNotNull { it.info?.id })
+        repo.sendMessage(channelId, rootId, text, ready.mapNotNull { it.info?.id }, files = ready.mapNotNull { it.info })
         value = TextFieldValue("")
+        blocked = null
         uploads.clear()
+        PastedPictures.tidy()
         Drafts.map.remove(draftKey)
         suggest = null
         closeEmoji(showKeyboard = false)
@@ -612,7 +642,11 @@ fun Composer(
             word.startsWith(":") && word.length >= 3 && !word.drop(1).contains(':') -> {
                 val term = word.drop(1)
                 val customs = repo.customEmojis.value.values.filter { it.name.contains(term.lowercase()) }.take(8)
-                val list = EmojiStore.search(term, 16)
+                val tone = container.reactions.value.tone
+                val list = EmojiStore.search(term, 16).map { e ->
+                    val toned = tone.of(e.name)
+                    if (toned == e.name) e else e.copy(unicode = EmojiStore.unicode(toned) ?: e.unicode, names = listOf(toned))
+                }
                 if (list.isEmpty() && customs.isEmpty()) null else Suggest.Emojis(word, list, customs)
             }
             else -> null
@@ -733,7 +767,7 @@ fun Composer(
         }
         if (uploads.isNotEmpty()) {
             LazyRow(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(uploads.toList()) { up -> UploadChip(up) { up.job?.cancel(); uploads.remove(up) } }
+                items(uploads.toList()) { up -> UploadChip(up) { up.job?.cancel(); uploads.remove(up); PastedPictures.tidy() } }
             }
         }
         blocked?.let { reason ->
@@ -767,43 +801,50 @@ fun Composer(
                 onDismiss = { attachMenu = false; attachClosedAt = android.os.SystemClock.uptimeMillis() },
                 onMedia = { attachMenu = false; pickMedia.launch(Unit) },
                 onFiles = { attachMenu = false; pickFiles.launch(Unit) },
+                onPaste = if (remember { holdsPicture(clipboard.types()) }) ({ attachMenu = false; pastePictures(clipboard.pictures()) }) else null,
             )
             Box(Modifier.weight(1f).padding(vertical = 14.dp, horizontal = 4.dp)) {
                 if (value.text.isEmpty()) Text(placeholder, color = c.textTertiary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box(Modifier.fillMaxWidth().heightIn(max = boxMaxHeight).verticalScroll(boxScroll)) {
-                    BasicTextField(
-                        value = boxValue,
-                        onValueChange = onBoxChange,
-                        textStyle = boxStyle,
-                        cursorBrush = SolidColor(c.accent),
-                        visualTransformation = boxEmoji,
-                        onTextLayout = { boxLayout.value = it },
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = if (settings.enterToSend) ImeAction.Send else ImeAction.Default,
-                        ),
-                        keyboardActions = KeyboardActions(onSend = { send() }),
-                        interactionSource = field,
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus)
-                            .onFocusChanged { fieldFocused = it.isFocused }
-                            // A screen reader reads the text as typed, each emoji by its :name:.
-                            .semantics { editableText = AnnotatedString(value.text) }
-                            // A physical keyboard (a tablet's, say): Enter sends, Shift+Enter adds a line,
-                            // as on a desktop. The on-screen keyboard keeps its own Enter (see Settings).
-                            .onPreviewKeyEvent { e ->
-                                val enter = hardwareEnter(e.nativeKeyEvent)
-                                // Out of sight: Enter brings the box back, and sends nothing unread.
-                                if (enter != null && reveal != null) {
-                                    if (e.type == KeyEventType.KeyDown) reveal()
-                                    return@onPreviewKeyEvent true
-                                }
-                                when (enter) {
-                                    HardwareEnter.Send -> { if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) send(); true }
-                                    HardwareEnter.NewLine -> { if (e.type == KeyEventType.KeyDown) newLine(); true }
-                                    null -> false
-                                }
-                            },
-                    )
+                    PictureInput(clipboard, { pastePictures(it) }) {
+                        BasicTextField(
+                            value = boxValue,
+                            onValueChange = onBoxChange,
+                            textStyle = boxStyle,
+                            cursorBrush = SolidColor(c.accent),
+                            visualTransformation = boxEmoji,
+                            onTextLayout = { boxLayout.value = it },
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = if (settings.enterToSend) ImeAction.Send else ImeAction.Default,
+                            ),
+                            keyboardActions = KeyboardActions(onSend = { send() }),
+                            interactionSource = field,
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                                .onFocusChanged { fieldFocused = it.isFocused }
+                                // A screen reader reads the text as typed, each emoji by its :name:.
+                                .semantics { editableText = AnnotatedString(value.text) }
+                                // A physical keyboard (a tablet's, say): Enter sends, Shift+Enter adds a line,
+                                // as on a desktop. The on-screen keyboard keeps its own Enter (see Settings).
+                                .onPreviewKeyEvent { e ->
+                                    val enter = hardwareEnter(e.nativeKeyEvent)
+                                    // Out of sight: Enter brings the box back, and sends nothing unread.
+                                    if (enter != null && reveal != null) {
+                                        if (e.type == KeyEventType.KeyDown) reveal()
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    when (enter) {
+                                        HardwareEnter.Send -> { if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) send(); true }
+                                        HardwareEnter.NewLine -> { if (e.type == KeyEventType.KeyDown) newLine(); true }
+                                        // Ctrl+V with a picture copied; words are pasted by the box itself.
+                                        null -> if (e.type == KeyEventType.KeyDown && isPasteKey(e.nativeKeyEvent) && pastesPicture(clipboard.types())) {
+                                            if (e.nativeKeyEvent.repeatCount == 0) pastePictures(clipboard.pictures())
+                                            true
+                                        } else false
+                                    }
+                                },
+                        )
+                    }
                     BoxPictures(shape.pictures, boxLayout, customs, boxStyle.fontSize)
                 }
             }
@@ -891,7 +932,7 @@ private class PickFiles : androidx.activity.result.contract.ActivityResultContra
  * keeps to the pill, wherever the pill is.
  */
 @Composable
-private fun AttachMenu(onDismiss: () -> Unit, onMedia: () -> Unit, onFiles: () -> Unit) {
+private fun AttachMenu(onDismiss: () -> Unit, onMedia: () -> Unit, onFiles: () -> Unit, onPaste: (() -> Unit)?) {
     val c = Matty.colors
     val density = LocalDensity.current
     val position = remember(density) {
@@ -932,6 +973,8 @@ private fun AttachMenu(onDismiss: () -> Unit, onMedia: () -> Unit, onFiles: () -
             ) {
                 AttachRow(Icons.Outlined.Image, "Photos & videos", onMedia)
                 AttachRow(Icons.Outlined.AttachFile, "Files", onFiles)
+                // Only while something was copied that a message can take.
+                if (onPaste != null) AttachRow(Icons.Outlined.ContentPaste, "Paste picture", onPaste)
             }
         }
     }

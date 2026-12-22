@@ -20,7 +20,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,12 +33,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.data.api.DialogElement
-import ceo.villa.matty.data.api.DialogOption
 import ceo.villa.matty.data.api.OpenDialogRequest
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.chat.MarkdownText
 import ceo.villa.matty.ui.components.MattyDialog
+import ceo.villa.matty.ui.components.MenuPickSheet
+import ceo.villa.matty.ui.components.MenuSource
 import ceo.villa.matty.ui.components.SwitchRow
+import ceo.villa.matty.ui.components.menuChoiceName
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -105,7 +106,7 @@ fun InteractiveDialogView(req: OpenDialogRequest, onClose: () -> Unit) {
                 Spacer(Modifier.padding(top = 10.dp))
             }
             d.elements.orEmpty().forEach { el ->
-                DialogField(el, values[el.name].orEmpty(), errors[el.name]) { values[el.name] = it; errors.remove(el.name) }
+                DialogField(el, teamId.ifEmpty { null }, values[el.name].orEmpty(), errors[el.name]) { values[el.name] = it; errors.remove(el.name) }
                 Spacer(Modifier.padding(top = 10.dp))
             }
             general?.let { Text(it, color = c.error, style = MaterialTheme.typography.bodySmall) }
@@ -114,7 +115,7 @@ fun InteractiveDialogView(req: OpenDialogRequest, onClose: () -> Unit) {
 }
 
 @Composable
-private fun DialogField(el: DialogElement, value: String, error: String?, onChange: (String) -> Unit) {
+private fun DialogField(el: DialogElement, teamId: String?, value: String, error: String?, onChange: (String) -> Unit) {
     val c = Matty.colors
     val repo = LocalRepo.current
     val colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim)
@@ -132,16 +133,14 @@ private fun DialogField(el: DialogElement, value: String, error: String?, onChan
         }
         "select" -> {
             var expanded by remember { mutableStateOf(false) }
-            var options by remember { mutableStateOf(el.options.orEmpty()) }
-            var display by remember(value) { mutableStateOf(options.firstOrNull { it.value == value }?.text ?: value) }
-            LaunchedEffect(el.dataSource) {
-                when (el.dataSource) {
-                    "users" -> options = runCatching { repo.client.autocompleteUsers("", repo.currentTeamId.value, null) }.getOrDefault(emptyList())
-                        .map { DialogOption(repo.nameOf(it) + " (@${it.username})", it.id) }
-                    "channels" -> options = repo.channels.value.values.filter { !it.isDmOrGm && it.teamId == repo.currentTeamId.value }
-                        .map { DialogOption(it.displayName, it.id) }
-                }
-            }
+            val source = MenuSource.of(el.dataSource)
+            val options = el.options.orEmpty()
+            // The name of who or what was picked, which may be known nowhere else in the app.
+            var picked by remember { mutableStateOf<Pair<String, String>?>(null) }
+            val display = picked?.takeIf { it.first == value }?.second
+                ?: if (source != null) repo.menuChoiceName(source, value).orEmpty() else options.firstOrNull { it.value == value }?.text ?: value
+            // People and channels are searched for on the server: a whole team doesn't fit a menu.
+            if (source != null && expanded) MenuPickSheet(repo, source, teamId, el.displayName, onDismiss = { expanded = false }) { id, name -> picked = id to name; onChange(id); expanded = false }
             ExposedDropdownMenuBox(expanded, { expanded = it }) {
                 OutlinedTextField(
                     display, {}, readOnly = true, label = { Text(label) }, isError = error != null,
@@ -150,8 +149,8 @@ private fun DialogField(el: DialogElement, value: String, error: String?, onChan
                     shape = Matty.FieldShape, colors = colors,
                     modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
                 )
-                ExposedDropdownMenu(expanded, { expanded = false }) {
-                    options.forEach { o -> DropdownMenuItem(text = { Text(o.text) }, onClick = { onChange(o.value); display = o.text; expanded = false }) }
+                if (source == null) ExposedDropdownMenu(expanded, { expanded = false }) {
+                    options.forEach { o -> DropdownMenuItem(text = { Text(o.text) }, onClick = { onChange(o.value); expanded = false }) }
                 }
             }
         }
