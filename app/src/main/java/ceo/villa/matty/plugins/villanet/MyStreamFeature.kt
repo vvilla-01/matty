@@ -76,8 +76,17 @@ internal class MyStreamFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin)
         if (access.access == "letIn" || access.access == "locked") streamForgotten()
     }
 
-    /** The reader has just linked a stream, maybe another one than before. */
-    fun relinked() {
+    /**
+     * Links the stream [token] belongs to, maybe another one than before: null when it was linked,
+     * else what to say. On the session's scope: the server may well link it after the form it was
+     * asked from has been closed, and nothing known of the stream before holds then either.
+     */
+    suspend fun link(token: String): String? {
+        val r = repo ?: return VillaNetApi.notAnswering(plugin.shownName)
+        return r.scope.async { plugin.link(token).also { if (it == null) relinked() } }.await()
+    }
+
+    private fun relinked() {
         streamForgotten()
         readMe()
     }

@@ -22,6 +22,7 @@ import ceo.villa.matty.plugins.villanet.accountRows
 import ceo.villa.matty.plugins.villanet.appConnect
 import ceo.villa.matty.plugins.villanet.appFinish
 import ceo.villa.matty.plugins.villanet.connectOnTop
+import ceo.villa.matty.plugins.villanet.connectSettled
 import ceo.villa.matty.plugins.villanet.connectWords
 import ceo.villa.matty.plugins.villanet.connectedAs
 import ceo.villa.matty.plugins.villanet.disconnectAccount
@@ -32,6 +33,8 @@ import ceo.villa.matty.plugins.villanet.lostAccounts
 import ceo.villa.matty.plugins.villanet.lostWords
 import ceo.villa.matty.plugins.villanet.signInAnswer
 import ceo.villa.matty.plugins.villanet.signInBegins
+import ceo.villa.matty.plugins.villanet.signInEnds
+import ceo.villa.matty.plugins.villanet.signInRefused
 import ceo.villa.matty.plugins.villanet.signInStep
 import ceo.villa.matty.plugins.villanet.steamWords
 import ceo.villa.matty.plugins.villanet.windowWords
@@ -41,6 +44,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -54,6 +58,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /**
  * Connecting a Twitch, Steam or Hytale account: which rows a reader gets, a window that goes only
@@ -152,6 +160,16 @@ class AccountSignInTest {
     }
 
     @Test
+    fun aSignInEndsAtThePluginsOwnAddressForTheService() {
+        assertTrue(signInEnds(SignInService.Steam, finishAt.toHttpUrl()))
+        assertTrue("whatever name the server goes by", signInEnds(SignInService.Twitch, "https://other.example:8443/plugins/ceo.villa.matty/api/v1/twitch/callback".toHttpUrl()))
+        for (other in listOf(
+            "https://shop.example/auth/steam/callback", "https://shop.example/", "https://shop.example/?next=/plugins/ceo.villa.matty/api/v1/steam/callback",
+            "https://chat.example.test/plugins/ceo.villa.matty/api/v1/twitch/callback", "https://chat.example.test/plugins/ceo.villa.matty/api/v1/steam/callback/x",
+        )) assertFalse(other, signInEnds(SignInService.Steam, other.toHttpUrl()))
+    }
+
+    @Test
     fun theAnswerIsTakenOnlyAtTheVeryAddressAndAsItWasWritten() {
         assertEquals("state=a%2Bb&openid.sig=x+y%3D", signInAnswer("$finishAt?state=a%2Bb&openid.sig=x+y%3D#top", finishAt))
         assertEquals("", signInAnswer(finishAt, finishAt))
@@ -197,7 +215,7 @@ class AccountSignInTest {
         override suspend fun finish(query: String): String { handed += query; waits?.await(); return finishes() }
         override suspend fun connectedNow(): HeldNow? = held
         override fun words(e: Throwable): String = (e as? VillaNetException)?.serverMessage ?: "No answer."
-        override fun refused(e: Throwable): Boolean = (e as? VillaNetException)?.serverMessage != null
+        override fun refused(e: Throwable): Boolean = signInRefused(e)
         override fun tell(words: String) { said += words }
     }
 
@@ -263,6 +281,66 @@ class AccountSignInTest {
         assertEquals(listOf("Steam is connected as Alice."), asks.said)
     }
 
+    /**
+     * A connection that breaks with the server's answer on its way has the network client send the
+     * request again by itself, and the second one is told that the sign-in was used already.
+     */
+    @Test
+    fun aFinishTheNetworkSentTwiceIsAskedAbout() = runBlocking {
+        val used = "This Twitch sign-in was already used, or took longer than 10 minutes. Start again."
+        val sent = AtomicInteger()
+        val e = ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
+            thread(isDaemon = true) {
+                while (!server.isClosed) (runCatching { server.accept() }.getOrNull() ?: break).use { s ->
+                    val input = s.getInputStream().buffered()
+                    while (true) {
+                        val head = StringBuilder()
+                        while (!head.endsWith("\r\n\r\n")) { val b = input.read(); if (b < 0) return@use; head.append(b.toChar()) }
+                        repeat(Regex("(?im)^content-length:\\s*(\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0) { input.read() }
+                        // The first one is taken, and the line goes dead before it is answered.
+                        if ("/app-finish" in head && sent.incrementAndGet() == 1) return@use
+                        val (code, body) = if ("/app-finish" in head) 400 to """{"error":"$used","code":"expired"}""" else 200 to "{}"
+                        s.getOutputStream().apply { write("HTTP/1.1 $code Answer\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n$body".toByteArray()); flush() }
+                    }
+                }
+            }
+            val api = VillaNetApi(MattermostClient("http://127.0.0.1:${server.localPort}", "token", OkHttpClient()))
+            api.appConnect(SignInService.Twitch)
+            runCatching { api.appFinish(SignInService.Twitch, "code=1&state=1") }.exceptionOrNull()!!
+        }
+        assertEquals("sent again without a word", 2, sent.get())
+        assertEquals("expired", (e as VillaNetException).code)
+        // So it isn't the last word, as the others are.
+        assertFalse(signInRefused(e))
+        assertTrue(signInRefused(VillaNetException("cancelled", "x", 400, "You cancelled on Steam, so nothing was connected.")))
+        assertFalse(signInRefused(VillaNetException("", "Matty returned 502", 502)))
+        assertFalse(signInRefused(IOException("timeout")))
+        val asks = Asks(steamAt).apply { finishes = { throw e }; held = HeldNow("Alice") }
+        val s = signIn(asks)
+        s.begin()
+        s.caught("state=1")
+        assertEquals("the first one went through", SignInPhase.Done, s.phase)
+        assertEquals(listOf("Steam is connected as Alice."), asks.said)
+        // Really used up, or too late: said as the server says it.
+        asks.held = HeldNow(null)
+        val t = signIn(asks)
+        t.begin()
+        t.caught("state=1")
+        assertEquals(SignInPhase.Over(used), t.phase)
+    }
+
+    @Test
+    fun aScreenWithNothingLeftToAskCloses() {
+        for (idle in listOf(SignInPhase.Explain, SignInPhase.Over("No answer."))) {
+            assertTrue("$idle", connectSettled(idle, connected = true))
+            assertFalse("$idle", connectSettled(idle, connected = false))
+        }
+        for (busy in listOf(SignInPhase.Asking, SignInPhase.Window(steamAt.url, finishAt, 1), SignInPhase.Finishing, SignInPhase.Done)) assertFalse("$busy", connectSettled(busy, connected = true))
+        val screen = code("plugins/villanet/ConnectScreen.kt")
+        assertTrue("as the reader's document changes, not only as the screen opens", "val settled = connectSettled(phase, connectedAs(me, service) != null)" in screen)
+        assertTrue("LaunchedEffect(settled) { if (settled) close() }" in screen)
+    }
+
     @Test
     fun theTimeRunsOut() {
         val asks = Asks(steamAt.copy(expiresIn = 0))
@@ -288,7 +366,7 @@ class AccountSignInTest {
         s.begin()
         s.closed()
         assertEquals(SignInPhase.Over("You closed Steam's page before it was finished, so nothing was connected."), s.phase)
-        val h = signIn(Asks(steamAt.copy(url = "https://connect.accounts.hytale.com/oauth2/auth")), SignInService.Hytale)
+        val h = signIn(Asks(VnAppConnect("https://connect.accounts.hytale.com/oauth2/auth", finishAt.replace("steam", "hytale"), 600)), SignInService.Hytale)
         h.begin()
         h.closed()
         assertTrue((h.phase as SignInPhase.Over).hint.contains("Redirect URI"))
@@ -301,7 +379,9 @@ class AccountSignInTest {
     fun anAddressThatIsNotTheServicesIsNotOpened() {
         for (at in listOf(
             steamAt.copy(url = "https://evil.example/steam"), steamAt.copy(url = "http://steamcommunity.com/openid/login"), steamAt.copy(url = ""),
-            steamAt.copy(finishAt = ""), steamAt.copy(finishAt = "http://chat.example.test/x"),
+            steamAt.copy(finishAt = ""), steamAt.copy(finishAt = finishAt.replace("https:", "http:")),
+            // The answer to a sign-in for another site is not the server's to have.
+            steamAt.copy(finishAt = "https://shop.example/auth/steam/callback"),
         )) {
             val s = signIn(Asks(at))
             s.begin()

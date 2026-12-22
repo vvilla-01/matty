@@ -269,9 +269,15 @@ class MyStreamTest {
         assertTrue(field.contains("LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { shown = false }"))
         assertTrue(field.contains("visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation()"))
         assertTrue(field.contains("SecureWindow.hold(activity)") && field.contains("SecureWindow.release(activity)"))
+        // The field is mostly in a dialog, whose LocalContext is a wrapper: cast to an activity it is null, and nothing would be held.
+        assertTrue(field.contains("val activity = LocalActivity.current"))
+        assertFalse(ui.contains("LocalContext.current as"))
         // The one form for a token uses it, and the token itself is never kept over a rebuild.
         val form = File(main, "VillaNetUi.kt").readText().let { it.substring(it.indexOf("internal fun LinkForm("), it.indexOf("\n}\n", it.indexOf("internal fun LinkForm("))) }
         assertTrue(form.contains("TokenField(token, sending = busy) { token = it; status = null }"))
         assertTrue(form.contains("var token by remember { mutableStateOf(\"\") }"))
+        // Closed before the server has answered, the form still has what was known of the stream before dropped.
+        assertTrue(form.contains("status = plugin.myStream.link(token)"))
+        assertTrue(File(main, "MyStreamFeature.kt").readText().contains("r.scope.async { plugin.link(token).also { if (it == null) relinked() } }.await()"))
     }
 }

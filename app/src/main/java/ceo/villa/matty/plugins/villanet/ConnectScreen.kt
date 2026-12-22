@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -113,7 +114,7 @@ private class PluginSignIn(private val plugin: VillaNetPlugin, private val servi
     override fun words(e: Throwable): String =
         (e as? ServerError)?.serverMessage ?: plugin.repo?.failureText("Couldn't connect ${service.title}", e) ?: VillaNetApi.notAnswering(plugin.shownName)
 
-    override fun refused(e: Throwable): Boolean = (e as? ServerError)?.serverMessage != null
+    override fun refused(e: Throwable): Boolean = signInRefused(e)
 
     override fun tell(words: String) { plugin.repo?.emitNotice(words) }
 }
@@ -129,9 +130,11 @@ internal fun ConnectScreen(plugin: VillaNetPlugin, host: PluginHost, service: Si
     DisposableEffect(signIn) { onDispose { signIn.leave() } }
     val pop by rememberUpdatedState(onClose)
     val close = remember(host) { { if (connectOnTop((host as? Navigator)?.top)) pop() } }
-    // Connected already (from another device, or before this screen was brought back): nothing to do here.
-    LaunchedEffect(signIn) { if (connectedAs(plugin.me.value, service) != null) close() }
     val phase = signIn.phase
+    val me by plugin.me.collectAsState()
+    // Connected already, or after all: nothing to do here.
+    val settled = connectSettled(phase, connectedAs(me, service) != null)
+    LaunchedEffect(settled) { if (settled) close() }
     LaunchedEffect(phase) {
         // Phones sleep through a delay: what is left is asked of the clock each time.
         if (phase is SignInPhase.Window) while (!signIn.expire()) delay(signIn.left())

@@ -1,6 +1,6 @@
 package ceo.villa.matty.plugins.villanet
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -50,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -370,7 +369,8 @@ internal fun TokenField(token: String, sending: Boolean, onChange: (String) -> U
     LaunchedEffect(shown) { if (shown) { delay(TOKEN_SHOWN_MS); shown = false } }
     LaunchedEffect(sending) { if (sending) shown = false }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { shown = false }
-    val activity = LocalContext.current as? Activity
+    // The field is mostly in a dialog, whose context is not the activity itself.
+    val activity = LocalActivity.current
     if (shown && activity != null) DisposableEffect(activity) {
         SecureWindow.hold(activity)
         onDispose { SecureWindow.release(activity) }
