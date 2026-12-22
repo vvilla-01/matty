@@ -395,6 +395,8 @@ private class DraftPreview(val player: ExoPlayer, private val e: ClipEditing) {
 
     fun again() {
         failed = false
+        // Told to play first: the stream then goes quiet before the player, preparing, asks for the sound.
+        player.play()
         player.prepare()
     }
 }
@@ -427,8 +429,7 @@ private fun rememberDraftPreview(plugin: VillaNetPlugin, maker: ClipMaker, e: Cl
                 e.playing = playWhenReady
                 when {
                     playWhenReady -> making.quietStream()
-                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY ||
-                        reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> making.staySilent()
+                    streamStaysQuiet(reason, player.playbackSuppressionReason) -> making.staySilent()
                     else -> making.soundBack()
                 }
             }
@@ -439,7 +440,8 @@ private fun rememberDraftPreview(plugin: VillaNetPlugin, maker: ClipMaker, e: Cl
 
             override fun onPlayerError(error: PlaybackException) {
                 preview.failed = true
-                making.soundBack()
+                // It would go on meaning to play: the stream gets its sound back, and the screen may go dark.
+                player.pause()
                 // The draft may have gone, which the editor then says instead.
                 maker.refresh()
             }
@@ -454,6 +456,8 @@ private fun rememberDraftPreview(plugin: VillaNetPlugin, maker: ClipMaker, e: Cl
         onDispose {
             e.positionMs = player.currentPosition
             player.removeListener(heard)
+            // Closed or published during a call: the stream isn't to be heard over it.
+            if (streamStaysQuiet(Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST, player.playbackSuppressionReason)) making.staySilent()
             player.release()
             making.soundBack()
         }
@@ -651,6 +655,8 @@ private fun androidx.compose.foundation.layout.BoxScope.EditorPicture(api: Villa
 private fun Trimming(e: ClipEditing, preview: DraftPreview) {
     val c = Matty.colors
     val enabled = e.step == ClipStep.Ready
+    // A handle still held as the trimmer goes, or stops taking drags (another finger on Publish), is never heard to be let go of.
+    DisposableEffect(preview, enabled) { onDispose { if (preview.held) preview.letGo(preview.positionMs) } }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         ClipTrimmer(
             e.trim, { preview.positionMs }, enabled = enabled,

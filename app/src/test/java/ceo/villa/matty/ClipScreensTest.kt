@@ -104,6 +104,28 @@ class ClipScreensTest {
         assertTrue(editor.contains("DiscardDialog(onDismiss = { discarding = false }) { discarding = false; maker.discard(draft) }"))
     }
 
+    /** The order matters: a player that asks Android for the sound while the stream is still heard stops the stream. */
+    @Test
+    fun thePreviewsPlayerAndTheStreamNeverTakeEachOthersSound() {
+        val editor = file("plugins/villanet/ClipMakingUi.kt")
+        val again = editor.substringAfter("fun again() {").substringBefore("\n    }")
+        assertTrue("told to play before it prepares", again.indexOf("player.play()") in 0 until again.indexOf("player.prepare()"))
+        val preview = body(editor, "private fun rememberDraftPreview(")
+        assertTrue("one that failed means to play no more", preview.substringAfter("override fun onPlayerError(").substringBefore("\n            }").contains("player.pause()"))
+        assertTrue(preview.contains("streamStaysQuiet(reason, player.playbackSuppressionReason) -> making.staySilent()"))
+        val gone = preview.substringAfter("onDispose {").substringBefore("\n        }")
+        assertTrue("looked at while there is still a player to ask", gone.indexOf("making.staySilent()") in 0 until gone.indexOf("player.release()"))
+        assertTrue(gone.indexOf("player.release()") < gone.indexOf("making.soundBack()"))
+        assertTrue("a handle nobody lets go of", body(editor, "private fun Trimming(").contains("DisposableEffect(preview, enabled) { onDispose { if (preview.held) preview.letGo(preview.positionMs) } }"))
+    }
+
+    @Test
+    fun aClipPausesWhenMattyIsLeft() {
+        val shown = file("ui/components/Media.kt").substringAfter("if (controls == VideoControls.PlayPause) {").substringBefore("\n        }")
+        assertTrue(shown.contains("LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }"))
+        assertTrue(shown.contains("PlayPauseOverlay(player, startMs)"))
+    }
+
     @Test
     fun theHandlesAreFingerSizedAndMovedByTalkBackAndByKeys() {
         val trimmer = file("plugins/villanet/ClipTrimmer.kt")

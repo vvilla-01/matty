@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.media3.common.Player
 import ceo.villa.matty.data.api.ServerError
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.data.runCatchingCancellable
@@ -227,7 +228,9 @@ internal class ClipMaker(
         // Only what was there before the question was asked can be missing from its answer.
         val known = held.keys.toSet()
         return work {
-            val now = runCatchingCancellable { desk.drafts() }.getOrNull() ?: return@work
+            val answer = runCatchingCancellable { desk.drafts() }.getOrNull() ?: return@work
+            // One being published from here is that already, though the server may not have been told yet.
+            val now = answer.map { d -> if (d.state == DRAFT_READY && held[d.id]?.step == ClipStep.Publishing) d.copy(state = DRAFT_PUBLISHING) else d }
             // One cut while the question was out is not in the answer, and stays.
             _drafts.update { had -> had.orEmpty().filter { d -> d.id !in known && now.none { it.id == d.id } && held[d.id]?.step == ClipStep.Ready } + now }
             for (id in known) {
@@ -293,6 +296,9 @@ internal class ClipMaker(
 
     private fun dropDraft(id: String) = _drafts.update { list -> list?.filter { it.id != id } }
 
+    /** What the list says of draft [id] goes by what is done with it here: one being published can't be discarded. */
+    private fun markDraft(id: String?, state: String) = _drafts.update { list -> list?.map { if (it.id == id) it.copy(state = state) else it } }
+
     /** Throws [draft] away, and closes the editor if it shows it. */
     fun discard(draft: VnDraft) {
         if (draft.id in _discarding.value) return
@@ -340,13 +346,14 @@ internal class ClipMaker(
     /** A draft that is being published already, by a press whose answer isn't here. */
     private fun follow(e: ClipEditing) {
         val id = e.draft?.id ?: return
-        publishing(e) { lostClip(id) ?: throw VillaNetException("", STILL_PUBLISHING, 0, STILL_PUBLISHING) }
+        publishing(e) { lostClip(id) ?: throw VillaNetException("", NOT_IN_CLIPS_YET, 0, NOT_IN_CLIPS_YET) }
     }
 
     private fun publishing(e: ClipEditing, ask: suspend () -> VnClip) {
         e.trouble = null
         e.slow = false
         e.step = ClipStep.Publishing
+        markDraft(e.draft?.id, DRAFT_PUBLISHING)
         work {
             try {
                 val clip = coroutineScope {
@@ -361,6 +368,7 @@ internal class ClipMaker(
                 } else {
                     e.trouble = troubleOf(PUBLISH_FAILED, x)
                     e.step = ClipStep.Ready
+                    markDraft(e.draft?.id, DRAFT_READY)
                     if (shown(e)) watchExpiry(e)
                 }
                 if (!shown(e)) desk.notice(desk.words(PUBLISH_FAILED, x))
@@ -431,7 +439,8 @@ internal class ClipMaker(
         const val CUT_FAILED = "Couldn't clip that stream"
         const val PUBLISH_FAILED = "Couldn't publish the clip"
         const val DRAFT_EXPIRED = "This draft has gone. A draft is kept for 2 hours."
-        const val STILL_PUBLISHING = "This clip is still being published. Look for it in Clips in a moment."
+        /** Followed for as long as one may take, or the server took it back: either way this is true. */
+        const val NOT_IN_CLIPS_YET = "This clip isn't in Clips yet. If it doesn't show up there in a moment, publish it again."
 
         /** Publishing for longer than this is said to be all right. */
         const val SLOW_AFTER_MS = 10_000L
@@ -455,6 +464,24 @@ internal fun clipOffer(code: String, lost: Boolean): ClipOffer = when (code) {
     "warming_up", "busy", "recording_failed", "store", "rate_limited", "publishing" -> ClipOffer.Again
     else -> if (lost) ClipOffer.Again else ClipOffer.None
 }
+
+/**
+ * Whether nothing but the reader's own clip, made at [own], is newer than the newest they have
+ * [seen]. The server may have told of that clip before it answered the publish: [newest] is then
+ * the clip itself, and what counts is the newest [before] it.
+ */
+internal fun onlyOwnIsNew(own: Long, newest: Long?, before: Long?, seen: Long?): Boolean =
+    seen != null && ((if (newest == own) before else newest) ?: 0) <= seen
+
+/**
+ * Whether the stream stays quiet when the preview stops for [reason] while Android holds its sound
+ * back for [suppression] (both [Player]'s). Headphones that came out, another app's sound, or a
+ * call: the stream would start up in their place, and be heard over the call.
+ */
+internal fun streamStaysQuiet(reason: Int, suppression: Int): Boolean =
+    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY ||
+        reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+        suppression == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
 
 /** Which clips the panel is asked to show, from outside its Clips tab. */
 internal enum class ClipsAsked { All, Yours }
@@ -495,6 +522,10 @@ internal class ClipMaking(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
     /** The stream was muted for the preview's sound, and is to be heard again after it. */
     private var quieted = false
 
+    /** When the newest clip here was made, and what that was before it changed; null until the server has said. */
+    private var newest: Long? = null
+    private var newestBefore: Long? = null
+
     /** The server's clock: what a stream's recording and a draft's end are told in. */
     fun now(): Long = System.currentTimeMillis() + (repo?.client?.clockOffsetMs ?: 0)
 
@@ -507,6 +538,8 @@ internal class ClipMaking(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
         _maker.value?.clear()
         clipsAsked.value = null
         quieted = false
+        newest = null
+        newestBefore = null
         // Left for good, not merely out of step with this app: the server attached next brings its own.
         if (plugin.api == null) {
             _maker.value = null
@@ -524,7 +557,11 @@ internal class ClipMaking(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
         }
     }
 
-    override fun snapshotShown(snapshot: VnSnapshot) = readDraftsOnce()
+    override fun snapshotShown(snapshot: VnSnapshot) {
+        val now = snapshot.clips?.newest
+        if (now != null && now != newest) { newestBefore = newest; newest = now }
+        readDraftsOnce()
+    }
 
     /** The drafts are asked for once the reader is known to have linked their stream, on a server that has clips. */
     private fun readDraftsOnce() {
@@ -560,7 +597,7 @@ internal class ClipMaking(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
 
     /** The reader's own clip is no news to them, unless others they haven't seen came before it. */
     private fun published(clip: VnClip) {
-        if (!clipsUnseen(plugin.snapshot.value?.clips, _seen.value)) sawClips(clip.createdAt)
+        if (onlyOwnIsNew(clip.createdAt, newest, newestBefore, _seen.value)) sawClips(clip.createdAt)
     }
 
     // ---- the preview's sound ----
@@ -584,7 +621,7 @@ internal class ClipMaking(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
         plugin.player?.muted = false
     }
 
-    /** The preview stopped because the headphones came out, or for another app's sound: the stream doesn't start up in its place. */
+    /** The preview stopped because the headphones came out, or for another app's sound or a call: the stream doesn't start up in its place. */
     fun staySilent() { quieted = false }
 
     private inner class Desk(private val repo: ChatRepository, private val api: VillaNetApi) : ClipDesk {
