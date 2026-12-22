@@ -2,6 +2,7 @@ package ceo.villa.matty.plugins.villanet
 
 import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.api.MattermostJson
+import ceo.villa.matty.data.net.VideoStill
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -1341,6 +1342,13 @@ class VillaNetApi(
     fun lookPictureUrl(userId: String, v: String) = "$api/look/picture?user=${enc(userId)}&v=${enc(v)}"
     fun clipThumbUrl(id: String, v: String) = "$api/clips/thumb?id=$id&v=${enc(v)}"
     fun clipVideoUrl(id: String) = "$api/clips/video?id=$id"
+
+    /**
+     * What to show for the clip [id], for the image loader: its picture, or, when the server has
+     * none for it ([thumb] is empty), a frame of its own video.
+     */
+    fun clipPicture(id: String, thumb: String): Any =
+        if (thumb.isNotEmpty()) clipThumbUrl(id, thumb) else VideoStill("clip-$id", clipVideoUrl(id))
     fun mediaImageUrl(ref: String, size: String = "thumb") = "$api/media/image?ref=${enc(ref)}&size=$size"
     val iconUrl get() = "$base/static/brand/icon"
     val logoUrl get() = "$base/static/brand/logo"

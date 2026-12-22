@@ -1807,7 +1807,7 @@ private fun ClipTile(plugin: VillaNetPlugin, clip: VnClip, modifier: Modifier = 
     // Picture and words on the canvas, like the stream tiles; the words inset a little.
     Column(modifier.clip(TileShape).clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(TileShape).background(Color.Black)) {
-            AsyncImage(model = plugin.api?.clipThumbUrl(clip.id, clip.thumb), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(model = plugin.api?.clipPicture(clip.id, clip.thumb), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             GlassBadge(duration(clip.durationMs), small = true, modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp))
             TopBadge(clip.top, small = true, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
         }
@@ -2128,7 +2128,7 @@ fun ClipPostCard(plugin: VillaNetPlugin, post: Post, host: PluginHost) {
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
             if (card != null && me?.canWatch == true) {
-                AsyncImage(model = plugin.api?.clipThumbUrl(id, card.thumb), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                AsyncImage(model = plugin.api?.clipPicture(id, card.thumb), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else Box(Modifier.fillMaxSize().background(VillaNetRed.copy(alpha = 0.2f)))
             if (!gone) Box(Modifier.align(Alignment.Center).size(52.dp).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
                 Icon(if (me?.canWatch == true) Icons.Outlined.PlayArrow else Icons.Outlined.Lock, null, tint = Color.White, modifier = Modifier.size(30.dp))

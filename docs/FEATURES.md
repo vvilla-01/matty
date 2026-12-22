@@ -197,7 +197,8 @@ ready).
   tile and their card in chat, the list says "The 3 most upvoted clips are kept." under New and
   Top), a viewer with one play and pause button in the middle (shown while the clip is paused and
   for a moment after a tap; at its end the clip goes back to its start and waits there) that a tap
-  beside it or Back closes, the clip's length at the bottom right of its card in chat, a thumbs-up pill
+  beside it or Back closes, a frame of its own video for a clip the server has no picture for,
+  the clip's length at the bottom right of its card in chat, a thumbs-up pill
   with its count and, for a linked reader on a server whose admins allow it, **Download** (the
   clip is saved to Movies/Matty under the server's name for it, a long title shortened, with its
   progress on the button), Twitch lives (from Matty Plugin 4.6.0, while its admins have **Play
