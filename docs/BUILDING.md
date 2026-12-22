@@ -12,6 +12,32 @@ Requirements: JDK 21 (its keytool makes the ML-DSA key), Android SDK with platfo
 Android 17 only: `minSdk`, `targetSdk` and `compileSdk` are all 37, like MarkOut. Toolchain: AGP 9.4.1, Gradle 9.6.1, Kotlin 2.2.10,
 Compose Material 3 (Expressive) 1.5.0-alpha14.
 
+## Checking what the build downloads
+
+`gradle/verification-metadata.xml` holds the SHA-256 of every library and build plugin Gradle
+downloads, the indirect ones too. A file that differs, or that is not listed, stops the build
+before anything in it is compiled or run. Gradle itself is held the same way, by
+`distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties`.
+
+So changing a version in a `build.gradle.kts` needs its new sums in the same commit:
+
+```bash
+./gradlew -g "$(mktemp -d)" --no-build-cache -PdevDistributor=true --write-verification-metadata sha256 \
+    :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :devdistributor:assembleDebug
+```
+
+`-g` gives Gradle an empty folder of its own, so it downloads everything again. Without it Gradle
+passes over some files it already has, and the next clean build stops on them.
+
+It only adds. Read the diff: every new line should belong to something you meant to change, and an
+existing sum must never change, since a published version never does. Take out the entries of the
+version you left. The sums are written on first download, so they prove that a file is the one
+recorded here, not that its author can be trusted.
+
+The listed `aapt2` is the Linux one; on macOS or Windows the first build stops there until the
+same command has added that system's own. Sources and javadoc, which only Android Studio downloads,
+to show them, are not checked: no build compiles or runs them.
+
 ## Release signing
 
 Gradle leaves release builds unsigned; the scripts in `tools/release/` sign them (their
