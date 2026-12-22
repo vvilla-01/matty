@@ -669,6 +669,20 @@ class VillaNetContractTest {
         assertNull("nor on an answer without it", decoded("access.json", VnAccess.serializer()).update)
     }
 
+    /** The plugin's settings and how it stands, for system admins (from 4.10.0, 4.1.0 and 4.3.0). */
+    @Test
+    fun aSystemAdminsPagesAreReadWhole() {
+        val form = checkNotNull(ceo.villa.matty.plugins.villanet.settingsReadOf(decoded("admin-settings-form.json", ceo.villa.matty.plugins.villanet.VnSettingsForm.serializer())))
+        assertEquals("nothing the server describes is left out", 7, form.sections.sumOf { it.fields.size })
+        assertTrue(form.field("BasicAuthPassword")!!.saved)
+        val push = decoded("admin-push.json", ceo.villa.matty.plugins.villanet.VnAdminPush.serializer())
+        assertEquals("1 phone of 1 person: 1 working", ceo.villa.matty.plugins.villanet.pushHead(push))
+        val voice = decoded("admin-voice.json", ceo.villa.matty.plugins.villanet.VnAdminVoice.serializer())
+        assertTrue(voice.on && voice.open && voice.connected)
+        assertEquals("mumble.example.com", voice.certificate?.name)
+        assertEquals("Phones reach this server on UDP port 8445, at 203.0.113.7.", ceo.villa.matty.plugins.villanet.voiceLines(voice, voice.refusedAt).first().text)
+    }
+
     /** `GET /admin/update`, which the Admin page's Matty Plugin card reads as the System Console's card does. */
     @Test
     fun theUpdateStatusIsReadAsTheAdminPageShowsIt() {

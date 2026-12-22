@@ -160,7 +160,7 @@ internal fun ConnectScreen(plugin: VillaNetPlugin, host: PluginHost, service: Si
 
 /** A password is typed here, as on Matty's own sign-in screen: no screenshots, recordings or casts of it. */
 @Composable
-private fun KeepOutOfCaptures() {
+internal fun KeepOutOfCaptures() {
     val activity = LocalContext.current as? Activity ?: return
     DisposableEffect(activity) {
         SecureWindow.hold(activity)
