@@ -130,7 +130,7 @@ private fun HistorySheet(plugin: VillaNetPlugin, host: PluginHost, a: VnAnnounce
     LaunchedEffect(read, a.id, tries) {
         read.read({ refusalOf(host.repo, "Couldn't read the history", it) }) { (plugin.asking ?: throw java.io.IOException("Not attached")).announceHistory(a.id) }
     }
-    RowsSheet("History of ${a.name}", "The last 50 copies are kept", onDismiss) {
+    RowsSheet("History of ${a.name}", "The last 50 copies are kept. Times are in ${zoneShown(a.schedule.zone)}.", onDismiss) {
         val h = read.value
         val why = read.failed
         when {
