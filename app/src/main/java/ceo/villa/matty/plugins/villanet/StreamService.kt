@@ -112,11 +112,13 @@ class StreamService : Service() {
                     if (muted) plugin.stop()
                 }
             }
-            combine(player.state, player.mutedState, plugin.playingHandle, plugin.snapshot, plugin.access) { _, _, _, _, _ -> describe(plugin) }
+            combine(player.state, player.mutedState, plugin.playingHandle, combine(plugin.snapshot, plugin.watching.held) { _, _ -> }, plugin.access) { _, _, _, _, _ -> describe(plugin) }
                 // A snapshot arrives for anything at all (a viewer joining somebody else's stream):
                 // the notification is only posted again when what it says has changed.
-                .distinctUntilChanged().collect { playing ->
-                if (playing == null) finish() else show(playing)
+                .distinctUntilChanged().collectLatest { playing ->
+                if (playing != null) show(playing)
+                // A stream that failed a moment ago may be about to be waited for.
+                else { delay(FINISH_AFTER_MS); finish() }
             }
         }
         return START_NOT_STICKY
@@ -127,12 +129,14 @@ class StreamService : Service() {
         val handle = plugin.playingHandle.value ?: return null
         val player = plugin.player ?: return null
         val state = player.state.value
-        if (state != WhepState.Connecting && state != WhepState.Playing) return null
-        val stream = plugin.snapshot.value?.streams?.firstOrNull { it.handle == handle }
+        val held = plugin.watching.held.value
+        if (held == null && state != WhepState.Connecting && state != WhepState.Playing) return null
+        val stream = watchedStream(plugin.snapshot.value, handle, held)
         val name = plugin.shownName
         return Playing(
             title = stream?.name?.ifBlank { null } ?: "Live stream",
             text = when {
+                held != null -> if (held.gone) "The stream dropped. Waiting for it to come back." else "Connecting again…"
                 state == WhepState.Connecting -> "Connecting…"
                 player.muted -> "Muted · Live on $name"
                 else -> stream?.let { streamDescription(it) }?.ifBlank { null } ?: "Live on $name"
@@ -234,6 +238,8 @@ class StreamService : Service() {
         /** A stream muted off screen for this long is let go: see onStartCommand. */
         private const val MUTED_UNSEEN_MS = 5L * 60 * 1000
         private const val MUTED_CHECK_MS = 15_000L
+        /** A player that stopped by itself is given this long to be one that is being waited for. */
+        private const val FINISH_AFTER_MS = 1_000L
 
         /** The instance alive now, and the one that has become a foreground service (only that one may be told to go). */
         @Volatile private var live: StreamService? = null

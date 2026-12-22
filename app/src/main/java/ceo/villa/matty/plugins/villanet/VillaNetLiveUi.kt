@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.style.TextAlign
@@ -41,6 +42,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +72,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
@@ -83,6 +88,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -150,11 +156,12 @@ internal fun LiveTab(
             // off a short window.
             val colW = min(maxWidth, 720.dp) - 32.dp
             val playerW = min(colW, ((maxHeight - 64.dp - 120.dp) * (16f / 9f)).coerceAtLeast(160.dp))
+            val room = (maxHeight - playerW * (9f / 16f) - 64.dp - 120.dp).coerceAtLeast(96.dp)
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Column(Modifier.widthIn(max = 720.dp).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     InlinePlayer(plugin, host, snap, shown, ended, videoElsewhere, onFullscreen, Modifier.size(playerW, playerW * (9f / 16f)))
                     // With the scissors among the buttons, a phone has no room for the face beside the name.
-                    NowPlaying(plugin, host, shown, ended, avatar = colW >= 388.dp || !clipOffered(plugin, shown), onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
+                    NowPlaying(plugin, host, shown, ended, avatar = colW >= 388.dp || !clipOffered(plugin, shown), room = room, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
                 }
                 StreamFeed(
                     plugin, host, snap, compact = true, exclude = shown.handle,
@@ -168,10 +175,11 @@ internal fun LiveTab(
             // As big as fits beside a usable column, always whole, never scrolled away.
             val playerW = min(maxWidth * 0.6f, (maxHeight - navBottom - 8.dp) * (16f / 9f))
             val railW = maxWidth - playerW - 16.dp
+            val room = (maxHeight * 0.5f).coerceAtLeast(96.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 InlinePlayer(plugin, host, snap, shown, ended, videoElsewhere, onFullscreen, Modifier.size(playerW, playerW * (9f / 16f)))
                 Column(Modifier.width(railW).fillMaxHeight()) {
-                    NowPlaying(plugin, host, shown, ended, avatar = railW >= if (clipOffered(plugin, shown)) 388.dp else 340.dp, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
+                    NowPlaying(plugin, host, shown, ended, avatar = railW >= if (clipOffered(plugin, shown)) 388.dp else 340.dp, room = room, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
                     StreamFeed(
                         plugin, host, snap, compact = true, exclude = shown.handle,
                         padding = PaddingValues(top = 4.dp, bottom = navBottom + 16.dp), gutter = 0.dp,
@@ -198,6 +206,7 @@ private fun StreamFeed(
     val now = rememberNow()
     val upcoming = plansListed(snap.schedule, now)
     val tails = clipTailsNow(plugin, snap)
+    val playing = playingNow(plugin, host.repo)
     val previews = snap.livePreviews
     val state = rememberPullToRefreshState()
     PullToRefreshBox(
@@ -219,7 +228,7 @@ private fun StreamFeed(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                val nothing = live.isEmpty() && channels.isEmpty() && voice == null && upcoming.isEmpty() && tails.isEmpty()
+                val nothing = live.isEmpty() && channels.isEmpty() && voice == null && upcoming.isEmpty() && tails.isEmpty() && playing.isEmpty()
                 if (!compact && nothing) {
                     // A stream hidden from the list is one reason for there being nothing.
                     item(key = "mine", span = full) { MyStreamNotices(plugin, host, snap) }
@@ -240,8 +249,8 @@ private fun StreamFeed(
                         modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 12.dp).animateItem())
                 }
                 items(live, key = { "live:" + it.handle }, contentType = { if (compact) 1 else 0 }) { s ->
-                    if (compact) StreamRow(plugin, api, host, s, previews, Modifier.animateItem())
-                    else StreamHero(plugin, api, host, s, previews, Modifier.animateItem())
+                    if (compact) StreamRow(plugin, api, host, s, previews, now, Modifier.animateItem())
+                    else StreamHero(plugin, api, host, s, previews, now, Modifier.animateItem())
                 }
                 if (tails.isNotEmpty()) item(key = "tails", span = full) { ClipTailsSection(plugin, snap) }
                 voice?.let { v ->
@@ -253,6 +262,10 @@ private fun StreamFeed(
                             onOpen = if (v.channels.isNotEmpty()) { p -> openVoiceChannel(plugin, host, p.channel) } else null,
                         )
                     }
+                }
+                if (playing.isNotEmpty()) {
+                    item(key = "hdr-playing", span = full) { SectionLabel("Playing · ${playing.sumOf { it.people.size }}", Modifier.padding(top = 8.dp).animateItem()) }
+                    item(key = "playing", span = full) { PlayingRow(host, playing, gutter, Modifier.bleed(gutter).padding(bottom = 20.dp).animateItem()) }
                 }
                 if (upcoming.isNotEmpty()) {
                     item(key = "hdr-next", span = full) { SectionLabel("Up next", Modifier.padding(top = 8.dp).animateItem()) }
@@ -366,15 +379,17 @@ private fun StreamAvatar(api: VillaNetApi, host: PluginHost, s: VnStream, size: 
     }
 }
 
-/** The line under a stream's name: watchers, their note, what they're playing. */
-private fun streamMeta(s: VnStream, count: Boolean): String = listOfNotNull(
-    if (count && s.viewers > 0) "${s.viewers} watching" + if (s.isTwitch) " on Twitch" else "" else null,
+/** The line under a stream's name: watchers, their note, what they're playing; [twitch]: and that it is on Twitch too, where no badge says so. */
+private fun streamMeta(s: VnStream, count: Boolean, twitch: Boolean = false): String = listOfNotNull(
+    if (count) watchingWords(s) else null,
+    if (twitch && alsoTwitchUrl(s) != null) ALSO_ON_TWITCH else null,
     s.motd.ifBlank { null },
     s.nowPlaying?.let(::onNowWords),
     s.twitchCategory.ifBlank { null },
 ).joinToString(" · ")
 
-internal fun streamDescription(s: VnStream): String {
+/** [s] in a sentence. For a card, how long it has been live at [now], and its streamer in voice and on Twitch too. */
+internal fun streamDescription(s: VnStream, now: Long? = null, voice: VoiceHere? = null): String {
     val what = when {
         s.alwaysOn -> "24/7 channel"
         s.isTwitch -> "live on Twitch"
@@ -390,14 +405,16 @@ internal fun streamDescription(s: VnStream): String {
         w.size == 1 -> ". Watched by ${w[0]}"
         else -> ". Watched by ${w.dropLast(1).joinToString(", ")} and ${w.last()}"
     }
-    return "${s.name}, $what$count$meta$by"
+    val card = listOfNotNull(now?.let { liveForWords(s, it) }, voice?.let(::voiceWords), if (now != null && alsoTwitchUrl(s) != null) ALSO_ON_TWITCH else null)
+        .joinToString("") { ". $it" }
+    return "${s.name}, $what$count$meta$by$card"
 }
 
 /** The stream's picture: its cover or latest still, or (failing that) a soft poster of who it is. */
 @Composable
 private fun StreamThumb(
     api: VillaNetApi, host: PluginHost, s: VnStream, livePreviews: Boolean, modifier: Modifier,
-    badges: Boolean = true, small: Boolean = false, twitchOutside: Boolean = true,
+    badges: Boolean = true, small: Boolean = false, twitchOutside: Boolean = true, uptime: String? = null,
 ) {
     // In the web panel's order: a 24/7 channel's card picture first (whatever its source), then a
     // Twitch preview, then a live stream's latest still.
@@ -426,6 +443,9 @@ private fun StreamThumb(
                     else -> LiveBadge(small)
                 }
             }
+            if (uptime != null) GlassBadge(uptime, small = small, modifier = Modifier.align(Alignment.BottomStart).padding(inset))
+            // The same stream there as well: said here, opened from the sheet about it. A small card says it in words.
+            if (!small && alsoTwitchUrl(s) != null) GlassBadge(ALSO_ON_TWITCH, modifier = Modifier.align(Alignment.BottomEnd).padding(inset))
             // Opened outside, it says so; played here, it is only named.
             if (s.isTwitch) GlassBadge("Twitch", if (twitchOutside) Icons.AutoMirrored.Outlined.OpenInNew else null, small = small, modifier = Modifier.align(Alignment.BottomEnd).padding(inset))
         }
@@ -469,50 +489,67 @@ private fun WatcherFaces(host: PluginHost, s: VnStream, modifier: Modifier = Mod
 
 /** A stream in the feed while browsing: the picture, then who and what, YouTube-style. */
 @Composable
-private fun StreamHero(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHost, s: VnStream, livePreviews: Boolean, modifier: Modifier = Modifier) {
+private fun StreamHero(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHost, s: VnStream, livePreviews: Boolean, now: Long, modifier: Modifier = Modifier) {
     val c = Matty.colors
+    val snap by plugin.snapshot.collectAsState()
+    val about = { plugin.watching.show(s, inPanel = true) }
     val outside = s.isTwitch && !plugin.twitchHereNow()
     Column(
         modifier.fillMaxWidth().padding(bottom = 20.dp).clip(VideoShape)
-            .clickable(onClickLabel = if (outside) "Open on Twitch" else "Watch") { openStream(plugin, host, s) }
-            .semantics { contentDescription = streamDescription(s) },
+            .combinedClickable(onClickLabel = if (outside) "Open on Twitch" else "Watch", onLongClickLabel = ABOUT_STREAM, onLongClick = about) { openStream(plugin, host, s) }
+            .semantics { contentDescription = streamDescription(s, now, voiceHere(snap, s.userId)) },
     ) {
-        StreamThumb(api, host, s, livePreviews, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(VideoShape), twitchOutside = outside)
+        StreamThumb(api, host, s, livePreviews, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(VideoShape), twitchOutside = outside, uptime = uptimeOf(s, now))
         Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
             StreamAvatar(api, host, s, 36.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                StreamName(s, cardAwards(s))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StreamName(s, cardAwards(s), Modifier.weight(1f, fill = false))
+                    VoiceMark(plugin, s.userId, Modifier.padding(start = 6.dp))
+                }
                 val meta = streamMeta(s, count = s.watchers.isNullOrEmpty())
                 if (meta.isNotBlank()) Text(meta, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 BiggestFanLine(plugin, s)
             }
             OnNowCover(plugin, s, Modifier.padding(start = 8.dp))
             if (!s.watchers.isNullOrEmpty()) {
-                Spacer(Modifier.width(8.dp))
-                WatcherFaces(host, s, Modifier.padding(top = 6.dp))
-            }
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    Modifier.heightIn(min = 48.dp).clip(Matty.RowShape).clickable(onClickLabel = "Who is watching", role = Role.Button, onClick = about)
+                        .semantics { contentDescription = "Who is watching" }.padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) { WatcherFaces(host, s) }
+                // The faces open the sheet already: a phone has no room for a second way beside them.
+            } else PillIconButton(Icons.Outlined.MoreVert, ABOUT_STREAM, onClick = about)
         }
     }
 }
 
 /** A stream in the list under the one you're watching: tap to switch, the player stays put. */
 @Composable
-private fun StreamRow(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHost, s: VnStream, livePreviews: Boolean, modifier: Modifier = Modifier) {
+private fun StreamRow(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHost, s: VnStream, livePreviews: Boolean, now: Long, modifier: Modifier = Modifier) {
     val c = Matty.colors
+    val snap by plugin.snapshot.collectAsState()
     val outside = s.isTwitch && !plugin.twitchHereNow()
     Row(
         modifier.fillMaxWidth().padding(bottom = 4.dp).heightIn(min = 72.dp).clip(Matty.RowShape)
-            .clickable(onClickLabel = when { outside -> "Open on Twitch"; s.isTwitch -> "Watch"; else -> "Switch to this stream" }) { openStream(plugin, host, s) }
-            .semantics { contentDescription = streamDescription(s) }
+            .combinedClickable(
+                onClickLabel = when { outside -> "Open on Twitch"; s.isTwitch -> "Watch"; else -> "Switch to this stream" },
+                onLongClickLabel = ABOUT_STREAM, onLongClick = { plugin.watching.show(s, inPanel = true) },
+            ) { openStream(plugin, host, s) }
+            .semantics { contentDescription = streamDescription(s, now, voiceHere(snap, s.userId)) }
             .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StreamThumb(api, host, s, livePreviews, Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RowThumbShape), small = true, twitchOutside = outside)
+        StreamThumb(api, host, s, livePreviews, Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RowThumbShape), small = true, twitchOutside = outside, uptime = uptimeOf(s, now))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            StreamName(s, cardAwards(s))
-            val meta = streamMeta(s, count = true)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StreamName(s, cardAwards(s), Modifier.weight(1f, fill = false))
+                VoiceMark(plugin, s.userId, Modifier.padding(start = 6.dp))
+            }
+            val meta = streamMeta(s, count = true, twitch = true)
             if (meta.isNotBlank()) Text(meta, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         OnNowCover(plugin, s, Modifier.padding(start = 8.dp))
@@ -526,7 +563,7 @@ private fun ChannelTile(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHo
     val outside = s.isTwitch && !plugin.twitchHereNow()
     Column(
         Modifier.width(200.dp).clip(PanelTileShape)
-            .clickable(onClickLabel = "Watch") { openStream(plugin, host, s) }
+            .combinedClickable(onClickLabel = "Watch", onLongClickLabel = ABOUT_STREAM, onLongClick = { plugin.watching.show(s, inPanel = true) }) { openStream(plugin, host, s) }
             .semantics { contentDescription = streamDescription(s) },
     ) {
         StreamThumb(api, host, s, livePreviews, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(PanelTileShape), twitchOutside = outside)
@@ -555,6 +592,8 @@ private fun StreamVideo(plugin: VillaNetPlugin, s: VnStream, poster: @Composable
     val error by player.error.collectAsState()
     val session by player.session.collectAsState()
     val picture by player.picture.collectAsState()
+    val held by plugin.watching.held.collectAsState()
+    val waiting = held?.takeIf { it.stream.handle == s.handle }
     // A renderer per stream and per play (Try again, Resume): its first-frame signal comes once
     // per renderer, and a fresh start must never show the last frame of an old one.
     key(s.handle, session) {
@@ -625,7 +664,7 @@ private fun StreamVideo(plugin: VillaNetPlugin, s: VnStream, poster: @Composable
                 // The copy is of the picture alone, with none of the black around it.
                 if (kept != null) Image(kept, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) else poster()
             }
-            when (state) {
+            if (waiting != null) WaitingOverlay(waiting) else when (state) {
                 WhepState.Connecting -> Box(
                     Modifier.fillMaxSize().background(Color(0x66000000))
                         .semantics { contentDescription = "Connecting"; liveRegion = LiveRegionMode.Polite },
@@ -640,6 +679,9 @@ private fun StreamVideo(plugin: VillaNetPlugin, s: VnStream, poster: @Composable
 }
 
 private const val POSTER_FADE_MS = 250
+
+/** What opens the sheet about a stream is called: its whole title, who is watching, and the rest. */
+private const val ABOUT_STREAM = "About this stream"
 
 @Composable
 private fun FailedOverlay(error: String?, onRetry: () -> Unit) {
@@ -691,15 +733,23 @@ private fun InlinePlayer(
     }
 }
 
-/** Under (or beside) the picture: who it is and how it's going, then sound, full screen, stop. */
+/**
+ * Under (or beside) the picture: who it is and how it's going, then sound, full screen, stop. Under
+ * that, what else there is to say of the stream, which scrolls by itself where it needs more than
+ * [room]: what is left for it in this window with the start of the list still showing.
+ */
 @Composable
 private fun NowPlaying(
-    plugin: VillaNetPlugin, host: PluginHost, s: VnStream, ended: Boolean, avatar: Boolean,
+    plugin: VillaNetPlugin, host: PluginHost, s: VnStream, ended: Boolean, avatar: Boolean, room: Dp,
     onFullscreen: () -> Unit, onCloseEnded: () -> Unit,
 ) {
     val api = plugin.api ?: return
     val player = plugin.player ?: return
     val muted by player.mutedState.collectAsState()
+    val held by plugin.watching.held.collectAsState()
+    val access by plugin.access.collectAsState()
+    val waiting = held?.stream?.handle == s.handle
+    val now = rememberNow()
     val c = Matty.colors
     Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (avatar) {
@@ -709,13 +759,14 @@ private fun NowPlaying(
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
             StreamName(s, cardAwards(s))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).background(if (!ended && !s.paused) c.accent else c.textTertiary, CircleShape))
+                Box(Modifier.size(6.dp).background(if (!ended && !waiting && !s.paused) c.accent else c.textTertiary, CircleShape))
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    if (ended) "Offline" else listOfNotNull(
+                    // The title has lines of its own, under this.
+                    if (ended) "Offline" else if (waiting) "Waiting" else listOfNotNull(
                         if (s.paused) "Paused" else if (s.alwaysOn) "24/7" else "LIVE",
                         "${s.viewers} watching".takeIf { s.viewers > 0 },
-                        s.motd.ifBlank { null },
+                        uptimeOf(s, now),
                     ).joinToString(" · "),
                     color = c.textSecondary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -736,10 +787,16 @@ private fun NowPlaying(
         }
     }
     val myId = host.repo.me.collectAsState().value?.id.orEmpty()
-    if (!ended && myId.isNotEmpty() && s.userId == myId) {
-        MyStreamControls(plugin, host, s)
-        WhatsOnSection(plugin, host, s)
-    } else if (!ended) OnNowLine(plugin, s)
+    val own = myId.isNotEmpty() && s.userId == myId
+    if (!ended) Column(Modifier.fillMaxWidth().heightIn(max = room).verticalScroll(rememberScrollState())) {
+        // The reader's own title is with the way to change it.
+        if (!(own && access?.linked == true && s.linkSource == "manual")) FoldedTitle(host, s)
+        WatchedFacts(plugin, host, s)
+        if (own) {
+            MyStreamControls(plugin, host, s)
+            WhatsOnSection(plugin, host, s)
+        } else OnNowLine(plugin, s)
+    }
 }
 
 /** On another tab while a stream plays: where it is, and the way back. No picture, just sound. */
@@ -759,6 +816,8 @@ internal fun MiniPlayerPill(plugin: VillaNetPlugin, host: PluginHost, s: VnStrea
     val muted by player.mutedState.collectAsState()
     val state by player.state.collectAsState()
     val error by player.error.collectAsState()
+    val held by plugin.watching.held.collectAsState()
+    val waiting = held?.takeIf { it.stream.handle == s.handle }
     val pausedForAudio = state == WhepState.Failed && error == WhepPlayer.PAUSED_FOR_AUDIO
     val c = Matty.colors
     Row(
@@ -771,10 +830,11 @@ internal fun MiniPlayerPill(plugin: VillaNetPlugin, host: PluginHost, s: VnStrea
         Column(Modifier.weight(1f)) {
             Text(s.name, color = chosenNameColor(s.userId, c.pill) ?: c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val live = state != WhepState.Connecting && state != WhepState.Failed && !s.paused
+                val live = waiting == null && state != WhepState.Connecting && state != WhepState.Failed && !s.paused
                 if (live) { Box(Modifier.size(6.dp).background(c.accent, CircleShape)); Spacer(Modifier.width(5.dp)) }
                 Text(
                     when {
+                        waiting != null -> if (waiting.gone) "Waiting for it to come back" else "Connecting again…"
                         state == WhepState.Connecting -> "Connecting…"
                         pausedForAudio -> "Stopped for other audio"
                         state == WhepState.Failed -> "Couldn't play"
@@ -834,6 +894,9 @@ internal fun FullscreenPlayer(plugin: VillaNetPlugin, host: PluginHost, snap: Vn
     val player = plugin.player ?: return
     val muted by player.mutedState.collectAsState()
     val state by player.state.collectAsState()
+    val held by plugin.watching.held.collectAsState()
+    val waiting = held?.stream?.handle == s.handle
+    val now = rememberNow()
     val (auto, visible, canHide) = rememberAutoHide(state == WhepState.Playing)
     val activity = LocalContext.current as? android.app.Activity
     DisposableEffect(activity) {
@@ -868,14 +931,24 @@ internal fun FullscreenPlayer(plugin: VillaNetPlugin, host: PluginHost, snap: Vn
                     Column(Modifier.weight(1f, fill = false)) {
                         Text(s.name, color = chosenNameColor(s.userId, Color.Black) ?: Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (!s.paused && !s.alwaysOn) { Box(Modifier.size(6.dp).background(VillaNetRed, CircleShape)); Spacer(Modifier.width(5.dp)) }
+                            if (!waiting && !s.paused && !s.alwaysOn) { Box(Modifier.size(6.dp).background(VillaNetRed, CircleShape)); Spacer(Modifier.width(5.dp)) }
                             Text(
-                                listOfNotNull(
+                                if (waiting) "Waiting" else listOfNotNull(
                                     if (s.paused) "Paused" else if (s.alwaysOn) "24/7" else "LIVE",
                                     "${s.viewers} watching".takeIf { s.viewers > 0 },
-                                    s.motd.ifBlank { null },
+                                    uptimeOf(s, now),
                                 ).joinToString(" · "),
                                 color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (s.motd.isNotBlank()) {
+                            var whole by rememberSaveable(s.handle) { mutableStateOf(false) }
+                            StreamTitle(
+                                host, s, MaterialTheme.typography.bodySmall, Color.White.copy(alpha = 0.9f),
+                                Modifier.widthIn(max = 560.dp).clip(Matty.RowShape)
+                                    .clickable(onClickLabel = if (whole) "Show less" else "Show the whole title") { whole = !whole; auto.poke() }
+                                    .then(if (whole) Modifier.background(ControlGlass).heightIn(max = 160.dp).verticalScroll(rememberScrollState()).padding(8.dp) else Modifier),
+                                maxLines = if (whole) Int.MAX_VALUE else 1, link = Color.White, name = Color.White, underlined = true,
                             )
                         }
                     }

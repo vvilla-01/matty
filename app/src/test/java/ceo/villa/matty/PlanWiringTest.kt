@@ -55,7 +55,8 @@ class PlanWiringTest {
         val play = watch.substringAfter("plugin.play(s.handle)")
         assertTrue(play.indexOf("_toLive.tryEmit(Unit)") in 0 until play.indexOf("if (!inPanel) host.openPanel(VILLANET_ID)"))
         assertTrue("plugin.plans.toLive.collect { tab = 0 }" in source("VillaNetUi.kt"))
-        assertTrue("plugin.plans.watch(host, s.handle, planId = null, inPanel = false)" in source("VillaNetProfileUi.kt"))
+        assertTrue("plugin.watching.watchFrom(host, s, inPanel = false)" in source("VillaNetProfileUi.kt"))
+        assertTrue("plugin.plans.watch(host, s.handle, planId = null, inPanel = inPanel)" in source("WatchFeature.kt"))
         val open = part(source("../../ui/Navigator.kt"), "override fun openPanel(", "\n    }")
         assertTrue(open.indexOf("if (top == Route.Plugin(pluginId, args)) profileUserId = null") in 0 until open.indexOf("openPlugin(pluginId, args)"))
     }

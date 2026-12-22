@@ -14,10 +14,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
@@ -30,8 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,8 +52,7 @@ private fun SteamPlayingCard(plugin: VillaNetPlugin, userId: String, host: Plugi
     val game = steamGameOf(accounts, userId) ?: return
     val steam = accounts?.people?.get(userId)?.steam ?: return
     val c = Matty.colors
-    // Built by VillaNET from the SteamID; anything else isn't followed.
-    val profile = steam.url.takeIf { it.startsWith("https://steamcommunity.com/profiles/") }
+    val profile = steamProfileUrl(steam.url)
     Column(Modifier.fillMaxWidth().clip(Matty.CardShape).background(c.pill).padding(14.dp)) {
         Text("PLAYING A GAME", color = c.textSecondary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(10.dp))
@@ -70,11 +68,7 @@ private fun SteamPlayingCard(plugin: VillaNetPlugin, userId: String, host: Plugi
             }
             if (profile != null) {
                 Spacer(Modifier.width(8.dp))
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(c.selected).clickable { host.openUrl(profile) }
-                        .semantics { contentDescription = if (steam.name.isBlank()) "Their Steam profile" else "${steam.name}'s Steam profile"; role = Role.Button },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = c.title, modifier = Modifier.size(18.dp)) }
+                SteamPage(host, profile, steam.name)
             }
         }
     }
@@ -93,27 +87,49 @@ fun VillaNetProfileExtras(plugin: VillaNetPlugin, userId: String, host: PluginHo
     val s = if (live.isEmpty()) null else snap?.streams?.firstOrNull { it.handle == live }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         BannerTrouble(plugin, userId)
-        if (s != null) Row(
-            Modifier.fillMaxWidth().clip(Matty.CardShape).background(LiveRed.copy(alpha = 0.14f))
-                .clickable {
-                    // Start the stream, then open the panel; the profile sheet slides away by itself.
-                    // Twitch on its own screen when the server allows it (it slides away for that too), else on Twitch.
-                    plugin.plans.watch(host, s.handle, planId = null, inPanel = false)
-                }.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LiveBadge()
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Live on ${plugin.displayName()}", color = c.title, style = MaterialTheme.typography.titleSmall)
-                Text(listOf(s.nowPlaying?.let(::onNowWords).orEmpty(), s.motd.ifBlank { s.title }).filter { it.isNotBlank() }.joinToString(" · "), color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        if (s != null) Column(Modifier.fillMaxWidth().clip(Matty.CardShape).background(LiveRed.copy(alpha = 0.14f))) {
+            Row(
+                // Start the stream, then open the panel; the profile sheet slides away by itself.
+                // Twitch on its own screen when the server allows it (it slides away for that too), else on Twitch.
+                Modifier.fillMaxWidth().clickable { plugin.watching.watchFrom(host, s, inPanel = false) }.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LiveBadge()
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Live on ${plugin.displayName()}", color = c.title, style = MaterialTheme.typography.titleSmall)
+                    Text(profileLiveLine(s, rememberNow()), color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OnNowCover(plugin, s, Modifier.padding(end = 4.dp))
+                Text("Watch", color = VillaNetRedOnBlack, style = MaterialTheme.typography.labelLarge)
             }
-            OnNowCover(plugin, s, Modifier.padding(end = 4.dp))
-            Text("Watch", color = VillaNetRedOnBlack, style = MaterialTheme.typography.labelLarge)
+            // Under the row a tap watches from: what a tap in the title opens is its own.
+            FoldedTitle(host, s, Modifier.padding(start = 10.dp, end = 10.dp, bottom = 6.dp))
+            alsoTwitchUrl(s)?.let { page -> AlsoOnTwitch(page) }
         }
+        ProfileVoice(plugin, userId, host)
         ProfilePlans(plugin, userId, host)
         SteamPlayingCard(plugin, userId, host)
+        ProfileAccounts(plugin, userId, host)
         // Trophies show whether or not the person is live.
         VillaNetAwardList(boards.boards, userId, plugin.displayName()) { id -> host.repo.avatarUrl(id) }
+    }
+}
+
+/** Under "Live on" on a profile: what is on, how long they have been live, and how many watch. Their title has lines of its own. */
+internal fun profileLiveLine(s: VnStream, now: Long): String =
+    listOfNotNull(if (s.paused) "Paused" else null, s.nowPlaying?.let(::onNowWords), uptimeOf(s, now)?.let { "Live for $it" }, watchingWords(s))
+        .ifEmpty { listOf(s.title) }.joinToString(" · ")
+
+@Composable
+private fun AlsoOnTwitch(page: String) {
+    val context = LocalContext.current
+    val c = Matty.colors
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Open on Twitch", role = Role.Button) { openOutside(context, page) }.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(ALSO_ON_TWITCH, color = c.title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = c.icon, modifier = Modifier.size(18.dp))
     }
 }

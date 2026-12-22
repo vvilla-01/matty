@@ -47,6 +47,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -189,8 +191,10 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
         plugin.setVisible(true)
         onDispose { plugin.setVisible(false) }
     }
-    var tab by rememberSaveable { mutableStateOf(if (args.containsKey("clip")) 1 else if (args.containsKey("plan")) 2 else 0) }
-    var openClip by remember { mutableStateOf(args["clip"]) }
+    // Back from the app's own lock, which had taken the panel off the screen: where it was.
+    val before = remember { plugin.watching.placeBefore(args) }
+    var tab by rememberSaveable { mutableStateOf(before?.tab ?: if (args.containsKey("clip")) 1 else if (args.containsKey("plan")) 2 else 0) }
+    var openClip by remember { mutableStateOf(if (before != null) before.clip else args["clip"]) }
     // A stream started from a plan, or from a profile over the panel, plays on the Live tab.
     LaunchedEffect(plugin) { plugin.plans.toLive.collect { tab = 0 } }
     val c = Matty.colors
@@ -206,7 +210,9 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
     val headerH = statusTop + if (compactHeight) 56.dp else 64.dp
 
     val playing by plugin.playingHandle.collectAsState()
-    val watched = snap?.streams?.firstOrNull { it.handle == playing }?.takeIf { !it.isTwitch }
+    // One that dropped is still being watched while it is waited for.
+    val held by plugin.watching.held.collectAsState()
+    val watched = watchedStream(snap, playing, held)
 
     // Full screen follows from the situation rather than being switched on and off: watching on
     // the Live tab with the phone on its side, or asked for with the button. Leaving it on a
@@ -246,8 +252,8 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
     DisposableEffect(Unit) {
         onDispose { if (rotatedByUs) activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
-    // While a stream plays (or connects), the screen stays on; an error lets it sleep.
-    val playerFailed = plugin.player?.state?.collectAsState()?.value == WhepState.Failed
+    // While a stream plays (or connects, or is waited for), the screen stays on; an error lets it sleep.
+    val playerFailed = plugin.player?.state?.collectAsState()?.value == WhepState.Failed && held == null
     val holdScreen = watching && !playerFailed
     val view = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(holdScreen) {
@@ -256,24 +262,20 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
     }
     BackHandler(enabled = fullscreen) { leaveFullscreen() }
 
-    // The streamer ended it: stop the player, and let the slot say so for a moment rather than
-    // vanishing under the finger.
+    // The streamer ended it (it didn't come back in time): the slot says so for a moment rather
+    // than vanishing under the finger.
     var lastWatched by remember { mutableStateOf<VnStream?>(null) }
-    var ended by remember { mutableStateOf<VnStream?>(null) }
-    LaunchedEffect(watched) { if (watched != null) { lastWatched = watched; ended = null } }
-    LaunchedEffect(playing, snap) {
-        val list = snap?.streams ?: return@LaunchedEffect
-        if (playing != null && list.none { it.handle == playing }) {
-            ended = lastWatched?.takeIf { it.handle == playing }
-            plugin.stop()
-        }
-    }
-    LaunchedEffect(ended) { if (ended != null) { kotlinx.coroutines.delay(4_000); ended = null } }
-    // The very frame the stream leaves the list, before the effect above has caught up: the slot
-    // says it ended rather than flashing the browse grid.
-    val endingNow = if (watched == null && playing != null && snap?.streams?.none { it.handle == playing } == true)
-        lastWatched?.takeIf { it.handle == playing } else null
-    val endedShown = ended ?: endingNow
+    LaunchedEffect(watched) { if (watched != null) lastWatched = watched }
+    val ended by plugin.watching.ended.collectAsState()
+    // Where the app's lock found it, once: full screen by its button, which turned the phone.
+    LaunchedEffect(Unit) { if (before?.fullScreen == true && watched != null) enterFullscreen() }
+    DisposableEffect(Unit) { onDispose { plugin.watching.leftFrom(host.repo, PanelPlace(args, tab, openClip, fsRequested)) } }
+    // Opened by its own button, it is the panel that was asked for, not a stream from before.
+    LaunchedEffect(Unit) { if (args.isEmpty() && before == null) plugin.watching.openedPlainly() }
+    // The lock is open: what waited for that plays.
+    val asked by plugin.watching.asked.collectAsState()
+    val mayWatch = outdated == null && me?.canWatch == true && me?.configured == true && refused == null
+    LaunchedEffect(mayWatch, asked, snap == null) { if (mayWatch && asked != null && snap != null && plugin.watching.goOn(host)) tab = 0 }
     ClipsAskedFor(plugin) { if (fullscreen) leaveFullscreen(); tab = 1 }
 
     val tabsVisible = outdated == null && me != null && me?.configured == true && me?.access != "locked"
@@ -293,15 +295,15 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
                 PanelPage.Waiting -> if (snapError != null) SnapshotPending(plugin, snapError, Icons.Outlined.LiveTv, headerH) else CenteredLoading(Modifier.padding(top = headerH))
                 PanelPage.Refused -> SnapshotPending(plugin, snapError, tabIcons[tab.coerceIn(tabIcons.indices)], headerH)
                 PanelPage.NotSetUp -> PanelMessage(Icons.Outlined.Lock, "$name is not set up yet", "An admin sets the Broadcast Box URL in the System Console.", top = headerH)
-                PanelPage.Locked -> LockScreen(plugin, top = headerH, bottom = navBottom + 16.dp)
+                PanelPage.Locked -> LockScreen(plugin, clip = openClip != null, top = headerH, bottom = navBottom + 16.dp)
                 PanelPage.Tabs -> when (tab) {
                     0 -> LiveTab(
                         plugin, host, snap, snapError,
-                        shown = watched ?: endedShown, ended = watched == null && endedShown != null,
+                        shown = watched ?: ended, ended = watched == null && ended != null,
                         side = landscape && wide, top = headerH, navBottom = navBottom,
                         videoElsewhere = fullscreen,
                         onFullscreen = { enterFullscreen() },
-                        onCloseEnded = { ended = null },
+                        onCloseEnded = { plugin.watching.closeEnded() },
                     )
                     1 -> ClipsTab(plugin, host, top = headerH, bottom = bottom) { openClip = it }
                     2 -> PlansTab(plugin, host, snap, snapError, highlight = args["plan"], top = headerH, bottom = bottom)
@@ -493,8 +495,15 @@ internal fun SegmentedPill(
 }
 
 @Composable
-private fun LockScreen(plugin: VillaNetPlugin, top: Dp, bottom: Dp) {
+private fun LockScreen(plugin: VillaNetPlugin, clip: Boolean, top: Dp, bottom: Dp) {
     val c = Matty.colors
+    val name = plugin.displayName()
+    val cause by plugin.watching.cause.collectAsState()
+    // Looked at again now and then: a stream asked for a while ago lapses.
+    val asked by plugin.watching.asked.collectAsState()
+    val now = rememberNow()
+    val wanted = remember(asked, now) { plugin.watching.wanted() }
+    val lines = lockLines(name, cause, wanted, clip)
     // Scrolls, so a phone on its side with the keyboard up can still reach the field and button.
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
@@ -506,7 +515,11 @@ private fun LockScreen(plugin: VillaNetPlugin, top: Dp, bottom: Dp) {
                 Icon(Icons.Outlined.Lock, null, tint = VillaNetRedOnBlack, modifier = Modifier.size(30.dp))
             }
             Spacer(Modifier.height(14.dp))
-            Text("Unlock ${plugin.displayName()}", style = MaterialTheme.typography.titleLarge, color = c.title)
+            Text("Unlock $name", style = MaterialTheme.typography.titleLarge, color = c.title)
+            // Why it is locked, and what opening it leads to.
+            Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.text, modifier = Modifier.padding(top = 6.dp)) }
+            }
             Spacer(Modifier.height(6.dp))
             LinkForm(plugin, "Unlock")
         }
