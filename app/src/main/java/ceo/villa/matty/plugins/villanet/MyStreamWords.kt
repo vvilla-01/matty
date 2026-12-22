@@ -60,12 +60,6 @@ internal fun heldEnd(snap: VnSnapshot?, myId: String, own: VnStream?, handle: St
     return mine?.let { HeldEnd(it.handle, it.until, it.heldMs) }
 }
 
-/** A length of video as the web panel writes it: "2:00", "0:45". */
-internal fun clipTime(ms: Long): String {
-    val s = (ms.coerceAtLeast(0) + 500) / 1000
-    return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
-}
-
 private fun count(n: Long, one: String, more: String = one + "s") = "$n ${if (n == 1L) one else more}"
 
 private fun lengthMs(clips: VnClipsInfo?): Long = (clips?.lengthSeconds?.takeIf { it > 0 } ?: CLIP_SECONDS) * 1000L

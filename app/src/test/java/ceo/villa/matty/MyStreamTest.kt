@@ -56,8 +56,8 @@ class MyStreamTest {
     private val clips = VnClipsInfo(enabled = true, lengthSeconds = 120)
     private val own = VnStream(handle = "s1", userId = me, linkSource = "manual", clip = "ready")
     private val now = 1_790_000_000_000L
-    private val linked = VnAccess(access = "linked", version = "4.10.0")
-    private val letIn = VnAccess(access = "letIn", version = "4.10.0")
+    private val linked = VnAccess(access = "linked", version = "4.11.0")
+    private val letIn = VnAccess(access = "letIn", version = "4.11.0")
 
     @Test
     fun aTitleIsOneLineAndNoLongerThanTheServerTakes() {

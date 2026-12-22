@@ -4,8 +4,16 @@ import androidx.compose.ui.graphics.Color
 import ceo.villa.matty.plugins.villanet.CAN_JOIN
 import ceo.villa.matty.plugins.villanet.CAN_VOTE
 import ceo.villa.matty.plugins.villanet.CropRect
+import ceo.villa.matty.plugins.villanet.DRAFT_LIVE
+import ceo.villa.matty.plugins.villanet.DRAFT_PUBLISHED
+import ceo.villa.matty.plugins.villanet.DRAFT_READY
 import ceo.villa.matty.plugins.villanet.RankWords
 import ceo.villa.matty.plugins.villanet.VOICE_BYE
+import ceo.villa.matty.plugins.villanet.VnAppConnect
+import ceo.villa.matty.plugins.villanet.VnAppFinish
+import ceo.villa.matty.plugins.villanet.VnAwardsMine
+import ceo.villa.matty.plugins.villanet.VnDraft
+import ceo.villa.matty.plugins.villanet.VnDrafts
 import ceo.villa.matty.plugins.villanet.VnLevelPerson
 import ceo.villa.matty.plugins.villanet.VnMe
 import ceo.villa.matty.plugins.villanet.meOffered
@@ -238,9 +246,51 @@ class VillaNetContractTest {
         // Asked for without it, and only from a plugin that leaves it out.
         assertFalse(meOffered(null))
         assertFalse(meOffered(""))
-        assertFalse(meOffered("4.9.9"))
-        assertTrue(meOffered("4.10.0"))
+        assertFalse(meOffered("4.10.9"))
+        assertTrue(meOffered("4.11.0"))
         assertTrue(meOffered("5.0.0"))
+    }
+
+    @Test
+    fun theDocumentWithoutTheKeySaysTheRestAllTheSame() {
+        assertFalse(fixture("me-linked-no-key.json").contains("treamKey"))
+        assertEquals(
+            MattermostJson.decodeFromString(VnMe.serializer(), fixture("me-linked.json")),
+            MattermostJson.decodeFromString(VnMe.serializer(), fixture("me-linked-no-key.json")),
+        )
+    }
+
+    @Test
+    fun connectingTwitchStartsAndEndsAsForTheOtherServices() {
+        val start = decoded("twitch-app-connect.json", VnAppConnect.serializer())
+        assertTrue(start.url.startsWith("https://id.twitch.tv/"))
+        assertTrue(start.finishAt.endsWith("/api/v1/twitch/callback"))
+        assertEquals(600, start.expiresIn)
+        val done = MattermostJson.decodeFromString(VnAppFinish.serializer(), fixture("twitch-app-finish.json"))
+        assertTrue(done.ok)
+        assertEquals("Dave_TV", done.account?.shown)
+    }
+
+    @Test
+    fun aDraftOfAClipIsReadWhole() {
+        val draft = decoded("clip-draft.json", VnDraft.serializer())
+        assertEquals(DRAFT_READY, draft.state)
+        assertEquals(DRAFT_LIVE, draft.source)
+        assertTrue(draft.expiresAt > draft.createdAt && draft.durationMs > 0)
+        val drafts = decoded("clip-drafts.json", VnDrafts.serializer()).drafts
+        assertEquals(listOf(DRAFT_READY, DRAFT_PUBLISHED), drafts.map { it.state })
+        assertEquals("the clip made of a draft keeps its id", drafts[1].id, drafts[1].clipId)
+        assertEquals("warming_up", decoded("refusal-clip-warming-up.json", VnError.serializer()).code)
+        assertEquals("recording_failed", decoded("refusal-clip-recording-failed.json", VnError.serializer()).code)
+    }
+
+    @Test
+    fun theReadersAwardsAndTheirChoiceAreRead() {
+        val mine = decoded("awards-mine.json", VnAwardsMine.serializer())
+        assertEquals(listOf("past", "alltime"), mine.show)
+        assertTrue(mine.held.isNotEmpty() && mine.held.all { it.label.isNotBlank() && it.short.isNotBlank() })
+        assertTrue("what is shown is held", mine.held.map { it.id }.containsAll(mine.show!!))
+        assertNull("Automatic", decoded("awards-mine-automatic.json", VnAwardsMine.serializer()).show)
     }
 
     @Test
@@ -605,15 +655,15 @@ class VillaNetContractTest {
     fun accessTellsASystemAdminOfANewerPluginAndWhetherItCanBeInstalled() {
         val a = decoded("access-update.json", VnAccess.serializer())
         val update = a.update!!
-        assertEquals("4.10.0", update.version)
-        assertEquals(pluginReleasePageOf("4.10.0"), update.url)
+        assertEquals("4.11.0", update.version)
+        assertEquals(pluginReleasePageOf("4.11.0"), update.url)
         assertTrue(update.install)
         // Install needs a signed release of the plugin.
         assertEquals("signed", a.release?.state)
         // The line the app draws for it: the page the app builds, and Install.
         val offer = pluginUpdateOf(update, "4.9.0", admin = true)!!
-        assertEquals("4.10.0", offer.version)
-        assertEquals(pluginReleasePageOf("4.10.0"), offer.link)
+        assertEquals("4.11.0", offer.version)
+        assertEquals(pluginReleasePageOf("4.11.0"), offer.link)
         assertTrue(offer.install)
         assertNull("nothing for a person who is not a system admin", pluginUpdateOf(update, "4.9.0", admin = false))
         assertNull("nor on an answer without it", decoded("access.json", VnAccess.serializer()).update)
@@ -625,14 +675,14 @@ class VillaNetContractTest {
         val v = decoded("admin-update.json", VnUpdateStatus.serializer())
         assertTrue(v.enabled)
         assertEquals("4.9.0", v.running)
-        assertEquals("4.10.0", v.latest)
+        assertEquals("4.11.0", v.latest)
         assertTrue(v.newer)
-        assertEquals(pluginReleasePageOf("4.10.0"), v.url)
+        assertEquals(pluginReleasePageOf("4.11.0"), v.url)
         assertEquals(true, v.install?.ready)
         assertEquals(2, v.inVoice)
         val lines = updateCardLines(v) { "then" }
         assertEquals("This server runs Matty Plugin 4.9.0.", lines.first().text)
-        assertEquals(pluginReleasePageOf("4.10.0"), lines[1].link)
+        assertEquals(pluginReleasePageOf("4.11.0"), lines[1].link)
         assertEquals("then: GitHub could not be reached for the bundle.", lines.last().text)
     }
 
@@ -877,6 +927,12 @@ class VillaNetContractTest {
             "unlink.json" to mapOf("streamKey" to "the reader's stream name: the app has no use for it, and a secret that isn't in memory can't leak"),
             "clip.json" to clip,
             "clip-top.json" to clip,
+            "clip-draft.json" to mapOf("codecs" to "the player finds out what the file holds from the file"),
+            "clip-drafts.json" to mapOf("drafts[].codecs" to "the player finds out what the file holds from the file"),
+            "awards-mine.json" to mapOf(
+                "held[].wins" to "said in the label", "held[].months" to "said in the label",
+                "held[].streamer" to "said in the label", "held[].hours" to "the web panel's hover text",
+            ),
         )
     }
 

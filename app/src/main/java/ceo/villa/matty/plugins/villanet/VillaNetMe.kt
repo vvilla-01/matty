@@ -7,7 +7,7 @@ import kotlinx.serialization.Serializable
  * key. An older one ignores the word and would send the key, so it is never asked, and what is
  * drawn from [VnMe] is not offered there. See [meOffered].
  */
-internal const val ME_SINCE = "4.10.0"
+internal const val ME_SINCE = "4.11.0"
 
 /** Whether a plugin of [version] may be asked for [VnMe]. */
 internal fun meOffered(version: String?): Boolean = !version.isNullOrBlank() && !olderThan(version, ME_SINCE)
