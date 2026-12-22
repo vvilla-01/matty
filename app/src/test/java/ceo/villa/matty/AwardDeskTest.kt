@@ -17,11 +17,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.io.IOException
 
 /** The reader's own awards while they choose: what is shown, what is saved and when, and what a failure leaves. */
 class AwardDeskTest {
-    private class Fixture(scope: CoroutineScope, saveMs: Long = 20) {
+    private class Fixture(scope: CoroutineScope, saveMs: Long = 20, open: Int = 0) {
         val state = MutableStateFlow(AwardsHeld())
         var server = VnAwardsMine(show = null, held = listOf("alltime", "month", "past", "clipper", "fan:u-dave").map { VnAwardHeld(id = it, kind = it) })
         var loads = 0
@@ -38,7 +39,7 @@ class AwardDeskTest {
             scope = scope, held = state,
             load = { loads++; val answer = server; loadGate?.await(); failLoad?.let { throw it }; answer },
             store = { ids -> stores += ids; gate?.await(); failStore?.let { throw it }; server = server.copy(show = ids); VnAwardsShown(ids) },
-            words = { failure, e -> "$failure: ${e.message}" }, seen = { seen }, note = { seen = it }, tell = { told += it }, saveMs = saveMs,
+            words = { failure, e -> "$failure: ${e.message}" }, seen = { seen }, note = { seen = it }, tell = { told += it }, saveMs = saveMs, open = open,
         )
 
         suspend fun until(what: (AwardsHeld) -> Boolean) = withTimeout(2_000) { state.first(what) }
@@ -208,5 +209,44 @@ class AwardDeskTest {
         delay(10)
         assertEquals("a choice for a server that was left goes nowhere", 0, f.stores.size)
         assertEquals(AwardsHeld(), f.state.value)
+    }
+
+    @Test
+    fun aPageThatStayedOnScreenIsReadAgainOnceTheReaderMayChoose() = runBlocking {
+        // The plugin was updated with Matty minimised: another desk, and the page never closed.
+        val f = Fixture(this, open = 1)
+        f.server = f.server.copy(held = f.server.held + VnAwardHeld(id = "snooper", kind = "snooper"))
+        f.seen = setOf("alltime", "month", "past", "clipper", "fan:u-dave")
+        f.desk.allowed()
+        assertEquals("a page being looked at, so what is new is marked", setOf("snooper"), f.until { it.mine != null }.fresh)
+        // Said again each minute while a stream plays: nothing to ask with the awards in hand.
+        f.desk.allowed()
+        delay(5)
+        assertEquals(1, f.loads)
+        // Their access gone for a while, on the same desk.
+        f.desk.clear()
+        f.desk.allowed()
+        f.desk.allowed()
+        f.until { it.mine != null }
+        assertEquals("nor while it is being read", 2, f.loads)
+        // A read that failed waits for Try again.
+        f.desk.clear()
+        f.failLoad = IOException("no")
+        f.desk.allowed()
+        f.until { it.trouble != null }
+        f.desk.allowed()
+        delay(5)
+        assertEquals(3, f.loads)
+        // And with the page gone, nothing is read.
+        f.desk.clear()
+        f.desk.closed()
+        f.desk.allowed()
+        delay(5)
+        assertEquals(3, f.loads)
+        val feature = File("src/main/java/ceo/villa/matty/plugins/villanet/AwardsFeature.kt").readText()
+        assertTrue("the new desk knows of the page", feature.contains("open = showing,"))
+        val shown = feature.substring(feature.indexOf("override fun accessShown("), feature.indexOf("override fun foreground("))
+        assertTrue(shown.contains("desk?.allowed()"))
+        assertTrue("how far along they are too", shown.contains("if (showing > 0 && far.rows == null && far.trouble == null && asked?.isActive != true) readProgress()"))
     }
 }

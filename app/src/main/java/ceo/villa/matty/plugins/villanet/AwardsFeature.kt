@@ -47,6 +47,7 @@ internal class AwardsFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
             load = { on().awardsMine() }, store = { ids -> on().showAwards(ids) },
             words = repo::failureText,
             seen = { notes.held(who()) }, note = { notes.keepHeld(who(), it) }, tell = repo::emitNotice,
+            open = showing,
         )
         notes.keepOnly(plugin.app.container.sessionStore.servers.value.mapTo(HashSet()) { it.id } + repo.server.id)
         following?.cancel()
@@ -74,6 +75,10 @@ internal class AwardsFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
         } else {
             // Boards read before the reader's access was known are looked at now.
             plugin.boards.value.boards?.let(::heard)
+            // And a page that is still showing, though what it showed was let go of, asks again.
+            desk?.allowed()
+            val far = _progress.value
+            if (showing > 0 && far.rows == null && far.trouble == null && asked?.isActive != true) readProgress()
         }
     }
 
