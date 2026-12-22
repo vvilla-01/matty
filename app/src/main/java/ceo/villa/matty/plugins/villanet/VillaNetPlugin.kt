@@ -26,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -132,6 +133,10 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     /** The cards of clips shared into chats, by clip id: null for one the server says has gone. */
     private val _cards = MutableStateFlow<Map<String, VnClipCard?>>(emptyMap())
     val cards: StateFlow<Map<String, VnClipCard?>> = _cards
+
+    /** The shared clips the server couldn't be asked about the last time. */
+    private val _cardsUnchecked = MutableStateFlow<Set<String>>(emptySet())
+    internal val cardsUnchecked: StateFlow<Set<String>> = _cardsUnchecked
 
     /** The Clips tab's list. */
     private val _clipList = MutableStateFlow(ClipList())
@@ -449,6 +454,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
             scope = repo.scope, clock = android.os.SystemClock::elapsedRealtime,
             fetchList = { a.clips() }, fetchCards = { ids -> a.clipCards(ids) },
             cards = _cards, list = _clipList, visible = { repo.appInForeground },
+            unchecked = _cardsUnchecked,
         )
         boardShelf?.close()
         boardShelf = BoardsShelf(
@@ -1540,14 +1546,35 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         if (api === a) shelf?.reported(clipId)
     }
 
+    /**
+     * Deletes a clip for everybody, by whichever route takes this reader's word for it (see
+     * [clipDeletedAsAdmin]); a refusal throws with the server's sentence. The list and the cards
+     * of it in chats say so at once.
+     */
+    internal suspend fun deleteClip(clip: VnClip) {
+        val a = asking ?: throw java.io.IOException("$shownName isn't available")
+        val admin = repo?.me?.value?.isSystemAdmin == true
+        if (clipDeletedAsAdmin(clip, _access.value, admin)) a.deleteClipAsAdmin(clip.id) else a.deleteClip(clip.id)
+        if (api === a) shelf?.gone(clip.id)
+    }
+
+    /** The newest clip the reader has seen on [serverId], kept on this phone. */
+    internal fun clipsSeen(serverId: String): ClipsSeen = c.clipsSeen(serverId)
+
+    /** Takes frames out of videos, for a clip's picture. */
+    internal val stills get() = c.videoStills
+
     /** The clips coming down now, by id, with how far each has got (0 to 100). */
     private val _clipDownloads = MutableStateFlow<Map<String, Int>>(emptyMap())
     internal val clipDownloads: StateFlow<Map<String, Int>> = _clipDownloads
 
+    /** The download of each of them, to cancel it by. */
+    private val clipDownloadJobs = HashMap<String, Job>()
+
     /**
      * Downloads [clip] to Movies/Matty, on the session's scope (closing the viewer does not stop
-     * it; signing out does), one download per clip at a time. "Saved to Movies/Matty." at the
-     * end; a refusal is said with the server's sentence.
+     * it; signing out and [cancelDownload] do), one download per clip at a time. "Saved to
+     * Movies/Matty." at the end; a refusal is said with the server's sentence.
      */
     internal fun downloadClip(clip: VnClip) {
         val r = repo ?: return
@@ -1555,16 +1582,34 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         if (!clipDownloadShown(clip, _access.value) || clip.id in _clipDownloads.value) return
         _clipDownloads.update { it + (clip.id to 0) }
         r.launchAction(CLIP_DOWNLOAD_FAILED) {
+            val job = kotlinx.coroutines.currentCoroutineContext()[Job]!!
+            clipDownloadJobs[clip.id] = job
             try {
-                val job = kotlinx.coroutines.currentCoroutineContext()[Job]
                 a.downloadClip(clip.id) { name, length, body ->
-                    c.downloader.saveClip(name, length, body, { p -> _clipDownloads.update { m -> if (clip.id in m) m + (clip.id to p) else m } }) { job?.isActive != false }
+                    val saved = c.downloader.saveClip(name, length, body, { p -> if (job.isActive) _clipDownloads.update { m -> if (clip.id in m) m + (clip.id to p) else m } }) { job.isActive }
+                    // Cancelled as the last of it was written: it goes all the same.
+                    if (!job.isActive) runCatching { c.app.contentResolver.delete(saved, null, null) }
                 }
                 if (api === a) r.emitNotice(CLIP_SAVED)
+            } catch (e: Exception) {
+                // Cancelled on the way, whatever the broken-off read made of it: no failure to tell.
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                throw e
             } finally {
-                _clipDownloads.update { it - clip.id }
+                // Cancelled and started again, the button counts the new one: it isn't this one's to clear.
+                if (clipDownloadJobs[clip.id] === job) {
+                    clipDownloadJobs -= clip.id
+                    _clipDownloads.update { it - clip.id }
+                }
             }
         }
+    }
+
+    /** Stops the download of clip [id], quietly: what had come of the file goes, and the button offers Download again. */
+    internal fun cancelDownload(id: String) {
+        val job = clipDownloadJobs.remove(id) ?: return
+        _clipDownloads.update { it - id }
+        job.cancel()
     }
 
     /** When this server's plugin last saw [userId] connected: see [lastSeenAnswer]. */
@@ -1754,6 +1799,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     override fun closeOverlays() {
         poppedClip.value = null
         voiceSheet.value = null
+        // For later: the draft stays, and so does what was chosen of it.
+        clipMaking.maker.value?.close()
     }
 
     @Composable

@@ -153,7 +153,8 @@ internal fun LiveTab(
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Column(Modifier.widthIn(max = 720.dp).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     InlinePlayer(plugin, host, snap, shown, ended, videoElsewhere, onFullscreen, Modifier.size(playerW, playerW * (9f / 16f)))
-                    NowPlaying(plugin, host, shown, ended, avatar = true, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
+                    // With the scissors among the buttons, a phone has no room for the face beside the name.
+                    NowPlaying(plugin, host, shown, ended, avatar = colW >= 388.dp || !clipOffered(plugin, shown), onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
                 }
                 StreamFeed(
                     plugin, host, snap, compact = true, exclude = shown.handle,
@@ -170,7 +171,7 @@ internal fun LiveTab(
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 InlinePlayer(plugin, host, snap, shown, ended, videoElsewhere, onFullscreen, Modifier.size(playerW, playerW * (9f / 16f)))
                 Column(Modifier.width(railW).fillMaxHeight()) {
-                    NowPlaying(plugin, host, shown, ended, avatar = railW >= 340.dp, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
+                    NowPlaying(plugin, host, shown, ended, avatar = railW >= if (clipOffered(plugin, shown)) 388.dp else 340.dp, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
                     StreamFeed(
                         plugin, host, snap, compact = true, exclude = shown.handle,
                         padding = PaddingValues(top = 4.dp, bottom = navBottom + 16.dp), gutter = 0.dp,
@@ -195,6 +196,7 @@ private fun StreamFeed(
     val channels = snap.streams.filter { it.alwaysOn && it.handle != exclude }
     val voice = snap.voice?.takeIf { it.connected && it.people.isNotEmpty() }
     val upcoming = snap.schedule.filter { it.startsAt > System.currentTimeMillis() - 3_600_000 }.sortedBy { it.startsAt }
+    val tails = clipTailsNow(plugin, snap)
     val previews = snap.livePreviews
     val state = rememberPullToRefreshState()
     PullToRefreshBox(
@@ -216,7 +218,7 @@ private fun StreamFeed(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                val nothing = live.isEmpty() && channels.isEmpty() && voice == null && upcoming.isEmpty()
+                val nothing = live.isEmpty() && channels.isEmpty() && voice == null && upcoming.isEmpty() && tails.isEmpty()
                 if (!compact && nothing) {
                     // Inside the grid, so pulling down still refreshes.
                     item(key = "empty", span = full) {
@@ -238,7 +240,7 @@ private fun StreamFeed(
                     if (compact) StreamRow(plugin, api, host, s, previews, Modifier.animateItem())
                     else StreamHero(plugin, api, host, s, previews, Modifier.animateItem())
                 }
-                if (snap.clipTails.isNotEmpty()) item(key = "tails", span = full) { ClipTailsSection(plugin, snap) }
+                if (tails.isNotEmpty()) item(key = "tails", span = full) { ClipTailsSection(plugin, snap) }
                 voice?.let { v ->
                     item(key = "hdr-voice", span = full) { SectionLabel("In voice · ${v.people.size}", Modifier.padding(top = 8.dp).animateItem()) }
                     item(key = "voice", span = full) {
@@ -716,8 +718,11 @@ private fun NowPlaying(
         }
         Spacer(Modifier.width(8.dp))
         Pill {
-            if (ended) PillIconButton(Icons.Outlined.Close, "Close", onClick = onCloseEnded)
-            else {
+            if (ended) {
+                // Its end can still be clipped for a while.
+                ClipButton(plugin, s)
+                PillIconButton(Icons.Outlined.Close, "Close", onClick = onCloseEnded)
+            } else {
                 ClipButton(plugin, s)
                 PillIconButton(if (muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp, if (muted) "Unmute" else "Mute") { player.muted = !muted }
                 PillIconButton(Icons.Outlined.Fullscreen, "Full screen", onClick = onFullscreen)

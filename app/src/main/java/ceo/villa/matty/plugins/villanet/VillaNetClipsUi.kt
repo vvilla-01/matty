@@ -52,6 +52,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Lock
@@ -81,6 +82,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.togetherWith
@@ -94,6 +97,9 @@ import androidx.compose.ui.unit.dp
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.components.CenteredLoading
+import ceo.villa.matty.ui.components.ChannelPickerSheet
+import ceo.villa.matty.ui.components.ChipPill
+import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.components.VideoPlayer
@@ -115,12 +121,29 @@ internal fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, top: Dp, bottom:
     // While the server keeps its 3 most upvoted clips, the tab says so under New and Top.
     val keepTop = snap?.clips?.keepTop == true
     var topVoted by rememberSaveable { mutableStateOf(false) }
+    val access by plugin.access.collectAsState()
+    val linked = access?.linked == true
+    var yoursAlone by rememberSaveable { mutableStateOf(false) }
+    val yours = yoursAlone && linked
+    // Sent here by the clip editor, to every clip or to the reader's own.
+    val asked by plugin.clipMaking.clipsAsked.collectAsState()
+    LaunchedEffect(asked) {
+        asked?.let { yoursAlone = it == ClipsAsked.Yours; plugin.clipMaking.clipsAsked.value = null }
+    }
     DisposableEffect(plugin) {
         plugin.clipsShown(true)
+        plugin.clipMaking.clipsOpened()
         onDispose { plugin.clipsShown(false) }
     }
-    val list = held.clips
-    if (list == null) {
+    // What was new as the tab opened stays marked while it is open; what it shows is news no more.
+    val seenBefore = remember(plugin) { plugin.clipMaking.seen.value }
+    val newest = held.clips?.maxOfOrNull { it.createdAt } ?: 0
+    LaunchedEffect(newest) { if (newest > 0) plugin.clipMaking.sawClips(newest) }
+    val drafts = clipDraftsNow(plugin)
+    val tails = clipTailsNow(plugin, snap)
+    val waiting = drafts.isNotEmpty() || tails.isNotEmpty()
+    val all = held.clips
+    if (all == null && !waiting) {
         val failed = held.error
         if (failed == null) CenteredLoading(Modifier.padding(top = top))
         else PanelMessage(Icons.Outlined.Movie, "Clips aren't loading", host.repo.failureText("Couldn't load clips", failed), top) {
@@ -128,8 +151,12 @@ internal fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, top: Dp, bottom:
         }
         return
     }
-    if (list.isEmpty()) { PanelMessage(Icons.Outlined.Movie, "No clips yet", "Clip the best moments of a stream from ${plugin.displayName()} on the web; they land here.", top); return }
+    val none = if (mayClip(access, snap?.clips)) "Watch a stream and tap the scissors to clip its best moments. The clips land here."
+    else "The best moments people clip from the streams land here."
+    if (all != null && all.isEmpty() && !waiting) { PanelMessage(Icons.Outlined.Movie, "No clips yet", none, top); return }
+    val list = if (yours) yourClips(all.orEmpty()) else all.orEmpty()
     val sorted = if (topVoted) topVotedOrder(list) else list
+    val now = rememberMinuteClock(plugin)
     // Rows of equal-height tiles, as many columns as the window holds (2 upright, 3 on a phone on
     // its side), whatever the number of clips: the name sits right under the title.
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -145,16 +172,36 @@ internal fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, top: Dp, bottom:
             contentPadding = PaddingValues(start = 16.dp, top = top, end = 16.dp, bottom = bottom),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item(key = "sort") {
-                SegmentedPill(listOf("New", "Top"), selected = if (topVoted) 1 else 0, onSelect = { topVoted = it == 1 },
-                    modifier = Modifier.padding(top = 4.dp).width(176.dp))
-            }
-            if (keepTop) item(key = "keepTop") {
-                Text("The 3 most upvoted clips are kept.", color = Matty.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
+            // What is waiting for the reader comes first: it goes by itself, the clips stay.
+            if (drafts.isNotEmpty()) item(key = "drafts") { ClipDraftsSection(plugin, drafts) }
+            if (tails.isNotEmpty()) item(key = "tails") { snap?.let { ClipTailsSection(plugin, it) } }
+            if (all.isNullOrEmpty()) item(key = "none") {
+                val failed = held.error
+                when {
+                    all != null -> EmptyState(Icons.Outlined.Movie, "No clips yet", none)
+                    failed == null -> CenteredLoading()
+                    else -> EmptyState(Icons.Outlined.Movie, "Clips aren't loading", host.repo.failureText("Couldn't load clips", failed)) {
+                        PillButton("Try again") { plugin.reloadClips() }
+                    }
+                }
+            } else {
+                item(key = "sort") {
+                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SegmentedPill(listOf("New", "Top"), selected = if (topVoted) 1 else 0, onSelect = { topVoted = it == 1 }, modifier = Modifier.width(176.dp))
+                        // The reader's own clips, and the ones of their stream: only for somebody with a stream.
+                        if (linked) ChipPill("Yours", selected = yours, role = Role.Checkbox) { yoursAlone = !yours }
+                    }
+                }
+                if (keepTop) item(key = "keepTop") {
+                    Text("The 3 most upvoted clips are kept.", color = Matty.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
+                }
+                if (list.isEmpty()) item(key = "noneYours") {
+                    EmptyState(Icons.Outlined.Movie, "None of these are yours", "The clips you make, and the ones others make of your stream, show up here.")
+                }
             }
             items(rows, key = { r -> r.first().id }) { row ->
                 Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    row.forEach { clip -> ClipTile(plugin, clip, Modifier.weight(1f).fillMaxHeight()) { onOpen(clip.id) } }
+                    row.forEach { clip -> ClipTile(plugin, clip, now, clipIsNew(clip, seenBefore), Modifier.weight(1f).fillMaxHeight()) { onOpen(clip.id) } }
                     repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -163,37 +210,50 @@ internal fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, top: Dp, bottom:
 }
 
 @Composable
-private fun ClipTile(plugin: VillaNetPlugin, clip: VnClip, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ClipTile(plugin: VillaNetPlugin, clip: VnClip, now: Long, isNew: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = Matty.colors
     // Picture and words on the canvas, like the stream tiles; the words inset a little.
-    Column(modifier.clip(PanelTileShape).clickable(onClick = onClick)) {
+    Column(
+        modifier.clip(PanelTileShape).clickable(onClickLabel = "Play", onClick = onClick)
+            // Heard as one sentence, badges and all.
+            .semantics(mergeDescendants = true) { contentDescription = clipTileWords(clip, now, isNew) },
+    ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(PanelTileShape).background(Color.Black)) {
             AsyncImage(model = plugin.api?.clipPicture(clip.id, clip.thumb), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             GlassBadge(duration(clip.durationMs), small = true, modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp))
             TopBadge(clip.top, small = true, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
+            // Never beside the badge above: a clip the server keeps doesn't go by age.
+            lastDaysWords(clip.expiresAt, now)?.let { GlassBadge(it, small = true, modifier = Modifier.align(Alignment.TopStart).padding(6.dp)) }
+            if (isNew) NewBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
         }
         Text(clip.title.ifBlank { "Untitled clip" }, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp)) {
             Text(clip.streamer.name.ifBlank { clip.streamer.displayName }, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, modifier = Modifier.weight(1f))
             Icon(if (clip.voted) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, null, tint = if (clip.voted) VillaNetRedOnBlack else c.textTertiary, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(3.dp))
             Text(clip.upvotes.toString(), color = c.textSecondary, style = MaterialTheme.typography.labelSmall)
         }
+        Text(clipTileLine(clip, now), color = c.textTertiary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 1.dp, bottom = 4.dp))
     }
 }
 
-private fun duration(ms: Long): String {
-    val s = ms / 1000
-    return "%d:%02d".format(s / 60, s % 60)
+/** On a clip made since the reader last looked at the clips. */
+@Composable
+private fun NewBadge(modifier: Modifier = Modifier) {
+    Text("New", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+        modifier = modifier.background(VillaNetRed, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp))
 }
+
+private fun duration(ms: Long): String = clipTime(ms)
 
 /**
  * Where the video would be, when there is none to play: why, and what can be done about it. Small
  * enough for the 16:9 box on an upright phone, button and all.
  */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.ClipClosed(icon: ImageVector, title: String, body: String?, action: String? = null, onAction: () -> Unit = {}) {
+internal fun androidx.compose.foundation.layout.BoxScope.ClipClosed(icon: ImageVector, title: String, body: String?, action: String? = null, onAction: () -> Unit = {}) {
     Column(
         Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 8.dp).verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -286,6 +346,30 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
             }
         }
     }
+    val self by host.repo.me.collectAsState()
+    val admin = self?.isSystemAdmin == true
+    // The clip whose deletion waits to be confirmed; null for none.
+    var confirmDelete by remember { mutableStateOf<VnClip?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    val closeViewer by rememberUpdatedState(onClose)
+    // Closed meanwhile, there may be another clip open, which isn't this one's to close.
+    val open = remember { booleanArrayOf(true) }
+    DisposableEffect(Unit) { onDispose { open[0] = false } }
+    fun delete(cl: VnClip) {
+        if (deleting) return
+        deleting = true
+        // On the session's scope, so closing the viewer can't cut it short.
+        host.repo.launchAction("Couldn't delete the clip") {
+            try {
+                plugin.deleteClip(cl)
+                host.repo.emitNotice("Clip deleted.")
+                if (open[0]) closeViewer()
+            } finally {
+                deleting = false
+            }
+        }
+    }
+    var sharing by remember { mutableStateOf<VnClip?>(null) }
     // Movable, so turning the phone (side by side <-> stacked) carries the same player across
     // instead of starting the clip over.
     val video = remember(api) {
@@ -319,22 +403,7 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
                 Text(title, color = c.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (cl != null) ClippedBy(plugin, cl)
             }
-            val channelId = host.repo.activeChannelId.value
-            if (cl != null && cl.canShare && channelId != null) {
-                PillIconButton(Icons.Outlined.Share, "Share to this channel") {
-                    val repo = host.repo
-                    // On the session's scope, so closing the viewer can't cut the share short.
-                    repo.launchAction("Couldn't share the clip") {
-                        val shared = api.shareClip(cl.id, channelId)
-                        repo.emitNotice(when {
-                            !shared.repeat -> "Shared to the channel"
-                            shared.postId.isNotEmpty() && repo.postStillThere(shared.postId) -> "Already shared here a moment ago"
-                            // VillaNET answers a repeat within a minute with the earlier post, even a deleted one.
-                            else -> "You shared this clip here less than a minute ago. You can share it again in a minute."
-                        })
-                    }
-                }
-            }
+            if (cl != null && cl.canShare) PillIconButton(Icons.Outlined.Share, "Share") { sharing = cl }
             // Once reported it stays, filled and off: there is no taking a report back.
             if (cl != null && clipReportShown(cl, access)) {
                 PillIconButton(
@@ -343,6 +412,16 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
                     enabled = !cl.reported && !reporting,
                 ) { confirmReport = cl }
             }
+            if (cl != null && clipDeleteShown(cl, access, admin)) {
+                PillIconButton(Icons.Outlined.DeleteOutline, "Delete this clip", enabled = !deleting) { confirmDelete = cl }
+            }
+        }
+        // How long, how old, until when, how big; what was on; and what the stream was called.
+        if (cl != null) {
+            val facts = MaterialTheme.typography.bodySmall
+            Text(clipFactsLine(cl, rememberMinuteClock(plugin)), color = c.textSecondary, style = facts, modifier = Modifier.padding(top = 4.dp, end = 8.dp))
+            tagLine(cl.tag)?.let { Text(it, color = c.textSecondary, style = facts, modifier = Modifier.padding(top = 2.dp, end = 8.dp)) }
+            if (cl.streamNote.isNotBlank()) Text("“${cl.streamNote.trim()}”", color = c.textTertiary, style = facts, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp, end = 8.dp))
         }
     }
     val downloads by plugin.clipDownloads.collectAsState()
@@ -355,7 +434,9 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ThumbsUpButton(cl.voted, cl.upvotes, enabled = cl.canVote && mayDo(access, CAN_VOTE), busy = voting) { vote(cl) }
-                if (clipDownloadShown(cl, access)) ClipDownloadButton(downloads[cl.id]) { plugin.downloadClip(cl) }
+                if (clipDownloadShown(cl, access)) ClipDownloadButton(downloads[cl.id]) {
+                    if (downloads[cl.id] == null) plugin.downloadClip(cl) else plugin.cancelDownload(cl.id)
+                }
             }
         }
     }
@@ -382,16 +463,17 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
                         Modifier.width(panel).height(videoWidth * (9f / 16f)).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        header()
-                        Box(Modifier.padding(end = 8.dp)) { thumbs() }
+                        // Scrolls when large text makes it taller than its room; the buttons stay.
+                        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { header() }
+                        Box(Modifier.padding(end = 8.dp, top = 8.dp)) { thumbs() }
                     }
                 }
             } else {
-                // Room under the video for the title row and the button (about 170dp).
-                val width = minOf(maxWidth, 720.dp, (maxHeight - 170.dp).coerceAtLeast(120.dp) * (16f / 9f))
+                // Room under the video for the title, its details and the buttons (about 230dp).
+                val width = minOf(maxWidth, 720.dp, (maxHeight - 230.dp).coerceAtLeast(120.dp) * (16f / 9f))
                 Column(Modifier.width(width).then(card)) {
                     video(Modifier.fillMaxWidth())
-                    Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 16.dp)) {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 16.dp)) {
                         header()
                         if (clip != null) {
                             Spacer(Modifier.height(14.dp))
@@ -410,6 +492,20 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
         }) {
             Text("The server's admins will be asked to look at this clip. You can't take a report back.",
                 style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+        }
+    }
+    confirmDelete?.let { cl ->
+        MattyDialog("Delete this clip?", onDismiss = { confirmDelete = null }, icon = Icons.Outlined.DeleteOutline, actions = {
+            TextButton(onClick = { confirmDelete = null }) { Text("Cancel") }
+            TextButton(onClick = { confirmDelete = null; delete(cl) }) { Text("Delete", color = c.destructive) }
+        }) {
+            Text(clipDeleteWords(cl, admin), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+        }
+    }
+    sharing?.let { cl ->
+        ChannelPickerSheet(host.repo, "Share the clip to", onDismiss = { sharing = null }) { channelId, name ->
+            sharing = null
+            shareClipTo(api, host.repo, cl.id, channelId, name)
         }
     }
 }
@@ -459,17 +555,21 @@ private fun ThumbsUpButton(voted: Boolean, count: Int, enabled: Boolean, busy: B
     }
 }
 
-/** Beside the thumbs up: Download, and while the clip comes down, how far it has got. */
+/** Beside the thumbs up: Download, and while the clip comes down, how far it has got; a tap then stops it. */
 @Composable
 private fun ClipDownloadButton(percent: Int?, onClick: () -> Unit) {
     val c = Matty.colors
     Row(
         Modifier.height(64.dp).clip(RoundedCornerShape(32.dp)).background(c.selected)
-            .clickable(enabled = percent == null, onClick = onClick)
+            .clickable(onClickLabel = downloadTapWords(percent), onClick = onClick)
+            .then(if (percent == null) Modifier else Modifier.semantics(mergeDescendants = true) {
+                contentDescription = downloadTapWords(percent)
+                stateDescription = downloadWords(percent)
+            })
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Outlined.Download, null, tint = c.title, modifier = Modifier.size(24.dp))
+        Icon(if (percent == null) Icons.Outlined.Download else Icons.Outlined.Close, null, tint = c.title, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(8.dp))
         // Figures of one width, and room for the widest words laid out unseen: the pill keeps its
         // width while the percentage counts, so the thumbs up beside it stays where it is.
@@ -499,6 +599,8 @@ fun ClipPostCard(plugin: VillaNetPlugin, post: Post, host: PluginHost) {
         onDispose { if (asks) plugin.cardShown(id, false) }
     }
     val card = cards[id]
+    val snap by plugin.snapshot.collectAsState()
+    val unchecked by plugin.cardsUnchecked.collectAsState()
     // The card in hand says when its clip goes: it turns at that moment, without asking again.
     val expired by androidx.compose.runtime.produceState(cardExpired(card, System.currentTimeMillis()), card?.expiresAt) {
         value = cardExpired(card, System.currentTimeMillis())
@@ -508,12 +610,22 @@ fun ClipPostCard(plugin: VillaNetPlugin, post: Post, host: PluginHost) {
             value = true
         }
     }
-    // Gone: the server's mark on the post, or, for a reader who is given cards, its answer that
-    // the clip has gone or the card's own word that it has expired.
-    val gone = post.prop("villanet_clip_gone") != null || (mayWatch && ((cards.containsKey(id) && card == null) || expired))
+    // Gone, and how: the server's mark on the post, or, for a reader who is given cards, its answer
+    // that the clip has gone or the card's own word that it has expired. See cardGone.
+    val how = cardGone(
+        post.prop("villanet_clip_gone"), card, cards.containsKey(id), mayWatch,
+        post.prop("villanet_clip_created_at")?.toDoubleOrNull()?.toLong() ?: 0, snap?.clips, System.currentTimeMillis(),
+    ) ?: CardGone.Expired.takeIf { mayWatch && expired }
+    val gone = how != null
+    // Of a clip somebody deleted nothing more is said: not its name, nor whose it was.
+    val named = how == null || how == CardGone.Expired
     val title = card?.title ?: post.prop("villanet_clip_title").orEmpty()
     val durMs = card?.durationMs ?: post.prop("villanet_clip_duration_ms")?.toLongOrNull() ?: 0
     val streamer = card?.streamer?.name ?: post.prop("villanet_clip_streamer").orEmpty()
+    val by = cardByLine(
+        if (card != null) card.tag?.title.orEmpty() else post.prop("villanet_clip_tag").orEmpty(),
+        card?.clipper?.name ?: post.prop("villanet_clip_clipper").orEmpty(),
+    )
     Column(
         Modifier.widthIn(max = 340.dp).fillMaxWidth().clip(Matty.CardShape).background(c.card)
             // Pops the clip out right here over the chat, rather than leaving for the Clips tab.
@@ -533,8 +645,13 @@ fun ClipPostCard(plugin: VillaNetPlugin, post: Post, host: PluginHost) {
         }
         Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (gone) "This clip is gone" else title.ifBlank { "Untitled clip" }, color = if (gone) c.textTertiary else c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
-                if (streamer.isNotBlank()) Text(streamer, color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
+                if (named) {
+                    Text(title.ifBlank { "Untitled clip" }, color = if (gone) c.textTertiary else c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (streamer.isNotBlank()) Text(streamer, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (by != null) Text(by, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (how != null) Text(how.words, color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
+                else if (mayWatch && card == null && id in unchecked) Text(CARD_UNCHECKED, color = c.textTertiary, style = MaterialTheme.typography.bodySmall)
             }
             if (card != null && !gone) {
                 Row(
