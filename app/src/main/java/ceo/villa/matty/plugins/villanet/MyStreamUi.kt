@@ -507,7 +507,8 @@ internal fun MyStreamNotices(plugin: VillaNetPlugin, host: PluginHost, snap: VnS
             NoticeCard(Icons.Outlined.VisibilityOff, HIDDEN, "Show me in the list", busy = info.saving) { mine.listAgain() }
         if (kept != null) {
             if (kept.linkToStop) NoticeCard(Icons.Outlined.ContentCut, kept.words, "Link my stream") { linking = true }
-            else NoticeCard(Icons.Outlined.ContentCut, kept.words, "Clips of my stream", onAct = open)
+            // An older plugin has nothing to switch there: the page would only say so.
+            else NoticeCard(Icons.Outlined.ContentCut, kept.words, "Clips of my stream".takeIf { meOffered(access?.version) }, onAct = open)
         }
     }
     // Linked elsewhere meanwhile: not asked for again once they unlink.
@@ -516,7 +517,7 @@ internal fun MyStreamNotices(plugin: VillaNetPlugin, host: PluginHost, snap: VnS
 }
 
 @Composable
-internal fun NoticeCard(icon: ImageVector, words: String, action: String, busy: Boolean = false, onAct: () -> Unit) {
+internal fun NoticeCard(icon: ImageVector, words: String, action: String?, busy: Boolean = false, onAct: () -> Unit) {
     val c = Matty.colors
     MattyCard(Modifier.fillMaxWidth()) {
         Row {
@@ -524,8 +525,10 @@ internal fun NoticeCard(icon: ImageVector, words: String, action: String, busy: 
             Spacer(Modifier.width(12.dp))
             Text(words, style = MaterialTheme.typography.bodyMedium, color = c.text, modifier = Modifier.weight(1f))
         }
-        Spacer(Modifier.height(8.dp))
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { PillButton(action, loading = busy, onClick = onAct) }
+        if (action != null) {
+            Spacer(Modifier.height(8.dp))
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { PillButton(action, loading = busy, onClick = onAct) }
+        }
     }
 }
 

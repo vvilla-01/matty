@@ -123,8 +123,11 @@ internal fun SoundsOverlay(plugin: VillaNetPlugin, host: PluginHost) {
     val maker by sounds.maker.collectAsState()
     val open by sounds.sheet.collectAsState()
     val admin by sounds.adminSheet.collectAsState()
+    val me by host.repo.me.collectAsState()
+    // Like the other admin pages, it closes for a reader who is no longer a system admin.
+    LaunchedEffect(me?.isSystemAdmin) { if (me?.isSystemAdmin == false) sounds.adminSheet.value = false }
     desk?.let { d -> if (open) SoundboardSheet(plugin, host, d) { sounds.sheet.value = false } }
-    if (admin) AdminSoundsSheet(plugin, host) { sounds.adminSheet.value = false }
+    if (admin && me?.isSystemAdmin != false) AdminSoundsSheet(plugin, host) { sounds.adminSheet.value = false }
     maker?.let { SoundMakingOverlay(plugin, host, it) }
     DisposableEffect(Unit) { onDispose { sounds.stopListening() } }
 }
