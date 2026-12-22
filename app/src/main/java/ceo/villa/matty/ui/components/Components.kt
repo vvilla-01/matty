@@ -292,7 +292,8 @@ fun PillButton(
         horizontalArrangement = Arrangement.Center,
     ) {
         if (loading) {
-            LoadingIndicator(Modifier.size(28.dp), color = fg)
+            // It stands in for the words, which a screen reader would otherwise be left without.
+            LoadingIndicator(Modifier.size(28.dp).semantics { contentDescription = text }, color = fg)
         } else {
             if (icon != null) {
                 Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp))
