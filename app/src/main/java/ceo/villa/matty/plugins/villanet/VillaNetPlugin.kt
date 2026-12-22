@@ -1750,6 +1750,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     override fun closeOverlays() {
         poppedClip.value = null
         voiceSheet.value = null
+        plans.closeOverlays()
     }
 
     @Composable

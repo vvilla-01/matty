@@ -194,7 +194,8 @@ private fun StreamFeed(
     val live = snap.streams.filter { it.coveredBy.isEmpty() && !it.alwaysOn && it.handle != exclude }
     val channels = snap.streams.filter { it.alwaysOn && it.handle != exclude }
     val voice = snap.voice?.takeIf { it.connected && it.people.isNotEmpty() }
-    val upcoming = snap.schedule.filter { it.startsAt > System.currentTimeMillis() - 3_600_000 }.sortedBy { it.startsAt }
+    val now = rememberNow()
+    val upcoming = plansListed(snap.schedule, now)
     val previews = snap.livePreviews
     val state = rememberPullToRefreshState()
     PullToRefreshBox(
@@ -255,7 +256,7 @@ private fun StreamFeed(
                         LazyRow(
                             Modifier.bleed(gutter).padding(bottom = 20.dp).animateItem(),
                             contentPadding = PaddingValues(horizontal = gutter), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) { items(upcoming, key = { it.id }) { PlanChip(plugin, it) } }
+                        ) { items(upcoming, key = { it.id }) { PlanChip(plugin, host, it, snap.people, now) } }
                     }
                 }
                 if (channels.isNotEmpty()) {
@@ -365,7 +366,7 @@ private fun StreamAvatar(api: VillaNetApi, host: PluginHost, s: VnStream, size: 
 private fun streamMeta(s: VnStream, count: Boolean): String = listOfNotNull(
     if (count && s.viewers > 0) "${s.viewers} watching" + if (s.isTwitch) " on Twitch" else "" else null,
     s.motd.ifBlank { null },
-    s.nowPlaying?.let { np -> (if (np.category == "game") "Playing " else "Watching ") + np.title },
+    s.nowPlaying?.let(::onNowWords),
     s.twitchCategory.ifBlank { null },
 ).joinToString(" · ")
 
@@ -482,6 +483,7 @@ private fun StreamHero(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHos
                 if (meta.isNotBlank()) Text(meta, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 BiggestFanLine(plugin, s)
             }
+            OnNowCover(plugin, s, Modifier.padding(start = 8.dp))
             if (!s.watchers.isNullOrEmpty()) {
                 Spacer(Modifier.width(8.dp))
                 WatcherFaces(host, s, Modifier.padding(top = 6.dp))
@@ -509,6 +511,7 @@ private fun StreamRow(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHost
             val meta = streamMeta(s, count = true)
             if (meta.isNotBlank()) Text(meta, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        OnNowCover(plugin, s, Modifier.padding(start = 8.dp))
     }
 }
 
@@ -730,7 +733,7 @@ private fun NowPlaying(
     if (!ended && myId.isNotEmpty() && s.userId == myId) {
         MyStreamControls(plugin, host, s)
         WhatsOnSection(plugin, host, s)
-    }
+    } else if (!ended) OnNowLine(plugin, s)
 }
 
 /** On another tab while a stream plays: where it is, and the way back. No picture, just sound. */
