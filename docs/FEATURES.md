@@ -109,6 +109,34 @@ ready).
   video", and the work carries on with Matty in the background and with the screen off
 - Your own pictures and videos are measured before they're sent, so their tiles have their shape
   the moment the message appears
+- **Photo quality** (Settings › Chat): large photos from Photos & videos and from shares are made
+  smaller before they're sent (2560 pixels on the long side), or kept at full size with Original.
+  Photos picked under Files keep their size. Sound files (MP3, AAC, FLAC, WAV, AIFF, OGG) lose their
+  tags, dates and cover art before they're sent, without a change to what plays
+- Paste pictures, GIFs and stickers from the keyboard or the clipboard into the message box. Matty
+  says so when a message would have more than 10 files or a file is over the server's limit
+- A message that can't be sent stays in its conversation, also after a restart, and goes by itself
+  once the connection is back, in the order you wrote them (for a day; after that you decide). You
+  can send it again, edit it or delete it, and the channel list says how many need a hand. One that
+  may have reached the server is looked for there before it goes again, so nothing is posted twice;
+  when that can't be told, Matty asks you. Drafts belong to the account they were written with
+- Matty refuses to send a message, an edit or a notification reply that has one of this phone's own
+  sign-ins in it
+- **Quick reactions**: pin up to six emoji to a message's menu, for one server or for all of them.
+  Places without a pin show what you used last. Double-tap can react with a server's own emoji, for
+  that server only, and emoji of people and hands can be used in a skin tone, chosen beside the
+  picker's search
+- **Compact messages** (Settings › Appearance): messages closer together, without profile pictures
+- Mark unread works from any message, your own included, and the NEW line stands there
+- Search in one conversation from its info page, direct and group messages included. Search results
+  and mentions load further pages as you scroll
+- Menus in a bot's message or a plugin's dialog that ask for a person or a channel, with a search
+- **Ask before opening links** (Settings › Chat) shows the site a link really goes to before it
+  opens. A link whose words name another site always asks
+- **Load pictures from other sites** (Settings › Chat): off, GIFs and pictures that are not on your
+  server wait for a tap, and GIF search is turned off
+- **Even out volume** (Settings › Chat): loud passages in chat videos and clips are turned down, never
+  up. A video in chat can go on in a small player while you read on
 - A channel's purpose keeps its Markdown on the chat's header pill
 - The message box is a floating pill, the same as the tab bar: messages scroll on behind it, and
   it rises into view with the chat as the tab pill sinks away (and back). The header pills do the
@@ -134,6 +162,18 @@ ready).
 **Social**
 - Team rail with unread pills and mention badges; Home space for DMs and groups. The tab pill's
   Messages button jumps to it, and Home goes back to your first server's channels
+- Categories as on the web and in Matty Plasma, folded or not on all your devices: hold one to
+  rename it, sort it, move it or delete it (its conversations stay), or open the Categories page to
+  make new ones, put them in order by dragging, add several conversations at once and arrange them
+  by hand. Hold a channel or conversation to make it a favorite, move it, mute it or leave it
+- Look after a channel from its info page, as far as your roles allow: its name, purpose, header
+  and address, adding and removing people, making somebody a channel admin, making it private or
+  public, and archiving it. Matty asks first where something is taken away
+- Search in Browse channels by name, address or purpose, your own private channels included, and
+  join other teams on your server from a list or with an invitation link
+- **Unread on every server**: Activity, Unread lists what waits on every server you are signed in to,
+  mentions first; opening the list marks nothing read. Activity, Threads can be narrowed to unread
+  threads
 - Member list grouped Online / Away / Do not disturb / Offline with custom statuses, there the
   moment the panel opens (it is read ahead and kept, and follows people joining and leaving)
 - One badge on a picture says both things: its colour is the person's presence, and a mic in it
@@ -269,9 +309,58 @@ ready).
   accepts, the app proves itself again by itself, and a server that refuses it is shown on every
   tab of the panel with **Try again**
 
+**With Matty Plugin, from the phone.** What the web panel and Matty Plasma can do, Matty can do too.
+What a server doesn't offer, or its admins have switched off, is not shown or says what it needs.
+- **Watching**: stream cards, the player and profiles say how long a stream has been live. Hold a
+  card, or tap its three dots or the faces on it, to see the whole title and everybody watching.
+  Links, hashtags and names in a title work. A streamer who is live on Twitch as well has a way to
+  their channel there. When a stream drops, Matty waits up to 45 seconds and plays it again by
+  itself. If the plugin's lock closes while you watch, it says why, and the stream goes on once you
+  unlock. The Live tab lists the games people are playing on Steam now
+- **Clips**: with a linked stream, tap the scissors on a stream you are watching to clip the last two
+  minutes (or what your server keeps); one that has just ended can still be clipped for a while. The
+  editor plays the part you chose round and round while you drag its two handles, or use Start here
+  and End here. Close it whenever you like: the draft waits at the top of Clips for up to two hours.
+  **Yours** shows the clips you made and those made of your stream; you can delete both, and share
+  any clip to any of your conversations
+- **Plans**: plan a stream with a title (the real movie, show or game is found while you type, with
+  its cover), a day and a time everybody sees in their own time; change it, cancel it or share it to
+  a conversation. Say what's on your stream before or while you are live. Tap a plan or a cover for
+  its pictures, facts and description. When somebody in a plan goes live once its time has come, one
+  tap watches. Profiles list what somebody has planned
+- **Boards and awards**: boards for Streamers, Snoopers, Clippers, Chat and Achievements, with your
+  own row lit up, the medals of the months that are over and each streamer's biggest fan. The awards
+  somebody shows stand beside their name in chat, the member list, stream cards, boards and clips.
+  Choose which of yours show, or leave it on Automatic, and see how far your next achievement is
+- **Your stream and accounts** (the panel's More menu; needs Matty Plugin 4.11.0): your stream's
+  title, whether clips of it may be made and downloaded, wiping what is kept for clipping, showing
+  your stream in the list again, linking another stream or unlinking it. Connect Twitch, Steam and
+  Hytale on the service's own page inside Matty, which never sees your password, and disconnect them
+  at any time
+- **Soundboard**: from the voice screen, or the Live tab while you're in voice. Tap a sound to play it
+  to your voice channel. Add your own from an audio or video file, a recording or a clip: choose up to
+  6 seconds, listen first, give it a name and an emoji. Matty makes the sound on your phone and evens
+  out how loud it is. Rename or delete yours at any time
+- **For system admins** (Server admin on the You page): what needs attention on the server stands at
+  the top, with a quiet dot beside Server admin when something does.
+  - **Plugin settings** (Matty Plugin 4.10.0) has every setting, with search. Changes are marked,
+    kept while you move about and sent with one Save; when somebody else changed the settings
+    meanwhile, yours stay and Matty shows what changed. A saved password or key is never shown
+  - **Plugin status** shows how push notifications, talking from Matty, the app check, recorded
+    airtime and remembered titles stand
+  - **People and moderation**: who may watch, clips and reports, preview pictures, sounds, connected
+    accounts, chat levels and announcements (written, scheduled, previewed and posted from the
+    phone). The same for one person stands on their page under People
+  - **History cleanup** (Matty Plugin 4.8.0) shows what is deleted each night and what stays, counts
+    what would go, and lets an admin confirm, pause and resume it
+  - Only in the System Console: backups and the settings file, artwork and the bot's picture, the
+    birthday list, the theme for everyone, 24/7 pictures, and taking everybody's XP away
+
 **Everything else**
 - Sign in with password (+MFA), personal access token, or GitLab single sign-on
-- Multiple servers, switchable from the You tab
+- Multiple servers, switchable from the You tab, which shows what waits on each of them. Give one a
+  name of your own, or sign out of any of them without switching to it first. Matty asks before a
+  switch ends a voice channel or a stream you are watching
 - When Matty opens while its server can't be reached, it shows "Couldn't connect" with **Try again** and **Sign out**, keeps trying by itself, and opens the chat as soon as the server answers.
 - A server whose Matty Plugin (4.4.0 or newer) has a **Minimum Matty version** newer than this
   one is closed behind an "Update Matty" page that cannot be dismissed: "<server> needs Matty
@@ -281,7 +370,7 @@ ready).
   takes this version (or Matty is updated). A voice call or a stream of that server ends. Its
   notifications still arrive, and Reply and Mark as read on them still work. A server that also
   asks for an unlock shows its lock first
-- Notifications with inline reply and mark-as-read, fed by UnifiedPush (end-to-end encrypted, with no connection kept open; needs Matty Plugin 4.1.0 on the server; Settings → Notifications says how it stands for the server on screen) or, while push does not work for the server, by the live WebSocket; replying from one doesn't make you show as online, and a thread's notification opens that thread, and its Mark as read marks the thread read up to the newest message it showed; with more than one server signed in, each notification says which server it is from
+- Notifications with inline reply and mark-as-read, fed by UnifiedPush (end-to-end encrypted, with no connection kept open; needs Matty Plugin 4.1.0 on the server; Settings → Notifications says how it stands for the server on screen) or, while push does not work for the server, by the live WebSocket; replying from one doesn't make you show as online, and a thread's notification opens that thread, and its Mark as read marks the thread read up to the newest message it showed; with more than one server signed in, each notification says which server it is from. **Show who and what in notifications** (Settings → Notifications), switched off, leaves only that there is a new message, on the lock screen too
 - **Stay connected in the background** (Settings → Notifications) keeps the live WebSocket open while Matty is in the background, only while push does not work for the server, and Android shows a silent notification while it runs. Matty does not stay connected while push works for this server: it stops by itself when push starts working and starts again, the next time Matty is in front, when push stops working; the switch stays as you left it. While push works, notifications in the background follow your Mattermost push preferences. While it runs, **Hide its notification** opens Android's settings for its "Background connection" channel: turning that off hides the notification and Matty stays connected. While Matty stays connected, Mattermost shows you as Away instead of Offline
 - Presence follows Matty: in the background, with no background connection, stream or voice call running, the live WebSocket closes after 15 seconds, so Mattermost shows you Offline; while Matty is open, touching it keeps you Online, and coming back to it shows you Online at once
 - Share text, images and files into Matty from other apps: the channel list opens, whatever
@@ -296,4 +385,4 @@ ready).
 - Offline cache (Room) and faster cold start
 - Voice messages; Calls
 - More native plugin modules (Matterpoll results, Playbooks checklists, …)
-- Message search filters UI, channel bookmarks, scheduled posts
+- Channel bookmarks, scheduled posts
