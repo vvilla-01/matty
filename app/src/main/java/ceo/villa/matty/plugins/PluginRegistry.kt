@@ -22,6 +22,10 @@ interface PluginHost {
     fun openPanel(pluginId: String, args: Map<String, String> = emptyMap())
     fun openUrl(url: String)
     fun openChannel(channelId: String)
+    /** Somebody's profile sheet, over whatever is on screen. */
+    fun openUser(userId: String)
+    /** The search page, with [terms] searched for ("#hashtag", for one). */
+    fun search(terms: String)
 }
 
 /**
@@ -126,6 +130,13 @@ interface MattyPlugin {
      */
     @Composable
     fun AdminCard(host: PluginHost) {}
+
+    /**
+     * Cards on the Admin page's page for one person, which only system admins reach (the Matty
+     * plugin: letting them in, their XP, their connections). Nothing by default.
+     */
+    @Composable
+    fun AdminUserCards(userId: String, host: PluginHost) {}
 
     /** Called when a server with this plugin becomes active. */
     fun onAttach(repo: ChatRepository) {}

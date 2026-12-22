@@ -363,8 +363,8 @@ class VillaNetLevelsTest {
 
     @Test
     fun theBoardsTabHasAChatBoardWhileLevelsAreOn() {
-        val ui = source("plugins/villanet/VillaNetUi.kt")
-        val tab = ui.substring(ui.indexOf("private fun BoardsTab("), ui.indexOf("private fun hours("))
+        val ui = panelSource()
+        val tab = ui.substring(ui.indexOf("internal fun BoardsTab("), ui.indexOf("internal fun hours("))
         assertTrue(tab.contains("val chatOn = snap.levels != null && levelsOffered(access?.version)"))
         assertTrue(tab.contains("listOf(\"Chat\")"))
         assertTrue(tab.contains("ChatBoardRow(plugin, l)"))

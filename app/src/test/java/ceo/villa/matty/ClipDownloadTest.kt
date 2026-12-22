@@ -233,9 +233,7 @@ class ClipDownloadTest {
     fun theButtonKeepsItsWidthWhileItCounts() {
         // The widest words it can show reserve its width: the idle word and the last percentage.
         assertEquals(listOf(downloadWords(null), downloadWords(100)), DOWNLOAD_RESERVED)
-        val main = generateSequence(File("").absoluteFile) { it.parentFile }
-            .map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
-        val ui = File(main, "plugins/villanet/VillaNetUi.kt").readText()
+        val ui = panelSource()
         val at = ui.indexOf("private fun ClipDownloadButton(").also { assertTrue(it >= 0) }
         val button = ui.substring(at, ui.indexOf("\n}\n", at))
         // Each reserved word is laid out unseen and unread, in the same style as the words shown,

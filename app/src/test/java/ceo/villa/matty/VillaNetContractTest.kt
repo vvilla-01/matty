@@ -7,6 +7,8 @@ import ceo.villa.matty.plugins.villanet.CropRect
 import ceo.villa.matty.plugins.villanet.RankWords
 import ceo.villa.matty.plugins.villanet.VOICE_BYE
 import ceo.villa.matty.plugins.villanet.VnLevelPerson
+import ceo.villa.matty.plugins.villanet.VnMe
+import ceo.villa.matty.plugins.villanet.meOffered
 import ceo.villa.matty.plugins.villanet.VnLevels
 import ceo.villa.matty.plugins.villanet.VnLook
 import ceo.villa.matty.plugins.villanet.VnLooks
@@ -111,9 +113,8 @@ import java.io.File
  * app uses, so a field renamed, retyped or dropped on either side fails a test instead of a
  * screen; and, with the plugin's checkout beside Matty's, fail while the two copies differ.
  *
- * (me-linked.json, me-locked.json and me-whip.json are the plugin's `/me`, which its web panel reads. The app
- * never does: its stream key and panel settings are none of the app's business. Of admin-*.json,
- * the System Console cards' own routes, it reads only admin-update.json, for the Admin page.)
+ * (me-linked.json, me-locked.json and me-whip.json are the plugin's `/me` as its web panel reads it. The app
+ * reads only what [VnMe] names of it, and asks for it without the stream key.)
  */
 class VillaNetContractTest {
     private fun fixture(name: String): String =
@@ -215,6 +216,33 @@ class VillaNetContractTest {
     }
 
     @Test
+    fun theReadersOwnDocumentIsReadWithoutTheirStreamKey() {
+        val linked = MattermostJson.decodeFromString(VnMe.serializer(), fixture("me-linked.json"))
+        assertEquals(false, linked.alsoLetIn)
+        assertTrue(linked.linkedLive)
+        assertEquals(true, linked.clipsStreamer?.allowed)
+        assertNull("no downloads switch while the server allows no downloads", linked.clipsStreamer?.downloads)
+        assertFalse(linked.media!!.movies)
+        // The fixture is the web panel's, key and all: nothing the app holds of it says the key.
+        assertTrue(fixture("me-linked.json").contains("videokey-dave"))
+        assertFalse(linked.toString().contains("videokey-dave"))
+        assertNull(MattermostJson.decodeFromString(VnMe.serializer(), fixture("me-locked.json")).clipsStreamer)
+        // Asked for without it, and only from a plugin that leaves it out.
+        assertFalse(meOffered(null))
+        assertFalse(meOffered(""))
+        assertFalse(meOffered("4.9.9"))
+        assertTrue(meOffered("4.10.0"))
+        assertTrue(meOffered("5.0.0"))
+    }
+
+    @Test
+    fun aRefusedSettingsChangeSaysWhatToConfirm() {
+        val refusal = decoded("refusal-settings-confirm.json", VnError.serializer())
+        assertEquals("confirm", refusal.code)
+        assertTrue(refusal.warnings.isNotEmpty() && refusal.warnings.all { it.isNotBlank() })
+    }
+
+    @Test
     fun aRefusalIsASentenceAndACode() {
         val refusal = decoded("refusal-locked.json", VnError.serializer())
         assertEquals("locked", refusal.code)
@@ -302,9 +330,13 @@ class VillaNetContractTest {
         // The index, as sent: Dave on the air, in voice on two devices (one open: open), wearing the live badge;
         // Bob muted in voice, wearing the birthday cake, and not live (the card is paused).
         val dave = s.people.getValue("u-dave")
-        assertEquals(VnPersonFacts(live = dave.live, voice = VOICE_OPEN, badge = BADGE_LIVE), dave)
+        assertEquals(VnPersonFacts(live = dave.live, voice = VOICE_OPEN, badge = BADGE_LIVE, awards = dave.awards), dave)
         assertTrue("the handle is a card in the snapshot", s.streams.any { it.handle == dave.live && it.userId == "u-dave" })
-        assertEquals(VnPersonFacts(voice = VOICE_MUTED, badge = BADGE_BIRTHDAY), s.people.getValue("u-bob"))
+        val bob = s.people.getValue("u-bob")
+        assertEquals(VnPersonFacts(voice = VOICE_MUTED, badge = BADGE_BIRTHDAY, awards = bob.awards), bob)
+        // The awards beside his name, at most four, each said in words of the server's.
+        assertEquals(listOf("alltime" to 2, "month" to 1, "snooper" to 0, "clipper" to 0), bob.awards.map { it.kind to it.rank })
+        assertTrue(bob.awards.all { it.id.isNotEmpty() && it.label.isNotBlank() })
 
         // And what the rest of the app is told about them. The cake is Bob's to show; only the
         // live badge is "not their own words".
@@ -760,17 +792,9 @@ class VillaNetContractTest {
     /** What the server sends that the app deliberately has no place for, and why. */
     private val NOT_READ: Map<String, Map<String, String>> = run {
         val names = "the app names people from their Mattermost account (userId), and by the row's title otherwise"
-        val badges = "the awards beside a name: not drawn in the app yet (a profile shows the whole record, from the boards)"
-        val snapshot = mapOf(
-            "people.*.awards" to badges,
-            "streams[].awards" to "the badges on a stream's card: not drawn in the app yet",
-            "streams[].linkSource" to "how a stream was matched to its person: only the web panel's footer says",
-        )
         val clip = mapOf(
             "startAt" to "when in the stream the clip begins: only the web panel's editor uses it",
             "codecs" to "the player finds out what the file holds from the file",
-            "bytes" to "the file's size: shown only where clips are downloaded and managed, on the web",
-            "ofMyStream" to "why Delete is offered: the app goes by canDelete",
         )
         val trophies = "the web panel's Trophies card: the app shows the two airtime boards, and each person's record from their rows"
         val boards = mapOf(
@@ -781,9 +805,6 @@ class VillaNetContractTest {
             "monthMedals" to "$trophies (the months somebody won are a row of their record)",
         )
         mapOf(
-            "snapshot-quiet.json" to snapshot,
-            "snapshot.json" to snapshot,
-            "snapshot-levels.json" to snapshot,
             "boards-quiet.json" to boards,
             "boards.json" to boards + mapOf(
                 "watchBoards" to trophies, "watchAllTime" to trophies, "watchMonth" to trophies,
@@ -822,10 +843,6 @@ class VillaNetContractTest {
             ),
             "boards-chat.json" to boards,
             "unlink.json" to mapOf("streamKey" to "the reader's stream name: the app has no use for it, and a secret that isn't in memory can't leak"),
-            "accounts.json" to mapOf(
-                "hytale" to "Hytale names: not shown in the app yet",
-                "people.*.hytale" to "Hytale names: not shown in the app yet",
-            ),
             "clip.json" to clip,
             "clip-top.json" to clip,
         )

@@ -209,6 +209,7 @@ private class Ask(val title: String, val body: String, val confirm: String, val 
 fun ManageUserScreen(nav: Navigator, userId: String) {
     val repo = LocalRepo.current
     val c = Matty.colors
+    val plugins by LocalContext.current.container.plugins.active.collectAsState()
     LeaveWhenNotAdmin(nav)
     val self = userId == repo.myId
     var person by remember(userId) { mutableStateOf<User?>(null) }
@@ -382,6 +383,8 @@ fun ManageUserScreen(nav: Navigator, userId: String) {
                         }
                     }
                 }
+                // ---- what plugins have to manage about them
+                item { Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { plugins.forEach { p -> key(p.id) { p.AdminUserCards(userId, nav) } } } }
                 // ---- teams
                 item { SectionLabel("Teams", Modifier.padding(start = 16.dp, top = 16.dp)) }
                 val theirs = teams

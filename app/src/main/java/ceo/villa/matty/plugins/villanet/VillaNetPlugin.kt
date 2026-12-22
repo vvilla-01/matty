@@ -55,6 +55,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     var api: VillaNetApi? = null; private set
     var repo: ChatRepository? = null; private set
 
+    /** The plugin's client while anything may be asked of it: a server is attached, in step with this app, and not closed to its version. */
+    internal val asking: VillaNetApi? get() = api?.takeIf { _outdated.value == null && !closed() }
+
     /** The reader's access, and which plugin answered (`GET /access`). Null until it has. */
     private val _access = MutableStateFlow<VnAccess?>(null)
     val access: StateFlow<VnAccess?> = _access
@@ -91,6 +94,26 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     private val _accounts = MutableStateFlow<VnAccounts?>(null)
     val accounts: StateFlow<VnAccounts?> = _accounts
     private var accountsJob: Job? = null
+
+    /**
+     * What the plugin holds of the reader themself ([VnMe], never their stream key): read in each
+     * round from a plugin that can leave the key out ([meOffered]). Null until then, and always
+     * with an older plugin.
+     */
+    private val _me = MutableStateFlow<VnMe?>(null)
+    internal val me: StateFlow<VnMe?> = _me
+
+    /** Why the last read of [me] failed; null once one succeeds. */
+    private val _meTrouble = MutableStateFlow<Throwable?>(null)
+    internal val meTrouble: StateFlow<Throwable?> = _meTrouble
+
+    // The features that keep something of their own, each in its own file.
+    internal val awards = AwardsFeature(this)
+    internal val clipMaking = ClipMaking(this)
+    internal val plans = PlansFeature(this)
+    internal val myStream = MyStreamFeature(this)
+    internal val sounds = SoundsFeature(this)
+    private val features: List<VillaNetFeature> = listOf(awards, clipMaking, plans, myStream, sounds)
 
     /**
      * What every avatar, member row and status line asks about a person, by user id: see
@@ -334,6 +357,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         bannerShelf?.follow(s?.banners?.version)
         followPeople(s)
         derive()
+        if (s != null) features.forEach { it.snapshotShown(s) }
     }
 
     private fun showAccounts(a: VnAccounts?, tag: String?) {
@@ -372,6 +396,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         accountsStale = false
         accountsRetryAsked = false
         _access.value = null
+        _me.value = null
+        _meTrouble.value = null
+        features.forEach { it.forget() }
         _cards.value = emptyMap()
         _clipList.value = ClipList()
         _error.value = null
@@ -526,6 +553,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
                 askWhilePlaying(playing.distinctUntilChanged(), ACCESS_CHECK_MS) { api?.let { readAccess(it) } }
             },
         )
+        features.forEach { it.attached(repo, a) }
         resync()
     }
 
@@ -603,8 +631,27 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         coroutineScope {
             launch { refreshStreams() }
             launch { refreshAccounts(); accountsJob?.join() }
+            launch { refreshMe() }
         }
         loadAhead(a)
+    }
+
+    /**
+     * Reads [me] again: in each round, and after the reader changed something in it. Asked only of a
+     * plugin that leaves the stream key out of it. False when it wasn't answered.
+     */
+    internal suspend fun refreshMe(): Boolean {
+        val a = asking ?: return false
+        if (!meOffered(_access.value?.version)) { _me.value = null; return false }
+        return runCatchingCancellable { a.me() }
+            .onSuccess { now ->
+                if (api !== a) return@onSuccess
+                _meTrouble.value = null
+                _me.value = now
+                features.forEach { it.meShown(now) }
+            }
+            .onFailure { if (api === a) _meTrouble.value = it }
+            .isSuccess
     }
 
     /**
@@ -751,6 +798,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // snapshot stays in hand, and what it said of the clips is still where they start.)
         if (!next.canWatch) { accountsJob?.cancel(); showAccounts(null, null); shelf?.clear(keepFollowing = true) } else derive()
         seedKept(next)
+        features.forEach { it.accessShown(next) }
     }
 
     /**
@@ -1010,6 +1058,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
             // Somebody's Steam changed (their game, their connection): read everyone's again,
             // now if anybody is looking, otherwise on coming back.
             "accounts" -> if (repo?.appInForeground == false) accountsStale = true else refreshAccounts()
+            else -> features.forEach { it.event(name, event) }
         }
     }
 
@@ -1045,6 +1094,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // Minimised, a stream plays on for its sound: its picture, which nobody can see, is no
         // longer decoded after a moment, and is back when Matty is.
         player?.pictureWanted = foreground
+        features.forEach { it.foreground(foreground) }
         // Nothing is fetched ahead in the background.
         if (!foreground) thumbsAhead?.cancel()
         if (foreground) {
@@ -1565,6 +1615,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         if (args[VOICE_ARG] != null) VillaNetColors { VoiceScreen(this, host, onClose) }
         // So is the Twitch screen: a Twitch live played inside Matty.
         else if (args[TWITCH_ARG] != null) VillaNetColors { TwitchScreen(this, host, args[TWITCH_ARG].orEmpty(), args[TWITCH_NAME_ARG].orEmpty(), onClose) }
+        // And the reader's own page: their stream, accounts, awards and sounds.
+        else if (args[YOU_ARG] != null) VillaNetColors { YouScreen(this, host, onClose) }
         else VillaNetPanel(this, host, args, onClose)
     }
 
@@ -1685,6 +1737,10 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // Voice channels: the microphone is asked for here, outside every sheet, and the voice
         // sheet is drawn after it (see VoiceSheetHost).
         VoiceMicAsk(voice)
+        if (theirs == null) VillaNetColors {
+            ClipMakingOverlay(this, host)
+            PlansOverlay(this, host)
+        }
         if (theirs == null) VillaNetColors { VoiceSheetHost(this, host) }
         // Gone with the screen it was opened over (signing in to another server, the activity
         // closing): it mustn't pop back up, playing, when the app's UI comes back.

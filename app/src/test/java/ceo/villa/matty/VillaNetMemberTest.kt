@@ -79,8 +79,7 @@ class VillaNetMemberTest {
 
     @Test
     fun theVoteJoinAndMenuControlsAskTheServersWord() {
-        val ui = generateSequence(File("").absoluteFile) { it.parentFile }
-            .map { File(it, "app/src/main/java/ceo/villa/matty/plugins/villanet/VillaNetUi.kt") }.first { it.isFile }.readText()
+        val ui = panelSource()
         assertTrue(ui.contains("ThumbsUpButton(cl.voted, cl.upvotes, enabled = cl.canVote && mayDo(access, CAN_VOTE), busy = voting)"))
         assertTrue(ui.contains(".clickable(enabled = card.canVote && mayDo(me, CAN_VOTE))"))
         assertTrue(ui.contains("joinPillOf(mine = mine, mayJoin = mayDo(me, CAN_JOIN), full = p.full, joined = joined)"))

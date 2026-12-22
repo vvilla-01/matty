@@ -8,8 +8,11 @@ const val CAN_VOTE = "vote"
 /** In `can` of `GET /access`: the reader may join plans. */
 const val CAN_JOIN = "join"
 
+/** In `can` of `GET /access` (4.8.0): the reader may choose the awards beside their name. */
+const val CAN_AWARDS = "awards"
+
 /**
- * Whether the reader [access] describes may do [what] ([CAN_VOTE], [CAN_JOIN]): a linked reader
+ * Whether the reader [access] describes may do [what] ([CAN_VOTE], [CAN_JOIN], [CAN_AWARDS]): a linked reader
  * may do all of it; a reader let in only what the server's `can` names (none, for a reader let in
  * by the list or by a plugin that doesn't send it); anybody else nothing.
  */

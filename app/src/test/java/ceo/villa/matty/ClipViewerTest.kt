@@ -17,7 +17,7 @@ import java.lang.reflect.Proxy
 class ClipViewerTest {
     private val main = generateSequence(File("").absoluteFile) { it.parentFile }
         .map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
-    private val ui = File(main, "plugins/villanet/VillaNetUi.kt").readText()
+    private val ui = panelSource()
     private fun body(start: String): String { val i = ui.indexOf(start); assertTrue(start, i >= 0); return ui.substring(i, ui.indexOf("\n}\n", i)) }
 
     @Test

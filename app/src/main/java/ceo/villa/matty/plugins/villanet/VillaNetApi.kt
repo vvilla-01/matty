@@ -53,9 +53,10 @@ fun nameOf(access: VnAccess?): String = access?.name?.trim().orEmpty().ifEmpty {
  * the reader that every screen needs, and the one a player repeats while it plays. A link and an
  * unlink answer with the same two facts, so whoever made the change has no need to ask.
  *
- * (Who the reader is, their name and whether they're an admin come from the Mattermost session;
- * the plugin's `/me`, with the reader's stream key and the web panel's settings in it, is never
- * read: a secret that isn't in memory can't leak from it.)
+ * (Who the reader is, their name and whether they're an admin come from the Mattermost session.
+ * What the plugin holds of the reader besides is `/me`, which also carries their stream key: it is
+ * asked for without the key, from a plugin that can leave it out, or not at all ([VnMe]). A secret
+ * that isn't in memory can't leak from it.)
  */
 @Serializable
 data class VnAccess(
@@ -412,6 +413,22 @@ data class VnPersonFacts(
     val voice: String = "",
     /** The custom status VillaNET is holding for them: "live" or "birthday"; empty when it's their own. */
     val badge: String = "",
+    /** The awards drawn beside their name, in order, at most four: their own choice, or the server's. */
+    val awards: List<VnAwardBeside> = emptyList(),
+)
+
+/** One award beside a name: what to draw ([kind] and its rank or tier) and [label], what a screen reader hears. */
+@Serializable
+data class VnAwardBeside(
+    val id: String = "",
+    /** alltime | month | past | snooper | clipper | fan | ach */
+    val kind: String = "",
+    /** The crown's and the calendars' place, 1 to 3; a past month's best; 0 otherwise. */
+    val rank: Int = 0,
+    /** An achievement: its family's id, and how many steps. */
+    val family: String = "",
+    val tier: Int = 0,
+    val label: String = "",
 )
 
 /**
@@ -423,6 +440,7 @@ data class VnAccounts(
     /** Changes only when [people] does. */
     val v: String = "",
     val steam: VnSteamService = VnSteamService(),
+    val hytale: VnHytaleService = VnHytaleService(),
     /** By Mattermost user id; empty, never absent, when nobody is connected. */
     val people: Map<String, VnPersonAccounts> = emptyMap(),
 )
@@ -435,8 +453,15 @@ data class VnSteamService(
 )
 
 @Serializable
+data class VnHytaleService(val on: Boolean = false)
+
+@Serializable
+data class VnHytaleStatus(val name: String = "")
+
+@Serializable
 data class VnPersonAccounts(
     val steam: VnSteamStatus? = null,
+    val hytale: VnHytaleStatus? = null,
     /** What they're doing, in a line, as VillaNET decides it once for every client. See [personsOf]. */
     val activity: VnActivity? = null,
 )
@@ -491,7 +516,27 @@ data class VnSnapshot(
     val levels: VnLevelsRef? = null,
     /** While profile looks are on (4.8.0): when to read `GET /looks` again. Absent while they are off. */
     val looks: VnLooksRef? = null,
+    /** The held ends of streams that have stopped, newest first, which those who were watching may still clip for a while. */
+    val clipTails: List<VnClipTail> = emptyList(),
+    /** While the soundboard is on and the voice server answers: when to read `GET /sounds` again. */
+    val soundboard: VnSoundboardRef? = null,
 )
+
+/** The held end of a stream that has stopped ([reason]: "ended" or "dropped"), clippable until [until] (ms). */
+@Serializable
+data class VnClipTail(
+    val handle: String = "",
+    val title: String = "",
+    val userId: String = "",
+    val reason: String = "",
+    val endedAt: Long = 0,
+    val until: Long = 0,
+    val heldMs: Long = 0,
+)
+
+/** All the snapshot says of the soundboard: a word that moves whenever the board does. */
+@Serializable
+data class VnSoundboardRef(val v: String = "")
 
 /** All the snapshot says of the banners: a word that moves whenever anybody's is set, replaced or taken away. */
 @Serializable
@@ -625,6 +670,20 @@ data class VnStream(
     val twitchLogin: String = "",
     val twitchCategory: String = "",
     val coveredBy: String = "",
+    /** This Broadcast Box stream's person is also live on Twitch, under this login. */
+    val alsoTwitch: String = "",
+    /** The awards on its card: the streamer's, as beside their name. */
+    val awards: List<VnAwardBeside> = emptyList(),
+    /** How the stream was matched to its person: "manual" (they linked it), "username" (a guess by name), "twitch", "" for nobody. */
+    val linkSource: String = "",
+    /** When the picture under [stillVersion] was taken (RFC 3339). */
+    val stillAt: String = "",
+    /** Where clipping it stands: starting | ready | failed | unsupported | full | queued | off; empty while clips are off. */
+    val clip: String = "",
+    /** While ready: from when (ms) what was streamed is held. */
+    val clipFrom: Long = 0,
+    /** Until when (ms) the held end of an earlier run of it can still be clipped; 0 for none. */
+    val clipTail: Long = 0,
 ) {
     val isTwitch get() = source == "twitch"
     val name get() = displayName.ifBlank { title.ifBlank { username } }
@@ -643,6 +702,8 @@ data class VnMedia(
     val title: String = "",
     val year: String = "",
     val overview: String = "",
+    /** One line about it: how long, how many seasons, the genres. */
+    val facts: String = "",
     val link: String = "",
     val source: String = "",
 )
@@ -780,7 +841,12 @@ data class VnClipsInfo(
 data class VnPerson(val userId: String = "", val username: String = "", val displayName: String = "", val name: String = "")
 
 @Serializable
-data class VnTag(val category: String = "", val title: String = "")
+data class VnTag(
+    val category: String = "",
+    val title: String = "",
+    /** The title found by a lookup (no overview, no facts); null for one only typed. */
+    val media: VnMedia? = null,
+)
 
 @Serializable
 data class VnClip(
@@ -809,6 +875,14 @@ data class VnClip(
     val reported: Boolean = false,
     /** Its place among the 3 most upvoted clips the server keeps (1 to 3); 0 when it is not one of them. */
     val top: Int = 0,
+    /** Of the reader's own stream: with [mine], what Yours shows. */
+    val ofMyStream: Boolean = false,
+    /** The stream's title as it was when the clip was made. */
+    val streamNote: String = "",
+    /** The size of the file, for the download. */
+    val bytes: Long = 0,
+    /** How many people have reported it: only in a system admin's own view of the clips. */
+    val reports: Int? = null,
 )
 
 @Serializable
@@ -845,7 +919,14 @@ data class VnVote(val upvotes: Int = 0, val voted: Boolean = false)
  * that is about time, how long until asking again can work.
  */
 @Serializable
-data class VnError(val error: String = "", val code: String = "", val retryAfterMs: Long = 0)
+data class VnError(
+    val error: String = "",
+    val code: String = "",
+    val retryAfterMs: Long = 0,
+    /** A refused change of the plugin's settings: which setting, and what to confirm before saving. */
+    val setting: String = "",
+    val warnings: List<String> = emptyList(),
+)
 
 /**
  * [serverMessage] is the server's own sentence, null when what came back wasn't a refusal of
@@ -857,6 +938,9 @@ class VillaNetException(
     val status: Int,
     override val serverMessage: String? = null,
     val retryAfterMs: Long = 0,
+    /** As [VnError.setting] and [VnError.warnings]. */
+    val setting: String = "",
+    val warnings: List<String> = emptyList(),
 ) : IOException(message), ceo.villa.matty.data.api.ServerError
 
 /** The routes a server that requires the app check still answers a Matty that has not passed it. */
@@ -908,17 +992,20 @@ class VillaNetApi(
     private val onLocked: () -> Unit = {},
 ) {
     val base = "${mm.baseUrl}/plugins/$VILLANET_ID"
-    private val api = "$base/api/v1"
-    private val json = "application/json; charset=utf-8".toMediaType()
+    internal val api = "$base/api/v1"
+    internal val json = "application/json; charset=utf-8".toMediaType()
 
-    private fun req(path: String) = Request.Builder().url(api + path)
+    // What every route is asked with. The routes of one feature are extensions of this class beside
+    // that feature (VillaNetApiClips.kt, for one), made of these.
+
+    internal fun req(path: String) = Request.Builder().url(api + path)
         .header("X-Requested-With", "XMLHttpRequest")
         .apply { mm.token?.let { header("Authorization", "Bearer $it") } }
 
-    private suspend fun <T> run(r: Request, ser: KSerializer<T>?): T? = exchange(r, ser).second
+    internal suspend fun <T> run(r: Request, ser: KSerializer<T>?): T? = exchange(r, ser).second
 
     /** The status code too, for the calls where 200 and 201 mean different things. */
-    private suspend fun <T> exchange(r: Request, ser: KSerializer<T>?, http: OkHttpClient = mm.apiHttp): Pair<Int, T?> = withContext(Dispatchers.IO) {
+    internal suspend fun <T> exchange(r: Request, ser: KSerializer<T>?, http: OkHttpClient = mm.apiHttp): Pair<Int, T?> = withContext(Dispatchers.IO) {
         mm.newCall(r, http).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) throw refusal(resp.code, body)
@@ -997,7 +1084,7 @@ class VillaNetApi(
         if (err?.code == "locked" || err?.code == "watch_only") onLocked()
         if (err?.code == APP_UNVERIFIED) onAppCheck(reason ?: fallback)
         if (err?.code == APP_OUTDATED) onOutdated(reason)
-        return VillaNetException(err?.code.orEmpty(), reason ?: fallback, status, reason, err?.retryAfterMs ?: 0)
+        return VillaNetException(err?.code.orEmpty(), reason ?: fallback, status, reason, err?.retryAfterMs ?: 0, err?.setting.orEmpty(), err?.warnings.orEmpty())
     }
 
     /** An answer, with the tag it came under. */
@@ -1009,7 +1096,7 @@ class VillaNetApi(
      * that copy is still what the server would send (304), which costs a few bytes instead of
      * the whole document sent, decoded and compared to learn the same.
      */
-    private suspend fun <T> conditional(path: String, tag: String?, ser: KSerializer<T>): Tagged<T>? = withContext(Dispatchers.IO) {
+    internal suspend fun <T> conditional(path: String, tag: String?, ser: KSerializer<T>): Tagged<T>? = withContext(Dispatchers.IO) {
         val request = req(path).get().apply { if (!tag.isNullOrEmpty()) header("If-None-Match", tag) }.build()
         mm.newCall(request).execute().use { resp ->
             if (resp.code == 304) { answered(request); return@use null }
@@ -1025,14 +1112,19 @@ class VillaNetApi(
      * same thing into the same channel in the last minute, answers with that earlier post (200)
      * and posts nothing, even if that post has since been deleted.
      */
-    private suspend fun share(path: String, body: JsonObject): VnShare {
+    internal suspend fun share(path: String, body: JsonObject): VnShare {
         val (code, res) = exchange(req(path).post(body.toString().toRequestBody(json)).build(), VnShareResponse.serializer())
         return VnShare(res?.postId.orEmpty(), repeat = code == 200)
     }
 
-    private suspend fun <T> get(path: String, ser: KSerializer<T>): T = run(req(path).get().build(), ser)!!
-    private suspend fun <T> post(path: String, body: JsonObject, ser: KSerializer<T>?): T? =
+    internal suspend fun <T> get(path: String, ser: KSerializer<T>): T = run(req(path).get().build(), ser)!!
+    internal suspend fun <T> post(path: String, body: JsonObject, ser: KSerializer<T>?): T? =
         run(req(path).post(body.toString().toRequestBody(json)).build(), ser)
+    internal suspend fun <T> put(path: String, body: JsonObject, ser: KSerializer<T>?): T? =
+        run(req(path).put(body.toString().toRequestBody(json)).build(), ser)
+    internal suspend fun <T> patch(path: String, body: JsonObject, ser: KSerializer<T>?): T? =
+        run(req(path).patch(body.toString().toRequestBody(json)).build(), ser)
+    internal suspend fun <T> delete(path: String, ser: KSerializer<T>?): T? = run(req(path).delete().build(), ser)
 
     /** The snapshot, or null when the one held under [tag] is still current. */
     suspend fun streams(tag: String? = null): Tagged<VnSnapshot>? = conditional("/streams", tag, VnSnapshot.serializer())
@@ -1069,7 +1161,7 @@ class VillaNetApi(
      */
     suspend fun bannerBytes(userId: String, v: String): ByteArray = pictureBytes(bannerUrl(userId, v), BANNER_GIF_MAX_BYTES)
 
-    private suspend fun pictureBytes(url: String, most: Long): ByteArray = withContext(Dispatchers.IO) {
+    internal suspend fun pictureBytes(url: String, most: Long): ByteArray = withContext(Dispatchers.IO) {
         val r = Request.Builder().url(url).apply { mediaHeaders(url).forEach { (k, value) -> header(k, value) } }.get().build()
         mm.newCall(r).execute().use { resp ->
             if (!resp.isSuccessful) throw refusal(resp.code, resp.body?.string().orEmpty())
@@ -1340,7 +1432,7 @@ class VillaNetApi(
         }
     }
 
-    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    internal fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
     fun stillUrl(s: VnStream) = "$api/stills?handle=${enc(s.handle)}&v=${enc(s.stillVersion)}"
     fun thumbnailUrl(s: VnStream) = "$api/channel/thumbnail?handle=${enc(s.handle)}&v=${enc(s.thumbnailVersion)}"
     fun pictureUrl(s: VnStream) = "$api/channel/picture?handle=${enc(s.handle)}&v=${enc(s.pictureVersion)}"

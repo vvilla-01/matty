@@ -1,0 +1,553 @@
+package ceo.villa.matty.plugins.villanet
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberUpdatedState
+import ceo.villa.matty.ui.components.VideoControls
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.min
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material3.TextButton
+import ceo.villa.matty.ui.components.MattyDialog
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.togetherWith
+import ceo.villa.matty.container
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import ceo.villa.matty.data.api.Post
+import ceo.villa.matty.plugins.PluginHost
+import ceo.villa.matty.ui.components.CenteredLoading
+import ceo.villa.matty.ui.components.PillButton
+import ceo.villa.matty.ui.components.PillIconButton
+import ceo.villa.matty.ui.components.VideoPlayer
+import ceo.villa.matty.ui.theme.Matty
+import ceo.villa.matty.ui.theme.VillaNetRed
+import ceo.villa.matty.ui.theme.VillaNetRedOnBlack
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
+
+// ---- clips --------------------------------------------------------------------------------
+
+@Composable
+internal fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, top: Dp, bottom: Dp, onOpen: (String) -> Unit) {
+    // The plugin's one copy of the list, which the viewer and the cards in chats share. Coming to
+    // this tab reads it only when the clips have changed since it was last read (the snapshot
+    // says when), and while the tab is here it's read again whenever they do.
+    val held by plugin.clipList.collectAsState()
+    val snap by plugin.snapshot.collectAsState()
+    // While the server keeps its 3 most upvoted clips, the tab says so under New and Top.
+    val keepTop = snap?.clips?.keepTop == true
+    var topVoted by rememberSaveable { mutableStateOf(false) }
+    DisposableEffect(plugin) {
+        plugin.clipsShown(true)
+        onDispose { plugin.clipsShown(false) }
+    }
+    val list = held.clips
+    if (list == null) {
+        val failed = held.error
+        if (failed == null) CenteredLoading(Modifier.padding(top = top))
+        else PanelMessage(Icons.Outlined.Movie, "Clips aren't loading", host.repo.failureText("Couldn't load clips", failed), top) {
+            PillButton("Try again") { plugin.reloadClips() }
+        }
+        return
+    }
+    if (list.isEmpty()) { PanelMessage(Icons.Outlined.Movie, "No clips yet", "Clip the best moments of a stream from ${plugin.displayName()} on the web; they land here.", top); return }
+    val sorted = if (topVoted) topVotedOrder(list) else list
+    // Rows of equal-height tiles, as many columns as the window holds (2 upright, 3 on a phone on
+    // its side), whatever the number of clips: the name sits right under the title.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val gap = 12.dp
+        val minTile = when {
+            maxWidth < 600.dp -> 150.dp     // upright phone: 2 columns from 344dp
+            maxHeight < 480.dp -> 210.dp    // a phone on its side: 3 columns
+            else -> 240.dp                  // tablet or large window
+        }
+        val cols = ((maxWidth - 32.dp + gap) / (minTile + gap)).toInt().coerceIn(1, 6)
+        val rows = remember(sorted, cols) { sorted.chunked(cols) }
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, top = top, end = 16.dp, bottom = bottom),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(key = "sort") {
+                SegmentedPill(listOf("New", "Top"), selected = if (topVoted) 1 else 0, onSelect = { topVoted = it == 1 },
+                    modifier = Modifier.padding(top = 4.dp).width(176.dp))
+            }
+            if (keepTop) item(key = "keepTop") {
+                Text("The 3 most upvoted clips are kept.", color = Matty.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+            items(rows, key = { r -> r.first().id }) { row ->
+                Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { clip -> ClipTile(plugin, clip, Modifier.weight(1f).fillMaxHeight()) { onOpen(clip.id) } }
+                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClipTile(plugin: VillaNetPlugin, clip: VnClip, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = Matty.colors
+    // Picture and words on the canvas, like the stream tiles; the words inset a little.
+    Column(modifier.clip(PanelTileShape).clickable(onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(PanelTileShape).background(Color.Black)) {
+            AsyncImage(model = plugin.api?.clipPicture(clip.id, clip.thumb), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            GlassBadge(duration(clip.durationMs), small = true, modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp))
+            TopBadge(clip.top, small = true, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
+        }
+        Text(clip.title.ifBlank { "Untitled clip" }, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 4.dp)) {
+            Text(clip.streamer.name.ifBlank { clip.streamer.displayName }, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, modifier = Modifier.weight(1f))
+            Icon(if (clip.voted) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, null, tint = if (clip.voted) VillaNetRedOnBlack else c.textTertiary, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(3.dp))
+            Text(clip.upvotes.toString(), color = c.textSecondary, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+private fun duration(ms: Long): String {
+    val s = ms / 1000
+    return "%d:%02d".format(s / 60, s % 60)
+}
+
+/**
+ * Where the video would be, when there is none to play: why, and what can be done about it. Small
+ * enough for the 16:9 box on an upright phone, button and all.
+ */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.ClipClosed(icon: ImageVector, title: String, body: String?, action: String? = null, onAction: () -> Unit = {}) {
+    Column(
+        Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 8.dp).verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(28.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(title, color = Color.White, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+        if (body != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(body, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+        }
+        if (action != null) {
+            Spacer(Modifier.height(10.dp))
+            PillButton(action, height = 36.dp, modifier = Modifier.minimumInteractiveComponentSize(), onClick = onAction)
+        }
+    }
+}
+
+/**
+ * A clip, popped out over whatever it was opened from (the Clips tab, or the chat it was shared
+ * in). The thumbs up is the big button under the video, so it's one tap while it plays. The video
+ * has one play-and-pause button and nothing else; a tap anywhere but on the card closes it, as
+ * Back does.
+ */
+@Composable
+internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String, onUnlock: () -> Unit, onClose: () -> Unit) {
+    val api = plugin.api ?: return
+    val c = Matty.colors
+    var clip by remember { mutableStateOf<VnClip?>(null) }
+    // Why there is no clip to play, when there isn't: gone, locked, or not answered. Three
+    // different things to be told, and only the first is about the clip.
+    var closed by remember { mutableStateOf<ClipOpen?>(null) }
+    var tries by remember { mutableIntStateOf(0) }
+    // Its video wouldn't play: the clip is asked about once more, to tell why (see
+    // clipOpenAfterPlay). Counted, and each failure is used by the one asking it starts, so an
+    // asking started by anything else (Try again, the reader's access changing) never takes an
+    // old failure for its own.
+    var playErrors by remember { mutableIntStateOf(0) }
+    val playErrorsSeen = remember { intArrayOf(0) }
+    // Its video failed: the video area waits for why, while the rest of the card stays.
+    var videoFailed by remember { mutableStateOf(false) }
+    var voting by remember { mutableStateOf(false) }
+    val access by plugin.access.collectAsState()
+    val mayWatch = access?.canWatch == true
+    // Asked for by its id: one clip, not everybody's. Again on Try again, and when the reader's
+    // access changes, so that a clip that was locked opens by itself once they unlock.
+    LaunchedEffect(clipId, tries, mayWatch, playErrors) {
+        val afterFailure = playErrors != playErrorsSeen[0]
+        playErrorsSeen[0] = playErrors
+        // Anything but a failed video (Try again, the reader's access changing) tries the video again.
+        if (!afterFailure) videoFailed = false
+        closed = null
+        val shown = clipShownAfter(plugin.openClip(clipId), afterFailure, clip)
+        clip = shown.clip
+        closed = shown.closed
+    }
+    fun vote(cl: VnClip) {
+        if (voting) return
+        val before = cl
+        val up = !cl.voted
+        // Counted straight away; the server's answer then settles the real total.
+        clip = cl.copy(voted = up, upvotes = (cl.upvotes + if (up) 1 else -1).coerceAtLeast(0))
+        voting = true
+        host.repo.launchAction("Couldn't vote") {
+            try {
+                val v = plugin.vote(cl.id, up)
+                clip = clip?.copy(voted = v.voted, upvotes = v.upvotes)
+            } catch (e: Exception) {
+                clip = before
+                throw e
+            } finally {
+                voting = false
+            }
+        }
+    }
+    // The clip whose report waits to be confirmed; null for none.
+    var confirmReport by remember { mutableStateOf<VnClip?>(null) }
+    var reporting by remember { mutableStateOf(false) }
+    fun report(cl: VnClip) {
+        if (reporting) return
+        reporting = true
+        // On the session's scope, so closing the viewer can't cut the report short.
+        host.repo.launchAction("Couldn't report the clip") {
+            try {
+                plugin.reportClip(cl.id)
+                clip = clip?.let { if (it.id == cl.id) it.copy(reported = true) else it }
+                host.repo.emitNotice(CLIP_REPORTED_WORDS)
+            } finally {
+                reporting = false
+            }
+        }
+    }
+    // Movable, so turning the phone (side by side <-> stacked) carries the same player across
+    // instead of starting the clip over.
+    val video = remember(api) {
+        androidx.compose.runtime.movableContentOf { m: Modifier ->
+            Box(m.aspectRatio(16f / 9f).background(Color.Black)) {
+                val cl = clip
+                when (val why = closed) {
+                    // Drawn through a TextureView (clippable), so the card's rounded corners round the video too.
+                    null -> if (cl != null && !videoFailed) api.clipVideoUrl(cl.id).let { url ->
+                        VideoPlayer(url, api.mediaHeaders(url), Modifier.fillMaxSize(), startMs = cl.leadMs, controls = VideoControls.PlayPause, clippable = true, onError = {
+                            // The player that failed leaves at once: the wait for why is a
+                            // spinner, not a black box. The clip itself stays.
+                            videoFailed = true
+                            playErrors++
+                        })
+                    } else CenteredLoading(Modifier.align(Alignment.Center))
+                    is ClipOpen.Found -> {}
+                    // The server's own sentence when it sent one; the app's words only for none.
+                    is ClipOpen.Gone -> ClipClosed(Icons.Outlined.Movie, why.words ?: "This clip is gone", if (why.words == null) "It expired or was deleted." else null)
+                    is ClipOpen.Locked -> ClipClosed(Icons.Outlined.Lock, why.words ?: clipLockedWords(nameOf(access)), null, "Unlock", onUnlock)
+                    is ClipOpen.Failed -> ClipClosed(Icons.Outlined.Movie, "This clip didn't load", why.words, "Try again") { tries++ }
+                }
+            }
+        }
+    }
+    val title = clip?.title?.ifBlank { "Untitled clip" } ?: "Clip"
+    val header: @Composable () -> Unit = {
+        val cl = clip
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = c.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (cl != null) Text("${cl.streamer.name} · clipped by ${cl.clipper.name}", color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            val channelId = host.repo.activeChannelId.value
+            if (cl != null && cl.canShare && channelId != null) {
+                PillIconButton(Icons.Outlined.Share, "Share to this channel") {
+                    val repo = host.repo
+                    // On the session's scope, so closing the viewer can't cut the share short.
+                    repo.launchAction("Couldn't share the clip") {
+                        val shared = api.shareClip(cl.id, channelId)
+                        repo.emitNotice(when {
+                            !shared.repeat -> "Shared to the channel"
+                            shared.postId.isNotEmpty() && repo.postStillThere(shared.postId) -> "Already shared here a moment ago"
+                            // VillaNET answers a repeat within a minute with the earlier post, even a deleted one.
+                            else -> "You shared this clip here less than a minute ago. You can share it again in a minute."
+                        })
+                    }
+                }
+            }
+            // Once reported it stays, filled and off: there is no taking a report back.
+            if (cl != null && clipReportShown(cl, access)) {
+                PillIconButton(
+                    if (cl.reported) Icons.Filled.Flag else Icons.Outlined.Flag,
+                    if (cl.reported) "Reported" else "Report this clip",
+                    enabled = !cl.reported && !reporting,
+                ) { confirmReport = cl }
+            }
+        }
+    }
+    val downloads by plugin.clipDownloads.collectAsState()
+    // The thumbs up, and Download beside it for a linked reader of a clip that may be downloaded, centred.
+    val thumbs: @Composable () -> Unit = {
+        clip?.let { cl ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ThumbsUpButton(cl.voted, cl.upvotes, enabled = cl.canVote && mayDo(access, CAN_VOTE), busy = voting) { vote(cl) }
+                if (clipDownloadShown(cl, access)) ClipDownloadButton(downloads[cl.id]) { plugin.downloadClip(cl) }
+            }
+        }
+    }
+    val close by rememberUpdatedState(onClose)
+    // The card takes its own taps; TalkBack names it and offers Close among its actions.
+    val card = Modifier.clip(Matty.DialogShape).background(c.pill)
+        .pointerInput(Unit) { detectTapGestures { } }
+        .semantics { paneTitle = title; dismiss(label = "Close") { close(); true } }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        // Sized to the window, so the thumbs up is always on screen: beside the video when the
+        // window is wide (a phone on its side), under it otherwise, the video shrinking to fit.
+        // The whole window, so there is always somewhere to tap: a tap anywhere but on the card
+        // closes it, even in the margin round the card.
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } }.padding(12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val panel = 300.dp
+            if (maxWidth > maxHeight && maxWidth >= 600.dp) {
+                val videoWidth = minOf(maxWidth - panel, maxHeight * (16f / 9f))
+                Row(card) {
+                    video(Modifier.width(videoWidth))
+                    Column(
+                        Modifier.width(panel).height(videoWidth * (9f / 16f)).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        header()
+                        Box(Modifier.padding(end = 8.dp)) { thumbs() }
+                    }
+                }
+            } else {
+                // Room under the video for the title row and the button (about 170dp).
+                val width = minOf(maxWidth, 720.dp, (maxHeight - 170.dp).coerceAtLeast(120.dp) * (16f / 9f))
+                Column(Modifier.width(width).then(card)) {
+                    video(Modifier.fillMaxWidth())
+                    Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 16.dp)) {
+                        header()
+                        if (clip != null) {
+                            Spacer(Modifier.height(14.dp))
+                            Box(Modifier.padding(end = 8.dp)) { thumbs() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Composed after the viewer, so its window opens over it.
+    confirmReport?.let { cl ->
+        MattyDialog("Report Clip", onDismiss = { confirmReport = null }, icon = Icons.Outlined.Flag, actions = {
+            TextButton(onClick = { confirmReport = null }) { Text("Cancel") }
+            TextButton(onClick = { confirmReport = null; report(cl) }) { Text("Report", color = c.destructive) }
+        }) {
+            Text("The server's admins will be asked to look at this clip. You can't take a report back.",
+                style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+        }
+    }
+}
+
+/** What a screen reader hears of the thumbs up, before its action: "Thumbs up, 12". */
+internal fun thumbsUpDescription(count: Int) = "Thumbs up, $count"
+
+/** The clip viewer's big button, a pill of its icon and count: VillaNET red once you've given it a thumbs up. */
+@Composable
+private fun ThumbsUpButton(voted: Boolean, count: Int, enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
+    val c = Matty.colors
+    val settings by LocalContext.current.container.settings.state.collectAsState()
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val bg by androidx.compose.animation.animateColorAsState(if (voted) VillaNetRed else c.selected, label = "thumbBg")
+    val fg = if (voted) Color.White else c.title
+    val pop = remember { androidx.compose.animation.core.Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    Row(
+        Modifier.widthIn(min = 64.dp).height(64.dp).clip(RoundedCornerShape(32.dp)).background(bg)
+            .clickable(enabled = enabled, onClickLabel = if (voted) "Take back your thumbs up" else "Give it a thumbs up") {
+                // The last tap is still on its way to the server: this one would be dropped.
+                if (busy) return@clickable
+                if (settings.haptics) haptics.performHapticFeedback(
+                    if (voted) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn)
+                if (!voted) scope.launch {
+                    pop.snapTo(0.7f)
+                    pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 500f))
+                }
+                onClick()
+            }
+            // Heard as one: what it is and how many, then the action.
+            .semantics(mergeDescendants = true) { contentDescription = thumbsUpDescription(count) }
+            .alpha(if (enabled) 1f else 0.5f)
+            .padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(if (voted) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, null, tint = fg,
+            modifier = Modifier.size(30.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value })
+        Spacer(Modifier.width(10.dp))
+        androidx.compose.animation.AnimatedContent(count, modifier = Modifier.clearAndSetSemantics {}, label = "thumbCount", transitionSpec = {
+            val dir = if (targetState > initialState) 1 else -1
+            (androidx.compose.animation.slideInVertically { -it * dir } + fadeIn()) togetherWith (androidx.compose.animation.slideOutVertically { it * dir } + fadeOut())
+        }) { n ->
+            Text(n.toString(), color = fg.copy(alpha = 0.85f), style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+/** Beside the thumbs up: Download, and while the clip comes down, how far it has got. */
+@Composable
+private fun ClipDownloadButton(percent: Int?, onClick: () -> Unit) {
+    val c = Matty.colors
+    Row(
+        Modifier.height(64.dp).clip(RoundedCornerShape(32.dp)).background(c.selected)
+            .clickable(enabled = percent == null, onClick = onClick)
+            .padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Download, null, tint = c.title, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(8.dp))
+        // Figures of one width, and room for the widest words laid out unseen: the pill keeps its
+        // width while the percentage counts, so the thumbs up beside it stays where it is.
+        val words = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+        Box(contentAlignment = Alignment.Center) {
+            for (widest in DOWNLOAD_RESERVED) Text(widest, style = words, maxLines = 1, modifier = Modifier.alpha(0f).clearAndSetSemantics {})
+            Text(downloadWords(percent), color = c.title, style = words, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+fun ClipPostCard(plugin: VillaNetPlugin, post: Post, host: PluginHost) {
+    val c = Matty.colors
+    val id = post.prop("villanet_clip_id").orEmpty()
+    val me by plugin.access.collectAsState()
+    val cards by plugin.cards.collectAsState()
+    val mayWatch = me?.canWatch == true
+    // While it's on screen its clip is asked about, with the other cards' in one request, and
+    // again when the clips change (a vote, a new title). Only for a reader who may watch.
+    // A card whose id can't be a clip's (made while VillaNET wasn't there to check it) is drawn
+    // from the post alone, and asks and opens nothing.
+    val real = isClipId(id)
+    DisposableEffect(plugin, id, mayWatch) {
+        val asks = real && mayWatch
+        if (asks) plugin.cardShown(id, true)
+        onDispose { if (asks) plugin.cardShown(id, false) }
+    }
+    val card = cards[id]
+    // The card in hand says when its clip goes: it turns at that moment, without asking again.
+    val expired by androidx.compose.runtime.produceState(cardExpired(card, System.currentTimeMillis()), card?.expiresAt) {
+        value = cardExpired(card, System.currentTimeMillis())
+        val at = card?.expiresAt ?: 0
+        if (at > 0 && !value) {
+            kotlinx.coroutines.delay((at - System.currentTimeMillis()).coerceAtLeast(0))
+            value = true
+        }
+    }
+    // Gone: the server's mark on the post, or, for a reader who is given cards, its answer that
+    // the clip has gone or the card's own word that it has expired.
+    val gone = post.prop("villanet_clip_gone") != null || (mayWatch && ((cards.containsKey(id) && card == null) || expired))
+    val title = card?.title ?: post.prop("villanet_clip_title").orEmpty()
+    val durMs = card?.durationMs ?: post.prop("villanet_clip_duration_ms")?.toLongOrNull() ?: 0
+    val streamer = card?.streamer?.name ?: post.prop("villanet_clip_streamer").orEmpty()
+    Column(
+        Modifier.widthIn(max = 340.dp).fillMaxWidth().clip(Matty.CardShape).background(c.card)
+            // Pops the clip out right here over the chat, rather than leaving for the Clips tab.
+            .clickable(enabled = !gone && real) { if (me?.canWatch == true) plugin.poppedClip.value = id else host.openPanel(VILLANET_ID, mapOf("clip" to id)) }
+            .padding(bottom = 10.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+            if (card != null && me?.canWatch == true) {
+                AsyncImage(model = plugin.api?.clipPicture(id, card.thumb), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else Box(Modifier.fillMaxSize().background(VillaNetRed.copy(alpha = 0.2f)))
+            if (!gone) Box(Modifier.align(Alignment.Center).size(52.dp).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(if (me?.canWatch == true) Icons.Outlined.PlayArrow else Icons.Outlined.Lock, null, tint = Color.White, modifier = Modifier.size(30.dp))
+            }
+            // How long it is, as the Clips tab's tiles say it.
+            if (durMs > 0) GlassBadge(duration(durMs), small = true, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))
+            if (card != null && !gone) TopBadge(card.top, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
+        }
+        Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (gone) "This clip is gone" else title.ifBlank { "Untitled clip" }, color = if (gone) c.textTertiary else c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                if (streamer.isNotBlank()) Text(streamer, color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+            if (card != null && !gone) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(16.dp)).background(if (card.voted) VillaNetRed.copy(alpha = 0.2f) else c.pill)
+                        .clickable(enabled = card.canVote && mayDo(me, CAN_VOTE)) { host.repo.launchAction("Couldn't vote") { plugin.vote(id, !card.voted) } }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(if (card.voted) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Upvote", tint = if (card.voted) VillaNetRedOnBlack else c.textSecondary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(card.upvotes.toString(), color = c.textSecondary, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
