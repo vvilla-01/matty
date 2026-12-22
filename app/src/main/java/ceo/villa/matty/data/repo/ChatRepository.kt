@@ -19,6 +19,10 @@ import ceo.villa.matty.data.api.User
 import ceo.villa.matty.data.api.UserThread
 import ceo.villa.matty.data.api.WebappPlugin
 import ceo.villa.matty.data.api.WsEvent
+import ceo.villa.matty.data.api.archiveChannel
+import ceo.villa.matty.data.api.joinByInvite
+import ceo.villa.matty.data.api.patchChannel
+import ceo.villa.matty.data.api.setChannelPrivate
 import ceo.villa.matty.data.runCatchingCancellable
 import ceo.villa.matty.data.api.str
 import ceo.villa.matty.data.session.AppSettings
@@ -161,6 +165,10 @@ class ChatRepository(
     val channels = MutableStateFlow<Map<String, Channel>>(emptyMap())
     val members = MutableStateFlow<Map<String, ChannelMember>>(emptyMap())
     val categories = MutableStateFlow<Map<String, List<SidebarCategory>>>(emptyMap())
+    /** Reads the sidebar's categories into [categories], and changes them. */
+    val sidebar = SidebarEdits(this)
+    /** What the reader may do in a channel. */
+    val channelRights = ChannelRightsKeeper(this)
     val users = MutableStateFlow<Map<String, User>>(emptyMap())
     val statuses = MutableStateFlow<Map<String, String>>(emptyMap())
     val posts = MutableStateFlow<Map<String, Post>>(emptyMap())
@@ -446,7 +454,7 @@ class ChatRepository(
     suspend fun loadTeam(teamId: String) {
         val chans = scope.async { client.myChannels(teamId) }
         val mems = scope.async { client.myChannelMembers(teamId) }
-        val cats = scope.async { runCatchingCancellable { client.categories(myId, teamId).let { c -> c.order.mapNotNull { id -> c.categories.firstOrNull { it.id == id } }.ifEmpty { c.categories } } }.getOrDefault(emptyList()) }
+        val cats = scope.async { runCatchingCancellable { sidebar.read(teamId) }.getOrNull() }
         val list = chans.await().filter { it.deleteAt == 0L }
         val fresh = list.associateBy { c -> c.id }
         // This team's channels as the server has them now: ones left, removed from or archived go
@@ -457,10 +465,20 @@ class ChatRepository(
             m - dropped + fresh
         }
         members.update { it - dropped + mems.await().associateBy { m -> m.channelId } }
-        categories.update { it + (teamId to cats.await()) }
+        sidebar.show(teamId, cats.await())
         // DM partners and GM members need user records for names and avatars.
         val dmUsers = list.filter { it.isDirect }.mapNotNull { it.otherUserId(myId) }
         ensureUsers(dmUsers)
+    }
+
+    /** The reader's teams as the server has them now, and everything in each. */
+    suspend fun loadTeams() {
+        teams.value = client.myTeams().filter { it.deleteAt == 0L }.sortedBy { it.displayName.lowercase() }
+        // A team left: its channels go too.
+        val ids = teams.value.mapTo(HashSet()) { it.id }
+        val gone = channels.value.values.filter { it.teamId.isNotEmpty() && it.teamId !in ids }.mapTo(HashSet()) { it.id }
+        if (gone.isNotEmpty()) { channels.update { it - gone }; members.update { it - gone } }
+        teams.value.forEach { loadTeam(it.id) }
     }
 
     suspend fun refreshTeamUnreads() {
@@ -749,8 +767,77 @@ class ChatRepository(
 
     suspend fun leaveChannel(channelId: String) {
         client.leaveChannel(channelId, myId)
+        forgetConversation(channelId)
+    }
+
+    /**
+     * [channelId] is no longer the reader's, by their own doing (left, archived): it goes from the
+     * lists, and what the phone kept of it goes too, its messages and what was being written there.
+     */
+    suspend fun forgetConversation(channelId: String) {
         channels.update { it - channelId }
         members.update { it - channelId }
+        channelMemberIds.update { it - channelId }
+        synchronized(saving) { saving.remove(channelId)?.cancel() }
+        // A page being loaded ahead isn't kept either.
+        aheadTouched(channelId)
+        dropTimeline(channelId)
+        behind -= channelId
+        posts.update { m -> m.filterValues { it.channelId != channelId } }
+        ceo.villa.matty.ui.chat.Drafts.forget(channelId)
+        val cache = chatCache
+        if (cache != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cache.remove(channelId) }
+        // Its threads leave the reader's list of them as well.
+        launchSafe { refreshThreads() }
+    }
+
+    /** Takes [ch], as the server answered it, for the channel's own words and kind; its counts stay the ones kept here. */
+    private fun channelChanged(ch: Channel) = channels.update { m ->
+        val old = m[ch.id] ?: return@update m
+        m + (ch.id to old.copy(displayName = ch.displayName, name = ch.name, header = ch.header, purpose = ch.purpose, type = ch.type, groupConstrained = ch.groupConstrained))
+    }
+
+    /**
+     * Saves one [field] of a channel. It is read first, and saved only while it still says what
+     * the reader started from ([opened]): somebody else's words are not written over unseen.
+     */
+    suspend fun saveChannelField(channelId: String, field: ChannelField, opened: String, typed: String) {
+        val now = client.channel(channelId)
+        channelChanged(now)
+        if (field.of(now) != opened) throw ChangeRefused("Somebody else changed it meanwhile. Open it again to see how it is now.")
+        channelChanged(client.patchChannel(channelId, mapOf(field.key to field.tidy(typed))))
+    }
+
+    /** Makes the channel private, or public. What the reader may do there is asked again: it goes by the kind of channel. */
+    suspend fun setChannelPrivate(channelId: String, private: Boolean) {
+        channelChanged(client.setChannelPrivate(channelId, private))
+        channelRights.forget()
+    }
+
+    suspend fun archiveChannel(channelId: String) {
+        client.archiveChannel(channelId)
+        forgetConversation(channelId)
+    }
+
+    suspend fun removeFromChannel(channelId: String, userId: String) {
+        client.leaveChannel(channelId, userId)
+        channelMemberIds.update { m -> m[channelId]?.let { ids -> m + (channelId to ids - userId) } ?: m }
+    }
+
+    /** Joins an open team; its channels are there when this returns. */
+    suspend fun joinTeam(teamId: String) {
+        client.joinTeam(teamId, myId)
+        teamJoined(teamId)
+    }
+
+    /** Joins the team [invite] is for, and gives back its id. */
+    suspend fun joinTeam(invite: ceo.villa.matty.data.api.TeamInvite): String = client.joinByInvite(invite).also { teamJoined(it) }
+
+    /** Joined whatever comes of this: when it can't be read now, the event the server sends brings the team. */
+    private suspend fun teamJoined(teamId: String) {
+        runCatchingCancellable { loadTeams() }
+        refreshTeamUnreads()
+        if (teams.value.any { it.id == teamId }) selectTeam(teamId)
     }
 
     suspend fun setChannelMuted(channelId: String, muted: Boolean) {
@@ -1721,22 +1808,14 @@ class ChatRepository(
                 }
                 if (e.userId == myId || e.data.str("user_id") == myId) launchSafe { teams.value.forEach { loadTeam(it.id) } }
             }
-            "added_to_team", "leave_team", "update_team" -> launchSafe {
-                teams.value = client.myTeams().filter { it.deleteAt == 0L }.sortedBy { it.displayName.lowercase() }
-                // A team left: its channels go too.
-                val ids = teams.value.mapTo(HashSet()) { it.id }
-                val gone = channels.value.values.filter { it.teamId.isNotEmpty() && it.teamId !in ids }.mapTo(HashSet()) { it.id }
-                if (gone.isNotEmpty()) { channels.update { it - gone }; members.update { it - gone } }
-                teams.value.forEach { loadTeam(it.id) }
-            }
+            "added_to_team", "leave_team", "update_team" -> launchSafe { loadTeams() }
             "sidebar_category_created", "sidebar_category_updated", "sidebar_category_deleted", "sidebar_category_order_updated" ->
                 launchSafe {
                     val tid = e.teamId.ifEmpty { currentTeamId.value.orEmpty() }
-                    if (tid.isNotEmpty()) {
-                        val c = client.categories(myId, tid)
-                        categories.update { it + (tid to c.order.mapNotNull { id -> c.categories.firstOrNull { it.id == id } }) }
-                    }
+                    if (tid.isNotEmpty()) sidebar.refresh(tid)
                 }
+            // What roles may do, or the reader's place in a team: what is offered in a channel follows.
+            "role_updated", "memberrole_updated", "channel_scheme_updated" -> channelRights.forget()
             "preferences_changed" -> e.decodeString("preferences", ListSerializer(Preference.serializer()))?.let { list ->
                 threadModeMayChange { preferences.update { cur -> cur.filterNot { p -> list.any { it.category == p.category && it.name == p.name } } + list } }
             }

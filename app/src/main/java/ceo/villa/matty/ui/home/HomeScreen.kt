@@ -123,7 +123,7 @@ fun HomeScreen(nav: Navigator) {
                                 else ChatScreen(nav, nav.channelId, showMenu = false, onMenu = {}, onMembers = { showMembers = !showMembers })
                             }
                         },
-                        end = { MemberList(nav.channelId) },
+                        end = { MemberList(nav.channelId, nav = nav) },
                         showEnd = showMembers && membersBesideChat(current, page),
                     )
                 } else {
@@ -143,7 +143,7 @@ fun HomeScreen(nav: Navigator) {
                                     inView = panels.target == PanelValue.Center)
                             }
                         },
-                        end = { MemberList(nav.channelId) },
+                        end = { MemberList(nav.channelId, nav = nav) },
                     )
                 }
                 HomeTab.Activity -> ActivityScreen(nav)

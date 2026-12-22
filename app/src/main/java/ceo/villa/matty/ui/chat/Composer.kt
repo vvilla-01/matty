@@ -187,6 +187,13 @@ object Drafts {
         uploads.clear()
     }
 
+    /** What was being written in [channelId], and in its threads, goes with it (the channel left or archived). */
+    fun forget(channelId: String) {
+        val mine = "$channelId|"
+        map.keys.removeAll { it.startsWith(mine) }
+        uploads.keys.filter { it.startsWith(mine) }.forEach { key -> uploads.remove(key)?.forEach { it.job?.cancel() } }
+    }
+
     /** Drafts whose message box exists right now: those boxes add text to what's in them. */
     internal val live = HashSet<String>()
 

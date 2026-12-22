@@ -368,6 +368,13 @@ private fun RouteScreen(nav: Navigator, route: Route, onAddServer: () -> Unit) {
         is Route.Pinned -> PinnedScreen(nav, route.channelId)
         Route.NewMessage -> NewMessageScreen(nav)
         Route.BrowseChannels -> BrowseChannelsScreen(nav)
+        is Route.ManageChannel -> ceo.villa.matty.ui.home.ManageChannelScreen(nav, route.channelId)
+        is Route.AddPeople -> ceo.villa.matty.ui.home.AddPeopleScreen(nav, route.channelId)
+        is Route.ChannelMembers -> ceo.villa.matty.ui.home.ChannelMembersScreen(nav, route.channelId)
+        is Route.Categories -> ceo.villa.matty.ui.home.CategoriesScreen(nav, route.teamId)
+        is Route.ArrangeCategory -> ceo.villa.matty.ui.home.ArrangeCategoryScreen(nav, route.teamId, route.categoryId)
+        is Route.AddToCategory -> ceo.villa.matty.ui.home.AddToCategoryScreen(nav, route.teamId, route.categoryId)
+        is Route.Teams -> ceo.villa.matty.ui.home.TeamsScreen(nav, route.link)
         Route.EditProfile -> EditProfileScreen(nav)
         Route.AddServer -> { nav.pop(); onAddServer() }
         Route.Admin -> ceo.villa.matty.ui.admin.AdminScreen(nav)
