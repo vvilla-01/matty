@@ -483,8 +483,8 @@ and accounts need 4.11.0. It covers:
   - awards (`GET /awards/mine`, `POST /awards/display`, `GET /achievements/mine`), clips in the
     making (`/clips/drafts`, `/clips/draft`, `/clips/draft/publish`), plans (`/schedule`, with titles from
     `/media/search`), what is on (`/nowplaying`), and the soundboard (`/sounds`), whose sounds are made
-    on the phone: 48 kHz mono Opus in an Ogg file of at most 6 seconds, held to the plugin's own rules
-    before it is sent
+    on the phone (`SoundCodec.kt`, `SoundPacking.kt`): at most 6 seconds of mono Opus at 48 kHz, held
+    to the plugin's own rules before it is sent
 - LIVE rings on streamers' avatars and a "Live on <name> — Watch" row on their profiles
 - The composer guard that refuses a bare Broadcast Box token
 - The three checks below, through `checks()`
