@@ -645,6 +645,8 @@ private fun TableBlock(b: MdBlock.Table, style: TextStyle, color: Color) {
 
 /** One-line plain text for previews, notifications and reply quotes. */
 fun plainPreview(post: Post, repo: ChatRepository): String {
+    // The card the message is drawn as, not the code behind it.
+    spotifySnippet(post.message)?.let { return "${it.kindLabel} on Spotify" }
     val text = Markdown.plain(post.message) { EmojiStore.unicode(it) }
     if (text.isNotBlank()) return text
     val att = post.attachments.firstOrNull()

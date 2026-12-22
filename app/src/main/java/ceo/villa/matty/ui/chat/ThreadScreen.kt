@@ -203,8 +203,13 @@ internal fun threadNewestFirst(replies: List<Post>, sending: Map<String, ceo.vil
  * goes once it is off the stack (on Back, or when another Search page opens).
  */
 class SearchKept {
-    class Page(initial: String) {
+    class Page(initial: String, channelId: String? = null) {
         var query by mutableStateOf(initial)
+        /** The one conversation searched in; null: everywhere. */
+        var channelId by mutableStateOf(channelId)
+        /** What was searched for last: the pages after the first are of it, whatever is typed since. */
+        private var searched = "" to channelId
+        val more = MorePosts()
         var results by mutableStateOf<List<Post>?>(null)
         /** Why the last search came to nothing, when it failed; never shown as no results. */
         var failed by mutableStateOf<String?>(null)
@@ -231,9 +236,16 @@ class SearchKept {
          * shows ([onShow]).
          */
         suspend fun search(words: String, why: (Throwable) -> String, find: suspend (String) -> List<Post>) {
+            val asked = words to channelId
             ceo.villa.matty.data.runCatchingCancellable { find(words) }
-                .onSuccess { results = it; failed = null }
-                .onFailure { results = null; failed = why(it) }
+                .onSuccess { results = it; failed = null; searched = asked; more.after(it) }
+                .onFailure { results = null; failed = why(it); more.after(null) }
+        }
+
+        /** The page after what is held, of the same search. */
+        suspend fun loadMore(why: (Throwable) -> String, find: suspend (words: String, page: Int, channelId: String?) -> ceo.villa.matty.data.repo.SearchPage) {
+            val (words, place) = searched
+            more.load(results ?: return, why) { find(words, it, place) }?.let { results = it }
         }
     }
 
@@ -244,7 +256,7 @@ class SearchKept {
     /** The page of [route], the very entry on [stack]. */
     fun page(route: Route.Search, stack: List<Route>): Page {
         keepOnly(stack)
-        return pages.getOrPut(route) { Page(route.initial) }
+        return pages.getOrPut(route) { Page(route.initial, route.channelId) }
     }
 
     /** [stack] changed: pages no longer on it go. */
@@ -253,7 +265,7 @@ class SearchKept {
     }
 }
 
-/** Search across the current team (from direct messages, every team), with jump-to-message. */
+/** Search across the current team (from direct messages, every team) or in one conversation, with jump-to-message. */
 @Composable
 fun SearchScreen(nav: Navigator, route: Route.Search) {
     val repo = LocalRepo.current
@@ -262,6 +274,7 @@ fun SearchScreen(nav: Navigator, route: Route.Search) {
     val query = page.query
     val results = page.results
     var busy by remember { mutableStateOf(false) }
+    val running = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     val users by repo.users.collectAsState()
@@ -272,8 +285,10 @@ fun SearchScreen(nav: Navigator, route: Route.Search) {
         if (words.isBlank()) return
         page.asked = true
         busy = true
-        scope.launch {
-            page.search(words.trim(), { repo.failureText("Couldn't search", it) }) { repo.search(it) }
+        // One search at a time: an older answer never lands on a newer question.
+        running[0]?.cancel()
+        running[0] = scope.launch {
+            page.search(words.trim(), { repo.failureText("Couldn't search", it) }) { repo.searchPage(it, 0, page.channelId).posts }
             // A new search shows its results from the top; only the return from a result keeps the place.
             list.requestScrollToItem(0)
             busy = false
@@ -287,7 +302,8 @@ fun SearchScreen(nav: Navigator, route: Route.Search) {
         }
     }
     Column(Modifier.fillMaxSize().background(c.background)) {
-        FloatingTopBar("Search", subtitle = repo.teams.value.firstOrNull { it.id == repo.currentTeamId.value }?.displayName, onBack = { nav.pop() })
+        val place = page.channelId?.let { repo.channels.value[it] }
+        FloatingTopBar("Search", subtitle = if (place != null) null else repo.teams.value.firstOrNull { it.id == repo.currentTeamId.value }?.displayName, onBack = { nav.pop() })
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(24.dp)).background(c.pill).padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -295,21 +311,32 @@ fun SearchScreen(nav: Navigator, route: Route.Search) {
             Icon(Icons.Outlined.Search, null, tint = c.textSecondary)
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text("Messages, from:user, in:channel, #tags", color = c.textTertiary, style = MaterialTheme.typography.bodyLarge)
+                if (query.isEmpty()) Text(if (place != null) "Messages, from:user, #tags" else "Messages, from:user, in:channel, #tags", color = c.textTertiary, style = MaterialTheme.typography.bodyLarge)
                 BasicTextField(query, { page.query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
                     cursorBrush = SolidColor(c.accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { run() }), modifier = Modifier.fillMaxWidth().focusRequester(focus))
             }
         }
+        // The one conversation searched in, by the name people know it by; without it, everywhere.
+        if (page.channelId != null) SearchPlaceChip(place?.let { if (it.isDmOrGm) repo.channelTitle(it) else "#" + repo.channelTitle(it) } ?: "a conversation you left") {
+            page.channelId = null
+            if (page.asked) run()
+        }
+        val loadMore = { scope.launch { page.loadMore({ repo.failureText("Couldn't load more", it) }, repo::searchPage) }; Unit }
         val r = results
         val why = page.failed
         when {
             busy -> CenteredLoading()
             why != null -> LoadFailed(Icons.Outlined.Search, why) { run() }
+            r == null && place != null -> EmptyState(Icons.Outlined.Search, "Search this conversation", "Try a word, from:alice, or a #hashtag.")
             r == null -> EmptyState(Icons.Outlined.Search, "Search everything", "Try from:alice, in:off-topic, or a #hashtag.")
             r.isEmpty() -> EmptyState(Icons.Outlined.Search, "No results", "Nothing matched “$query”.")
-            else -> LazyColumn(state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
-                items(r, key = { it.id }) { p -> SearchResult(nav, p, users) }
+            else -> {
+                MoreAtEnd(list, r.size, page.more, loadMore)
+                LazyColumn(state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
+                    items(r, key = { it.id }) { p -> SearchResult(nav, p, users) }
+                    item(key = "more") { MoreFooter(page.more, loadMore) }
+                }
             }
         }
     }
@@ -326,12 +353,13 @@ fun SearchResult(nav: Navigator, p: Post, users: Map<String, ceo.villa.matty.dat
     val post = posts[p.id] ?: p
     var menu by remember { mutableStateOf(false) }
     var reacting by remember { mutableStateOf(false) }
+    var who by remember { mutableStateOf<String?>(null) }
     // A tap on the message opens it where it is; links, pictures, mentions and reactions in it keep their own taps.
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text(ch?.let { if (it.isDmOrGm) repo.channelTitle(it) else "#" + repo.channelTitle(it) } ?: "", style = MaterialTheme.typography.labelMedium,
-            color = c.textSecondary, modifier = Modifier.padding(start = 66.dp).clickable { nav.openPost(post) })
+            color = c.textSecondary, modifier = Modifier.padding(start = if (settings.compactMessages) 12.dp else 66.dp).clickable { nav.openPost(post) })
         MessageRow(MessageRowInfo(post, false, null, false, null, inThread = true), users, settings,
-            onLongPress = { menu = true }, onReact = { reacting = true }, onShowReactions = { _, _ -> },
+            onLongPress = { menu = true }, onReact = { reacting = true }, onShowReactions = { _, emoji -> who = emoji },
             onTap = { nav.openPost(post) }, doubleTapReacts = false)
         HorizontalDivider(color = c.divider, modifier = Modifier.padding(top = 6.dp, start = 16.dp, end = 16.dp))
     }
@@ -339,5 +367,6 @@ fun SearchResult(nav: Navigator, p: Post, users: Map<String, ceo.villa.matty.dat
     if (menu) MessageActionsSheet(nav, post, onDismiss = { menu = false }, onMoreReactions = { reacting = true }, onEdit = {},
         inThread = false, canEdit = false)
     if (reacting) ExpressionPicker(false, false, { repo.toggleReaction(post.id, it); reacting = false }, null) { reacting = false }
+    who?.let { emoji -> ReactionsWhoSheet(post, emoji) { who = null } }
     @Suppress("UNUSED_EXPRESSION") Modifier.size(1.dp)
 }

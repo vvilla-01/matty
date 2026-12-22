@@ -321,6 +321,7 @@ private fun TeamSidebar(nav: Navigator, teamId: String) {
                 Text(repo.siteName, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             }
             SearchPill("Search ${team?.displayName.orEmpty()}") { nav.push(Route.Search()) }
+            ceo.villa.matty.ui.chat.UnsentNote(nav)
             Spacer(Modifier.height(10.dp))
             if (repo.collapsedThreads) {
                 val unreadThreads = threads.count { it.unreadReplies > 0 }
@@ -479,6 +480,7 @@ fun DmSidebar(nav: Navigator) {
             Text("Direct Messages", style = MaterialTheme.typography.titleLarge, color = c.title,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp))
             SearchPill("Find or start a conversation") { nav.push(Route.NewMessage) }
+            ceo.villa.matty.ui.chat.UnsentNote(nav)
             Spacer(Modifier.height(8.dp))
         }
         if (list.isEmpty() && favorites.isEmpty()) item {

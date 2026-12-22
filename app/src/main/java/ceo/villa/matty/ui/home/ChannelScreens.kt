@@ -129,7 +129,7 @@ fun ChannelInfoScreen(nav: Navigator, channelId: String) {
                 }
                 MattyCard(Modifier.fillMaxWidth(), padding = PaddingValues(8.dp)) {
                     ActionRow(Icons.Outlined.PushPin, "Pinned messages", counts.pinned?.let { if (it == 0) "None" else "$it pinned" }) { nav.push(Route.Pinned(channelId)) }
-                    ActionRow(Icons.Outlined.Search, if (ch.isDmOrGm) "Search in conversation" else "Search in channel") { nav.push(Route.Search("in:${ch.name} ")) }
+                    ActionRow(Icons.Outlined.Search, if (ch.isDmOrGm) "Search in this conversation" else "Search in channel") { nav.push(Route.Search(channelId = channelId)) }
                     FavoriteRow(ch, cats)
                     if (movable(ch, cats)) ActionRow(Icons.AutoMirrored.Outlined.DriveFileMove, "Move to category", categoryNow(ch, cats)) { moving = true }
                     SwitchRow(if (ch.isDmOrGm) "Mute conversation" else "Mute channel", "No unread dot or notifications unless you're mentioned", muted) { v ->

@@ -88,7 +88,6 @@ import ceo.villa.matty.service.Notifier
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
-import ceo.villa.matty.ui.chat.EmojiGlyph
 import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.ChipPill
@@ -97,7 +96,6 @@ import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.components.SwitchRow
-import ceo.villa.matty.ui.picker.ExpressionPicker
 import ceo.villa.matty.ui.theme.Matty
 import ceo.villa.matty.data.media.VideoQuality
 import ceo.villa.matty.ui.theme.accentFor
@@ -118,7 +116,6 @@ fun SettingsScreen(nav: Navigator) {
     val s by container.settings.state.collectAsState()
     val prefs by repo.preferences.collectAsState()
     val c = Matty.colors
-    var pickReaction by remember { mutableStateOf(false) }
     var notifGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
     }
@@ -162,6 +159,7 @@ fun SettingsScreen(nav: Navigator) {
                 }
                 Spacer(Modifier.padding(top = 8.dp))
                 SwitchRow("Colorful names", "Give everyone their own name color in chat", s.colorfulNames) { v -> upd { it.copy(colorfulNames = v) } }
+                SwitchRow("Compact messages", "Closer together, without profile pictures", s.compactMessages) { v -> upd { it.copy(compactMessages = v) } }
                 SwitchRow("Hold member list pictures still", "Pictures behind names don't move", s.holdNamePictures) { v -> upd { it.copy(holdNamePictures = v) } }
             }
 
@@ -180,21 +178,16 @@ fun SettingsScreen(nav: Navigator) {
                         }
                     }
                 }
-                SwitchRow("Keep recent messages on this device", "Conversations open at once, then catch up. Encrypted, and cleared when you sign out", s.keepMessages) { v ->
+                SwitchRow("Keep recent messages on this device", "Conversations open at once, then catch up, and messages not sent yet outlast a restart. Encrypted, and cleared when you sign out", s.keepMessages) { v ->
                     upd { it.copy(keepMessages = v) }
                     if (!v) container.wipeSavedMessages()
+                    container.keepUnsentOrNot()
                 }
                 SwitchRow("Show who's typing", null, s.showTyping) { v -> upd { it.copy(showTyping = v) } }
                 SwitchRow("Let others see you typing", null, s.sendTyping) { v -> upd { it.copy(sendTyping = v) } }
                 SwitchRow("Enter sends", "On the on-screen keyboard. Off: Enter adds a new line. A physical keyboard always sends with Enter; Shift+Enter adds a line", s.enterToSend) { v -> upd { it.copy(enterToSend = v) } }
                 SwitchRow("Haptics", "A light tap on long-press and send", s.haptics) { v -> upd { it.copy(haptics = v) } }
-                Row(Modifier.fillMaxWidth().clip(Matty.RowShape).clickable { pickReaction = true }.padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Double-tap reaction", style = MaterialTheme.typography.bodyLarge, color = c.text)
-                        Text("Double-tap any message to react with it", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-                    }
-                    EmojiGlyph(s.doubleTapReaction, 28.dp)
-                }
+                ReactionSettingsRows()
                 val crtMode = repo.config.value["CollapsedThreads"]
                 if (crtMode == "default_on" || crtMode == "default_off") {
                     val crtOn = remember(prefs) { repo.collapsedThreads }
@@ -303,7 +296,6 @@ fun SettingsScreen(nav: Navigator) {
             }
         }
     }
-    if (pickReaction) ExpressionPicker(false, false, { e -> upd { it.copy(doubleTapReaction = e) }; pickReaction = false }, null) { pickReaction = false }
 }
 
 /**

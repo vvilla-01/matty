@@ -395,6 +395,10 @@ class MattermostClient(
             put("purpose", purpose); put("type", if (private) "P" else "O")
         }, Channel.serializer())
 
+    /** The team's public channels, and the private ones the reader is in, whose name starts with [term]. */
+    suspend fun autocompleteChannels(teamId: String, term: String): List<Channel> =
+        get("/teams/$teamId/channels/autocomplete?name=${enc(term)}", ListSerializer(Channel.serializer()))
+
     suspend fun joinChannel(channelId: String, userId: String) =
         send("POST", "/channels/$channelId/members", buildJsonObject { put("user_id", userId) })
 
@@ -470,8 +474,11 @@ class MattermostClient(
             put("page", page); put("per_page", 40)
         }, PostList.serializer())
 
+    /** What the page at [url] says about itself, asked for by the server; refused where link previews are off. */
+    suspend fun openGraph(url: String): OpenGraph = post("/opengraph", buildJsonObject { put("url", url) }, OpenGraph.serializer())
+
     suspend fun doPostAction(postId: String, actionId: String, selectedOption: String?): PostActionResponse =
-        post("/posts/$postId/actions/$actionId", buildJsonObject {
+        post("/posts/$postId/actions/${enc(actionId)}", buildJsonObject {
             if (selectedOption != null) put("selected_option", selectedOption)
         }, PostActionResponse.serializer())
 

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Forum
@@ -32,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +48,9 @@ import ceo.villa.matty.data.api.UserThread
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
+import ceo.villa.matty.ui.chat.MoreAtEnd
+import ceo.villa.matty.ui.chat.MoreFooter
+import ceo.villa.matty.ui.chat.MorePosts
 import ceo.villa.matty.ui.chat.SearchResult
 import ceo.villa.matty.ui.chat.dayLabel
 import ceo.villa.matty.ui.chat.plainPreview
@@ -63,6 +68,7 @@ import ceo.villa.matty.ui.components.Pill
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.home.DmRow
 import ceo.villa.matty.ui.theme.Matty
+import kotlinx.coroutines.launch
 
 /** Discord's "Notifications" tab, Mattermost-style: mentions, followed threads, saved posts. */
 @Composable
@@ -77,32 +83,50 @@ fun ActivityScreen(nav: Navigator) {
             ChipPill("Saved", selected = tab == 2) { tab = 2 }
         }
         when (tab) {
-            0 -> PostFeed(nav, key = "mentions", icon = Icons.Outlined.AlternateEmail, failure = "Couldn't load your mentions", empty = { EmptyState(Icons.Outlined.AlternateEmail, "No mentions yet", "When someone @mentions you, it shows up here.") }) { repo.recentMentions() }
-            1 -> ThreadsFeed(nav)
+            0 -> PostFeed(nav, key = "mentions", icon = Icons.Outlined.AlternateEmail, failure = "Couldn't load your mentions", empty = { EmptyState(Icons.Outlined.AlternateEmail, "No mentions yet", "When someone @mentions you, it shows up here.") }, more = { repo.recentMentions(it) }) { repo.recentMentions() }
+            1 -> ThreadsTab(nav)
             2 -> PostFeed(nav, key = "saved", icon = Icons.Outlined.BookmarkBorder, failure = "Couldn't load your saved messages", empty = { EmptyState(Icons.Outlined.BookmarkBorder, "Nothing saved", "Long-press a message and tap Save to keep it here.") }) { repo.savedPosts() }
         }
     }
 }
 
 @Composable
-private fun PostFeed(nav: Navigator, key: String, icon: ImageVector, failure: String, empty: @Composable () -> Unit, load: suspend () -> List<Post>) {
+private fun PostFeed(nav: Navigator, key: String, icon: ImageVector, failure: String, empty: @Composable () -> Unit,
+    /** The pages after the first one, for a list that comes in pages. */
+    more: (suspend (Int) -> ceo.villa.matty.data.repo.SearchPage)? = null, load: suspend () -> List<Post>) {
     val repo = LocalRepo.current
     val users by repo.users.collectAsState()
     val list = remember(key) { ListLoad<Post>() }
     var tries by remember(key) { mutableIntStateOf(0) }
-    LaunchedEffect(key, tries) { list.read({ repo.failureText(failure, it) }) { load() } }
-    val l = list.items
+    // The pages after the first, held behind it: they go when the list is asked for again.
+    val next = remember(key) { MorePosts() }
+    var later by remember(key) { mutableStateOf<List<Post>?>(null) }
+    LaunchedEffect(key, tries) {
+        list.read({ repo.failureText(failure, it) }) { load() }
+        later = null
+        next.after(list.items.takeIf { more != null })
+    }
+    val l = list.items?.let { later ?: it }
     val why = list.failed
+    val scope = rememberCoroutineScope()
+    val loadMore = { scope.launch { if (more != null) next.load(l.orEmpty(), { repo.failureText("Couldn't load more", it) }, more)?.let { later = it } }; Unit }
+    val scroll = rememberLazyListState()
     when {
         why != null -> LoadFailed(icon, why) { tries++ }
         l == null -> CenteredLoading()
         l.isEmpty() -> empty()
-        else -> LazyColumn(contentPadding = PaddingValues(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.barSpace)) { items(l, key = { it.id }) { SearchResult(nav, it, users) } }
+        else -> {
+            MoreAtEnd(scroll, l.size, next, loadMore)
+            LazyColumn(state = scroll, contentPadding = PaddingValues(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.barSpace)) {
+                items(l, key = { it.id }) { SearchResult(nav, it, users) }
+                item(key = "more") { MoreFooter(next, loadMore) }
+            }
+        }
     }
 }
 
 @Composable
-private fun ThreadsFeed(nav: Navigator) {
+internal fun ThreadsFeed(nav: Navigator) {
     val repo = LocalRepo.current
     val threads by repo.threads.collectAsState()
     val list = remember { ListLoad<UserThread>() }
@@ -119,7 +143,7 @@ private fun ThreadsFeed(nav: Navigator) {
 }
 
 @Composable
-private fun ThreadRow(nav: Navigator, t: UserThread) {
+internal fun ThreadRow(nav: Navigator, t: UserThread) {
     val repo = LocalRepo.current
     val c = Matty.colors
     val ch = repo.channels.value[t.post.channelId]

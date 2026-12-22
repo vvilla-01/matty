@@ -41,7 +41,8 @@ data class MediaItem(
 
 sealed interface Route {
     data class Thread(val rootId: String) : Route
-    data class Search(val initial: String = "") : Route
+    /** A search, in the conversation [channelId] when one is given. */
+    data class Search(val initial: String = "", val channelId: String? = null) : Route
     data object Settings : Route
     data object Plugins : Route
     data object Licences : Route

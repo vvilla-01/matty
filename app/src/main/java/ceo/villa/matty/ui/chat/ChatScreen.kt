@@ -146,7 +146,7 @@ fun ChatScreen(
     val timeline = timelines[ch.id]
     val rows = remember(timeline, posts, sendStates) {
         val list = timeline?.order.orEmpty().mapNotNull { posts[it] }.filter { it.deleteAt == 0L }
-        buildRows(list, timeline?.lastViewedAt ?: 0, repo.myId, sendStates, inThread = false)
+        buildRows(list, timeline?.lastViewedAt ?: 0, repo.myId, sendStates, inThread = false, unreadFrom = timeline?.unreadFrom)
     }
     val title = repo.channelTitle(ch)
     var picker by remember { mutableStateOf<Pair<PickerMode, (String) -> Unit>?>(null) }
@@ -754,18 +754,18 @@ fun MessageActionsSheet(
 ) {
     val repo = LocalRepo.current
     val c = Matty.colors
-    val settings by LocalContext.current.container.settings.state.collectAsState()
     val clipboard = LocalClipboardManager.current
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val mine = post.userId == repo.myId
     val pending = post.id.contains(':')
+    val quick = rememberQuickReactions(repo)
     var confirmDelete by remember { mutableStateOf(false) }
     fun close() = onDismiss()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
             if (!pending) {
                 SheetLazyRow {
-                    items(settings.recentEmojis.take(7)) { name ->
+                    items(quick.map { it.name }) { name ->
                         Box(Modifier.size(48.dp).clip(CircleShape).background(c.pill).clickable { repo.toggleReaction(post.id, name); close() }, contentAlignment = Alignment.Center) {
                             EmojiGlyph(name, 26.dp)
                         }
@@ -802,7 +802,7 @@ fun MessageActionsSheet(
                 if (!pending) ActionRow(Icons.Outlined.PushPin, if (post.isPinned) "Unpin from channel" else "Pin to channel") {
                     repo.launchAction(if (post.isPinned) "Couldn't unpin it" else "Couldn't pin it") { repo.togglePin(post) }; close()
                 }
-                if (!pending && !mine) ActionRow(Icons.Outlined.MarkChatUnread, "Mark unread") {
+                if (!pending) ActionRow(Icons.Outlined.MarkChatUnread, "Mark unread") {
                     repo.launchAction("Couldn't mark it unread") { repo.markUnread(post) }; close()
                 }
                 if (canEdit && mine && !pending && !post.isSystem) {
@@ -813,6 +813,8 @@ fun MessageActionsSheet(
                     ) {} else ActionRow(Icons.Outlined.Edit, "Edit") { close(); onEdit() }
                 }
                 if (mine && !pending) ActionRow(Icons.Outlined.Delete, "Delete", tint = c.destructive) { confirmDelete = true }
+                // Not on the server yet: it goes from here, and is not sent any more.
+                if (pending) ActionRow(Icons.Outlined.Delete, "Delete", tint = c.destructive) { repo.removeLocal(post.id); close() }
             }
         }
     }
@@ -834,6 +836,7 @@ fun MessageActionsSheet(
 @Composable
 fun ReactionsWhoSheet(post: Post, initial: String, onDismiss: () -> Unit) {
     val repo = LocalRepo.current
+    val actions = ceo.villa.matty.ui.LocalActions.current
     val c = Matty.colors
     val posts by repo.posts.collectAsState()
     val users by repo.users.collectAsState()
@@ -861,7 +864,9 @@ fun ReactionsWhoSheet(post: Post, initial: String, onDismiss: () -> Unit) {
             state = list, overscrollEffect = sheetScroll.overscroll,
         ) {
             items(grouped[selected].orEmpty()) { r ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The sheet goes first: the profile is a sheet of its own.
+                Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open their profile") { onDismiss(); actions.openUser(r.userId) }
+                    .padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(repo.avatarUrl(r.userId), repo.nameOf(users[r.userId]), 36.dp)
                     Spacer(Modifier.width(12.dp))
                     Text(repo.nameOf(users[r.userId]), color = c.title, style = MaterialTheme.typography.bodyLarge)

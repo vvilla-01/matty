@@ -223,7 +223,10 @@ object NoteRules {
     /** Said in a conversation's notification when Reply or Mark as read did not reach the server. */
     const val COULD_NOT_SEND = "Couldn't send"
 
-    /** Who says [COULD_NOT_SEND]: Matty, not the person, so it never reads as their own message. */
+    /** Said there instead when the reply had a sign-in in it, which goes to nobody. */
+    const val HOLDS_SIGN_IN = "Not sent, because your own sign-in is in it"
+
+    /** Who says [COULD_NOT_SEND] and [HOLDS_SIGN_IN]: Matty, not the person, so it never reads as their own message. */
     const val NOTICE_KEY = "matty:notice"
     const val NOTICE_NAME = "Matty"
 
@@ -273,8 +276,8 @@ object NoteRules {
         }
     }
 
-    /** Whether a line read back from a notification is Matty's [COULD_NOT_SEND], which is never carried on. */
-    fun isNotice(text: CharSequence?, personKey: String?): Boolean = personKey == NOTICE_KEY && text?.toString() == COULD_NOT_SEND
+    /** Whether a line read back from a notification is Matty's own ([COULD_NOT_SEND], [HOLDS_SIGN_IN]), which is never carried on. */
+    fun isNotice(text: CharSequence?, personKey: String?): Boolean = personKey == NOTICE_KEY && text?.toString().let { it == COULD_NOT_SEND || it == HOLDS_SIGN_IN }
 
     /**
      * Whether the notification a reply or a mark was sent from stays after it: this process
