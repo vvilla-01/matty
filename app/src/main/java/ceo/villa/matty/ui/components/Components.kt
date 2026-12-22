@@ -329,6 +329,8 @@ fun FloatingTopBar(
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
+    /** Two for a page whose own title is too long for a narrow phone. */
+    titleLines: Int = 1,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val c = Matty.colors
@@ -336,7 +338,8 @@ fun FloatingTopBar(
         modifier.fillMaxWidth().statusBarsPadding()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)
-            .height(48.dp),
+            // Taller when the text is: with large text the line under the title, a sign-in page's address among them, was cut off.
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
@@ -345,7 +348,7 @@ fun FloatingTopBar(
         }
         leading?.invoke()
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+            Text(title, style = MaterialTheme.typography.titleLarge, color = c.title, maxLines = titleLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

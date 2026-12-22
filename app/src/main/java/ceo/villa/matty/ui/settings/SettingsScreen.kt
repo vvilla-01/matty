@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -136,7 +137,7 @@ fun SettingsScreen(nav: Navigator) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { ConnectionService.sync(ctx, s.backgroundConnection); connectionShown = ConnectionService.notificationShown(ctx) }
     fun upd(block: (ceo.villa.matty.data.session.Settings) -> ceo.villa.matty.data.session.Settings) = container.settings.update(block)
 
-    Column(Modifier.fillMaxSize().background(c.background).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(c.background).imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         FloatingTopBar("Settings", onBack = { nav.pop() })
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionLabel("Appearance")
@@ -150,8 +151,12 @@ fun SettingsScreen(nav: Navigator) {
                 }
                 // What the phone's night mode looks like under System; a fixed theme has no say in it.
                 AnimatedVisibility(s.theme == ThemeMode.System, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Dark style", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.weight(1f))
+                    // The choice goes under its words when large text leaves no room beside them.
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Dark style", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
                         DarkStylePill(dim = s.systemDim) { v -> upd { it.copy(systemDim = v) } }
                     }
                 }

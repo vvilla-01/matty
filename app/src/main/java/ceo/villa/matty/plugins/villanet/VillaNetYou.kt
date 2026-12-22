@@ -35,7 +35,7 @@ internal fun YouScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> 
     // What the page is about is asked for as it opens, whatever was known.
     LaunchedEffect(plugin) { plugin.refreshMe() }
     PageColumn(Modifier.fillMaxSize().background(Matty.colors.background).semantics { paneTitle = YOU_TITLE }) {
-        item(key = "top") { FloatingTopBar(YOU_TITLE, subtitle = plugin.displayName(), onBack = onClose) }
+        item(key = "top") { FloatingTopBar(YOU_TITLE, subtitle = plugin.displayName(), onBack = onClose, titleLines = 2) }
         item(key = "stream") { YouSection { YouStreamSection(plugin, host) } }
         item(key = "whatson") { YouSection { YouWhatsOnSection(plugin, host) } }
         item(key = "accounts") { YouSection { YouAccountsSection(plugin, host) } }

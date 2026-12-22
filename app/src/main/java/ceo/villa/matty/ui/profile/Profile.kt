@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -580,6 +581,13 @@ internal fun expiryFor(duration: String): String? {
     return DateTimeFormatter.ISO_INSTANT.format(Instant.from(t))
 }
 
+/** What a nickname does here: the server decides which name stands in chat (its TeammateNameDisplay), and not all show nicknames. */
+internal fun nicknameHint(nameDisplay: String?): String = when (nameDisplay) {
+    "username" -> "This server shows usernames in chat, so a nickname isn't seen there."
+    "full_name" -> "This server shows full names in chat, so a nickname isn't seen there."
+    else -> "This is what people see in chat. Leave it empty to use your full name."
+}
+
 @Composable
 fun EditProfileScreen(nav: Navigator) {
     val repo = LocalRepo.current
@@ -593,12 +601,14 @@ fun EditProfileScreen(nav: Navigator) {
     var position by remember { mutableStateOf(u.position) }
     var busy by remember { mutableStateOf(false) }
     val fieldColors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim)
-    Column(Modifier.fillMaxSize().background(c.background).verticalScroll(rememberScrollState())) {
+    val config by repo.config.collectAsState()
+    // Above the keyboard: on a short screen it covers the last field and Save, and the page is not long enough to scroll them out.
+    Column(Modifier.fillMaxSize().background(c.background).imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         FloatingTopBar("Edit profile", onBack = { nav.pop() })
         MattyCard(Modifier.padding(16.dp).fillMaxWidth()) {
             SectionLabel("Display name")
             OutlinedTextField(nick, { nick = it.take(64) }, label = { Text("Nickname") }, singleLine = true, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
-            Text("This is what people see in chat. Leave it empty to use your full name.", color = c.textTertiary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 12.dp))
+            Text(nicknameHint(config["TeammateNameDisplay"]), color = c.textTertiary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(first, { first = it.take(64) }, label = { Text("First name") }, singleLine = true, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.weight(1f))
                 OutlinedTextField(last, { last = it.take(64) }, label = { Text("Last name") }, singleLine = true, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.weight(1f))

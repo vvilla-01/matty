@@ -25,6 +25,13 @@ class RowsSaidTest {
         assertTrue(body(components, "fun ActionRow(").contains(".heightIn(min = 48.dp)"))
     }
 
+    /** With large text the line under a page's title stays readable: on a sign-in page it is the address of the page. */
+    @Test fun aPagesBarGrowsWithItsText() {
+        val bar = body(components, "fun FloatingTopBar(")
+        assertTrue(bar.contains(".heightIn(min = 48.dp)"))
+        assertFalse(bar.contains(".height(48.dp)"))
+    }
+
     @Test fun whatStandsOverACardIsAHeading() {
         assertTrue(body(components, "fun SectionLabel(").contains(".semantics { heading() }"))
     }
