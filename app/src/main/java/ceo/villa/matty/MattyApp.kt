@@ -198,8 +198,7 @@ class AppContainer(val app: Application) {
             android.webkit.CookieManager.getInstance().apply { removeAllCookies(null); flush() }
             android.webkit.WebStorage.getInstance().deleteAllData()
         }
-        ceo.villa.matty.ui.chat.Drafts.map.clear()
-        ceo.villa.matty.ui.chat.Drafts.forgetUploads()
+        ceo.villa.matty.ui.chat.Drafts.clear()
         ceo.villa.matty.ui.ShareInbox.clear()
         ceo.villa.matty.ui.chat.TappedPictures.clear()
         wipeServersGone()
@@ -655,6 +654,7 @@ class SessionManager(private val c: AppContainer) {
         repo.screenShown = screenShown
         c.sessionStore.setActive(server.id)
         ended.value = null
+        ceo.villa.matty.ui.chat.Drafts.of(server.userId)
         _current.value = repo
         repo.start()
         c.plugins.attach(repo)

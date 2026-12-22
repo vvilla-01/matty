@@ -26,6 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -173,6 +174,22 @@ class ChatServerTest {
         until { repo.unsent.value.singleOrNull()?.held != null }
         assertEquals("You do not have the appropriate permissions.", repo.unsent.value.single().words)
         assertEquals(SendState.Failed, repo.sendStates.value[repo.unsent.value.single().id])
+    }
+
+    @Test fun aCommandThatDidNotRunGoesBackIntoItsBox() {
+        answer = { line, _ -> if (line == "POST /commands/execute") 404 to """{"id":"api.command.execute_command.not_found.app_error","message":"Command with a trigger of '/shrgu' not found.","status_code":404}""" else null }
+        val repo = repo()
+        val said = Collections.synchronizedList(ArrayList<String>())
+        scope.launch { repo.notices.collect { said += it } }
+        try {
+            repo.sendMessage("c1", "r1", "/shrgu a long thought")
+            until { said.isNotEmpty() }
+            assertEquals("/shrgu a long thought", ceo.villa.matty.ui.chat.Drafts.map["c1|r1"])
+            assertEquals(listOf("Couldn't run the command: Command with a trigger of '/shrgu' not found."), said.toList())
+            assertEquals("it is no message that waits", 0, repo.unsent.value.size)
+        } finally {
+            ceo.villa.matty.ui.chat.Drafts.clear()
+        }
     }
 
     // ---- searching ----

@@ -1668,11 +1668,15 @@ class ChatRepository(
     private fun runCommand(channelId: String, rootId: String, command: String) {
         val teamId = channels.value[channelId]?.teamId?.ifEmpty { null } ?: currentTeamId.value ?: teams.value.firstOrNull()?.id ?: return
         scope.launch {
-            runCatching { client.executeCommand(teamId, channelId, rootId, command) }
+            runCatchingCancellable { client.executeCommand(teamId, channelId, rootId, command) }
                 .onSuccess { r ->
                     if (r.gotoLocation.isNotBlank()) _gotoLocations.tryEmit(r.gotoLocation)
                 }
-                .onFailure { e -> _notices.tryEmit(e.message ?: "Command failed") }
+                .onFailure { e ->
+                    // A command isn't kept to go later: its words go back into the box they were written in.
+                    ceo.villa.matty.ui.chat.Drafts.append("$channelId|$rootId", command, block = true, own = true)
+                    _notices.tryEmit(failureText("Couldn't run the command", e))
+                }
         }
     }
 
@@ -1743,11 +1747,11 @@ class ChatRepository(
         applyReaction(Reaction(myId, postId, emoji, System.currentTimeMillis()), add = !mine)
         settings.noteEmojiUsed(emoji)
         scope.launch {
-            runCatching {
+            runCatchingCancellable {
                 if (mine) client.removeReaction(myId, postId, emoji) else client.addReaction(myId, postId, emoji)
             }.onFailure { e ->
                 applyReaction(Reaction(myId, postId, emoji), add = mine)
-                _notices.tryEmit(e.message ?: "Could not react")
+                _notices.tryEmit(failureText(if (mine) "Couldn't take the reaction back" else "Couldn't react", e))
             }
         }
     }

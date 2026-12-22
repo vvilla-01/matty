@@ -75,7 +75,7 @@ internal fun editUnsent(repo: ChatRepository, u: Unsent) {
     u.files.filter { f -> box.none { it.info?.id == f.id } }.forEach { f ->
         box += PendingUpload(Uri.parse(repo.client.filePreviewUrl(f.id)), f.name.ifEmpty { "file" }, f.mimeType, f.size).apply { info = f; progress = 1f }
     }
-    if (u.message.isNotBlank()) Drafts.append(key, u.message, block = true)
+    if (u.message.isNotBlank()) Drafts.append(key, u.message, block = true, own = true)
     repo.removeLocal(u.id)
 }
 
