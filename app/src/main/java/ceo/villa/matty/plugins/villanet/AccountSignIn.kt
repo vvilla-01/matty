@@ -3,6 +3,7 @@ package ceo.villa.matty.plugins.villanet
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import ceo.villa.matty.data.api.ServerError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -38,11 +39,26 @@ internal interface SignInAsks {
     suspend fun connectedNow(): HeldNow?
     /** Words for a failure, the server's own when it sent some. */
     fun words(e: Throwable): String
-    /** Whether [e] is the server's own refusal, and not an answer that never came. */
+    /** Whether [e] is the server's last word on it, and not an answer that never came ([signInRefused]). */
     fun refused(e: Throwable): Boolean
     /** Said to the reader wherever they are. */
     fun tell(words: String)
 }
+
+/**
+ * Whether [e] says that nothing came of what was handed over: the server refused it in its own words.
+ * "Used already" doesn't say that. When a connection breaks with the answer on its way, the network
+ * client sends the request again by itself, and the server tells the second one so when the first went through.
+ */
+internal fun signInRefused(e: Throwable): Boolean =
+    (e as? ServerError)?.serverMessage != null && (e as? VillaNetException)?.code != "expired"
+
+/**
+ * Whether the screen has nothing left to ask in [phase] while an account is [connected]: it was from
+ * another device, or by a try whose end was only heard of after the screen had said otherwise.
+ */
+internal fun connectSettled(phase: SignInPhase, connected: Boolean): Boolean =
+    connected && (phase == SignInPhase.Explain || phase is SignInPhase.Over)
 
 /**
  * One reader connecting one account: explained, signed in on the service's own page in a window
@@ -83,7 +99,7 @@ internal class AccountSignIn(
 
     private fun window(at: VnAppConnect, asked: Long): SignInPhase {
         val end = at.finishAt.toHttpUrlOrNull()
-        if (!signInBegins(service, at.url, devHost) || end == null || !allowed(end)) {
+        if (!signInBegins(service, at.url, devHost) || end == null || !allowed(end) || !signInEnds(service, end)) {
             return SignInPhase.Over("The server gave an address that isn't ${service.title}'s, so Matty didn't open it.")
         }
         val seconds = if (at.expiresIn > 0) at.expiresIn else SIGN_IN_SECONDS

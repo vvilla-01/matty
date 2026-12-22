@@ -160,6 +160,15 @@ internal fun signInBegins(service: SignInService, given: String, devHost: (HttpU
 }
 
 /**
+ * Whether a sign-in may end at [given]: the plugin's own address for [service], whatever name the
+ * server goes by (its Site URL need not be the one Matty reaches it at). What comes back there is
+ * handed to the server, so a server that named another site's address would be given the answer to a
+ * sign-in for that site, and could use it there as the reader.
+ */
+internal fun signInEnds(service: SignInService, given: HttpUrl): Boolean =
+    given.encodedPath.endsWith("/plugins/$VILLANET_ID/api/v1/${service.id}/callback")
+
+/**
  * What came back with [target] when it is the address the sign-in ends at ([finishAt]): everything
  * after its question mark, exactly as it was written ("" for nothing). Null for any other address: the
  * scheme, host, port and path must all be the same, so nothing that only looks like it is taken.

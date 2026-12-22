@@ -541,8 +541,8 @@ internal fun LinkForm(plugin: VillaNetPlugin, button: String, onLinked: () -> Un
         PillButton(button, primary = true, loading = busy, modifier = Modifier.fillMaxWidth(), height = 56.dp) {
             busy = true
             scope.launch {
-                status = plugin.link(token)
-                if (status == null) { token = ""; plugin.myStream.relinked(); linked() }
+                status = plugin.myStream.link(token)
+                if (status == null) { token = ""; linked() }
                 busy = false
             }
         }
