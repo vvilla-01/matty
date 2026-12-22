@@ -7,9 +7,10 @@ import kotlin.math.max
 import kotlin.math.min
 
 /*
- * The sizes of a message's picture and video tiles, worked out once from the shapes known when
- * the message is first drawn, so a tile never changes size on screen. Each picture is drawn whole
- * (fitted) inside its tile; a tile only differs from its picture's shape where a limit bites.
+ * The sizes of a message's picture and video tiles, from the shapes known so far: a tile drawn at
+ * a guess changes size once, when its file's real shape is learned, and never again (the first
+ * shape learned for a file is kept). Each picture is drawn whole (fitted) inside its tile; a tile
+ * only differs from its picture's shape where a limit bites.
  */
 
 /** The narrowest and the widest shape (width over height) a tile takes. */
@@ -54,6 +55,30 @@ fun tileShape(width: Int, height: Int, isVideo: Boolean, still: Float?, learned:
  */
 fun tileShapeOf(f: FileInfo, learned: MediaShapes, still: (fileId: String) -> Float?): Float =
     tileShape(f.width, f.height, f.isVideo, if (f.isVideo) still(f.id) else null, learned.shape(f.id))
+
+/**
+ * The shapes a post's tiles are drawn at by [mediaRows], two to a row. A file is known once
+ * nothing more will be learned about its shape: it has a stored size, or a shape kept in [learned],
+ * or its picture was decoded ([MediaShapes.known]); a video, the shape of its [still], or
+ * [videoKnown] (a still learned or given up on). A row whose files are all known takes their
+ * shapes ([tileShapeOf]); a row with a file not yet known keeps both files at their guess (the
+ * stored size, else the default). So a row changes size at most once, when its last file becomes
+ * known (not even then when every shape is its guess). An odd last file takes its own shape as
+ * soon as it is known.
+ */
+fun rowTileShapes(
+    files: List<FileInfo>,
+    learned: MediaShapes,
+    still: (fileId: String) -> Float?,
+    videoKnown: (fileId: String) -> Boolean,
+): List<Float> {
+    fun known(f: FileInfo) = (f.width > 0 && f.height > 0) || learned.known(f.id) ||
+        (f.isVideo && (still(f.id) != null || videoKnown(f.id)))
+    fun guess(f: FileInfo) = tileShape(f.width, f.height, f.isVideo, null, null)
+    return files.chunked(2).flatMap { row ->
+        if (row.size == 1 || row.all(::known)) row.map { tileShapeOf(it, learned, still) } else row.map(::guess)
+    }
+}
 
 /**
  * The shape of a decoded picture, when it differs by more than 10 % from the file's [own] shape

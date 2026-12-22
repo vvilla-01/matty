@@ -205,14 +205,14 @@ internal fun rememberNewReplies(
 
 /**
  * The thread's pill for the replies below: the channel's pill in look, saying how many there are.
- * A tap glides to the newest reply. For a screen reader it is a button, and a polite live region,
+ * A tap ends a jump's hold ([jumps]) and glides to the newest reply. For a screen reader it is a button, and a polite live region,
  * so it is spoken when it shows and when its number changes.
  */
 @Composable
-internal fun NewRepliesPill(newReplies: NewReplies, state: LazyListState, modifier: Modifier) {
+internal fun NewRepliesPill(newReplies: NewReplies, state: LazyListState, jumps: PostJumps, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     NewestPill(
         newReplies.count > 0, newReplies.words, modifier,
         actionLabel = "Jump to the newest reply", role = Role.Button, announce = true,
-    ) { scope.launch { state.glideToPresent() } }
+    ) { jumps.endHold(); scope.launch { state.glideToPresent() } }
 }

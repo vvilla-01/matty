@@ -112,8 +112,8 @@ class FollowNewestTest {
     fun theChatAndTheThreadBothFollow() {
         val chatScreen = File(chat, "ChatScreen.kt").readText()
         val threadScreen = File(chat, "ThreadScreen.kt").readText()
-        val chatCall = "FollowNewest(listState, ch.id, rows, repo.myId)"
-        val threadCall = "FollowNewest(threadList, rootId, rows, repo.myId)"
+        val chatCall = "FollowNewest(listState, ch.id, rows, repo.myId, jumps)"
+        val threadCall = "FollowNewest(threadList, rootId, rows, repo.myId, jumps)"
         assertTrue(calls(chatScreen, chatCall))
         assertTrue(calls(threadScreen, threadCall))
         assertFalse("a call in a comment is no call", calls(threadScreen.replace(threadCall, "// $threadCall"), threadCall))
@@ -158,8 +158,8 @@ class FollowNewestTest {
         // The list is told the decision, and only then moves; only the glide to your own message
         // that arrived is following, so the server's copy of it does not stop the glide.
         assertEquals(
-            listOf("onDecided(newest, follows)", "if (!follows) return@LaunchedEffect", "if (mine) following = true", "state.animateScrollToItem(0)"),
-            follow.subList(decision + 1, decision + 5),
+            listOf("onDecided(newest, follows)", "if (!follows) return@LaunchedEffect", "if (mine) following = true", "jumps?.endHold()", "state.animateScrollToItem(0)"),
+            follow.subList(decision + 1, decision + 6),
         )
         assertEquals("following is set true in that one place only", 1, follow.count { it == "if (mine) following = true" || it == "following = true" })
         // Your finger on the list: following ends at once, and the list is not brought down until you let go.

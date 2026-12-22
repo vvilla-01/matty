@@ -39,6 +39,9 @@ import ceo.villa.matty.plugins.villanet.voiceServiceType
 import ceo.villa.matty.plugins.villanet.voiceServiceTypeFor
 import ceo.villa.matty.plugins.villanet.voiceStateBody
 import ceo.villa.matty.plugins.villanet.voiceTalkOn
+import ceo.villa.matty.plugins.villanet.VOICE_BYE
+import ceo.villa.matty.plugins.villanet.voiceByeOffered
+import ceo.villa.matty.plugins.villanet.voiceTcpOn
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -72,6 +75,27 @@ class VoiceProtocolTest {
         assertFalse(voiceTalkOn(null))
         assertTrue(voiceOffered("4.3.0") && voiceOffered("4.10.0"))
         assertFalse(voiceOffered("4.2.9") || voiceOffered("") || voiceOffered(null))
+    }
+
+    /**
+     * From 4.8.0: `voice.tcp` while the server takes voice over TCP, which alone lets a phone
+     * offer TCP candidates; and the phone's `bye` on the data channel.
+     */
+    @Test
+    fun accessSaysWhetherVoiceGoesOverTcpAndWhetherTheByeIsHeard() {
+        val tcp = decode(VnAccess.serializer(), """{"access":"linked","configured":true,"contract":4,"version":"4.8.0","voice":{"talk":"on","tcp":true}}""")
+        assertTrue(tcp.voice!!.tcp)
+        assertTrue(voiceTcpOn(tcp))
+        assertTrue(voiceTcpOn(tcp.copy(version = "4.10.1")))
+        assertFalse("off on the server", voiceTcpOn(decode(VnAccess.serializer(), """{"access":"linked","version":"4.8.0","voice":{"talk":"on"}}""")))
+        assertFalse(voiceTcpOn(tcp.copy(voice = tcp.voice!!.copy(tcp = false))))
+        assertFalse("no word on voice", voiceTcpOn(tcp.copy(voice = null)))
+        assertFalse("an older plugin, whatever it says", voiceTcpOn(tcp.copy(version = "4.7.0")))
+        assertFalse(voiceTcpOn(null))
+
+        assertTrue(voiceByeOffered("4.8.0") && voiceByeOffered("4.9.0") && voiceByeOffered("5.0.0"))
+        assertFalse(voiceByeOffered("4.7.0") || voiceByeOffered("4.3.0") || voiceByeOffered("") || voiceByeOffered(null))
+        assertEquals(Json.parseToJsonElement("""{"type":"bye"}"""), Json.parseToJsonElement(VOICE_BYE))
     }
 
     private val snapshotVoice = """
@@ -227,6 +251,13 @@ class VoiceProtocolTest {
         assertEquals(PeerConnection.SdpSemantics.UNIFIED_PLAN, config.sdpSemantics)
         assertEquals(PeerConnection.ContinualGatheringPolicy.GATHER_ONCE, config.continualGatheringPolicy)
         assertTrue("no ICE servers", config.iceServers.isEmpty())
+        // With voice over TCP on the server: TCP candidates too, and the rest as it is.
+        val tcp = VoicePeer.config(tcp = true)
+        assertEquals(PeerConnection.TcpCandidatePolicy.ENABLED, tcp.tcpCandidatePolicy)
+        assertEquals(PeerConnection.BundlePolicy.MAXBUNDLE, tcp.bundlePolicy)
+        assertEquals(PeerConnection.ContinualGatheringPolicy.GATHER_ONCE, tcp.continualGatheringPolicy)
+        assertTrue(tcp.iceServers.isEmpty())
+        assertEquals(PeerConnection.TcpCandidatePolicy.DISABLED, VoicePeer.config(tcp = false).tcpCandidatePolicy)
     }
 
     @Test

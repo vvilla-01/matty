@@ -21,6 +21,8 @@ import ceo.villa.matty.plugins.villanet.cardExpired
 import ceo.villa.matty.plugins.villanet.cardNeedsFetch
 import ceo.villa.matty.plugins.villanet.cardRefreshDelay
 import ceo.villa.matty.plugins.villanet.clipOpenAfterPlay
+import ceo.villa.matty.plugins.villanet.ClipShown
+import ceo.villa.matty.plugins.villanet.clipShownAfter
 import ceo.villa.matty.plugins.villanet.clipOpenOf
 import ceo.villa.matty.plugins.villanet.clipViewerShown
 import ceo.villa.matty.plugins.villanet.isClipId
@@ -81,6 +83,23 @@ class VillaNetClipsTest {
         // Asked again, the server's answer about it stands.
         assertEquals(ClipOpen.Gone("This clip has gone."), clipOpenAfterPlay(ClipOpen.Gone("This clip has gone."), playFailed = true))
         assertEquals(ClipOpen.Locked(null), clipOpenAfterPlay(ClipOpen.Locked(null), playFailed = true))
+    }
+
+    @Test
+    fun aClipWhoseVideoFailedKeepsEverythingKnownAboutIt() {
+        val clip = VnClip(id = A, title = "Alice's goal", upvotes = 3, canShare = true)
+        val found = ClipOpen.Found(clip)
+        // Its video failed and the server still lists it: the clip stays, only the video says why.
+        assertEquals(ClipShown(clip, ClipOpen.Failed(CLIP_UNPLAYED_WORDS)), clipShownAfter(found, playFailed = true, known = clip))
+        // Asked again and not answered: what was known stays.
+        val unreached = ClipOpen.Failed(CLIP_UNREACHED_WORDS)
+        assertEquals(ClipShown(clip, unreached), clipShownAfter(unreached, playFailed = true, known = clip))
+        assertEquals(ClipShown(null, unreached), clipShownAfter(unreached, playFailed = false, known = null))
+        // Played: the clip, nothing in the way.
+        assertEquals(ClipShown(clip, null), clipShownAfter(found, playFailed = false, known = null))
+        // Gone or locked: nothing of it is shown.
+        assertEquals(ClipShown(null, ClipOpen.Gone(null)), clipShownAfter(ClipOpen.Gone(null), playFailed = true, known = clip))
+        assertEquals(ClipShown(null, ClipOpen.Locked(null)), clipShownAfter(ClipOpen.Locked(null), playFailed = false, known = clip))
     }
 
     @Test
@@ -577,9 +596,9 @@ class VillaNetClipsTest {
         )
     }
 
-    /** The words the clips show about the top 3, as given, and where they show. */
+    /** The words the clips show about the top 3, as given, and where they show: never in the viewer, whose video is the clip. */
     @Test
-    fun theTopThreeIsSaidInTheTabTheViewerTheTileAndTheCard() {
+    fun theTopThreeIsSaidInTheTabTheTileAndTheCard() {
         val main = generateSequence(File("").absoluteFile) { it.parentFile }
             .map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
         val ui = File(main, "plugins/villanet/VillaNetUi.kt").readText()
@@ -588,7 +607,7 @@ class VillaNetClipsTest {
         assertTrue(tab.contains("if (keepTop) item(key = \"keepTop\") {"))
         assertTrue(tab.contains("\"The 3 most upvoted clips are kept.\""))
         assertTrue(tab.contains("if (topVoted) topVotedOrder(list) else list"))
-        assertTrue(body("internal fun ClipViewer(").contains("if (cl != null && cl.top > 0) Text(\"Kept while in the top 3\", color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1"))
+        assertFalse(body("internal fun ClipViewer(").contains("Kept while in the top 3"))
         assertTrue(body("private fun ClipTile(").contains("TopBadge(clip.top"))
         assertTrue(body("fun ClipPostCard(").contains("TopBadge(card.top"))
         // Heard as its words: the trophy says nothing of its own.

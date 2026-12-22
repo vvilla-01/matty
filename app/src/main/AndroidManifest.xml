@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- A voice call keeps going with Matty minimised, its microphone included (plugins/villanet/VoiceService). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- A video being made smaller and sent carries on with Matty minimised (service/VideoWorkService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Live streams and voice channels play audio through WebRTC; a voice call sets the call mode and its output. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -88,6 +90,11 @@
             android:name=".plugins.villanet.VoiceService"
             android:exported="false"
             android:foregroundServiceType="microphone|mediaPlayback" />
+
+        <service
+            android:name=".service.VideoWorkService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProcessing" />
 
         <receiver
             android:name=".service.NotificationActionReceiver"

@@ -84,6 +84,12 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) container.sessions.onScreen(false)
     }
 
+    /** A touch or key: Matty tells Mattermost the person is using it (at most once a minute). */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        container.sessions.onUserInteraction()
+    }
+
     override fun onResume() {
         super.onResume()
         container.sessions.ensureActive()

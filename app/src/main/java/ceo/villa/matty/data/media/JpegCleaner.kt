@@ -92,7 +92,7 @@ internal object JpegCleaner {
         jfif?.let { out.put(segment(0xE0, it)) }
         if (orientation != 1) out.put(segment(0xE1, EXIF + byteArrayOf(0) + Orientation.tiff(orientation)))
         out.addAll(body)
-        return out.build()
+        return out.build(orientation)
     }
 
     /** Whether a table, frame or scan header [p] is exactly the size its own counts give. */

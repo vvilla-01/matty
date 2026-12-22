@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,6 +69,7 @@ import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.picker.ExpressionPicker
 import ceo.villa.matty.ui.theme.Matty
 import ceo.villa.matty.data.giphy.GiphyClient
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -80,7 +82,8 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
     val users by repo.users.collectAsState()
     val sendStates by repo.sendStates.collectAsState()
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(rootId) { runCatching { repo.loadThread(rootId) }.onFailure { failed = true } }
+    var loaded by remember { mutableStateOf(false) }
+    LaunchedEffect(rootId) { runCatching { repo.loadThread(rootId) }.onSuccess { loaded = true }.onFailure { failed = true } }
     val root = posts[rootId]
     val ids = orders[rootId]
     val rows = remember(ids, posts, sendStates) {
@@ -112,8 +115,16 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
             val threadList = rememberLazyListState()
             // The replies by others that arrived below what you have had on screen, for the pill.
             val newReplies = rememberNewReplies(rootId, threadList, rows, repo.myId)
+            // A message asked for in this thread: in the middle and lit, once the thread has loaded and
+            // paged on to it (up to 1,000 posts past its first 200). When it does not come, a notice says why.
+            val jumps = JumpToPost(nav, threadList, rows, ours = { it.inThread && it.rootId == rootId }) { f ->
+                kotlinx.coroutines.withTimeoutOrNull(JUMP_WAIT_MS) { androidx.compose.runtime.snapshotFlow { loaded || failed }.first { it } }
+                val paged = if (loaded) repo.loadThreadUntil(rootId, f.postId) else ceo.villa.matty.data.repo.PagedTo.Failed
+                threadJumpNotice(paged)?.let { repo.emitNotice(it) }
+                paged == ceo.villa.matty.data.repo.PagedTo.Found
+            }
             // As in the channel: the thread follows its newest reply, yours always when it has just arrived.
-            FollowNewest(threadList, rootId, rows, repo.myId) { newest, followed ->
+            FollowNewest(threadList, rootId, rows, repo.myId, jumps) { newest, followed ->
                 newReplies.decided(newest, followed, threadList.firstVisibleKey() as? String)
             }
             ScrollAwayEffects(scrollAway, threadList, keep = editing != null || typingHere("${root?.channelId}|$rootId") ||
@@ -128,6 +139,7 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
                     modifier = Modifier.nestedScroll(scrollAway.connection),
                     hasMore = false, loadingMore = false, onLoadMore = {},
                     onLongPress = { sheetFor = it }, onReact = { reactTo = it }, onShowReactions = { p, e -> whoFor = p to e },
+                    flash = jumps.flash,
                 )
             }
             if (root != null) ComposerDock(inView = !scrollAway.hidden, Modifier.align(Alignment.BottomCenter), riseOnOpen = true, onHeight = { dock = it }) {
@@ -143,7 +155,7 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
                 if (scrollAway.hidden) (dock - navBottom).coerceAtLeast(0.dp) else 0.dp,
                 spring(stiffness = Spring.StiffnessMediumLow), label = "newRepliesDrop",
             )
-            if (ids != null && !(failed && root == null)) NewRepliesPill(newReplies, threadList,
+            if (ids != null && !(failed && root == null)) NewRepliesPill(newReplies, threadList, jumps,
                 Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = dock + 8.dp + bar).offset { IntOffset(0, drop.roundToPx()) })
         }
     }
@@ -172,23 +184,90 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
 internal fun threadNewestFirst(replies: List<Post>, sending: Map<String, ceo.villa.matty.data.repo.SendState>): List<Post> =
     replies.sortedWith(compareByDescending<Post> { sending[it.id] == ceo.villa.matty.data.repo.SendState.Sending }.thenByDescending { it.createAt })
 
-/** Search across the current team, with jump-to-message. */
+/**
+ * What each Search page on the stack holds: its words, what they found and where its list was.
+ * A result opened over the page (its thread) and Back find them as they were. What a page held
+ * goes once it is off the stack (on Back, or when another Search page opens).
+ */
+class SearchKept {
+    class Page(initial: String) {
+        var query by mutableStateOf(initial)
+        var results by mutableStateOf<List<Post>?>(null)
+        /** Whether a search was asked for (the page opened with words, or Search was pressed). */
+        var asked = initial.isNotBlank()
+        var firstItem = 0
+        var firstItemOffset = 0
+
+        /**
+         * What the page does when it shows: nothing over the results it holds, the search again
+         * when one was asked and nothing came back (the page was left while it ran), else the
+         * keyboard for the words.
+         */
+        fun onShow(): OnShow = when {
+            results != null -> OnShow.AsItWas
+            asked -> OnShow.Search
+            else -> OnShow.Type
+        }
+
+        /**
+         * Searches for [words] with [find] and keeps what came back (a failure keeps an empty list).
+         * A search called off midway (the page was left) keeps nothing, so the page searches again
+         * when it shows ([onShow]).
+         */
+        suspend fun search(words: String, find: suspend (String) -> List<Post>) {
+            results = ceo.villa.matty.data.runCatchingCancellable { find(words) }.getOrDefault(emptyList())
+        }
+    }
+
+    enum class OnShow { AsItWas, Search, Type }
+
+    private val pages = java.util.IdentityHashMap<Route, Page>()
+
+    /** The page of [route], the very entry on [stack]. */
+    fun page(route: Route.Search, stack: List<Route>): Page {
+        keepOnly(stack)
+        return pages.getOrPut(route) { Page(route.initial) }
+    }
+
+    /** [stack] changed: pages no longer on it go. */
+    fun keepOnly(stack: List<Route>) {
+        pages.keys.retainAll { k -> stack.any { it === k } }
+    }
+}
+
+/** Search across the current team (from direct messages, every team), with jump-to-message. */
 @Composable
-fun SearchScreen(nav: Navigator, initial: String) {
+fun SearchScreen(nav: Navigator, route: Route.Search) {
     val repo = LocalRepo.current
     val c = Matty.colors
-    var query by remember { mutableStateOf(initial) }
-    var results by remember { mutableStateOf<List<Post>?>(null) }
+    val page = remember(route) { nav.searchKept.page(route, nav.stack) }
+    val query = page.query
+    val results = page.results
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     val users by repo.users.collectAsState()
+    val list = rememberLazyListState(page.firstItem, page.firstItemOffset)
+    DisposableEffect(list) { onDispose { page.firstItem = list.firstVisibleItemIndex; page.firstItemOffset = list.firstVisibleItemScrollOffset } }
     fun run() {
-        if (query.isBlank()) return
+        val words = page.query
+        if (words.isBlank()) return
+        page.asked = true
         busy = true
-        scope.launch { results = runCatching { repo.search(query.trim()) }.getOrDefault(emptyList()); busy = false }
+        scope.launch {
+            page.search(words.trim()) { repo.search(it) }
+            // A new search shows its results from the top; only the return from a result keeps the place.
+            list.requestScrollToItem(0)
+            busy = false
+        }
     }
-    LaunchedEffect(Unit) { if (initial.isNotBlank()) run() else runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) {
+        when (page.onShow()) {
+            SearchKept.OnShow.AsItWas -> {}
+            SearchKept.OnShow.Search -> run()
+            SearchKept.OnShow.Type -> runCatching { focus.requestFocus() }
+        }
+    }
     Column(Modifier.fillMaxSize().background(c.background)) {
         FloatingTopBar("Search", subtitle = repo.teams.value.firstOrNull { it.id == repo.currentTeamId.value }?.displayName, onBack = { nav.pop() })
         Row(
@@ -199,7 +278,7 @@ fun SearchScreen(nav: Navigator, initial: String) {
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f)) {
                 if (query.isEmpty()) Text("Messages, from:user, in:channel, #tags", color = c.textTertiary, style = MaterialTheme.typography.bodyLarge)
-                BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
+                BasicTextField(query, { page.query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
                     cursorBrush = SolidColor(c.accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { run() }), modifier = Modifier.fillMaxWidth().focusRequester(focus))
             }
@@ -209,7 +288,7 @@ fun SearchScreen(nav: Navigator, initial: String) {
             busy -> CenteredLoading()
             r == null -> EmptyState(Icons.Outlined.Search, "Search everything", "Try from:alice, in:off-topic, or a #hashtag.")
             r.isEmpty() -> EmptyState(Icons.Outlined.Search, "No results", "Nothing matched “$query”.")
-            else -> LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
+            else -> LazyColumn(state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
                 items(r, key = { it.id }) { p -> SearchResult(nav, p, users) }
             }
         }
@@ -222,13 +301,23 @@ fun SearchResult(nav: Navigator, p: Post, users: Map<String, ceo.villa.matty.dat
     val c = Matty.colors
     val ch = repo.channels.value[p.channelId]
     val settings = LocalContext.current.container.settings.state.value
-    Column(Modifier.fillMaxWidth().clickable {
-        if (p.rootId.isNotEmpty() || p.replyCount > 0) nav.openThread(p.rootId.ifEmpty { p.id }) else nav.openChannel(p.channelId)
-    }.padding(vertical = 6.dp)) {
+    // As the server has it now (a reaction or a pin from the menu below shows at once).
+    val posts by repo.posts.collectAsState()
+    val post = posts[p.id] ?: p
+    var menu by remember { mutableStateOf(false) }
+    var reacting by remember { mutableStateOf(false) }
+    // A tap on the message opens it where it is; links, pictures, mentions and reactions in it keep their own taps.
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text(ch?.let { if (it.isDmOrGm) repo.channelTitle(it) else "#" + repo.channelTitle(it) } ?: "", style = MaterialTheme.typography.labelMedium,
-            color = c.textSecondary, modifier = Modifier.padding(start = 66.dp))
-        MessageRow(MessageRowInfo(p, false, null, false, null, inThread = true), users, settings, {}, {}, { _, _ -> })
+            color = c.textSecondary, modifier = Modifier.padding(start = 66.dp).clickable { nav.openPost(post) })
+        MessageRow(MessageRowInfo(post, false, null, false, null, inThread = true), users, settings,
+            onLongPress = { menu = true }, onReact = { reacting = true }, onShowReactions = { _, _ -> },
+            onTap = { nav.openPost(post) }, doubleTapReacts = false)
         HorizontalDivider(color = c.divider, modifier = Modifier.padding(top = 6.dp, start = 16.dp, end = 16.dp))
     }
+    // The message's menu, as in the chat, without Edit: a list of results has no message box.
+    if (menu) MessageActionsSheet(nav, post, onDismiss = { menu = false }, onMoreReactions = { reacting = true }, onEdit = {},
+        inThread = false, canEdit = false)
+    if (reacting) ExpressionPicker(false, false, { repo.toggleReaction(post.id, it); reacting = false }, null) { reacting = false }
     @Suppress("UNUSED_EXPRESSION") Modifier.size(1.dp)
 }

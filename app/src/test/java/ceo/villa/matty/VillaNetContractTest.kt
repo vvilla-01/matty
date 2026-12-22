@@ -1,5 +1,31 @@
 package ceo.villa.matty
 
+import androidx.compose.ui.graphics.Color
+import ceo.villa.matty.plugins.villanet.CAN_JOIN
+import ceo.villa.matty.plugins.villanet.CAN_VOTE
+import ceo.villa.matty.plugins.villanet.CropRect
+import ceo.villa.matty.plugins.villanet.RankWords
+import ceo.villa.matty.plugins.villanet.VOICE_BYE
+import ceo.villa.matty.plugins.villanet.VnLevelPerson
+import ceo.villa.matty.plugins.villanet.VnLevels
+import ceo.villa.matty.plugins.villanet.VnLook
+import ceo.villa.matty.plugins.villanet.VnLooks
+import ceo.villa.matty.plugins.villanet.VnLooksRef
+import ceo.villa.matty.plugins.villanet.accessLine
+import ceo.villa.matty.plugins.villanet.bannerCropOf
+import ceo.villa.matty.plugins.villanet.chatBoardFoot
+import ceo.villa.matty.plugins.villanet.linkOffered
+import ceo.villa.matty.plugins.villanet.lookColor
+import ceo.villa.matty.plugins.villanet.lookPicturesOffered
+import ceo.villa.matty.plugins.villanet.mayDo
+import ceo.villa.matty.plugins.villanet.personLookOf
+import ceo.villa.matty.plugins.villanet.personLooksOf
+import ceo.villa.matty.plugins.villanet.rankWords
+import ceo.villa.matty.plugins.villanet.voiceByeOffered
+import ceo.villa.matty.plugins.villanet.voiceTcpOn
+import ceo.villa.matty.plugins.villanet.whipShown
+import ceo.villa.matty.ui.home.RowColors
+import ceo.villa.matty.ui.home.memberRowColors
 import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.data.session.AppNeed
 import ceo.villa.matty.data.session.AppNeedKeeper
@@ -85,7 +111,7 @@ import java.io.File
  * app uses, so a field renamed, retyped or dropped on either side fails a test instead of a
  * screen; and, with the plugin's checkout beside Matty's, fail while the two copies differ.
  *
- * (me-linked.json and me-locked.json are the plugin's `/me`, which its web panel reads. The app
+ * (me-linked.json, me-locked.json and me-whip.json are the plugin's `/me`, which its web panel reads. The app
  * never does: its stream key and panel settings are none of the app's business. Of admin-*.json,
  * the System Console cards' own routes, it reads only admin-update.json, for the Admin page.)
  */
@@ -95,9 +121,13 @@ class VillaNetContractTest {
 
     @Test
     fun theCopiesAreInStepWithThePluginsOwn() {
-        val theirs = generateSequence(File("").absoluteFile) { it.parentFile }
+        // The plugin's checkout: VILLANET_REPO, as tools/sync-villanet-contract.sh takes it, or else
+        // the one beside Matty's.
+        val named = System.getenv("VILLANET_REPO")?.takeIf { it.isNotBlank() }?.let { File(it, "contract") }
+        val theirs = named?.takeIf { File(it, "fixtures").isDirectory } ?: generateSequence(File("").absoluteFile) { it.parentFile }
             .map { File(it, "../Broadcast Box Plugin/contract").normalize() }.firstOrNull { File(it, "fixtures").isDirectory }
-        // Only where the two repositories are checked out side by side (a developer's machine).
+        assertTrue("VILLANET_REPO names no plugin checkout with contract fixtures", named == null || theirs == named)
+        // Only where the plugin's checkout is named or beside Matty's (a developer's machine).
         assumeTrue("the plugin's checkout isn't beside Matty's", theirs != null)
         val files = File(theirs!!, "fixtures").listFiles { f -> f.name.endsWith(".json") }!!.sortedBy { it.name } + File(theirs, "contract.json")
         assertTrue("the plugin has no fixtures", files.size > 1)
@@ -628,6 +658,103 @@ class VillaNetContractTest {
         assertTrue(rooms[0].people.single().phone)
     }
 
+    @Test
+    fun aMemberLetInBecauseEverybodyIsMayVoteAndJoinAndTheAppIgnoresWordsItHasNoUseFor() {
+        val member = decoded("access-everybody.json", VnAccess.serializer())
+        assertEquals("still let in, so an older app keeps working", "letIn", member.access)
+        assertTrue(member.everybody)
+        // "awards" is for the panel's You tab, which Matty doesn't have: read, and never a reason to fail.
+        assertEquals(listOf(CAN_VOTE, CAN_JOIN, "awards"), member.can)
+        assertTrue(mayDo(member, CAN_VOTE) && mayDo(member, CAN_JOIN))
+        assertEquals("Member", accessLine(member, null))
+        assertTrue(linkOffered(member))
+        val watcher = decoded("access.json", VnAccess.serializer())
+        assertFalse(watcher.everybody)
+        assertTrue(watcher.can.isEmpty())
+        assertFalse(mayDo(watcher, CAN_VOTE) || mayDo(watcher, CAN_JOIN))
+        assertEquals("Watch only", accessLine(watcher, null))
+    }
+
+    @Test
+    fun theWhipAddressIsShownAsTheServerSendsIt() {
+        assertEquals("https://tv.example.com/api/whip", whipShown(decoded("access-whip.json", VnAccess.serializer())))
+        assertNull("nothing while the server sends none", whipShown(decoded("access.json", VnAccess.serializer())))
+    }
+
+    @Test
+    fun voiceOverTcpIsTakenOnlyWhileTheServerSaysSo() {
+        val tcp = decoded("access-voice-tcp.json", VnAccess.serializer())
+        assertTrue(tcp.voice!!.on && tcp.voice!!.tcp)
+        assertTrue(voiceTcpOn(tcp.copy(version = "4.8.0")))
+        assertFalse("not from a plugin older than the word", voiceTcpOn(tcp.copy(version = "4.7.0")))
+        assertFalse(voiceTcpOn(decoded("access.json", VnAccess.serializer()).copy(version = "4.8.0")))
+    }
+
+    @Test
+    fun thePhonesByeIsTheMessageThePluginHears() {
+        assertEquals(Json.parseToJsonElement(fixture("voice-phone-bye.json")), Json.parseToJsonElement(VOICE_BYE))
+        assertTrue(voiceByeOffered("4.8.0"))
+        assertFalse(voiceByeOffered("4.7.0"))
+    }
+
+    @Test
+    fun levelsAreReadAsTheServerWorksThemOut() {
+        val levels = decoded("levels.json", VnLevels.serializer())
+        assertTrue(levels.version.isNotEmpty())
+        assertEquals(mapOf("lvalice0000000000000000001" to 1, "lvbob000000000000000000001" to 3, "lvdave00000000000000000001" to 0), levels.people)
+        val words = rankWords(3, decoded("levels-person.json", VnLevelPerson.serializer()))
+        assertEquals(RankWords("Level 3", 125f / 295f, "125 of 295 XP to level 4", "Rank 1 · 2 messages"), words)
+        val off = decoded("refusal-levels-off.json", VnError.serializer())
+        assertEquals("off", off.code)
+        assertEquals("Levels are off on this server.", off.error)
+    }
+
+    @Test
+    fun theSnapshotSaysWhetherLevelsAndLooksAreOnAndWhetherPicturesAre() {
+        val levels = decoded("snapshot-levels.json", VnSnapshot.serializer())
+        assertTrue(levels.levels!!.version.isNotEmpty())
+        assertNull(levels.looks)
+        val looks = decoded("snapshot.json", VnSnapshot.serializer())
+        assertNull(looks.levels)
+        assertTrue(looks.looks!!.version.isNotEmpty())
+        assertTrue(lookPicturesOffered(looks.looks))
+        assertFalse("absent while the server leaves it out", lookPicturesOffered(VnLooksRef(version = "v")))
+    }
+
+    @Test
+    fun theChatBoardIsTheOtherBoardsRowWithXpAndALevel() {
+        val b = decoded("boards-chat.json", VnBoards.serializer())
+        assertEquals(listOf(Triple(1, 600L, 3), Triple(2, 120L, 1), Triple(3, 15L, 0)), b.chat.map { Triple(it.rank, it.xp, it.level) })
+        assertEquals("u-erin", b.chat.last().userId)
+        assertEquals(3, b.chatTotal)
+        assertNull("everybody is on the board", chatBoardFoot(b.chat.size, b.chatTotal))
+        assertTrue(decoded("boards.json", VnBoards.serializer()).chat.isEmpty())
+    }
+
+    @Test
+    fun looksAreDrawnInTheColoursTheServerMadeReadable() {
+        val looks = personLooksOf(decoded("looks.json", VnLooks.serializer()))!!
+        val alice = looks.getValue("alicelook00000000000000000")
+        assertFalse("a name colour and an accent only", alice.surfaced)
+        val bob = looks.getValue("boblook0000000000000000000")
+        assertEquals(lookColor("#1d2b4f"), bob.background)
+        assertEquals(Color.White, bob.text)
+        val rowOff = memberRowColors(bob, colorful = false, handedOut = Color.Red, title = Color.Gray, secondary = Color.Gray, surface = Color.Black)
+        assertEquals("every word in the server's text colour", RowColors(Color.White, Color.White, Color.White, dimRow = false), rowOff)
+        val rowOn = memberRowColors(bob, colorful = true, handedOut = Color.Red, title = Color.Gray, secondary = Color.Gray, surface = Color.White)
+        assertEquals("the name for his dark background", lookColor("#f2c14e"), rowOn.name)
+        val dave = looks.getValue("davelook000000000000000000")
+        assertTrue(dave.picture && dave.surfaced)
+        val raw = decoded("looks.json", VnLooks.serializer()).people.getValue("davelook000000000000000000").picture!!
+        assertEquals("gif", raw.type)
+        assertEquals(CropRect(0.0, 0.4167, 1.0, 0.1667), bannerCropOf(raw.crop))
+        val saved = personLookOf(decoded("look-saved.json", VnLook.serializer()))!!
+        assertEquals(bob, saved)
+        val refused = decoded("refusal-bad-look.json", VnError.serializer())
+        assertEquals("bad_look", refused.code)
+        assertTrue(refused.error.isNotEmpty())
+    }
+
     // ---- decoding with no surprises -----------------------------------------------------------
 
     /** What the server sends that the app deliberately has no place for, and why. */
@@ -658,6 +785,7 @@ class VillaNetContractTest {
         mapOf(
             "snapshot-quiet.json" to snapshot,
             "snapshot.json" to snapshot,
+            "snapshot-levels.json" to snapshot,
             "boards-quiet.json" to boards,
             "boards.json" to boards + mapOf(
                 "watchBoards" to trophies, "watchAllTime" to trophies, "watchMonth" to trophies,
@@ -685,6 +813,16 @@ class VillaNetContractTest {
             "access-update.json" to mapOf(
                 "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
             ),
+            "access-everybody.json" to mapOf(
+                "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
+            ),
+            "access-voice-tcp.json" to mapOf(
+                "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
+            ),
+            "access-whip.json" to mapOf(
+                "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
+            ),
+            "boards-chat.json" to boards,
             "unlink.json" to mapOf("streamKey" to "the reader's stream name: the app has no use for it, and a secret that isn't in memory can't leak"),
             "accounts.json" to mapOf(
                 "hytale" to "Hytale names: not shown in the app yet",

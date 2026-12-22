@@ -25,7 +25,9 @@ import kotlin.math.sqrt
  * picture. What the file is comes from its first bytes. A JPEG, PNG, WebP or GIF is cleaned in its
  * own format, losslessly; a video of the MP4 family is cleaned in place; any other picture the
  * phone can read is drawn again from its pixels. A picture or video that can't be cleaned
- * either way doesn't go at all. Everything else (documents, WebM and other videos) goes as it is.
+ * either way doesn't go at all. A video from Photos & videos or a share is first made smaller
+ * ([VideoWork]), WebM and Matroska too (as MP4). Everything else (documents, and WebM and other
+ * videos picked from Files) goes as it is.
  */
 object OutgoingMedia {
     /** The most pixels a picture is drawn again at: about 24 megapixels, under 100 MB while it is held. */
@@ -38,11 +40,15 @@ object OutgoingMedia {
         data object Refused : Outcome
         /** A picture or video too big for the phone's free space to hold its private copy: it isn't sent. */
         data object NoRoom : Outcome
+        /** A video that can't be made smaller than the server's limit of [limit] bytes: it isn't sent. */
+        data class TooBig(val limit: Long) : Outcome
+        /** A video the phone couldn't make smaller, which can't go as it is: it isn't sent. */
+        data object NotCompressed : Outcome
         /**
          * Ready to send, as [mime], [size] bytes, read by [open]. The work lives in a private copy
          * that [discard] deletes, once it has been sent or isn't wanted any more.
          */
-        class Ready(private val file: File, private val cleaned: Cleaned, val mime: String) : Outcome {
+        class Ready(private val file: File, private val cleaned: Cleaned, val mime: String, val compressed: Boolean = false) : Outcome {
             val size get() = cleaned.size
             internal fun holds(f: File) = f == file
             fun open(): InputStream {
@@ -53,32 +59,55 @@ object OutgoingMedia {
                 }
             }
             fun bytes(): ByteArray = open().use { it.readBytes() }
+            /**
+             * The size it shows at, its turn applied ([SentShape]); null when that can't be told.
+             * A picture's width and height as stored come from [bounds], which reads what is sent.
+             */
+            internal fun shownSize(bounds: (() -> InputStream) -> Pair<Int, Int> = SentShape::bounds): Pair<Int, Int>? = when {
+                mime.startsWith("video/") -> SentShape.video { it.setDataSource(file.path) }
+                mime.startsWith("image/") -> SentShape.picture(cleaned.orientation) { bounds(::open) }
+                else -> null
+            }
             fun discard() { file.delete() }
         }
     }
 
     private var swept = false
 
-    /** Deletes what an earlier run left behind (it ended mid-upload), once, before this run's first copy. */
-    @Synchronized private fun sweep(dir: File) {
+    /** Where the private copies and the made-smaller videos live, in the cache. */
+    fun dir(context: Context) = File(context.cacheDir, "outgoing")
+
+    /**
+     * Deletes what an earlier run left behind (it ended mid-upload, or was stopped in the middle
+     * of making a video smaller), once: when Matty starts, or before this run's first copy.
+     */
+    @Synchronized fun sweep(dir: File) {
         if (swept) return
         swept = true
         dir.listFiles()?.forEach { it.delete() }
     }
 
     /**
+     * How a video is made smaller before it goes: at [quality] (Original: not at all), for a
+     * server whose limit is [limit] bytes (null when it doesn't say). [compressing] hears the
+     * share done, 0 to 1, while it is made, and null once that is over.
+     */
+    class VideoWork(val quality: VideoQuality, val limit: Long?, val compressing: (Float?) -> Unit)
+
+    /**
      * Makes the file at [uri] ready to send. [claimedMime] is only a hint, for files whose bytes
      * don't say. Runs off the main thread; cancellable, and a copy made just as the caller was
      * cancelled is deleted too; throws when the file can't be read at all.
      */
-    suspend fun prepare(context: Context, uri: Uri, claimedMime: String): Outcome = withContextOrDiscard<Outcome>(Dispatchers.IO, { (it as? Outcome.Ready)?.discard() }) {
+    suspend fun prepare(context: Context, uri: Uri, claimedMime: String, video: VideoWork? = null): Outcome = withContextOrDiscard<Outcome>(Dispatchers.IO, { (it as? Outcome.Ready)?.discard() }) {
         val cr = context.contentResolver
         val head = cr.openInputStream(uri)?.use { it.readNBytes(MediaKind.HEAD) } ?: throw java.io.IOException("Can't open the file")
         val route = Route.of(head, claimedMime)
-        if (route == Route.AsIs) return@withContextOrDiscard Outcome.AsIs
+        val shrink = video != null && video.quality != VideoQuality.Original
+        if (route == Route.AsIs && !(shrink && isMatroska(head))) return@withContextOrDiscard Outcome.AsIs
         // A private copy, so what is cleaned is exactly what is sent: the other app can't change
         // the file between the two.
-        val dir = File(context.cacheDir, "outgoing")
+        val dir = dir(context)
         sweep(dir)
         dir.mkdirs()
         // The whole file is copied first: on a nearly full phone that would fail half-way with a
@@ -100,7 +129,9 @@ object OutgoingMedia {
             }
             val copiedHead = FileSource(copy).use { s -> ByteArray(minOf(MediaKind.HEAD.toLong(), s.size).toInt()).also { s.read(0, it, 0, it.size) } }
             // Decided again on the copy: it is the copy that goes.
-            val outcome = when (val r = Route.of(copiedHead, claimedMime)) {
+            val copiedRoute = Route.of(copiedHead, claimedMime)
+            val made = if (shrink && (copiedRoute == Route.Movie || isMatroska(copiedHead))) smaller(context, copy, dir, copiedRoute == Route.Movie, video!!) else null
+            val outcome = made ?: when (val r = copiedRoute) {
                 Route.AsIs -> Outcome.AsIs
                 is Route.Lossless -> FileSource(copy).use { cleanLossless(r.kind, it) }?.let { Outcome.Ready(copy, it, r.kind.mime!!) }
                     ?: redraw(copy, dir) ?: Outcome.Refused
@@ -114,6 +145,57 @@ object OutgoingMedia {
         } catch (e: Throwable) {
             copy.delete()
             throw e
+        }
+    }
+
+    /**
+     * The video in [copy] made smaller as [work] asks ([VideoPlans]), cleaned, in a file of its
+     * own; null when it goes as it is instead (already small enough, no picture in it, the phone
+     * can't read it, or couldn't make it smaller and it may go as it is), and then it is cleaned,
+     * or sent untouched, as any other video.
+     */
+    private suspend fun smaller(context: Context, copy: File, dir: File, mp4Family: Boolean, work: VideoWork): Outcome? {
+        val facts = VideoProbe.read(copy, mp4Family) ?: return null
+        val plan = when (val p = VideoPlans.plan(facts, work.quality, work.limit)) {
+            VideoPlan.AsItIs -> return null
+            is VideoPlan.TooBig -> return Outcome.TooBig(p.limit)
+            is VideoPlan.Compress -> p
+        }
+        val limit = work.limit?.takeIf { it > 0 }
+        // The made file sits beside the copy until the copy goes: room for it too, as for the copy.
+        val estimate = if (facts.durationMs > 0) plan.target.totalBitrate.toLong() * facts.durationMs / 8_000 else facts.bytes
+        if (!roomToClean(minOf(estimate, limit ?: Long.MAX_VALUE), dir.usableSpace)) return Outcome.NoRoom
+        var target = plan.target
+        var again = false
+        var openGl = false
+        try {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val out = File(dir, UUID.randomUUID().toString() + ".mp4")
+                work.compressing(0f)
+                val result = VideoCompressor.compress(context, copy, out, target, plan.scale, openGl) { work.compressing(it) }
+                if (result !is VideoCompressor.Result.Made) {
+                    if (!openGl && VideoPlans.retryInOpenGl(facts, attempt = 1)) { openGl = true; continue }
+                    return when {
+                        VideoPlans.originalInstead(facts, limit) -> null
+                        facts.mp4Family && limit != null -> Outcome.TooBig(limit)
+                        else -> Outcome.NotCompressed
+                    }
+                }
+                // A file that came out no smaller than the source isn't sent when the source may go instead.
+                if (!VideoPlans.keepMade(out.length(), facts, limit)) { out.delete(); return null }
+                // The encoder may overshoot what it was asked for: once more a little lower, then no.
+                when (val next = VideoPlans.afterPass(out.length(), limit, target, firstPass = !again)) {
+                    AfterPass.Send -> Unit
+                    is AfterPass.Again -> { out.delete(); again = true; target = next.target; continue }
+                    is AfterPass.TooBig -> { out.delete(); return Outcome.TooBig(next.limit) }
+                }
+                val cleaned = try { FileSource(out).use { cleanMovie(it) } } catch (e: Throwable) { out.delete(); throw e }
+                if (cleaned == null) { out.delete(); return Outcome.Refused }
+                return Outcome.Ready(out, cleaned, "video/mp4", compressed = true)
+            }
+        } finally {
+            work.compressing(null)
         }
     }
 
@@ -154,7 +236,7 @@ object OutgoingMedia {
             val png = bitmap.hasAlpha() && seeThrough(bitmap)
             val written = out.outputStream().use { bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, it) }
             if (!written) { out.delete(); return null }
-            return Outcome.Ready(out, Cleaned(listOf(Piece.Copy(0, out.length()))), if (png) "image/png" else "image/jpeg")
+            return redrawn(out, png)
         } catch (e: Throwable) {
             out.delete()
             throw e
@@ -162,6 +244,10 @@ object OutgoingMedia {
             bitmap.recycle()
         }
     }
+
+    /** The picture [redraw] wrote to [out], ready to send: upright, as a PNG when [png], else a JPEG. */
+    internal fun redrawn(out: File, png: Boolean) =
+        Outcome.Ready(out, Cleaned(listOf(Piece.Copy(0, out.length())), orientation = 1), if (png) "image/png" else "image/jpeg")
 
     /** Whether any pixel lets something show through: read a row at a time. */
     private fun seeThrough(b: Bitmap): Boolean {

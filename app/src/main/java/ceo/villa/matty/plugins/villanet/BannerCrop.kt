@@ -24,12 +24,39 @@ internal fun bannerCropOffered(version: String?): Boolean = bannersOffered(versi
 /** A banner's shape wherever it is chosen and drawn: three wide by one high. */
 internal const val BANNER_ASPECT = 3.0
 
+/**
+ * The shape a picture is chosen, cut and sent in: [aspect] wide to one high, sent at most
+ * [maxWidth] by [maxHeight] and never under [minHeight] high. VillaNET keeps a part that is, in
+ * the picture's own pixels, from [lowNum]/[lowDen] to [highNum]/[highDen] times as wide as it is
+ * high. A GIF is sent as it is, up to [gifMaxBytes] ([gifTooLarge] says so past that); a still
+ * with see-through parts goes as a PNG only where [png] says VillaNET takes one.
+ */
+internal data class PictureShape(
+    val aspect: Double,
+    val maxWidth: Int,
+    val maxHeight: Int,
+    val minHeight: Int,
+    val lowNum: Long,
+    val lowDen: Long,
+    val highNum: Long,
+    val highDen: Long,
+    val gifMaxBytes: Long,
+    val gifTooLarge: String,
+    val png: Boolean,
+)
+
+/** A profile banner: three by one, at most 1500 by 500, a part from 2.5 to 3.5 times as wide as high. */
+internal val BANNER_SHAPE = PictureShape(
+    BANNER_ASPECT, BANNER_MAX_WIDTH, BANNER_MAX_HEIGHT, BANNER_MIN_SIDE,
+    5, 2, 7, 2, BANNER_GIF_MAX_BYTES, BANNER_GIF_TOO_LARGE, png = true,
+)
+
 /** A part of a picture as fractions of its own width and height, (x, y) its top left corner. */
 internal data class CropRect(val x: Double, val y: Double, val w: Double, val h: Double)
 
-/** The part [bannerCut] takes of a picture [width] by [height]: its middle, three by one. */
-internal fun middleCrop(width: Int, height: Int): CropRect {
-    val c = bannerCut(width, height)
+/** The part [bannerCut] takes of a picture [width] by [height]: its middle, in [shape]. */
+internal fun middleCrop(width: Int, height: Int, shape: PictureShape = BANNER_SHAPE): CropRect {
+    val c = bannerCut(width, height, shape)
     return CropRect(c.x.toDouble() / width, c.y.toDouble() / height, c.cutWidth.toDouble() / width, c.cutHeight.toDouble() / height)
 }
 
@@ -85,24 +112,25 @@ internal const val BANNER_CROP_MIN_PART = 500
 /**
  * Whether VillaNET keeps [c] for a picture [width] by [height], by the rules it checks: each
  * number 0 to 1, each side at least 0.05, no further than the edge (with one ten-thousandth for
- * rounding), and in the picture's own pixels between 2.5 and 3.5 times as wide as it is high.
+ * rounding), and in the picture's own pixels as wide for its height as [shape] allows (a banner
+ * between 2.5 and 3.5 times as wide as it is high).
  */
-internal fun cropAccepted(c: WireCrop, width: Int, height: Int): Boolean {
+internal fun cropAccepted(c: WireCrop, width: Int, height: Int, shape: PictureShape = BANNER_SHAPE): Boolean {
     if (listOf(c.x, c.y, c.w, c.h).any { it !in 0..10_000 }) return false
     if (c.w < BANNER_CROP_MIN_PART || c.h < BANNER_CROP_MIN_PART) return false
     if (c.x + c.w > 10_001 || c.y + c.h > 10_001) return false
-    val wide = 2L * c.w * width
+    val wide = c.w.toLong() * width
     val high = c.h.toLong() * height
-    return wide >= 5 * high && wide <= 7 * high
+    return wide * shape.lowDen >= shape.lowNum * high && wide * shape.highDen <= shape.highNum * high
 }
 
 /**
- * Whether any part of a GIF [width] by [height] can be kept: its largest three-by-one part must
- * be at least 0.05 of it each way (a GIF more than about six and a half times as high as it is
- * wide has none, and goes as it is, the middle showing).
+ * Whether any part of a GIF [width] by [height] can be kept: its largest part in [shape] must be
+ * at least 0.05 of it each way (for a banner, a GIF more than about six and a half times as high
+ * as it is wide has none, and goes as it is, the middle showing).
  */
-internal fun gifCropPossible(width: Int, height: Int): Boolean =
-    width > 0 && height > 0 && cropAccepted(wireCrop(middleCrop(width, height)), width, height)
+internal fun gifCropPossible(width: Int, height: Int, shape: PictureShape = BANNER_SHAPE): Boolean =
+    width > 0 && height > 0 && cropAccepted(wireCrop(middleCrop(width, height, shape)), width, height, shape)
 
 /**
  * A crop from `GET /banners` (VillaNET 3.8.0): four numbers from 0 to 1, a rectangle with sides
@@ -155,12 +183,54 @@ internal data class CropFrame(val left: Double, val top: Double, val width: Doub
     val centerY get() = top + height / 2
 }
 
-/** The largest three-by-one window inside the area given, in its middle. */
-internal fun cropFrameIn(left: Double, top: Double, width: Double, height: Double): CropFrame {
-    val w = minOf(width, height * BANNER_ASPECT).coerceAtLeast(1.0)
-    val h = w / BANNER_ASPECT
+/** The largest window [aspect] wide to one high (a banner's three by one) inside the area given, in its middle. */
+internal fun cropFrameIn(left: Double, top: Double, width: Double, height: Double, aspect: Double = BANNER_ASPECT): CropFrame {
+    val w = minOf(width, height * aspect).coerceAtLeast(1.0)
+    val h = w / aspect
     return CropFrame(left + (width - w) / 2, top + (height - h) / 2, w, h)
 }
+
+/** Where the crop screen draws the preview it was given: under the window, beside it, under it in a part that scrolls, or not at all. */
+internal enum class CropPreviewPlace { Below, Beside, Scrolled, Hidden }
+
+/**
+ * Where a preview goes on the crop screen, and the room left for the window: [width] and [height].
+ * [previewWidth] is how wide it stands beside the window, and [previewMost] how high it may be
+ * under it before it scrolls (as high as it is, when it doesn't).
+ */
+internal data class CropPreviewFit(val place: CropPreviewPlace, val width: Double, val height: Double, val previewWidth: Double, val previewMost: Double)
+
+/** The share of the crop screen's width a preview beside the window takes at most. */
+internal const val CROP_PREVIEW_BESIDE_SHARE = 0.45
+
+/**
+ * Where the crop screen puts a preview [previewHeight] high (as measured), given the room the
+ * window has without one ([width] by [height], above the hint and the buttons), so that the
+ * window, in [aspect], keeps at least [least] high (or all it has, when it has less than that
+ * anyway). Under the window, with [gap] between, when it fits there; otherwise beside it on a
+ * window wide enough, at most [besideMost] wide; otherwise under it in a part that scrolls, as
+ * high as leaves the window its least; and with no room for even [least] of it, not at all.
+ */
+internal fun cropPreviewFit(width: Double, height: Double, previewHeight: Double, gap: Double, least: Double, besideMost: Double, aspect: Double): CropPreviewFit {
+    fun windowHigh(w: Double, h: Double) = minOf(w / aspect, h)
+    val keep = minOf(least, windowHigh(width, height))
+    val belowRoom = height - previewHeight - gap
+    if (windowHigh(width, belowRoom) >= keep) return CropPreviewFit(CropPreviewPlace.Below, width, belowRoom, width, previewHeight)
+    val beside = minOf(besideMost, width * CROP_PREVIEW_BESIDE_SHARE)
+    val besideRoom = width - beside - gap
+    if (besideRoom >= beside && windowHigh(besideRoom, height) >= keep) return CropPreviewFit(CropPreviewPlace.Beside, besideRoom, height, beside, height)
+    val most = height - gap - keep
+    if (most >= least) return CropPreviewFit(CropPreviewPlace.Scrolled, width, height - most - gap, width, most)
+    return CropPreviewFit(CropPreviewPlace.Hidden, width, height, 0.0, 0.0)
+}
+
+/**
+ * How far right of the middle of a screen [screenWidth] pixels wide the crop screen's hint stands,
+ * in pixels from the left whichever way the words run: under the middle of [frame] while the
+ * preview stands beside it ([place]), and in the screen's middle otherwise.
+ */
+internal fun cropHintShift(place: CropPreviewPlace?, frame: CropFrame, screenWidth: Int): Int =
+    if (place == CropPreviewPlace.Beside) (frame.centerX - screenWidth / 2.0).roundToInt() else 0
 
 /** The picture on the crop screen: screen pixels for one of its own, and where its top left corner is. */
 internal data class CropView(val scale: Double, val left: Double, val top: Double)
@@ -274,23 +344,18 @@ internal const val GIF_CROP_MIN_PART = 0.0502
 // ---- the still picture cut on the phone ---------------------------------------------------------
 
 /**
- * Where a decoded picture [width] by [height] is cut for [crop] (three by one, about the middle
- * of the part chosen) and the size it is sent at, by [bannerCut]'s rules. [middleCrop] cuts
- * exactly what [bannerCut] does.
+ * Where a decoded picture [width] by [height] is cut for [crop] (in [shape], three by one for a
+ * banner, about the middle of the part chosen) and the size it is sent at, by [bannerCut]'s
+ * rules. [middleCrop] cuts exactly what [bannerCut] does.
  */
-internal fun bannerCutFor(crop: CropRect, width: Int, height: Int): BannerCut {
+internal fun bannerCutFor(crop: CropRect, width: Int, height: Int, shape: PictureShape = BANNER_SHAPE): BannerCut {
     require(width > 0 && height > 0) { "a picture has sides" }
-    val cw = (crop.w * width).roundToInt().coerceIn(1, minOf(width, 3 * height))
-    val ch = (cw / 3).coerceIn(1, height)
+    val cw = (crop.w * width).roundToInt().coerceIn(1, minOf(width, floor(shape.aspect * height).toInt().coerceAtLeast(1)))
+    val ch = floor(cw / shape.aspect).toInt().coerceIn(1, height)
     // By the middle of the part, rounded down as bannerCut's halves are.
     val x = floor((crop.x + crop.w / 2) * width - cw / 2.0 + 1e-6).toInt().coerceIn(0, width - cw)
     val y = floor((crop.y + crop.h / 2) * height - ch / 2.0 + 1e-6).toInt().coerceIn(0, height - ch)
-    val (ow, oh) = when {
-        cw > BANNER_MAX_WIDTH -> BANNER_MAX_WIDTH to BANNER_MAX_HEIGHT
-        ch < BANNER_MIN_SIDE -> 3 * BANNER_MIN_SIDE to BANNER_MIN_SIDE
-        else -> cw to ch
-    }
-    return BannerCut(x, y, cw, ch, ow, oh)
+    return BannerCut(x, y, cw, ch, sentWidth(cw, ch, shape), sentHeight(cw, ch, shape))
 }
 
 /**
@@ -298,8 +363,8 @@ internal fun bannerCutFor(crop: CropRect, width: Int, height: Int): BannerCut {
  * width (at most 1): the part keeps the banner's full width where it has it, within the pixel
  * budget [bannerDecodeScale] keeps. Taken the larger either way round, as there.
  */
-internal fun bannerCropDecodeScale(width: Int, height: Int, part: Double): Double {
-    fun scale(w: Int) = minOf(1.0, BANNER_MAX_WIDTH / (part.coerceIn(1e-4, 1.0) * w))
+internal fun bannerCropDecodeScale(width: Int, height: Int, part: Double, shape: PictureShape = BANNER_SHAPE): Double {
+    fun scale(w: Int) = minOf(1.0, shape.maxWidth / (part.coerceIn(1e-4, 1.0) * w))
     val budget = sqrt(BANNER_DECODE_MAX_PIXELS.toDouble() / (width.toDouble() * height))
     return minOf(maxOf(scale(width), scale(height)), budget)
 }
@@ -313,8 +378,8 @@ internal const val BANNER_PREVIEW_MAX_SIDE = 8192
  * longer side is [screenPixels]: its middle part has twice the screen's pixels across, for
  * sizing up, within [BANNER_PREVIEW_MAX_PIXELS] and [BANNER_PREVIEW_MAX_SIDE].
  */
-internal fun bannerPreviewScale(width: Int, height: Int, screenPixels: Int): Double {
-    fun scale(w: Int, h: Int) = minOf(1.0, 2.0 * screenPixels / bannerCut(w, h).cutWidth)
+internal fun bannerPreviewScale(width: Int, height: Int, screenPixels: Int, shape: PictureShape = BANNER_SHAPE): Double {
+    fun scale(w: Int, h: Int) = minOf(1.0, 2.0 * screenPixels / bannerCut(w, h, shape).cutWidth)
     val budget = sqrt(BANNER_PREVIEW_MAX_PIXELS.toDouble() / (width.toDouble() * height))
     val side = BANNER_PREVIEW_MAX_SIDE.toDouble() / maxOf(width, height)
     return minOf(maxOf(scale(width, height), scale(height, width)), budget, side)

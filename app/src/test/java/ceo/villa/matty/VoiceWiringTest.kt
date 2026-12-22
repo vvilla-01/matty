@@ -2,11 +2,14 @@ package ceo.villa.matty
 
 import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.plugins.villanet.VillaNetApi
+import ceo.villa.matty.plugins.villanet.VOICE_JOIN_CALL_MS
 import ceo.villa.matty.plugins.villanet.VoiceStateSender
+import ceo.villa.matty.plugins.villanet.voiceLeaveTries
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -18,6 +21,7 @@ import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -158,12 +162,89 @@ class VoiceWiringTest {
         }
     }
 
-    /** Only the state request is cancelled on the wire: the module's other calls are as they were. */
+    /** Only the state request and the leave are cancelled on the wire: the module's other calls are as they were. */
     @Test
-    fun onlyTheStateRequestIsCancelledOnTheWire() {
+    fun onlyTheStateRequestAndTheLeaveAreCancelledOnTheWire() {
         val api = File(main, "plugins/villanet/VillaNetApi.kt").readText()
-        val aborting = code(api).filter { "exchangeAborting(" in it && !it.startsWith("private suspend fun") }
-        assertEquals(1, aborting.size)
-        assertTrue(aborting.single().contains("req(\"/voice/state\")"))
+        val aborting = code(api).filter { "exchangeAborting" in it && !it.startsWith("private suspend fun") }
+        assertEquals(2, aborting.size)
+        assertTrue(aborting[0].contains("req(\"/voice/state\")"))
+        assertTrue(aborting[1].contains("req(\"/voice/leave\")"))
+    }
+
+    /**
+     * Leaving: to a plugin of 4.8.0 or newer, the bye goes on the data channel before the
+     * connection is closed; the leave goes in the app's scope with its tries, which a join again on
+     * the same server gives up.
+     */
+    @Test
+    fun aLeaveSaysByeFirstAndIsTriedAgainInTheAppsScope() {
+        val end = code(body(session, "override fun end(tell: Boolean, wasUp: Boolean)"))
+        val bye = end.indexOf("if (voiceByeOffered(plugin.access.value?.version)) peer?.sayBye()")
+        val tries = end.indexOf("leaving = c.appScope.launch { voiceLeaveTries(post = { leaveOnce(a) }, wait = { delay(it) }) }")
+        val close = end.indexOf("closePeer()")
+        assertTrue("the bye, only to 4.8.0 or newer", bye >= 0)
+        assertTrue("the tries", tries >= 0)
+        assertTrue("both before the connection closes", bye < close && tries < close)
+        assertTrue(end.subList(0, bye).contains("if (tell && a != null) {"))
+        val begin = code(body(session, "override fun begin()"))
+        assertTrue(begin.contains("if (leavingTo != null && leavingTo == api?.base) { leaving?.cancel(); leaving = null; leavingTo = null }"))
+    }
+
+    /** TCP candidates only while `/access` says the server takes voice over TCP. */
+    @Test
+    fun aConnectionOffersTcpOnlyWhileTheServerTakesIt() {
+        val connect = code(body(session, "override fun connect(attempt: Int, join: VoiceJoin)"))
+        assertTrue(connect.contains("val p = VoicePeer.open(r, join.record, voiceTcpOn(plugin.access.value), observer(attempt), dataObserver(attempt))"))
+        val rtc = File(main, "plugins/villanet/VoiceRtc.kt").readText()
+        assertTrue(code(rtc).contains("val pc = rtc.factory.createPeerConnection(config(tcp), observer) ?: error(\"WebRTC unavailable\")"))
+    }
+
+    /** The HTTP join has a call timeout of its own: 30 s for the whole call, whatever the client's. */
+    @Test
+    fun theJoinHasItsOwnCallTimeout() {
+        val timeouts = CopyOnWriteArrayList<Pair<String, Long>>()
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            timeouts += chain.request().url.encodedPath to chain.call().timeout().timeoutNanos()
+            throw IOException("not here")
+        }.build()
+        val api = VillaNetApi(MattermostClient("https://chat.example.test", "token", http))
+        runBlocking {
+            runCatching { api.voiceJoin(1, muted = false, deafened = false, sdp = "v=0") }
+            runCatching { api.voiceMove(2) }
+        }
+        assertEquals(30_000L, VOICE_JOIN_CALL_MS)
+        assertEquals(listOf("/plugins/ceo.villa.matty/api/v1/voice/join", "/plugins/ceo.villa.matty/api/v1/voice/move"), timeouts.map { it.first })
+        assertEquals(TimeUnit.MILLISECONDS.toNanos(30_000), timeouts[0].second)
+        assertEquals("the others keep the client's (none)", 0L, timeouts[1].second)
+    }
+
+    /** A leave's tries given up while one is out: that one is cancelled on the wire too. */
+    @Test
+    fun aLeaveGivenUpIsCancelledOnTheWire() {
+        val out = CountDownLatch(1)
+        val call = AtomicReference<Call>()
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            call.set(chain.call())
+            out.countDown()
+            val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (!chain.call().isCanceled() && System.nanoTime() < until) Thread.sleep(5)
+            throw IOException("Canceled")
+        }.build()
+        val api = VillaNetApi(MattermostClient("https://chat.example.test", "token", http))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val sent = AtomicInteger()
+            val job = scope.launch { voiceLeaveTries(post = { sent.incrementAndGet(); api.voiceLeave(); null }, wait = { }) }
+            assertTrue("the leave is out", out.await(5, TimeUnit.SECONDS))
+            job.cancel()
+            val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (!call.get().isCanceled() && System.nanoTime() < until) Thread.sleep(5)
+            assertTrue("the call is cancelled", call.get().isCanceled())
+            runBlocking { job.join() }
+            assertEquals("and nothing more is sent", 1, sent.get())
+        } finally {
+            scope.cancel()
+        }
     }
 }

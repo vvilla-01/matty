@@ -57,8 +57,12 @@ sealed interface Piece {
     class Zeros(override val length: Long) : Piece
 }
 
-/** A cleaned file, described rather than written: it is read out of the original as it uploads. */
-class Cleaned(val pieces: List<Piece>) {
+/**
+ * A cleaned file, described rather than written: it is read out of the original as it uploads.
+ * [orientation] is the EXIF Orientation (1 to 8) the cleaned picture is shown with, as its cleaner
+ * read and wrote it; null for a file whose cleaner reads none.
+ */
+class Cleaned(val pieces: List<Piece>, val orientation: Int? = null) {
     val size: Long = pieces.sumOf { it.length }
 
     /** The cleaned bytes, read from [src] (the original) as they are asked for. */
@@ -77,25 +81,32 @@ private class PiecesStream(private val src: Source, private val pieces: List<Pie
         return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xFF
     }
 
+    /** Fills [len] bytes across the pieces, fewer only at the end, so a reader that asks once gets all it asked for. */
     override fun read(b: ByteArray, off: Int, len: Int): Int {
         if (len == 0) return 0
-        while (index < pieces.size && done >= pieces[index].length) { index++; done = 0 }
-        if (index >= pieces.size) return -1
-        val p = pieces[index]
-        val n = minOf(len.toLong(), p.length - done).toInt()
-        when (p) {
-            is Piece.Copy -> {
-                val got = src.read(p.at + done, b, off, n)
-                // The original got shorter while it was being sent: stop, rather than send zeros.
-                if (got <= 0) throw java.io.IOException("The file changed while it was being sent")
-                done += got
-                return got
+        var total = 0
+        while (total < len) {
+            while (index < pieces.size && done >= pieces[index].length) { index++; done = 0 }
+            if (index >= pieces.size) break
+            val p = pieces[index]
+            val at = off + total
+            val n = minOf((len - total).toLong(), p.length - done).toInt()
+            when (p) {
+                is Piece.Copy -> {
+                    val got = src.read(p.at + done, b, at, n)
+                    // The original got shorter while it was being sent: stop, rather than send zeros.
+                    if (got <= 0) throw java.io.IOException("The file changed while it was being sent")
+                    done += got
+                    total += got
+                    continue
+                }
+                is Piece.Put -> System.arraycopy(p.bytes, done.toInt(), b, at, n)
+                is Piece.Zeros -> java.util.Arrays.fill(b, at, at + n, 0)
             }
-            is Piece.Put -> System.arraycopy(p.bytes, done.toInt(), b, off, n)
-            is Piece.Zeros -> java.util.Arrays.fill(b, off, off + n, 0)
+            done += n
+            total += n
         }
-        done += n
-        return n
+        return if (total == 0) -1 else total
     }
 }
 
@@ -134,7 +145,7 @@ internal class PlanBuilder(private val maxPieces: Int = 100_000) {
         pieces += p
     }
 
-    fun build() = Cleaned(pieces.toList())
+    fun build(orientation: Int? = null) = Cleaned(pieces.toList(), orientation)
 }
 
 /**

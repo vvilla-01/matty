@@ -351,7 +351,7 @@ private fun RouteScreen(nav: Navigator, route: Route, onAddServer: () -> Unit) {
             LaunchedEffect(route.rootId) { ctx.container.notifier.cancel(nav.repo.server.id, route.rootId) }
             ThreadScreen(nav, route.rootId)
         }
-        is Route.Search -> SearchScreen(nav, route.initial)
+        is Route.Search -> SearchScreen(nav, route)
         Route.Settings -> SettingsScreen(nav)
         Route.Plugins -> PluginsScreen(nav)
         Route.Licences -> LicencesScreen(nav)

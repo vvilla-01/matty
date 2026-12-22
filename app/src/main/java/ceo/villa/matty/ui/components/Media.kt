@@ -40,6 +40,13 @@ fun VideoPlayer(
     onControlsVisible: ((Boolean) -> Unit)? = null,
     /** The player gave up (the file refused or missing, the connection gone): the caller can say why. */
     onError: ((androidx.media3.common.PlaybackException) -> Unit)? = null,
+    /** What the player offers to control it: media3's own controller, or only [VideoControls.PlayPause]. */
+    controls: VideoControls = VideoControls.Full,
+    /**
+     * Drawn through a TextureView, so a clip or rounded shape round the player rounds the video
+     * too. A SurfaceView, the default, is drawn apart from the window and ignores Compose clipping.
+     */
+    clippable: Boolean = false,
 ) {
     val context = LocalContext.current
     val container = context.container
@@ -77,8 +84,9 @@ fun VideoPlayer(
     Box(modifier.background(Color.Black)) {
         AndroidView(
             factory = { ctx ->
-                PlayerView(ctx).apply {
+                (if (clippable) android.view.LayoutInflater.from(ctx).inflate(ceo.villa.matty.R.layout.texture_player_view, null) as PlayerView else PlayerView(ctx)).apply {
                     this.player = player
+                    useController = controls == VideoControls.Full
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     if (onControlsVisible != null) setControllerVisibilityListener(
                         PlayerView.ControllerVisibilityListener { v -> onControlsVisible(v == android.view.View.VISIBLE) }
@@ -87,5 +95,6 @@ fun VideoPlayer(
             },
             modifier = Modifier.fillMaxSize(),
         )
+        if (controls == VideoControls.PlayPause) PlayPauseOverlay(player, startMs)
     }
 }

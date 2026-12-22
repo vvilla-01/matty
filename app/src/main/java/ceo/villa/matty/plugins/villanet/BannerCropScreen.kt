@@ -11,20 +11,26 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -58,6 +65,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -99,6 +107,8 @@ internal class BannerCropSession(
     val start: CropRect? = null,
     /** The `v` of the banner Adjust opened, sent with the part so it lands on no other; null for a picture just picked. */
     val v: String? = null,
+    /** The shape it is chosen in: a banner's, or the row's for the picture behind a name. */
+    val shape: PictureShape = BANNER_SHAPE,
 ) {
     /** The part chosen, as fractions of the picture; null while it is untouched. */
     var rect by mutableStateOf<CropRect?>(null)
@@ -107,7 +117,7 @@ internal class BannerCropSession(
     var trouble by mutableStateOf<String?>(null)
 
     /** The part showing now. */
-    val shown: CropRect get() = rect ?: start ?: middleCrop(width, height)
+    val shown: CropRect get() = rect ?: start ?: middleCrop(width, height, shape)
 
     /** The smallest share of the picture the window may show each way: VillaNET's for a GIF's crop, none for a still. */
     val minPart: Double get() = if (gif != null) GIF_CROP_MIN_PART else 0.0
@@ -147,16 +157,29 @@ internal class BannerCropSession(
 }
 
 /**
- * The crop screen: the whole picture on black, a three-by-one window over it with everything
- * outside it dimmed. Dragged to move, pinched (or double tapped) to size, and by the arrow keys,
- * plus and minus, or a mouse's wheel. Cancel and Back leave everything as it was; while Use is
- * on its way ([busy]) both wait.
+ * The crop screen: the whole picture on black, a window in the session's shape over it (three by
+ * one for a banner) with everything outside it dimmed. Dragged to move, pinched (or double
+ * tapped) to size, and by the arrow keys, plus and minus, or a mouse's wheel. Cancel and Back
+ * leave everything as it was; while Use is on its way ([busy]) both wait. [preview], when given,
+ * is drawn with the part showing now (the picture behind a name shows its row there, as it will
+ * be drawn): above the buttons, or beside the window, or in a part that scrolls, wherever the
+ * window keeps room to be used (see [cropPreviewFit]). It is taken to be [previewHeight] high
+ * until it is measured.
  */
 @Composable
-internal fun BannerCropScreen(session: BannerCropSession, busy: Boolean, onCancel: () -> Unit, onUse: () -> Unit) {
+internal fun BannerCropScreen(
+    session: BannerCropSession,
+    busy: Boolean,
+    onCancel: () -> Unit,
+    onUse: () -> Unit,
+    previewHeight: androidx.compose.ui.unit.Dp = 0.dp,
+    preview: (@Composable (painter: Painter, shown: CropRect) -> Unit)? = null,
+) {
     val c = Matty.colors
     // Outside the dialog, whose window (and all in it) a density change builds afresh: the hint stays gone.
     var touched by remember { mutableStateOf(false) }
+    // How high the preview stands, once it has been drawn.
+    var previewPx by remember { mutableStateOf<Int?>(null) }
     Dialog(
         onDismissRequest = { if (!busy) onCancel() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false),
@@ -183,15 +206,20 @@ internal fun BannerCropScreen(session: BannerCropSession, busy: Boolean, onCance
             val controls = with(density) { 96.dp.toPx() }
             val left = insets.getLeft(density, LayoutDirection.Ltr) + margin
             val top = insets.getTop(density) + margin
-            val frame = cropFrameIn(
-                left.toDouble(), top.toDouble(),
-                (constraints.maxWidth - left - insets.getRight(density, LayoutDirection.Ltr) - margin).toDouble(),
-                (constraints.maxHeight - top - insets.getBottom(density) - controls - below).toDouble(),
-            )
+            val roomWidth = (constraints.maxWidth - left - insets.getRight(density, LayoutDirection.Ltr) - margin).toDouble()
+            val roomHeight = (constraints.maxHeight - top - insets.getBottom(density) - controls - below).toDouble()
+            // The preview, as high as it was measured, where it leaves the window room to be used.
+            val fit = if (preview == null) null else with(density) {
+                cropPreviewFit(
+                    roomWidth, roomHeight, (previewPx ?: previewHeight.roundToPx()).toDouble(), gap = 12.dp.toPx().toDouble(),
+                    least = 48.dp.toPx().toDouble(), besideMost = 360.dp.toPx().toDouble(), aspect = session.shape.aspect,
+                )
+            }
+            val frame = cropFrameIn(left.toDouble(), top.toDouble(), fit?.width ?: roomWidth, fit?.height ?: roomHeight, session.shape.aspect)
             // Past three times just filling the window, sized up no further than a banner's worth
             // of the picture's own pixels across the screen's shorter side: one figure however the
             // phone is held, so turning it keeps the part.
-            val least = minOf(BANNER_MAX_WIDTH, with(density) { LocalConfiguration.current.smallestScreenWidthDp.dp.roundToPx() }).toDouble()
+            val least = minOf(session.shape.maxWidth, with(density) { LocalConfiguration.current.smallestScreenWidthDp.dp.roundToPx() }).toDouble()
             val limits = remember(frame, session, least) { CropLimits(session.width, session.height, frame, session.minPart, least) }
             val shown = limits.viewOf(session.shown)
             // Read afresh by every gesture: a gesture's handler outlives the composition it began in.
@@ -272,13 +300,18 @@ internal fun BannerCropScreen(session: BannerCropSession, busy: Boolean, onCance
                 color = Color.White.copy(alpha = 0.6f),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.align(Alignment.TopCenter)
-                    .offset { IntOffset(0, (frame.bottom + 14.dp.toPx()).roundToInt()) }
+                    // Under the window's middle, counted from the left as the window is.
+                    .absoluteOffset { IntOffset(cropHintShift(fit?.place, frame, constraints.maxWidth), (frame.bottom + 14.dp.toPx()).roundToInt()) }
                     .alpha(hint),
             )
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(insets).padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                if (preview != null && fit != null && (fit.place == CropPreviewPlace.Below || fit.place == CropPreviewPlace.Scrolled)) {
+                    CropPreviewBox(fit.previewMost, { previewPx = it }) { preview(painter, limits.rectOf(shown)) }
+                    Spacer(Modifier.height(12.dp))
+                }
                 // A failure in the notice's own look: the notice itself shows under this screen.
                 session.trouble?.let { text ->
                     Text(
@@ -292,7 +325,34 @@ internal fun BannerCropScreen(session: BannerCropSession, busy: Boolean, onCance
                     PillButton("Use", primary = true, loading = busy, onClick = { session.settle(limits); onUse() })
                 }
             }
+            if (preview != null && fit?.place == CropPreviewPlace.Beside) {
+                // Beside the window, at its top, above the buttons.
+                Column(
+                    Modifier.align(CROP_BESIDE_ALIGNMENT).windowInsetsPadding(insets).padding(CROP_BESIDE_PADDING)
+                        .width(with(density) { fit.previewWidth.toFloat().toDp() }),
+                ) {
+                    CropPreviewBox(fit.previewMost + with(density) { 40.dp.toPx() }, { previewPx = it }) { preview(painter, limits.rectOf(shown)) }
+                }
+            }
         }
+    }
+}
+
+/**
+ * Where the preview beside the crop window stands: at the screen's top right whichever way the
+ * words run, since the window is drawn from the left.
+ */
+internal val CROP_BESIDE_ALIGNMENT: Alignment = AbsoluteAlignment.TopRight
+
+/** The beside preview's margin from the screen's top and right edges, inside the system bars. */
+internal val CROP_BESIDE_PADDING = PaddingValues.Absolute(top = 16.dp, right = 16.dp)
+
+/** The crop screen's preview, at most [most] pixels high and scrolled past that, telling [measured] how high it is. */
+@Composable
+private fun CropPreviewBox(most: Double, measured: (Int) -> Unit, content: @Composable () -> Unit) {
+    val high = with(LocalDensity.current) { most.toFloat().coerceAtLeast(0f).toDp() }
+    Box(Modifier.fillMaxWidth().heightIn(max = high).verticalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth().onSizeChanged { measured(it.height) }) { content() }
     }
 }
 

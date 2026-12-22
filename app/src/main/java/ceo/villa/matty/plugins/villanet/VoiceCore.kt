@@ -63,6 +63,8 @@ internal interface VoicePort {
     fun rememberRefusal(forGood: Boolean)
     /** A sentence for the person, shown as the app shows its notices. */
     fun notice(text: String)
+    /** What the person calls the server voice is on, for a sentence about it. */
+    fun serverName(): String
 }
 
 /**
@@ -86,6 +88,17 @@ internal interface VoicePort {
  *
  * A join the server refused for a while with its own sentence keeps that sentence in [waitWords]
  * while the wait lasts; the retries are as for any other refusal to wait out.
+ *
+ * Timers: an attempt has [CONNECT_MS] to connect from the moment its join is answered (the server
+ * may take a while over the join itself, and the HTTP join has its own limit); [JOIN_MS] bounds
+ * the time until that answer, should nothing else end it.
+ *
+ * A port that can't be reached: two attempts in a row whose join was answered and whose link never
+ * connected put [unreachableSentence] in [waitWords] (save while a refusal's own sentence is
+ * waited out), and the tries go on; after about two minutes of them voice fails with that
+ * sentence instead (see [unreachedOver]). A connection, a join, a leave and another
+ * default network start the count again; a refusal, no answer and a loss of every network
+ * neither count nor end it.
  *
  * The network: with none at all the connection is lost at once, and another default network in
  * place of the one before makes the connection again at once (see [network]). A link that is
@@ -155,7 +168,8 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
 
     /**
      * The server's own sentence while a join it refused (429, or 503 with a sentence) is waited
-     * out; null otherwise. It goes when the join is tried again, when voice connects and on leaving.
+     * out; otherwise [unreachableSentence] while the voice port can't be reached (see above), or
+     * null. The server's goes when the join is tried again; both go when voice connects and on leaving.
      */
     private val _waitWords = MutableStateFlow<String?>(null)
     val waitWords: StateFlow<String?> = _waitWords
@@ -205,6 +219,12 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
     private var stateRetries = 0
     private var connectTimer: (() -> Unit)? = null
     private var dropTimer: (() -> Unit)? = null
+    /** Attempts in a row whose join was answered and whose link never connected. */
+    private var unreached = 0
+    /** When ([VoicePort.now]) the first of them was answered. */
+    private var unreachedSince = 0L
+    /** When ([VoicePort.now]) the join in hand was answered. */
+    private var answeredAt = 0L
     /** The voice server's own word on this session's self mute and self deafen (the data channel's `self`). */
     private var serverSaysMuted = false
     private var serverSaysDeafened = false
@@ -246,6 +266,7 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         _since.value = 0
         _channel.value = channel
         retries = 0
+        unreached = 0
         waitingForNetwork = false
         // The watch starts with this session ([VoicePort.begin]): the first network it names is no change.
         networkId = null
@@ -382,6 +403,10 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
     fun answered(a: Int, joined: VnVoiceJoined) {
         if (!current(a)) return
         answered = true
+        answeredAt = port.now()
+        // From the answer on, the link has [CONNECT_MS] to come up.
+        connectTimer?.invoke(); connectTimer = null
+        if (!linked) connectTimer = port.later(CONNECT_MS) { connectTimer = null; if (current(a) && !linked) lost(0) }
         _seat.value = VoiceSeat(joined.session, joined.name, joined.channel, userId)
         val wanted = _channel.value
         _channel.value = joined.channel
@@ -506,11 +531,16 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
             // again that is neither waiting for its turn nor for a network).
             val inHand = s == VoiceStatus.Connected || s == VoiceStatus.Connecting ||
                 (s == VoiceStatus.Reconnecting && retryTimer == null && !waitingForNetwork)
-            if (inHand && !port.online()) lost(0)
+            if (inHand && !port.online()) lost(0, counts = false)
             return
         }
         val before = networkId
         if (id != null) networkId = id
+        // Another network may well reach the voice port: the count starts again, and its sentence goes.
+        if (id != null && before != null && id != before && unreached > 0) {
+            if (unreached >= UNREACHED_SHOWN && _waitWords.value == unreachedWords()) _waitWords.value = null
+            unreached = 0
+        }
         if (waitingForNetwork && s == VoiceStatus.Reconnecting) {
             waitingForNetwork = false
             connectNow()
@@ -525,7 +555,7 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         retryTimer?.invoke(); retryTimer = null
         connectTimer?.invoke(); connectTimer = null
         stopDrop()
-        _waitWords.value = null
+        _waitWords.value = unreachedWords()
         attempt++
         answered = false
         linked = false
@@ -537,13 +567,15 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         val a = attempt
         val join = VoiceJoin(_channel.value ?: 0, _muted.value, _deafened.value, recordingNow)
         told = join.muted to join.deafened
-        connectTimer = port.later(CONNECT_MS) { connectTimer = null; if (current(a) && !(answered && linked)) lost(0) }
+        // Until the answer (see [answered]); the HTTP join's own limit ends it well before this.
+        connectTimer = port.later(JOIN_MS) { connectTimer = null; if (current(a) && !answered) lost(0) }
         port.connect(a, join)
     }
 
     private fun up() {
         connectTimer?.invoke(); connectTimer = null
         retries = 0
+        unreached = 0
         _waitWords.value = null
         // The first connection of this join, not a reconnect: the joining sound.
         val first = _since.value == 0L
@@ -553,8 +585,16 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         pendingMove?.let { pendingMove = null; move(it) }
     }
 
-    /** The connection is gone (or the server asked to wait [waitMs]): try again on the schedule. */
-    private fun lost(waitMs: Long) {
+    /**
+     * The connection is gone (or the server asked to wait [waitMs]): try again on the schedule.
+     * [counts]: an attempt answered and never connected counts towards [unreached] (not when every
+     * network went).
+     */
+    private fun lost(waitMs: Long, counts: Boolean = true) {
+        if (counts && answered && !linked) {
+            if (unreached == 0) unreachedSince = answeredAt
+            unreached++
+        }
         stopTimers()
         attempt++
         answered = false
@@ -568,18 +608,33 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         _moving.value = null
         port.disconnect()
         _status.value = VoiceStatus.Reconnecting
+        _waitWords.value = unreachedWords()
         val wait = maxOf(voiceRetryDelay(retries), waitMs)
         retries++
         val a = attempt
         retryTimer = port.later(wait) {
             retryTimer = null
-            if (a == attempt) _waitWords.value = null
+            if (a == attempt) _waitWords.value = unreachedWords()
             if (a != attempt || _status.value != VoiceStatus.Reconnecting) return@later
+            // The server may still hold this phone's session in the channel: it is told it left.
+            if (unreachedOver()) return@later fail(unreachableSentence(port.serverName()), tell = true)
             if (!port.online()) waitingForNetwork = true else connectNow()
         }
     }
 
-    private fun fail(sentence: String) {
+    /** What [waitWords] says between refusals: the port can't be reached, once two attempts in a row say so. */
+    private fun unreachedWords(): String? = if (unreached >= UNREACHED_SHOWN) unreachableSentence(port.serverName()) else null
+
+    /**
+     * A try now, answered at once, would still have its [CONNECT_MS] running [UNREACHABLE_MS] after
+     * the answer to the first attempt that never connected: voice fails instead. The time a try
+     * takes to be answered is not counted, so voice fails after about two minutes: sooner or later
+     * than that, by up to a try's length, when answers are slow.
+     */
+    private fun unreachedOver(): Boolean = unreached >= UNREACHED_SHOWN && port.now() + CONNECT_MS - unreachedSince > UNREACHABLE_MS
+
+    /** Voice fails with [sentence]; [tell] says the server is told (POST /voice/leave), as when the person leaves. */
+    private fun fail(sentence: String, tell: Boolean = false) {
         stopTimers()
         attempt++
         val last = _channel.value
@@ -588,11 +643,12 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         reset()
         _lastChannel.value = last
         _status.value = VoiceStatus.Failed(sentence)
-        port.end(tell = false, wasUp = wasUp)
+        port.end(tell = tell, wasUp = wasUp)
     }
 
     private fun reset() {
         pendingMove = null
+        unreached = 0
         answered = false
         linked = false
         waitingForNetwork = false
@@ -703,8 +759,14 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
     companion object {
         /** A connection disconnected this long is taken for lost. */
         const val DROP_MS = 5_000L
-        /** A join not connected in this long is tried again. */
+        /** A join answered and not connected in this long after its answer is tried again. */
         const val CONNECT_MS = 25_000L
+        /** A join not answered in this long is tried again (the HTTP join gives up sooner: [VOICE_JOIN_CALL_MS]). */
+        const val JOIN_MS = 40_000L
+        /** Attempts in a row, answered and never connected, after which the port is said to be unreachable. */
+        const val UNREACHED_SHOWN = 2
+        /** About how long the port may stay unreachable, from the answer to the first of those attempts, before voice fails (see [unreachedOver]). */
+        const val UNREACHABLE_MS = 120_000L
         /** How long a change of mute or deafen, or a join, shows as asked before the voice server's word is shown instead. */
         const val SERVER_WORD_MS = 2_000L
     }
@@ -784,4 +846,24 @@ internal class VoiceStateSender(
         job = null
         wanted = null
     }
+}
+
+/** The waits before each new try of a leave the server did not take: 1, 2 and 4 seconds. */
+internal val VOICE_LEAVE_RETRY_MS = listOf(1_000L, 2_000L, 4_000L)
+
+/**
+ * Tells the server this phone left (POST /voice/leave). [post] sends it once and gives back its
+ * refusal (null when taken). One that nothing answered, or that was refused for a while (see
+ * [voiceRefusalOf]), is sent again after each of [VOICE_LEAVE_RETRY_MS] in turn ([wait] waits);
+ * any other refusal ends it, since a try again would change nothing. Gives back how many were sent.
+ */
+internal suspend fun voiceLeaveTries(post: suspend () -> VoiceRefusal?, wait: suspend (Long) -> Unit): Int {
+    var sent = 0
+    for (pause in listOf(0L) + VOICE_LEAVE_RETRY_MS) {
+        if (pause > 0) wait(pause)
+        sent++
+        val refusal = post() ?: return sent
+        if (refusal.retry != VoiceRetry.Wait) return sent
+    }
+    return sent
 }

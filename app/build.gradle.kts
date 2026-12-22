@@ -19,8 +19,8 @@ android {
         applicationId = "ceo.villa.matty"
         minSdk = 37          // Android 17 only, like MarkOut
         targetSdk = 37
-        versionCode = 40
-        versionName = "0.1.39"
+        versionCode = 41
+        versionName = "0.1.40"
         // Phones are arm64; x86_64 keeps emulators working. libwebrtc is per-ABI, so
         // nothing else is packaged.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
@@ -98,6 +98,8 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.11.1")
     // Media goes through the same hardened OkHttp client as everything else.
     implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
+    // Videos made smaller before they are sent (H.264 and AAC in MP4), on the phone's own codecs.
+    implementation("androidx.media3:media3-transformer:1.11.1")
 
     // WebRTC for the Matty plugin's WHEP stream playback (receive-only) and its voice channels
     // (audio both ways, to the plugin), with no ICE servers. The webrtc-sdk

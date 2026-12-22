@@ -72,6 +72,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Gif
@@ -145,16 +146,27 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** A file being sent: it uploads as soon as it's picked, like Discord. */
-class PendingUpload(val uri: Uri, name: String, mime: String, val size: Long) {
+class PendingUpload(val uri: Uri, name: String, mime: String, size: Long) {
     /** What it goes up as: a picture drawn again to clean it changes type (a HEIC photo goes as a JPEG). */
     var name by mutableStateOf(name)
     var mime by mutableStateOf(mime)
+    /** The size the chip shows: the picked file's, then what is sent once that is ready ([uploadSize]). */
+    var size by mutableStateOf(size)
     /** The upload itself: cancelled (and it stops sending) when the chip is removed or the session ends. */
     var job: Job? = null
     var progress by mutableStateOf(0f)
+    /** While a video is made smaller before it uploads: the share done, 0 to 1; null otherwise. */
+    var compressing by mutableStateOf<Float?>(null)
     var info by mutableStateOf<FileInfo?>(null)
     var failed by mutableStateOf(false)
 }
+
+/**
+ * The size an upload's chip shows once [out] says what is sent: the file ready to go (the video
+ * made smaller, or the cleaned copy), else the [picked] file's own.
+ */
+fun uploadSize(picked: Long, out: ceo.villa.matty.data.media.OutgoingMedia.Outcome): Long =
+    (out as? ceo.villa.matty.data.media.OutgoingMedia.Outcome.Ready)?.size ?: picked
 
 /** In-memory drafts per channel/thread for this session. */
 object Drafts {
@@ -344,8 +356,11 @@ fun Composer(
         }
     }
 
-    /** Puts [uris] up in the conversation on screen now, in the order they were picked. */
-    fun startUploads(uris: List<Uri>) {
+    /**
+     * Puts [uris] up in the conversation on screen now, in the order they were picked. Videos are
+     * made smaller first ([OutgoingMedia.VideoWork]) unless they were picked [from] Files.
+     */
+    fun startUploads(uris: List<Uri>, from: ceo.villa.matty.data.media.PickedFrom) {
         if (uris.isEmpty()) return
         // The work belongs to the session, not to this box: it goes on (and its chips stay in
         // the draft) while the box is away, the server's lock in front of it say.
@@ -354,6 +369,9 @@ fun Composer(
         // Taken now: the conversation the files were picked for, whatever is on screen later.
         val channel = channelId
         val chips = uploads
+        // Taken now too: the Video quality the files were picked under, and the server's file limit.
+        val quality = if (ceo.villa.matty.data.media.compressesVideos(from)) container.settings.value.videoQuality else ceo.villa.matty.data.media.VideoQuality.Original
+        val limit = ceo.villa.matty.data.media.maxFileSizeOf(repo.config.value)
         repo.scope.launch {
             for (uri in uris) {
                 // Look before showing a chip: a file that can't be opened (a recording still being
@@ -388,14 +406,32 @@ fun Composer(
                 fun mediaName(type: String) = if (ceo.villa.matty.data.net.MediaNames.isMedia(type)) ceo.villa.matty.data.net.MediaNames.random(type, shownName) else shownName
                 val up = PendingUpload(uri, mediaName(mime), mime, size)
                 chips += up
+                // A video that may be made smaller keeps Matty working in the background from now
+                // (Matty is on screen, as Android asks) until it is sent, or turns out to need no work.
+                val hold = if (quality != ceo.villa.matty.data.media.VideoQuality.Original && mime.startsWith("video/"))
+                    ceo.villa.matty.service.VideoWorkService.hold(appContext) else null
                 up.job = repo.scope.launch {
                     // Pictures and videos lose their hidden details (where and when, the camera)
                     // first; the copy that work makes goes once the upload is over, either way.
                     var ready: ceo.villa.matty.data.media.OutgoingMedia.Outcome.Ready? = null
                     try {
+                        val work = ceo.villa.matty.data.media.OutgoingMedia.VideoWork(quality, limit) { up.compressing = it }
+                        val notSent = if (shownName == "file") "That video" else shownName
                         // Removing the chip or leaving the conversation cancels the upload: that isn't a failure.
                         ceo.villa.matty.data.runCatchingCancellable {
-                            when (val out = ceo.villa.matty.data.media.OutgoingMedia.prepare(appContext, uri, claimedMime)) {
+                            val out = ceo.villa.matty.data.media.OutgoingMedia.prepare(appContext, uri, claimedMime, work)
+                            if (!(out is ceo.villa.matty.data.media.OutgoingMedia.Outcome.Ready && out.compressed)) hold?.release()
+                            when (out) {
+                                is ceo.villa.matty.data.media.OutgoingMedia.Outcome.TooBig -> {
+                                    chips.remove(up)
+                                    repo.emitNotice(ceo.villa.matty.data.media.tooBigToSend(notSent, out.limit))
+                                    return@launch
+                                }
+                                ceo.villa.matty.data.media.OutgoingMedia.Outcome.NotCompressed -> {
+                                    chips.remove(up)
+                                    repo.emitNotice(ceo.villa.matty.data.media.couldNotCompress(notSent))
+                                    return@launch
+                                }
                                 ceo.villa.matty.data.media.OutgoingMedia.Outcome.Refused -> {
                                     chips.remove(up)
                                     repo.emitNotice(ceo.villa.matty.data.media.notAttached(if (shownName == "file") "That file" else shownName))
@@ -409,13 +445,20 @@ fun Composer(
                                 ceo.villa.matty.data.media.OutgoingMedia.Outcome.AsIs -> Unit
                                 is ceo.villa.matty.data.media.OutgoingMedia.Outcome.Ready -> {
                                     ready = out
+                                    up.size = uploadSize(up.size, out)
                                     // Named for what it really is now, whatever the other app called it.
                                     if (out.mime != up.mime) { up.mime = out.mime; up.name = mediaName(out.mime) }
                                 }
                             }
                             val r = ready
-                            if (r != null) repo.client.uploadFile(channel, up.name, r.mime, r.size, { r.open() }) { p -> up.progress = p }
+                            // Measured now, learned under the id the upload returns: the tile is right at once.
+                            val shown = withContext(Dispatchers.IO) {
+                                if (r != null) ceo.villa.matty.data.media.SentShape.of(r) else ceo.villa.matty.data.media.SentShape.of(appContext, uri, up.mime)
+                            }
+                            val info = if (r != null) repo.client.uploadFile(channel, up.name, r.mime, r.size, { r.open() }) { p -> up.progress = p }
                             else repo.client.uploadFile(channel, up.name, up.mime, size, { cr.openInputStream(uri)!! }) { p -> up.progress = p }
+                            ceo.villa.matty.data.media.learnSentShape(info, shown, appContext.container.mediaShapes, appContext.container.videoStills)
+                            info
                         }.onSuccess { up.info = it; up.progress = 1f }
                             .onFailure { up.failed = true; repo.emitNotice(repo.failureText("Couldn't upload ${up.name}", it)) }
                     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -423,9 +466,13 @@ fun Composer(
                         chips.remove(up)
                         throw e
                     } finally {
+                        // The private copy, or the video made smaller, goes from the cache either way.
                         ready?.discard()
+                        up.compressing = null
                     }
                 }
+                // Let go however the work ends, even one cancelled before it began.
+                hold?.let { h -> up.job?.invokeOnCompletion { h.release() } }
             }
         }
     }
@@ -433,16 +480,16 @@ fun Composer(
     // that tell "backed out" from "said OK but handed nothing over", which is worth saying.
     val mediaContract = remember { PickMedia() }
     val filesContract = remember { PickFiles() }
-    fun picked(p: Picked) {
+    fun picked(p: Picked, from: ceo.villa.matty.data.media.PickedFrom) {
         if (p.ok && p.uris.isEmpty()) repo.emitNotice("Nothing came back from the picker. If it's a recording you just made, give it a moment to finish saving, then try again.")
-        startUploads(p.uris)
+        startUploads(p.uris, from)
     }
     // This box is reused as you switch conversations, and a picker answers after you've been away.
     // The handler is rebuilt on every redraw (never remembered), so what's picked always lands in
     // the conversation on screen. Remembered, it stayed bound to the first conversation the box
     // showed: the file uploaded there, and nothing appeared here.
-    val pickMedia = rememberLauncherForActivityResult(mediaContract, @DontMemoize { picked(it) })
-    val pickFiles = rememberLauncherForActivityResult(filesContract, @DontMemoize { picked(it) })
+    val pickMedia = rememberLauncherForActivityResult(mediaContract, @DontMemoize { picked(it, ceo.villa.matty.data.media.PickedFrom.PhotosAndVideos) })
+    val pickFiles = rememberLauncherForActivityResult(filesContract, @DontMemoize { picked(it, ceo.villa.matty.data.media.PickedFrom.Files) })
 
     // Something shared into Matty from another app lands only in the conversation the user
     // picks (Navigator sets the target), even the one already open; never just any composer
@@ -466,7 +513,7 @@ fun Composer(
                     Drafts.map[draftKey] = t
                 }
             }
-            startUploads(ceo.villa.matty.ui.ShareInbox.uris.toList())
+            startUploads(ceo.villa.matty.ui.ShareInbox.uris.toList(), ceo.villa.matty.data.media.PickedFrom.Share)
             ceo.villa.matty.ui.ShareInbox.clear()
         }
     }
@@ -1011,15 +1058,22 @@ private fun ComposerIcon(
 private fun UploadChip(up: PendingUpload, onRemove: () -> Unit) {
     val c = Matty.colors
     val context = LocalContext.current
+    val compressing = up.compressing
     Box(Modifier.size(84.dp).clip(RoundedCornerShape(16.dp)).background(c.pill).semantics(mergeDescendants = true) {
-        contentDescription = up.name + when { up.failed -> ", failed"; up.info == null -> ", uploading"; else -> ", ready" }
+        contentDescription = up.name + when {
+            up.failed -> ", failed"
+            compressing != null -> ", " + ceo.villa.matty.data.media.compressingWords(compressing)
+            up.info == null -> ", uploading"
+            else -> ", ready"
+        }
     }) {
         when {
             up.mime.startsWith("image/") ->
                 AsyncImage(model = up.uri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(84.dp))
             up.mime.startsWith("video/") -> {
                 // A frame from the video (the image loader can't read one), with a play mark, so a
-                // picked video is plainly there rather than a blank tile.
+                // picked video is plainly there rather than a blank tile. While it is made smaller the
+                // compress sign stands there instead.
                 val frame by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, up.uri) {
                     value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         runCatching { context.contentResolver.loadThumbnail(up.uri, android.util.Size(240, 240), null).asImageBitmap() }.getOrNull()
@@ -1027,7 +1081,7 @@ private fun UploadChip(up: PendingUpload, onRemove: () -> Unit) {
                 }
                 frame?.let { androidx.compose.foundation.Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.size(84.dp)) }
                     ?: Icon(Icons.Outlined.Movie, null, tint = c.textSecondary, modifier = Modifier.align(Alignment.Center).size(30.dp))
-                Box(Modifier.align(Alignment.Center).size(28.dp).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
+                if (compressing == null) Box(Modifier.align(Alignment.Center).size(28.dp).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
                 }
             }
@@ -1038,13 +1092,22 @@ private fun UploadChip(up: PendingUpload, onRemove: () -> Unit) {
             }
         }
         // A video's size sits over its frame; a document's goes under its name instead (below).
-        if (up.size > 0 && up.mime.startsWith("video/")) {
+        if (up.size > 0 && up.mime.startsWith("video/") && compressing == null) {
             Text(humanSize(up.size), color = Color.White, style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = if (up.info == null && !up.failed) 14.dp else 6.dp)
                     .background(Color(0x99000000), RoundedCornerShape(6.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
         }
+        // While a video is made smaller: a compress sign over how far along, over its frame; then the upload as for any file.
+        if (compressing != null && !up.failed) {
+            Column(Modifier.align(Alignment.Center).background(Color(0x99000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Outlined.Compress, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Text(ceo.villa.matty.data.media.compressingPercent(compressing), color = Color.White, style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1, softWrap = false)
+            }
+        }
         if (up.info == null && !up.failed) {
-            LinearProgressIndicator(progress = { up.progress }, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(6.dp))
+            LinearProgressIndicator(progress = { compressing ?: up.progress }, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(6.dp))
         }
         Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(22.dp).clip(CircleShape).background(c.scrim).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.Close, "Remove", tint = c.title, modifier = Modifier.size(14.dp))

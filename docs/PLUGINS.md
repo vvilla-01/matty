@@ -70,6 +70,13 @@ interface MattyPlugin {
                                                                // the reader, which shows the newer of it and
                                                                // Mattermost's own (Matty Plugin: /people/seen)
     @Composable fun ProfileExtras(userId: String, host: PluginHost)
+    @Composable fun ProfileCards(userId: String, host: PluginHost) // cards under who they are, on a
+                                                               // profile sheet and on your You page
+                                                               // (Matty Plugin: the rank card, and on
+                                                               // your own the look editor's row)
+    @Composable fun NameBackdrop(userId: String, modifier: Modifier) // behind a member row whose look
+                                                               // has a picture (Matty Plugin: it
+                                                               // blurred under its scrim)
     @Composable fun ProfileBanner(userId: String, host: PluginHost, modifier: Modifier, inView: Boolean)
                                                                // drawn over the 3:1 band at the top of a
                                                                // profile sheet and of the You page (Matty
@@ -112,8 +119,16 @@ data class PersonFacts(
     val voice: VoiceState?,        // in voice: a mic in their presence badge (Open / Muted / Deafened)
     val activity: UserActivity?,   // "Playing ELDEN RING" under their name in members and DMs
     val holdsStatus: Boolean,      // their custom status is your plugin's badge, not their words
+    val level: Int?,               // "Lv N" after their name in post headers and member rows
+    val look: PersonLook?,         // their chosen name colour, row background and accent, made
+                                   // readable by your server, and whether a picture is behind
+                                   // their row (drawn by NameBackdrop)
 )
 ```
+
+A row with a look's background or picture draws every word on it in the look's `text`, and with
+Colorful names on, the name in `nameOnDark` or `nameOnLight` for that surface (dark when its
+relative luminance is under 0.18; a picture's scrim counts as its background, or black).
 
 ### Talking to your plugin's server
 
@@ -182,7 +197,8 @@ from `name` in `GET /api/v1/access`, and "Matty" until the server says. Words ab
 itself (that it is too old, which release it is) say "Matty Plugin" whatever the server calls it.
 This version works with Matty Plugin 4.0.0 or newer (contract revision 4); voice channels need
 4.3.0, the voice server's own mute, the update line, the Admin page's card and a minimum Matty
-need 4.4.0, last online and Twitch inside Matty need 4.6.0, and the kept top clips need 4.7.0. It
+need 4.4.0, last online and Twitch inside Matty need 4.6.0, the kept top clips need 4.7.0, and
+levels, looks, the WHIP address, members, voice over TCP and the phone's `bye` need 4.8.0. It
 covers:
 
 - The client contract it shares with the plugin (the plugin's `contract/README.md`): the app is
@@ -261,7 +277,14 @@ covers:
   still out from an earlier attempt is waited for, two seconds at most, and then given up and
   cancelled on the wire (over HTTP/2 that ends the request, not the connection); one already on
   its way may still reach the server after the join, and the
-  voice server's word then shows it) and `/voice/leave`. The server speaks on the data channel: `talking` (who is
+  voice server's word then shows it) and `/voice/leave` (sent again after 1, 2 and 4 s, in the
+  app's scope, while nothing answers or the server asks to wait, and given up, on the wire too,
+  when the person joins that server's voice again; to a plugin of 4.8.0 or newer the phone first
+  says `{"type":"bye"}` on the data channel `voice`, which ends the session at once). The join
+  has a call timeout of its own, 30 s; once answered, its connection has 25 s to come up, and a
+  join nothing answers is given up after 40 s. Only UDP candidates are offered, unless `/access`
+  says `voice.tcp` (4.8.0 and newer, while the server takes voice over TCP): then TCP candidates
+  too. The server speaks on the data channel: `talking` (who is
   heard), `self` (this session's channel, whether the voice server's admins muted or suppressed
   it, and, from 4.4.0, `selfMuted` and `selfDeafened`, the voice server's own word for this
   session's mute and deafen; missing is false) and `end` (the session is over, with its
@@ -286,7 +309,14 @@ covers:
   the notification say "Reconnecting…" and nobody is shown talking, the person included; a link
   that comes back says "Voice Connected" again and shows who the server last named as talking. While a join refused `429`, or `503` with a sentence, is waited out, the voice screen
   shows that sentence over its controls, until the join is tried again, voice connects or the
-  person leaves. A second WebRTC factory for voice (`VoiceRtc`: voice attributes, mono,
+  person leaves. After two attempts in a row whose join was answered and whose connection never
+  came up, it shows "Can't reach the voice port of <server>. The network may block it." there
+  while the tries go on (a connection, another default network, or leaving and joining again
+  start that count again; a refusal, no answer and a lost network neither count nor end it), and
+  after about two minutes of such attempts voice fails with that sentence and tells the server it
+  left (`POST /voice/leave`, tried again as a leave is), so the person does not stay in the
+  channel.
+  A second WebRTC factory for voice (`VoiceRtc`: voice attributes, mono,
   WebRTC's own echo canceller, noise suppressor and gain control) is made when a call starts and
   released when it ends; the streams' factory is not touched. Mute stops the recording
   (`setAudioRecording(false)`, so the microphone is really let go), deafen silences the output
@@ -326,12 +356,20 @@ covers:
   icon and the count, as wide as its content and at least 64 dp; a screen reader hears "Thumbs up,
   N"), sharing to a channel. New keeps the server's order; Top orders by upvotes, then by `top` (1
   before 2 before 3), then newest first, then id
+- The clip viewer: its video has no media3 controller (`VideoControls.PlayPause`), only one round
+  play and pause button in the middle, shown while the clip is paused and for 2 s after a tap
+  while it plays. At the end the player goes back to `leadMs` and pauses there with the button
+  showing. A tap anywhere outside the card, Back or Escape closes it; TalkBack hears the clip's
+  title as the pane's title, has a Close action, and hears Play or Pause on the video. The video is
+  drawn through a TextureView, so the card's rounded corners round it. A video that won't play
+  leaves the rest of the card as it was (the title, the streamer line, the thumbs up, Share and
+  Download), and only the video says "This clip didn't load" with **Try again**. Videos in
+  chat keep media3's own controller
 - The three most upvoted clips, from plugin 4.7.0 and only while its admins have **Keep the 3 most
   upvoted clips** on: a clip the server keeps carries `top` (1 to 3) and `expiresAt` `0`, and its
   tile shows a trophy badge "Top 1" to "Top 3" (a screen reader hears the words). While
   `snapshot.clips.keepTop` is true the list says "The 3 most upvoted clips are kept." under New and
-  Top, and the viewer says "Kept while in the top 3" under who clipped it. Nothing is gated on the
-  plugin's version: the fields are there or not
+  Top. Nothing is gated on the plugin's version: the fields are there or not
 - Downloading a clip (`ClipDownload.kt`), when the clip says `canDownload` and the reader is
   linked: **Download** beside the thumbs up asks `POST /api/v1/clips/download-ticket`, takes only
   the ticket `t` from its `url` and asks `<the plugin's base>/api/v1/clips/download?t=` itself,
@@ -346,6 +384,44 @@ covers:
   people were last on**): a profile of somebody offline who is neither a bot nor the reader asks
   `GET /api/v1/people/seen?id=`, and "Last online" says the newer of its `seen` and Mattermost's
   `last_activity_at`. Any refusal or no answer leaves Mattermost's
+- From plugin 4.8.0, `/access` may say more, each field read only when present:
+  - `whip`, the address streaming software publishes to: while it is an https address with a host
+    and nothing after its path, and the reader may watch (linked or let in), the More menu shows
+    "Stream to" with the address under it, and a tap copies it
+  - `everybody` and `can`, for a reader let in because the server lets every member in (`access`
+    stays `letIn`): the More menu says "Member" (a reader let in by the list sees "Watch only").
+    The clip's thumbs up and its card's pill vote only for a linked reader or one whose `can`
+    holds `vote`, and Join on a plan shows only with `join`; the clip's own `canVote` still
+    decides. Words in `can` that Matty has no use for (such as `awards`) are left alone
+  - Every reader let in, by the list or by that setting, has **Link my stream** in the More menu:
+    the dialog "Link Stream" with the lock screen's token form, which closes once the link succeeds
+- Levels and profile looks, from plugin 4.8.0 and each only while the snapshot carries its word
+  (`levels`, `looks`: the admins have them on). `GET /api/v1/levels` and `GET /api/v1/looks` are
+  read with the tag of the copy held (`If-None-Match`; a `304` keeps it): at once with no copy
+  (after a read that failed, not again before 15 s, doubling to at most 2 minutes while reads
+  keep failing, and then a random moment within 3 s later), a
+  random moment within 3 s after the snapshot's word moves when there is one, on coming back to
+  the front when it moved meanwhile, and when a profile or the Boards tab opens and the copy is
+  behind. Neither is kept on the device. Everybody listed has "Lv N" after their name in post
+  headers and member rows, and any other account that is neither a bot nor a guest "Lv 0"; a
+  profile's rank card asks `GET /api/v1/levels/person?id=` as it opens and whenever the levels
+  move while it is open. The Boards tab has a Chat board from `chat` and `chatTotal` in `/boards`,
+  with "Top 10 of 25" under it when it shows fewer than everybody. **Your look** on your own
+  profile sends `PUT /api/v1/me/look` (`DELETE` clears it), and a refusal shows the server's
+  sentence. Before Save, the preview shows a choice in the colours the server will save, worked
+  out as the plugin's `deriveLook` works them out (`VillaNetLookColors.kt`), and a choice the
+  server would refuse shows its sentence under the preview; Save stays, and the server decides.
+  With a picture behind the name, the preview's scrim is the background being chosen, and each
+  Background swatch the server would refuse over a picture is offered as its nearest shade that
+  it keeps (darker for a dark swatch, lighter for a light one), so all 40 hues stay.
+  The picture behind a name is offered only while the snapshot's `looks.pictures` is
+  true, and goes up as a banner does (`POST /api/v1/me/look/picture`: a still JPEG of at most 600
+  by 100 cut on the phone, or a GIF of at most 1 MB with `?crop=`; `PUT
+  /api/v1/me/look/picture/crop`; `DELETE /api/v1/me/look/picture`). It is loaded from `GET
+  /api/v1/look/picture?user=&v=`, blurred by 12 dp under a scrim of the person's background
+  (black with none) at 0.7, and a GIF there moves only while its row is on screen, Matty is in
+  front and **Hold member list pictures still** is off. A system admin has **Remove look** on
+  somebody else's profile (`DELETE /api/v1/admin/look?user=`)
 - Twitch inside Matty, from plugin 4.6.0 and only while the snapshot says `twitchEmbed` (the
   admins' **Play Twitch streams inside Matty**): a tap on a Twitch live (the live list, a
   profile's card) opens the Twitch screen, a page of the panel's route
@@ -376,7 +452,8 @@ covers:
   card pops the clip out over the chat (`Overlay`) instead of leaving for the Clips tab; links
   under the plugin's earlier id, `ceo.villa.villanet`, open as the new ones do. A card reads
   expired once its `expiresAt` has passed, and never while it is `0`, as a kept clip's is; a kept
-  clip's card carries the same Top badge as its tile
+  clip's card carries the same Top badge as its tile. A clip's card shows its length in a small
+  badge at the bottom right of the picture, when the clip has one
 - LIVE rings on streamers' avatars and a "Live on <name> — Watch" row on their profiles
 - The composer guard that refuses a bare Broadcast Box token
 - The three checks below, through `checks()`
@@ -641,7 +718,8 @@ which while push is on asks that server again each time Settings comes back (`pu
 
 **Stay connected in the background** says "Instant mentions and DMs on phones without push.
 Android shows a silent notification while it runs. Matty does not stay connected while push works
-for this server." Matty runs the background connection only while that switch is on and push does
+for this server. While Matty stays connected, Mattermost shows you as Away instead of Offline."
+Matty runs the background connection only while that switch is on and push does
 not work for the server on screen, "works" being exactly the "Working through" line above, and the
 person's own Mattermost mobile push setting not being "Never" (`ConnectionService.wanted`). When
 Android restarts it after closing Matty, it keeps running until the server has said what that
@@ -656,6 +734,15 @@ notification**, which opens Android's settings for the "Background connection" c
 channel is off, "Its notification is hidden. Matty stays connected." **Notify for
 every DM** then says "Pushes follow your notification preferences on this server; this switch is
 for the live connection".
+
+Mattermost shows a person Online or Away while any connection of theirs is open, and Offline only
+once the last one closes. So when Matty goes to the background and neither the background
+connection, a stream playing on nor a voice call runs, the chat socket makes no new attempt if it
+drops and is closed 15 seconds later (`BackgroundSocket.plan`); coming to the front opens it again,
+picking up the events missed meanwhile. While one of those runs, the socket stays as it is. Over a
+socket that is up, Matty tells Mattermost the person is active when Matty comes to the front and on a
+touch or key at most once a minute (`user_update_active_status`, never a status set by hand), never
+from a notification, a push or the background.
 
 Notifications go in the channel "Messages" ("Messages your server notifies you about"). With
 more than one server saved, each says under it whose it is: the server's name, or "@username ·

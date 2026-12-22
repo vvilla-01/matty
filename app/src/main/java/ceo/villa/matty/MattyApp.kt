@@ -3,6 +3,7 @@ package ceo.villa.matty
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -11,6 +12,7 @@ import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.net.Downloader
 import ceo.villa.matty.data.net.TransportPolicy
 import ceo.villa.matty.data.api.MattermostSocket
+import ceo.villa.matty.data.api.SocketState
 import ceo.villa.matty.data.api.User
 import ceo.villa.matty.data.emoji.EmojiStore
 import ceo.villa.matty.data.giphy.GiphyClient
@@ -19,11 +21,15 @@ import ceo.villa.matty.data.session.AppSettings
 import ceo.villa.matty.data.session.SavedServer
 import ceo.villa.matty.data.session.SessionStore
 import ceo.villa.matty.plugins.PluginRegistry
+import ceo.villa.matty.plugins.villanet.StreamService
+import ceo.villa.matty.plugins.villanet.VoiceService
+import ceo.villa.matty.service.BackgroundSocket
 import ceo.villa.matty.service.ConnectionService
 import ceo.villa.matty.service.Notifier
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.bitmapFactoryExifOrientationStrategy
 import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.gif.AnimatedImageDecoder
@@ -34,9 +40,12 @@ import ceo.villa.matty.data.runCatchingCancellable
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.Cache
@@ -61,6 +70,8 @@ class MattyApp : Application(), SingletonImageLoader.Factory {
         container.migrate()
         // A plugin bundle left by an app that was stopped in the middle of an install: no install runs yet.
         container.appScope.launch(Dispatchers.IO) { runCatching { ceo.villa.matty.plugins.villanet.removeLeftUpdates(cacheDir) } }
+        // Copies and videos made smaller that a stopped run left in the cache (it ended mid-upload).
+        container.appScope.launch(Dispatchers.IO) { runCatching { ceo.villa.matty.data.media.OutgoingMedia.sweep(ceo.villa.matty.data.media.OutgoingMedia.dir(this@MattyApp)) } }
         // Push: what a distributor hands the app is carried out here; a server that goes takes
         // its registrations with it.
         ceo.villa.matty.push.PushReceiver.sink = container.push
@@ -107,7 +118,7 @@ class AppContainer(val app: Application) {
         .build()
 
     val sessions = SessionManager(this)
-    val giphy = GiphyClient(baseHttp)
+    val giphy = GiphyClient(baseHttp) { settings.state.value.giphyKeyOverride }
     val plugins = PluginRegistry(this)
     val notifier = Notifier(app, this)
     /** Push notifications through UnifiedPush (push/): registering, the servers' side, what arrives. */
@@ -156,6 +167,8 @@ class AppContainer(val app: Application) {
             }
             .memoryCache { MemoryCache.Builder().maxSizePercent(app, 0.25).build() }
             .diskCache { DiskCache.Builder().directory(File(app.cacheDir, "coil")).maxSizeBytes(256L * 1024 * 1024).build() }
+            // Every picture is turned by its EXIF orientation, whatever its format (a PNG's eXIf too).
+            .bitmapFactoryExifOrientationStrategy(coil3.decode.ExifOrientationStrategy.RESPECT_ALL)
             .crossfade(true)
             .apply { if (BuildConfig.DEBUG) logger(coil3.util.DebugLogger(coil3.util.Logger.Level.Warn)) }
             .build()
@@ -283,7 +296,7 @@ class AppContainer(val app: Application) {
     }
 
     /** Load ahead's pictures (see ImagePreloads). */
-    val preloads by lazy { ceo.villa.matty.data.net.ImagePreloads(app) { imageLoader } }
+    val preloads by lazy { ceo.villa.matty.data.net.ImagePreloads(app, { imageLoader }) { videoStills } }
 
     /** The saved messages go (switched off in Settings, or a sign-out), and the key they were under. */
     fun wipeSavedMessages() {
@@ -353,6 +366,16 @@ class SessionManager(private val c: AppContainer) {
     private var foreground = false
     private var screenShown = true
 
+    /** [foreground], for the socket to follow ([watchSocket]). */
+    private val front = MutableStateFlow(false)
+
+    /** The close a [BackgroundSocket.Plan.CloseAfter] has coming, and the session it is for. */
+    private var closeJob: Job? = null
+    private var closeFor: ChatRepository? = null
+
+    /** When Matty tells Mattermost the person is using it ([onUserInteraction], [onForeground]). */
+    private val activity = BackgroundSocket.Activity()
+
     private val _started = MutableStateFlow(false)
 
     /**
@@ -376,6 +399,7 @@ class SessionManager(private val c: AppContainer) {
             c.wipeOwed()
             retryRevocations()
             watchPush()
+            watchSocket()
         }
         if (_current.value == null) chooseStart(c.sessionStore.servers.value, c.sessionStore.active, serverId, endedIds())?.let { activate(it) }
         _started.value = true
@@ -398,6 +422,51 @@ class SessionManager(private val c: AppContainer) {
                 mobilePush = { repo -> repo.me.map { it?.notifyProps?.push } },
                 covers = { repo, push -> c.push.worksFor(repo.server.id, push) },
             ).collect { ConnectionService.sync(c.app, it) }
+        }
+    }
+
+    /**
+     * Once a process, from its first [ensureActive]: whenever Matty comes to the front or leaves it,
+     * one of the services that keep it connected starts or stops, or the live session changes, the
+     * chat socket follows [BackgroundSocket.plan] ([followSocket]).
+     */
+    private fun watchSocket() {
+        c.appScope.launch(Dispatchers.Main) {
+            combine(front, ConnectionService.running, StreamService.runningFlow, VoiceService.runningFlow, _current) { _, _, _, _, _ -> }
+                .collect { followSocket() }
+        }
+    }
+
+    /** The plan for [repo]'s socket now. */
+    private fun socketPlan(repo: ChatRepository): BackgroundSocket.Plan = BackgroundSocket.plan(
+        foreground, ConnectionService.running.value, StreamService.runningFlow.value, VoiceService.runningFlow.value,
+        open = repo.socket.state.value != SocketState.Disconnected,
+    )
+
+    /**
+     * Does what [BackgroundSocket.plan] says to the live session's socket: lets a held one go
+     * ([BackgroundSocket.Plan.Keep]), or holds it and, when it is open, closes it after the wait
+     * unless the plan has changed by then. On the main thread.
+     */
+    private fun followSocket() {
+        val repo = _current.value
+        val plan = repo?.let { socketPlan(it) }
+        if (plan !is BackgroundSocket.Plan.CloseAfter || closeFor !== repo) {
+            closeJob?.cancel(); closeJob = null; closeFor = null
+        }
+        if (repo == null) return
+        when (plan) {
+            null, BackgroundSocket.Plan.Keep -> repo.socket.resume()
+            BackgroundSocket.Plan.Hold -> repo.socket.hold()
+            is BackgroundSocket.Plan.CloseAfter -> {
+                repo.socket.hold()
+                if (closeJob?.isActive == true) return
+                closeFor = repo
+                closeJob = c.appScope.launch(Dispatchers.Main) {
+                    delay(plan.ms)
+                    if (_current.value === repo && socketPlan(repo) != BackgroundSocket.Plan.Keep) repo.socket.closeHeld()
+                }
+            }
         }
     }
 
@@ -545,6 +614,8 @@ class SessionManager(private val c: AppContainer) {
             unlockDue = { ceo.villa.matty.ui.lock.AppLock.book.isLocked(server.id, ceo.villa.matty.ui.lock.AppLock.now()) },
             kept = c.keptFiles(server.id),
             preloadPictures = { urls, budget, wanted -> c.preloads.load(urls, budget, wanted) },
+            videoShapeKnown = c.videoStills::nothingToMeasure,
+            measureVideos = { videos, budget, wanted -> c.preloads.measure(videos, budget, wanted) },
         )
         client.onUnauthorized = { c.appScope.launch { confirmSessionEnded(repo) } }
         repo.appInForeground = foreground
@@ -674,6 +745,7 @@ class SessionManager(private val c: AppContainer) {
 
     fun onForeground(fg: Boolean) {
         foreground = fg
+        front.value = fg
         if (fg) retryRevocations()
         // What push owes a server is paid every time the app comes back, not only at its start.
         if (fg) c.push.cameToFront()
@@ -681,8 +753,13 @@ class SessionManager(private val c: AppContainer) {
         if (fg) ConnectionService.sync(c.app, c.settings.value.backgroundConnection)
         val repo = _current.value ?: return
         repo.appInForeground = fg
+        // In the background the socket is held and closed after a while, unless something keeps it.
+        followSocket()
         if (fg) {
             repo.socket.kick()
+            // Over a connection that stayed up Mattermost is told at once; a new one counts by itself.
+            val live = repo.socket.state.value == SocketState.Connected
+            if (activity.cameToFront(SystemClock.elapsedRealtime(), live)) repo.socket.sendActive()
             // A start that failed is tried again once the first wait has passed since its last try.
             repo.tryStartAgain(front = true)
             // Not when the server's lock is coming up over it: nobody has read it yet.
@@ -692,6 +769,16 @@ class SessionManager(private val c: AppContainer) {
             repo.cameToFront()
         }
         c.plugins.onForeground(fg)
+    }
+
+    /**
+     * A touch or key on Matty's screen: Mattermost is told the person is active, at most once a
+     * minute and only while Matty is in front ([BackgroundSocket.Activity]).
+     */
+    fun onUserInteraction() {
+        val repo = _current.value ?: return
+        val live = repo.socket.state.value == SocketState.Connected
+        if (activity.interaction(SystemClock.elapsedRealtime(), foreground && screenShown, live)) repo.socket.sendActive()
     }
 
     fun rememberLocation(teamId: String?, channelId: String?) {

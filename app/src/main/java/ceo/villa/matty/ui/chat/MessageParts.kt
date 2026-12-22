@@ -1,5 +1,7 @@
 package ceo.villa.matty.ui.chat
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -175,24 +177,36 @@ fun FileAttachments(files: List<FileInfo>) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // A tile opens the post's photos and videos together, at that one, to swipe through.
         // Each at its own shape: the size it measured, a shape learned from the picture itself, a
-        // video's still (the server doesn't measure videos), else a default. Worked out once, when
-        // the message is first drawn, so a tile on screen never changes size.
+        // video's still or header (the server doesn't measure videos), else a default. The shapes
+        // learned are read as state: a tile drawn at a guess takes its real shape once, when it
+        // arrives, in a short animation, and never changes again (the first shape learned for a
+        // file is kept). Two in a row keep their guess until both are known (nothing more will be
+        // learned about either: a size, a decoded picture, a video's still or none to be had),
+        // then change once.
+        // The list keeps its place: what is below a tile that grows doesn't move.
         val container = LocalContext.current.container
+        val shapesLearned by container.mediaShapes.version.collectAsState()
+        val stillsLearned by container.videoStills.version.collectAsState()
         if (media.size == 1) {
             val f = media.first()
-            val shape = remember(f.id) { tileShapeOf(f, container.mediaShapes, container.videoStills::aspect) }
-            MediaTile(f, Modifier.widthIn(max = 300.dp).heightIn(max = 380.dp).aspectRatio(shape, matchHeightConstraintsFirst = shape < 1f)) { actions.openGallery(media, 0) }
+            val shape = remember(f.id, shapesLearned, stillsLearned) { tileShapeOf(f, container.mediaShapes, container.videoStills::aspect) }
+            val shown by animateFloatAsState(shape, tween(TILE_RESIZE_MS), label = "tileShape")
+            MediaTile(f, Modifier.widthIn(max = 300.dp).heightIn(max = 380.dp).aspectRatio(shown, matchHeightConstraintsFirst = shown < 1f)) { actions.openGallery(media, 0) }
         } else if (media.isNotEmpty()) {
             // Two to a row, filling the column (at most 300 dp), each row at one height.
             BoxWithConstraints {
                 val width = min(300.dp, maxWidth)
-                val boxes = remember(media.map { it.id }, width) {
-                    mediaRows(media.map { tileShapeOf(it, container.mediaShapes, container.videoStills::aspect) }, width.value)
+                val boxes = remember(media.map { it.id }, width, shapesLearned, stillsLearned) {
+                    mediaRows(rowTileShapes(media, container.mediaShapes, container.videoStills::aspect, container.videoStills::known), width.value)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     media.indices.chunked(2).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            row.forEach { i -> MediaTile(media[i], Modifier.size(boxes[i].width.dp, boxes[i].height.dp)) { actions.openGallery(media, i) } }
+                            row.forEach { i ->
+                                val tileWidth by animateFloatAsState(boxes[i].width, tween(TILE_RESIZE_MS), label = "tileWidth")
+                                val tileHeight by animateFloatAsState(boxes[i].height, tween(TILE_RESIZE_MS), label = "tileHeight")
+                                MediaTile(media[i], Modifier.size(tileWidth.dp, tileHeight.dp)) { actions.openGallery(media, i) }
+                            }
                         }
                     }
                 }
@@ -203,11 +217,15 @@ fun FileAttachments(files: List<FileInfo>) {
     @Suppress("UNUSED_EXPRESSION") repo
 }
 
+/** How long a tile takes to change to its real shape when it arrives. */
+private const val TILE_RESIZE_MS = 200
+
 @Composable
 private fun MediaTile(f: FileInfo, modifier: Modifier, onOpen: () -> Unit) {
     val repo = LocalRepo.current
     val context = LocalContext.current
     val shapes = context.container.mediaShapes
+    val stills = context.container.videoStills
     val autoplay = context.container.settings.state.collectAsState().value.autoplayGifs
     val model: Any = when {
         f.isGif -> remember(f.id, autoplay) { gifRequest(context, repo.client.fileUrl(f.id), autoplay) }
@@ -232,13 +250,19 @@ private fun MediaTile(f: FileInfo, modifier: Modifier, onOpen: () -> Unit) {
             else if (!f.isVideo) Icon(Icons.Outlined.Image, null, tint = Matty.colors.textTertiary, modifier = Modifier.align(Alignment.Center))
         }
         // Whole: any bars are the tile's colour. A picture decoded at another shape than the file
-        // says is remembered for the next time its tile is drawn (this one keeps its size).
+        // says is learned, and its tile takes that shape; any decode is kept, so the picture's row
+        // knows nothing more is coming for it. A video the server gave no size takes
+        // its shape from the video's own memory: a still learns it there itself, a preview here.
         AsyncImage(
             model = model, contentDescription = Downloader.safeName(f.name), contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
             onSuccess = {
                 if (it.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE) covered = true else arrived = true
                 val image = it.result.image
-                shapeLearned(image.width, image.height, fileShape(f.width, f.height, f.isVideo))?.let { shape -> shapes.learn(f.id, shape) }
+                if (f.isVideo && (f.width <= 0 || f.height <= 0)) {
+                    if (model !is ceo.villa.matty.data.net.VideoStill) stills.learn(f.id, image.width, image.height)
+                } else {
+                    shapes.decoded(f.id, shapeLearned(image.width, image.height, fileShape(f.width, f.height, f.isVideo)))
+                }
             },
         )
         if (f.isVideo) {

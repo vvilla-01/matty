@@ -24,6 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -53,6 +55,7 @@ class VoiceService : Service() {
     override fun onCreate() {
         super.onCreate()
         live = this
+        _runningFlow.value = true
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Voice", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Shown while you are in a voice channel, so the call goes on with Matty minimised"
@@ -214,6 +217,7 @@ class VoiceService : Service() {
 
     override fun onDestroy() {
         if (live === this) live = null
+        _runningFlow.value = live != null
         if (up === this) up = null
         following?.cancel()
         scope.cancel()
@@ -235,6 +239,11 @@ class VoiceService : Service() {
 
         /** Whether the service is up. */
         val running: Boolean get() = live != null
+
+        private val _runningFlow = MutableStateFlow(false)
+
+        /** [running] to follow: true from onCreate, false once onDestroy has let the last instance go. */
+        val runningFlow: StateFlow<Boolean> = _runningFlow
 
         /** Brings the service up for a call that is starting; only while Matty is on screen. False when Android refused. */
         fun start(context: Context): Boolean =

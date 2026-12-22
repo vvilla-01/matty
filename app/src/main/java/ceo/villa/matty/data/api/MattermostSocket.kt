@@ -47,7 +47,14 @@ enum class SocketState { Disconnected, Connecting, Connected }
 /**
  * Mattermost WebSocket with automatic reconnect (exponential backoff, capped at 30s) and
  * resumable sessions via connection_id + sequence_number, so events missed during a short
- * drop are replayed by the server.
+ * drop are replayed by the server. Mattermost sends "hello" only on a fresh connection (or with a
+ * new connection id when it cannot resume), so an attempt that asks to resume counts as connected
+ * once it is open ([attemptLive]). When the token is dead, Mattermost still opens the connection,
+ * then closes it without a reply to the authentication challenge. A live connection whose upgrade
+ * header signed it in gets no reply to the challenge either (Mattermost sends OK only when the header
+ * did not sign the connection in). So a resumed attempt proves itself only by a frame from the
+ * server or by staying open [PROVE_MS] ([attemptProved]); one that drops before that has the token
+ * checked and keeps the backoff growing.
  */
 class MattermostSocket(
     private val client: MattermostClient,
@@ -55,6 +62,10 @@ class MattermostSocket(
     private val scope: CoroutineScope,
     /** A monotonic clock (ms) that counts the phone's sleep: an attempt begun before a sleep is old after it. */
     private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    /** What opens each connection: the socket's own HTTP client unless another is given. */
+    private val sockets: WebSocket.Factory? = null,
+    /** How the socket waits before it tries again: [delay] unless another is given. */
+    private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val http = baseHttp.newBuilder()
         .pingInterval(25, TimeUnit.SECONDS)
@@ -83,10 +94,18 @@ class MattermostSocket(
     private var authSeq = -1L
     @Volatile private var gotHello = false
     @Volatile private var opened = false
+    /** Whether the latest attempt asked to resume (it carried a connection id and a sequence). */
+    @Volatile private var resuming = false
+    /** Whether a frame came from the server over the latest attempt. */
+    @Volatile private var heard = false
     @Volatile private var wanted = false
+    /** Held while Matty is in the background ([hold]): a drop is not followed by a new attempt. */
+    @Volatile private var held = false
     private var hadConnection = false
     /** When the latest connection attempt began ([clock]). */
     @Volatile private var openedAt = 0L
+    /** When the latest attempt opened ([clock]). */
+    @Volatile private var openAt = 0L
 
     fun connect() {
         wanted = true
@@ -96,10 +115,53 @@ class MattermostSocket(
 
     fun disconnect() {
         wanted = false
+        held = false
         retryJob?.cancel()
         ws?.close(1000, "bye")
         ws = null
         _state.value = SocketState.Disconnected
+    }
+
+    /**
+     * Matty went to the background with nothing that keeps it connected: a connection that is up
+     * stays up, but once it drops no new attempt is made ([reopensAfterDrop]), and a retry
+     * waiting is called off.
+     */
+    fun hold() {
+        if (!wanted || held) return
+        held = true
+        retryJob?.cancel()
+    }
+
+    /**
+     * A held connection is closed, so Mattermost no longer counts the person as connected here. It
+     * keeps its id and sequence, so [resume] picks up the events missed meanwhile.
+     */
+    fun closeHeld() {
+        if (!held) return
+        retryJob?.cancel()
+        ws?.close(1000, "bye")
+        ws = null
+        _state.value = SocketState.Disconnected
+    }
+
+    /** The hold ends (Matty in front, or something that keeps it connected runs): a closed connection opens again. */
+    fun resume() {
+        if (!held) return
+        held = false
+        if (!wanted || ws != null) return
+        attempts = 0
+        open()
+    }
+
+    /**
+     * Tells Mattermost the person is using Matty ([activeFrame]), over a live connection only.
+     * False when there was none.
+     */
+    fun sendActive(): Boolean {
+        val socket = ws ?: return false
+        if (_state.value != SocketState.Connected) return false
+        return socket.send(activeFrame(sendSeq.getAndIncrement()))
     }
 
     /**
@@ -108,7 +170,7 @@ class MattermostSocket(
      * starts afresh, so a try after a failure follows within a second.
      */
     fun kick() {
-        if (!wanted) return
+        if (!reopensAfterDrop(wanted, held)) return
         attempts = 0
         if (!kickReopens(_state.value, clock() - openedAt)) return
         retryJob?.cancel()
@@ -120,8 +182,9 @@ class MattermostSocket(
     private fun open() {
         // Built from the parsed server origin (never by string surgery), and checked to be that
         // exact origin over an allowed scheme. OkHttp upgrades https -> wss itself.
+        val resumes = connectionId.isNotEmpty()
         val wsUrl = "${client.apiUrl}/websocket".toHttpUrlOrNull()?.newBuilder()?.apply {
-            if (connectionId.isNotEmpty()) {
+            if (resumes) {
                 addQueryParameter("connection_id", connectionId)
                 addQueryParameter("sequence_number", lastSeq.get().toString())
             }
@@ -135,15 +198,23 @@ class MattermostSocket(
         openedAt = clock()
         gotHello = false
         opened = false
+        heard = false
+        resuming = resumes
         val req = Request.Builder().url(wsUrl).apply {
             client.token?.let { header("Authorization", "Bearer $it") }
         }.build()
-        ws = http.newWebSocket(req, listener)
+        ws = (sockets ?: http).newWebSocket(req, listener)
     }
 
     private val listener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             opened = true
+            openAt = clock()
+            // A resumed connection gets no hello: it is live once the upgrade succeeded. The backoff
+            // starts afresh only once it has proved itself ([attemptProved]).
+            if (ws === webSocket && attemptLive(resuming, opened = true, gotHello = gotHello)) {
+                _state.value = SocketState.Connected
+            }
             // Belt and braces: some proxies strip the Authorization header on upgrade.
             client.token?.let { t ->
                 val seq = sendSeq.getAndIncrement()
@@ -158,11 +229,13 @@ class MattermostSocket(
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             val obj = runCatching { MattermostJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
-            // A refused authentication challenge means the token is dead; let the client confirm.
+            // A FAIL reply to the authentication challenge means the token is dead; let the client
+            // confirm. Mattermost itself sends none: it closes the connection ([dropped]).
             if (obj.str("status") == "FAIL" && obj["seq_reply"]?.jsonPrimitive?.longOrNull == authSeq) {
                 client.onUnauthorized?.invoke()
                 return
             }
+            if (ws === webSocket) heard = true
             val event = obj.str("event") ?: return // replies to our actions carry no event
             val data = obj["data"] as? JsonObject ?: JsonObject(emptyMap())
             val broadcast = obj["broadcast"] as? JsonObject ?: JsonObject(emptyMap())
@@ -198,17 +271,18 @@ class MattermostSocket(
     private fun dropped(socket: WebSocket) {
         if (ws !== socket) return
         ws = null
-        // Upgraded but closed before "hello": often a rejected token. Ask the client to check
-        // (one cheap /users/me); a network blip just falls through to the backoff below.
-        if (opened && !gotHello) client.onUnauthorized?.invoke()
+        // Upgraded but closed before it proved itself: often a rejected token. Ask the client to
+        // check (one cheap /users/me); a network blip just falls through to the backoff below.
+        if (attemptProved(resuming, opened, gotHello, heard, clock() - openAt)) attempts = 0
+        else if (opened) client.onUnauthorized?.invoke()
         _state.value = SocketState.Disconnected
-        if (!wanted) return
+        if (!reopensAfterDrop(wanted, held)) return
         val delayMs = min(30_000L, 1_000L shl min(attempts, 5))
         attempts++
         retryJob?.cancel()
         retryJob = scope.launch {
-            delay(delayMs)
-            if (wanted && ws == null) open()
+            pause(delayMs)
+            if (reopensAfterDrop(wanted, held) && ws == null) open()
         }
     }
 
@@ -226,6 +300,41 @@ class MattermostSocket(
             SocketState.Connecting -> attemptAgeMs >= FRESH_ATTEMPT_MS
             SocketState.Disconnected -> true
         }
+
+        /**
+         * Whether a connection that dropped is tried again (and a kick may start one): while it is
+         * [wanted] and not [held] in the background.
+         */
+        fun reopensAfterDrop(wanted: Boolean, held: Boolean): Boolean = wanted && !held
+
+        /**
+         * Whether an attempt is a live connection: once "hello" came ([gotHello]), or, for an attempt
+         * that asked to resume ([resuming]), once the upgrade succeeded ([opened]), since Mattermost
+         * sends no hello when it resumes a connection.
+         */
+        fun attemptLive(resuming: Boolean, opened: Boolean, gotHello: Boolean): Boolean =
+            gotHello || (resuming && opened)
+
+        /** How long a resumed attempt stays open to prove itself when no frame comes. */
+        const val PROVE_MS = 10_000L
+
+        /**
+         * Whether an attempt has proved the server took it: "hello" came ([gotHello]), or, for an
+         * attempt that asked to resume ([resuming]) and opened, any frame came from the server
+         * ([heard]) or it stayed open [PROVE_MS] ([openMs]). One that drops before that has the
+         * token checked, and the backoff keeps growing.
+         */
+        fun attemptProved(resuming: Boolean, opened: Boolean, gotHello: Boolean, heard: Boolean, openMs: Long): Boolean =
+            gotHello || (resuming && opened && (heard || openMs >= PROVE_MS))
+
+        /**
+         * The frame that tells Mattermost the person is active. `manual` false: a status the person
+         * set by hand (Do not disturb, Away, Offline) stays as they set it.
+         */
+        fun activeFrame(seq: Long): String = buildJsonObject {
+            put("action", "user_update_active_status"); put("seq", seq)
+            put("data", buildJsonObject { put("user_is_active", true); put("manual", false) })
+        }.toString()
     }
 
     fun sendTyping(channelId: String, parentId: String) {

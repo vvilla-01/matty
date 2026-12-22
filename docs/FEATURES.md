@@ -42,7 +42,10 @@ ready).
   show a frame of themselves in the chat (Mattermost makes previews for pictures only, so the app
   takes one, reading just the part of the file it needs), and pictures fade in over the server's
   own blurred miniature. Pictures and videos show whole, at their own shape, two to a row when a
-  message has several.
+  message has several. A tile drawn before its file's shape is known takes that shape once, as
+  soon as it is. Two tiles in a row change together, once nothing more will be learned about
+  either: each has a stored size, or is a picture that has been shown, or a video whose shape has
+  been read or that no frame can be had from (that one stays 16:9).
 - YouTube and Spotify links show as cards made from the server's link preview: a video with its
   picture, a play mark and its title; a song, album, playlist, artist or podcast with its artwork,
   who made it and what it is. A tap opens it in the YouTube, YouTube Music or Spotify app when it is
@@ -60,8 +63,9 @@ ready).
 - **Load ahead** (Settings › Chat, on by default): while Matty is open, the newest messages of up to
   12 conversations, unread ones first, are fetched before you open them and kept as above (only
   while recent messages are kept), without marking anything read; on a network that isn't metered
-  and outside Battery Saver, the pictures in them too, at most 60 each time (Matty Plugin's clip
-  thumbnails among them); once Matty is in the background, nothing more is asked ahead and no more
+  and outside Battery Saver, the pictures in them too, and the shape of the videos in them (read from
+  each video's header, never a frame of it), at most 60 each time (Matty Plugin's clip thumbnails
+  among them); once Matty is in the background, nothing more is asked ahead and no more
   pictures are fetched. In an open conversation the next older page is fetched before you scroll up
   to it
 - Slack-style message attachments with working buttons and select menus
@@ -72,6 +76,13 @@ ready).
   you have scrolled away. Scrolled away, a pill above the reply box counts the replies by others
   that arrived below what you have seen ("2 new replies"), counts down as they come into view, and
   glides to the newest reply when tapped
+- Search, Pinned, Mentions and Saved: tapping a message opens it where it is. In its channel, the
+  channel pages back to it (up to 1,000 messages) and it sits in the middle of the screen, lit for
+  a moment, kept there while the pictures around it take their shape. A reply under collapsed
+  threads, a message further back, or one in a channel you are not in opens in its thread, lit
+  there. A long thread pages on to the reply (up to 1,000 posts past its first 200); a reply further
+  down than that, or a message that does not load, says so. A link to a message opens the same way.
+  Holding a result down gives the message's menu; a double tap there adds no reaction
 - Typing indicators, edit, delete, pin, save, mark unread, quote, copy link. An edit the server
   refuses (a message older than its edit window, say) stays in the box with the reason shown, and
   Edit is greyed, with why, once a message is past that window
@@ -80,6 +91,22 @@ ready).
 - Composer autocomplete for `@users`, `~channels`, `:emoji:` and `/commands` (including plugin
   commands' dynamic arguments), drafts per conversation, upload-as-you-pick attachments (with a
   frame from each video, and a clear message if a picked file can't be read)
+- **Video quality** (Settings › Chat, Standard by default): videos from Photos & videos and from
+  shares are made smaller on the phone before they're sent, the way Signal does it: H.264 and AAC in
+  an MP4, the short side at most 720, 2 Mbit/s (1.5 beyond 10 minutes) for Standard and 4 Mbit/s for
+  High, never bigger than the video was (except one under Signal's smallest bitrates, 96 kbit/s
+  with sound and 64 kbit/s without, or one whose length can't be read), an HDR video turned into
+  an ordinary one. A video that is
+  already H.264 in an MP4 and about that size goes as it is, and so does an MP4 that comes out no
+  smaller. One that would be over your server's file limit is made smaller still to fit (down to a
+  short side of 480), or isn't sent and Matty says so, with the limit. WebM and MKV videos go as
+  MP4 (one the phone can't read goes as it is). Original sends videos as they are, and so do Files,
+  as long as the server takes files that large. The upload's tile shows a compress sign over the
+  percent done (TalkBack says "Compressing… N%") and then the upload, with the size of what is sent;
+  removing it stops the work. While a video is made smaller and sent, Android shows "Preparing a
+  video", and the work carries on with Matty in the background and with the screen off
+- Your own pictures and videos are measured before they're sent, so their tiles have their shape
+  the moment the message appears
 - A channel's purpose keeps its Markdown on the chat's header pill
 - The message box is a floating pill, the same as the tab bar: messages scroll on behind it, and
   it rises into view with the chat as the tab pill sinks away (and back). The header pills do the
@@ -93,12 +120,14 @@ ready).
   never lands on a message, name or row hidden behind them
 - The emoji button floats the server's custom emoji just above the box, whether the box is
   empty or not (the keyboard already has the standard ones); while you type it merges into the
-  send button
+  send button. Its card shows them all under the server's name, with no search (`:` and a few
+  letters in the box still find any emoji)
 - In the box, an emoji's `:name:` shows as the emoji itself, a server's custom emoji as its
   picture, as soon as its closing colon is there; the message still sends the name, so every
   Mattermost app shows it
 - Full-screen photo viewer: pinch or double-tap to zoom, single tap hides everything but the photo;
-  a post's photos and videos open together, to swipe through left and right
+  a post's photos and videos open together, to swipe through left and right, its bar saying where
+  you are among them ("2 of 5") and never the file's name
 
 **Social**
 - Team rail with unread pills and mention badges; Home space for DMs and groups. The tab pill's
@@ -129,7 +158,11 @@ ready).
   and goes straight to the server, which checks it; never for your own account or a bot, and
   never a permanent delete
 - Custom status with presets and "clear after", presence picker (incl. Invisible)
-- Expression picker: emoji with search, recents, categories and custom emoji; GIFs via Giphy
+- Expression picker: emoji with search, recents, categories and custom emoji; GIFs via Giphy,
+  asked sparingly: trending once a sheet, a search when you stop typing for a moment or press
+  Search, from two letters, 50 GIFs at a time, and recent searches not asked again while the
+  sheet is open; when Giphy's limit for the key is reached, the picker says so and asks nothing
+  more for a while
 - Colorful names, double-tap reactions, quick-reaction bar
 
 **Plugins** — see [docs/PLUGINS.md](PLUGINS.md)
@@ -153,12 +186,18 @@ ready).
   mini player on the other tabs and an app-wide player bar (just above the message or tab pill)
   once you leave, pull to refresh, one floating header row with the tabs, and a red
   count of who's live on its header button; the
-  bearer-token unlock, who's in
+  bearer-token unlock, the panel's More menu (who you are to the plugin, and **Link my stream**
+  for a reader let in, with the same token form as the unlock; from Matty Plugin 4.8.0, "Member"
+  when its admins let every member in, who may then upvote clips and join plans, and, while its
+  admins set a WHIP address, **Stream to** with the address to point streaming software at,
+  copied with a tap, for everybody who may watch), who's in
   voice, up-next plans with Join, monthly/all-time boards, clips with playback (a New and a Top
   order; from Matty Plugin 4.7.0, while its admins have **Keep the 3 most upvoted clips** on, the
   three clips the server keeps past their time carry a trophy badge "Top 1" to "Top 3" on their
   tile and their card in chat, the list says "The 3 most upvoted clips are kept." under New and
-  Top, and the viewer says "Kept while in the top 3"), a thumbs-up pill
+  Top), a viewer with one play and pause button in the middle (shown while the clip is paused and
+  for a moment after a tap; at its end the clip goes back to its start and waits there) that a tap
+  beside it or Back closes, the clip's length at the bottom right of its card in chat, a thumbs-up pill
   with its count and, for a linked reader on a server whose admins allow it, **Download** (the
   clip is saved to Movies/Matty under the server's name for it, a long title shortened, with its
   progress on the button), Twitch lives (from Matty Plugin 4.6.0, while its admins have **Play
@@ -168,7 +207,18 @@ ready).
   its cached files deleted when the screen closes, and otherwise opened in
   the Twitch app or the browser, native clip and plan cards in chat (a clip pops out right over the chat), LIVE rings on streamers' avatars, a Mumble mic on the avatars of people in voice chat (in chat, the member list, DMs and profiles, beside their presence dot), what people are playing on Steam under their names in the member list and DMs, Discord-style ("Playing ELDEN RING", in place of the plugin's "Live now" badge while they stream it), with a Playing card on their profile, awards and trophies on
   profiles (crowns, monthly medals, Top Snooper, Best Clipper, biggest fans, achievement coins —
-  the same record the web shows, with the plugin's own artwork), profile banners across the top
+  the same record the web shows, with the plugin's own artwork), levels for chatting (from Matty
+  Plugin 4.8.0, while its admins have them on: "Lv N" after the name of everybody but bots and
+  guests in post headers and the member list, a rank card on every profile and your You page with
+  the bar to the next level, the rank and the messages that counted, and a Chat board on the
+  Boards tab), your look (from Matty Plugin 4.8.0, while its admins have profile looks on, from
+  **Your look** on your profile: a name color shown to readers with Colorful names on, a
+  background behind your name in the member list, an accent for your profile's band and its
+  Message button, and, where the admins allow pictures, a picture or GIF behind your name, cut
+  six wide by one high on the same crop screen as a banner with your row shown in both themes as
+  it will look, blurred under a scrim so the words read; the server makes every color readable or
+  says why it can't, and the editor shows which before you save; a GIF there moves only while its
+  row is on screen and Matty is in front, and **Hold member list pictures still** in Settings, Appearance stops them), profile banners across the top
   of a profile and of your You page, three wide by one high (changed from either one: you drag
   and pinch to choose the part that shows: a still
   picture is cut to it on the phone, and a GIF keeps playing with that part, kept by the
@@ -185,7 +235,9 @@ ready).
   voice screen while a join it turned away for a while is waited out, voice joining again by
   itself when the connection goes (at once when the phone loses its network or moves to another,
   as from Wi-Fi to mobile data), with "Reconnecting…" and nobody shown talking while the
-  connection is down,
+  connection is down, a sentence when the network keeps the voice port out of reach (from Matty
+  Plugin 4.8.0, voice over TCP where the server's admins switch it on, and a leave the server
+  hears at once),
   a notification with Mute and Leave, the call's output on the speaker, the phone, a headset or
   Bluetooth, Android's call audio with echo cancelling, and a short soft sound when you join or
   leave and when somebody joins or leaves your channel, from the call's own output, which
@@ -196,11 +248,12 @@ ready).
   meanwhile, and picks up again a moment after Matty is back), with a media notification to mute
   or stop it (and lets go by itself when the stream ends, dies, or has sat muted and unseen for
   five minutes). The app and
-  Matty Plugin are written to one contract and released as a pair (Matty 0.1.37 works with
-  Matty Plugin 4.7.0, and with every release from 4.0.0, and says so when it meets an older one;
+  Matty Plugin are written to one contract and released as a pair (Matty 0.1.40 works with
+  Matty Plugin 4.8.0, and with every release from 4.0.0, and says so when it meets an older one;
   push notifications need 4.1.0, voice channels 4.3.0, the voice server's own mute, the
   update line, the Admin page's Matty Plugin card and a minimum Matty 4.4.0, last online from the
-  plugin and Twitch inside Matty 4.6.0, and the three most upvoted clips kept 4.7.0): who is live, in voice or
+  plugin and Twitch inside Matty 4.6.0, the three most upvoted clips kept 4.7.0, and levels,
+  looks, the WHIP address, members, voice over TCP and the phone's leave word 4.8.0): who is live, in voice or
   wearing the plugin's badge is decided once, on the server, and the app asks only what changed.
   Links to clips and plans posted under the plugin's earlier id, `ceo.villa.villanet`, open as
   the new ones do
@@ -226,7 +279,8 @@ ready).
   notifications still arrive, and Reply and Mark as read on them still work. A server that also
   asks for an unlock shows its lock first
 - Notifications with inline reply and mark-as-read, fed by UnifiedPush (end-to-end encrypted, with no connection kept open; needs Matty Plugin 4.1.0 on the server; Settings → Notifications says how it stands for the server on screen) or, while push does not work for the server, by the live WebSocket; replying from one doesn't make you show as online, and a thread's notification opens that thread, and its Mark as read marks the thread read up to the newest message it showed; with more than one server signed in, each notification says which server it is from
-- **Stay connected in the background** (Settings → Notifications) keeps the live WebSocket open while Matty is in the background, only while push does not work for the server, and Android shows a silent notification while it runs. Matty does not stay connected while push works for this server: it stops by itself when push starts working and starts again, the next time Matty is in front, when push stops working; the switch stays as you left it. While push works, notifications in the background follow your Mattermost push preferences. While it runs, **Hide its notification** opens Android's settings for its "Background connection" channel: turning that off hides the notification and Matty stays connected
+- **Stay connected in the background** (Settings → Notifications) keeps the live WebSocket open while Matty is in the background, only while push does not work for the server, and Android shows a silent notification while it runs. Matty does not stay connected while push works for this server: it stops by itself when push starts working and starts again, the next time Matty is in front, when push stops working; the switch stays as you left it. While push works, notifications in the background follow your Mattermost push preferences. While it runs, **Hide its notification** opens Android's settings for its "Background connection" channel: turning that off hides the notification and Matty stays connected. While Matty stays connected, Mattermost shows you as Away instead of Offline
+- Presence follows Matty: in the background, with no background connection, stream or voice call running, the live WebSocket closes after 15 seconds, so Mattermost shows you Offline; while Matty is open, touching it keeps you Online, and coming back to it shows you Online at once
 - Share text, images and files into Matty from other apps: the channel list opens, whatever
   screen was open, with "Pick a conversation to share into" and Cancel, which takes you back to
   where you were; tapping a channel or a direct message takes the share there

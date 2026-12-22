@@ -21,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlinx.coroutines.Dispatchers
@@ -588,5 +589,24 @@ class MediaCleanersTest {
         val bytes = generateSequence { stream.read().takeIf { it >= 0 } }.map { it.toByte() }.toList().toByteArray()
         assertArrayEquals(c.toByteArray(src), bytes)
         assertNotNull(c)
+    }
+
+    @Test fun `one read of a cleaned file fills what it asks for across short pieces`() {
+        // A cleaned JPEG starts with short pieces of its own; a reader that asks once for its
+        // signature, as ExifInterface does, must get all of it.
+        val src = ArraySource(byteArrayOf(0xFF.toByte(), 0xE0.toByte(), 0, 4, 1, 2, 3, 4))
+        val c = Cleaned(listOf(Piece.Put(byteArrayOf(0xFF.toByte(), 0xD8.toByte())), Piece.Put(byteArrayOf(0xFF.toByte())), Piece.Zeros(1), Piece.Copy(0, 8)))
+        val stream = c.open(src)
+        val head = ByteArray(10)
+        assertEquals(10, stream.read(head, 0, 10))
+        assertArrayEquals(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0, 0xFF.toByte(), 0xE0.toByte(), 0, 4, 1, 2), head)
+        // Asking past the end gives what is left, then the end.
+        val rest = ByteArray(8)
+        assertEquals(2, stream.read(rest, 1, 7))
+        assertArrayEquals(byteArrayOf(0, 3, 4, 0, 0, 0, 0, 0), rest)
+        assertEquals(-1, stream.read(rest, 0, 8))
+        // An original that got shorter still stops the read.
+        val short = Cleaned(listOf(Piece.Put(byteArrayOf(1)), Piece.Copy(0, 20))).open(src)
+        assertThrows(java.io.IOException::class.java) { short.read(ByteArray(21), 0, 21) }
     }
 }

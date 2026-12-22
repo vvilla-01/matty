@@ -20,6 +20,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -87,6 +88,18 @@ data class VnAccess(
      * admin has it on): `GET /people/seen` answers then. See [lastSeenOffered].
      */
     val lastSeen: Boolean = false,
+    /**
+     * The address streaming software publishes to (from 4.8.0), for a reader who may watch, while
+     * the server's admin has set one; "" otherwise. Read it through [whipShown].
+     */
+    val whip: String = "",
+    /**
+     * Whether the reader is let in because the server lets every member in (from 4.8.0). [access]
+     * is still "letIn"; this and [can] are the only difference.
+     */
+    val everybody: Boolean = false,
+    /** What a reader let in by that setting may do besides watching ([CAN_VOTE], [CAN_JOIN]). See [mayDo]. */
+    val can: List<String> = emptyList(),
 ) {
     val canWatch get() = access == "linked" || access == "letIn"
     val linked get() = access == "linked"
@@ -101,6 +114,91 @@ data class VnAccess(
         const val SINCE = "4.0.0"
     }
 }
+
+/** All the snapshot says of the levels while they are on (4.8.0): a word that moves whenever `GET /levels` would say something else. */
+@Serializable
+data class VnLevelsRef(val version: String = "")
+
+/**
+ * `GET /levels` (4.8.0): everybody who has earned any XP, by user id, with their level (0
+ * included). Somebody not listed is at level 0. Read with the tag of the copy in hand.
+ */
+@Serializable
+data class VnLevels(
+    val version: String = "",
+    val people: Map<String, Int> = emptyMap(),
+)
+
+/**
+ * `GET /levels/person?id=` (4.8.0): what a rank card shows, worked out by the server. [xp] is the
+ * total, [levelXP] the XP inside the current level, [nextXP] what the current level needs in all,
+ * [rank] the place by XP among everybody listed (0 for somebody not listed), [messages] the
+ * messages that counted.
+ */
+@Serializable
+data class VnLevelPerson(
+    val level: Int = 0,
+    val xp: Long = 0,
+    val levelXP: Long = 0,
+    val nextXP: Long = 0,
+    val rank: Int = 0,
+    val messages: Long = 0,
+)
+
+/** A row of the Chat board in `GET /boards` (4.8.0): the other boards' row, with [xp] and [level] for the seconds. */
+@Serializable
+data class VnChatRow(
+    val rank: Int = 0,
+    val title: String = "",
+    val xp: Long = 0,
+    val level: Int = 0,
+    val userId: String = "",
+    val username: String = "",
+    val displayName: String = "",
+)
+
+/**
+ * All the snapshot says of the profile looks while they are on (4.8.0): a word that moves whenever
+ * `GET /looks` would say something else, and whether pictures behind names are on too ([pictures],
+ * absent while they are off).
+ */
+@Serializable
+data class VnLooksRef(val version: String = "", val pictures: Boolean = false)
+
+/** `GET /looks` (4.8.0): everybody who has chosen a look, by user id. Read with the tag of the copy in hand. */
+@Serializable
+data class VnLooks(
+    val version: String = "",
+    val people: Map<String, VnLook> = emptyMap(),
+)
+
+/**
+ * Somebody's look as the server made it readable: every colour `#rrggbb`, each absent when not
+ * chosen. [nameOnDark] is drawn on a surface whose relative luminance is under 0.18, [nameOnLight]
+ * on any other; the accents the same way. [text] comes with a [background] or a [picture]: every
+ * word on such a row is drawn in it (and the name too, for a reader with colorful names off).
+ */
+@Serializable
+data class VnLook(
+    val name: String? = null,
+    val nameOnDark: String? = null,
+    val nameOnLight: String? = null,
+    val background: String? = null,
+    val accent: String? = null,
+    val accentOnDark: String? = null,
+    val accentOnLight: String? = null,
+    val text: String? = null,
+    val picture: VnLookPicture? = null,
+)
+
+/** The picture behind somebody's name: [v] a fingerprint of it, [type] "jpeg" or "gif", and for a GIF the part that shows. */
+@Serializable
+data class VnLookPicture(
+    val v: String = "",
+    val type: String = "",
+    /** `[x, y, w, h]` in fractions of the picture, read with [bannerCropOf]; kept as it came. */
+    val crop: kotlinx.serialization.json.JsonElement? = null,
+)
 
 /**
  * `update` in `GET /access`: the newer release's version, its page (which the app opens only when
@@ -196,12 +294,31 @@ data class VnPushWord(val state: String = "", val key: String = "", val reason: 
 /**
  * `voice` in `GET /access` (from 4.3.0, while the server has voice on): [talk] is "on" while a
  * phone may join a voice channel and talk, "off" otherwise, with [reason], the server's sentence,
- * when it has one to give.
+ * when it has one to give. [tcp] (from 4.8.0): the server also takes voice over TCP just now.
  */
 @Serializable
-data class VnVoiceWord(val talk: String = "", val reason: String = "") {
+data class VnVoiceWord(val talk: String = "", val reason: String = "", val tcp: Boolean = false) {
     val on: Boolean get() = talk == "on"
 }
+
+/** The first plugin version that hears a `bye` on the data channel `voice`, and may take voice over TCP. */
+const val VOICE_BYE_SINCE = "4.8.0"
+
+/** Whether the plugin at [version] ends a session at once on the phone's `bye` (see [VOICE_BYE]). */
+fun voiceByeOffered(version: String?): Boolean = !version.isNullOrBlank() && !olderThan(version, VOICE_BYE_SINCE)
+
+/**
+ * Whether a voice connection to the server [access] describes may use TCP candidates: a plugin of
+ * 4.8.0 or newer that says `voice.tcp` just now. Otherwise only UDP, as the server listens on UDP alone.
+ */
+fun voiceTcpOn(access: VnAccess?): Boolean =
+    access != null && voiceByeOffered(access.version) && access.voice?.tcp == true
+
+/** The phone's one message on the data channel `voice` (from 4.8.0): it leaves, now. */
+const val VOICE_BYE = """{"type":"bye"}"""
+
+/** How long the HTTP join may take in all: the server's own work on a join ends well within it. */
+const val VOICE_JOIN_CALL_MS = 30_000L
 
 /** The first plugin version with voice channels: before it, `voice` in `/access` and the `/voice` routes don't exist. */
 const val VOICE_SINCE = "4.3.0"
@@ -369,6 +486,10 @@ data class VnSnapshot(
     val clips: VnClipsInfo? = null,
     /** When to read the banners again ([VnBanners]): the one word the snapshot says of them. */
     val banners: VnBannersRef? = null,
+    /** While levels are on (4.8.0): when to read `GET /levels` again. Absent while they are off. */
+    val levels: VnLevelsRef? = null,
+    /** While profile looks are on (4.8.0): when to read `GET /looks` again. Absent while they are off. */
+    val looks: VnLooksRef? = null,
 )
 
 /** All the snapshot says of the banners: a word that moves whenever anybody's is set, replaced or taken away. */
@@ -427,6 +548,10 @@ data class VnBoards(
     val fansOn: Boolean = false,
     /** By user id, for everybody who holds anything; empty, never absent, when nobody does. */
     val people: Map<String, VnRecord> = emptyMap(),
+    /** The Chat board while levels are on (4.8.0): the ten with the most XP. Absent while nobody has any. */
+    val chat: List<VnChatRow> = emptyList(),
+    /** How many people have any XP, of whom [chat] shows the first ten. */
+    val chatTotal: Int = 0,
 )
 
 /** Somebody's whole record, as their profile shows it, whatever they show beside their name. */
@@ -788,8 +913,8 @@ class VillaNetApi(
     private suspend fun <T> run(r: Request, ser: KSerializer<T>?): T? = exchange(r, ser).second
 
     /** The status code too, for the calls where 200 and 201 mean different things. */
-    private suspend fun <T> exchange(r: Request, ser: KSerializer<T>?): Pair<Int, T?> = withContext(Dispatchers.IO) {
-        mm.newCall(r).execute().use { resp ->
+    private suspend fun <T> exchange(r: Request, ser: KSerializer<T>?, http: OkHttpClient = mm.apiHttp): Pair<Int, T?> = withContext(Dispatchers.IO) {
+        mm.newCall(r, http).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) throw refusal(resp.code, body)
             answered(r)
@@ -937,8 +1062,9 @@ class VillaNetApi(
      * picture, so with the session token only and no X-Requested-With, and no more than the
      * largest banner VillaNET keeps.
      */
-    suspend fun bannerBytes(userId: String, v: String): ByteArray = withContext(Dispatchers.IO) {
-        val url = bannerUrl(userId, v)
+    suspend fun bannerBytes(userId: String, v: String): ByteArray = pictureBytes(bannerUrl(userId, v), BANNER_GIF_MAX_BYTES)
+
+    private suspend fun pictureBytes(url: String, most: Long): ByteArray = withContext(Dispatchers.IO) {
         val r = Request.Builder().url(url).apply { mediaHeaders(url).forEach { (k, value) -> header(k, value) } }.get().build()
         mm.newCall(r).execute().use { resp ->
             if (!resp.isSuccessful) throw refusal(resp.code, resp.body?.string().orEmpty())
@@ -950,7 +1076,7 @@ class VillaNetApi(
                 while (true) {
                     val n = input.read(buf)
                     if (n < 0) break
-                    if (out.size() + n > BANNER_GIF_MAX_BYTES) throw IOException("The banner is larger than a banner can be")
+                    if (out.size() + n > most) throw IOException("The picture is larger than it can be")
                     out.write(buf, 0, n)
                 }
             }
@@ -963,6 +1089,41 @@ class VillaNetApi(
 
     /** A system admin taking [userId]'s banner away. */
     suspend fun removeBanner(userId: String) { run<Unit>(req("/admin/banner?user=${enc(userId)}").delete().build(), null) }
+
+    /** Everybody's level (4.8.0), or null when the copy held under [tag] is still current. */
+    suspend fun levels(tag: String? = null): Tagged<VnLevels>? = conditional("/levels", tag, VnLevels.serializer())
+
+    /** What [userId]'s rank card shows (4.8.0). */
+    suspend fun levelPerson(userId: String): VnLevelPerson = get("/levels/person?id=${enc(userId)}", VnLevelPerson.serializer())
+
+    /** Everybody's look (4.8.0), or null when the copy held under [tag] is still current. */
+    suspend fun looks(tag: String? = null): Tagged<VnLooks>? = conditional("/looks", tag, VnLooks.serializer())
+
+    /** Sets the reader's colours ([lookBody]): the look as it will be drawn comes back. */
+    internal suspend fun setLook(body: String): VnLook =
+        run(req("/me/look").put(body.toRequestBody(json)).build(), VnLook.serializer()) ?: VnLook()
+
+    /** Takes the reader's colours away; never metered, and fine when there were none. */
+    suspend fun clearLook() { run<Unit>(req("/me/look").delete().build(), null) }
+
+    /** A system admin taking [userId]'s look and picture away. */
+    suspend fun removeLook(userId: String) { run<Unit>(req("/admin/look?user=${enc(userId)}").delete().build(), null) }
+
+    /** Makes [bytes] the picture behind the reader's name, as a banner is sent ([setBanner]); a GIF with the part that shows. */
+    internal suspend fun setLookPicture(bytes: ByteArray, type: String, crop: WireCrop? = null) {
+        run<Unit>(req("/me/look/picture" + (crop?.let { "?crop=${it.text}" } ?: "")).post(bytes.toRequestBody(type.toMediaType())).build(), null)
+    }
+
+    /** Changes the part of the reader's GIF behind their name that shows, as [setBannerCrop] does. */
+    internal suspend fun setLookPictureCrop(crop: WireCrop?, v: String?) {
+        run<Unit>(req("/me/look/picture/crop").put(bannerCropBody(crop, v).toRequestBody(json)).build(), null)
+    }
+
+    /** Takes the picture behind the reader's name away. */
+    suspend fun removeLookPicture() { run<Unit>(req("/me/look/picture").delete().build(), null) }
+
+    /** The picture behind somebody's name, stored as it was sent, as [bannerBytes] reads a banner (for adjusting a GIF's part). */
+    suspend fun lookPictureBytes(userId: String, v: String): ByteArray = pictureBytes(lookPictureUrl(userId, v), ROW_SHAPE.gifMaxBytes)
 
     /** When the server last saw [userId] connected (from 4.6.0, while its admin has it note that). */
     suspend fun seen(userId: String): VnSeen = get("/people/seen?id=${enc(userId)}", VnSeen.serializer())
@@ -1109,7 +1270,11 @@ class VillaNetApi(
      * voice session takes it over. Refused like any other call ([VillaNetException]).
      */
     suspend fun voiceJoin(channel: Int, muted: Boolean, deafened: Boolean, sdp: String): VnVoiceJoined =
-        post("/voice/join", voiceJoinBody(channel, muted, deafened, sdp), VnVoiceJoined.serializer()) ?: VnVoiceJoined()
+        exchange(req("/voice/join").post(voiceJoinBody(channel, muted, deafened, sdp).toString().toRequestBody(json)).build(), VnVoiceJoined.serializer(), voiceJoinHttp).second
+            ?: VnVoiceJoined()
+
+    /** The client for [voiceJoin]: the whole call, the server's answer included, is over within [VOICE_JOIN_CALL_MS]. */
+    internal val voiceJoinHttp by lazy { mm.apiHttp.newBuilder().callTimeout(VOICE_JOIN_CALL_MS, TimeUnit.MILLISECONDS).build() }
 
     /** Moves this phone's voice session to [channel]. */
     suspend fun voiceMove(channel: Int): VnVoiceMoved =
@@ -1123,8 +1288,11 @@ class VillaNetApi(
         exchangeAborting(req("/voice/state").post(voiceStateBody(muted, deafened).toString().toRequestBody(json)).build(), VnVoiceSelfState.serializer()).second
             ?: VnVoiceSelfState(muted || deafened, deafened)
 
-    /** Leaves voice; fine when there was no session. */
-    suspend fun voiceLeave() { post<Unit>("/voice/leave", JsonObject(emptyMap()), null) }
+    /**
+     * Leaves voice; fine when there was no session. Cancelled while it is out, the request is
+     * cancelled on the wire too (a join again gives up the leave's tries).
+     */
+    suspend fun voiceLeave() { exchangeAborting<Unit>(req("/voice/leave").post(JsonObject(emptyMap()).toString().toRequestBody(json)).build(), null) }
 
     // ---- updates (from 4.4.0) ------------------------------------------------------------------
 
@@ -1170,6 +1338,7 @@ class VillaNetApi(
     fun twitchPreviewUrl(s: VnStream) = "$api/twitch/preview?handle=${enc(s.handle)}&v=${enc(s.previewVersion)}"
     /** Loaded as a picture (no X-Requested-With): see [mediaHeaders]. */
     fun bannerUrl(userId: String, v: String) = "$api/banner?user=${enc(userId)}&v=${enc(v)}"
+    fun lookPictureUrl(userId: String, v: String) = "$api/look/picture?user=${enc(userId)}&v=${enc(v)}"
     fun clipThumbUrl(id: String, v: String) = "$api/clips/thumb?id=$id&v=${enc(v)}"
     fun clipVideoUrl(id: String) = "$api/clips/video?id=$id"
     fun mediaImageUrl(ref: String, size: String = "thumb") = "$api/media/image?ref=${enc(ref)}&size=$size"

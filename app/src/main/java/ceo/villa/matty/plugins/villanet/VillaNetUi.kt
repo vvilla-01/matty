@@ -68,6 +68,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import ceo.villa.matty.ui.components.VideoControls
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
@@ -560,10 +568,6 @@ private fun SegmentedPill(
 @Composable
 private fun LockScreen(plugin: VillaNetPlugin, top: Dp, bottom: Dp) {
     val c = Matty.colors
-    var token by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
     // Scrolls, so a phone on its side with the keyboard up can still reach the field and button.
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
@@ -577,30 +581,47 @@ private fun LockScreen(plugin: VillaNetPlugin, top: Dp, bottom: Dp) {
             Spacer(Modifier.height(14.dp))
             Text("Unlock ${plugin.displayName()}", style = MaterialTheme.typography.titleLarge, color = c.title)
             Spacer(Modifier.height(6.dp))
-            Text(
-                "Paste the bearer token your streaming software publishes with. It is checked once by Broadcast Box and never stored on this phone.",
-                style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
-            )
-            Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
-                value = token, onValueChange = { token = it; status = null },
-                placeholder = { Text("Bearer token") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                shape = Matty.FieldShape, modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = VillaNetRedOnBlack, unfocusedBorderColor = c.rim),
-            )
-            AnimatedVisibility(status != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                Text(status.orEmpty(), color = c.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
-            }
-            Spacer(Modifier.height(16.dp))
-            PillButton("Unlock", primary = true, loading = busy, modifier = Modifier.fillMaxWidth(), height = 56.dp) {
-                busy = true
-                scope.launch {
-                    status = plugin.link(token)
-                    if (status == null) token = ""
-                    busy = false
-                }
+            LinkForm(plugin, "Unlock")
+        }
+    }
+}
+
+/**
+ * The bearer token's form: why, the field, the server's word on a failure, and the button called
+ * [button]. On the lock screen, and in Link my stream's dialog, which [onLinked] closes.
+ */
+@Composable
+private fun LinkForm(plugin: VillaNetPlugin, button: String, onLinked: () -> Unit = {}) {
+    val c = Matty.colors
+    var token by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val linked by rememberUpdatedState(onLinked)
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            "Paste the bearer token your streaming software publishes with. It is checked once by Broadcast Box and never stored on this phone.",
+            style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
+        )
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
+            value = token, onValueChange = { token = it; status = null },
+            placeholder = { Text("Bearer token") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            shape = Matty.FieldShape, modifier = Modifier.fillMaxWidth(),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = VillaNetRedOnBlack, unfocusedBorderColor = c.rim),
+        )
+        AnimatedVisibility(status != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            Text(status.orEmpty(), color = c.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+        PillButton(button, primary = true, loading = busy, modifier = Modifier.fillMaxWidth(), height = 56.dp) {
+            busy = true
+            scope.launch {
+                status = plugin.link(token)
+                if (status == null) { token = ""; linked() }
+                busy = false
             }
         }
     }
@@ -613,6 +634,8 @@ private fun PanelMenu(plugin: VillaNetPlugin, host: PluginHost, me: VnAccess) {
     val self by host.repo.me.collectAsState()
     var open by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
+    var linking by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     Box {
         PillIconButton(Icons.Outlined.MoreVert, "More") { open = true }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(24.dp), containerColor = c.pill) {
@@ -624,15 +647,7 @@ private fun PanelMenu(plugin: VillaNetPlugin, host: PluginHost, me: VnAccess) {
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(nameOf(me), color = c.title, style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        when (me.access) {
-                            "linked" -> self?.username?.let { "Logged in as @$it" } ?: "Linked"
-                            "letIn" -> "Watch only"
-                            "locked" -> "Locked"
-                            else -> "Not connected"
-                        },
-                        color = c.textSecondary, style = MaterialTheme.typography.bodySmall,
-                    )
+                    Text(accessLine(me, self?.username), color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
                 }
             }
             // Which release this server presents, and whether it verified this app.
@@ -642,6 +657,21 @@ private fun PanelMenu(plugin: VillaNetPlugin, host: PluginHost, me: VnAccess) {
                     Text(line.text, color = if (line.warning) c.dnd else c.textSecondary, style = MaterialTheme.typography.bodySmall)
                 }
             }
+            // Where streaming software publishes, as the server's admin set it: a tap copies it.
+            whipShown(me)?.let { address ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text("Stream to", color = c.title)
+                            Text(address, color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, tint = c.icon) },
+                    // Android shows its own word that it was copied.
+                    onClick = { open = false; clipboard.setText(AnnotatedString(address)) },
+                    modifier = Modifier.widthIn(max = 320.dp),
+                )
+            }
             HorizontalDivider(color = c.divider)
             DropdownMenuItem(
                 text = { Text("Refresh", color = c.title) },
@@ -649,11 +679,26 @@ private fun PanelMenu(plugin: VillaNetPlugin, host: PluginHost, me: VnAccess) {
                 // While the server refuses this Matty for the app check, Refresh proves it once more, as Try again does.
                 onClick = { open = false; plugin.askAgain() },
             )
+            // Let in (by the list or because every member is): the lock screen's form, for a
+            // member who starts streaming.
+            if (linkOffered(me)) DropdownMenuItem(
+                text = { Text("Link my stream", color = c.title) },
+                leadingIcon = { Icon(Icons.Outlined.Link, null, tint = c.icon) },
+                onClick = { open = false; linking = true },
+            )
             if (me.linked) DropdownMenuItem(
                 text = { Text("Unlink my stream", color = c.destructive) },
                 leadingIcon = { Icon(Icons.Outlined.LinkOff, null, tint = c.destructive) },
                 onClick = { open = false; confirm = true },
             )
+        }
+    }
+    // Closes by itself once linked: the menu then offers Unlink.
+    if (linking && linkOffered(me)) {
+        MattyDialog("Link Stream", onDismiss = { linking = false }, icon = Icons.Outlined.Link, actions = {
+            TextButton(onClick = { linking = false }) { Text("Cancel") }
+        }) {
+            LinkForm(plugin, "Link") { linking = false }
         }
     }
     if (confirm) {
@@ -1535,14 +1580,15 @@ internal enum class JoinPill { Yours, Going, Full, Join, Leave }
 
 /**
  * The owner's plan is theirs. Somebody in it can always leave: leaving is open to anybody signed
- * in, so one who has since unlinked can still take their name off. Joining is for linked readers
- * only, and not when the plan is [full] by the server's own count of the places taken (never the
- * names counted here): the Join it would refuse isn't offered. Anybody else sees who's going.
+ * in, so one who has since unlinked can still take their name off. Joining is for a reader who
+ * [mayJoin] (linked, or let in with the server's word that they may: [mayDo]), and not when the
+ * plan is [full] by the server's own count of the places taken (never the names counted here):
+ * the Join it would refuse isn't offered. Anybody else sees who's going.
  */
-internal fun joinPillOf(mine: Boolean, linked: Boolean, full: Boolean, joined: Boolean): JoinPill = when {
+internal fun joinPillOf(mine: Boolean, mayJoin: Boolean, full: Boolean, joined: Boolean): JoinPill = when {
     mine -> JoinPill.Yours
     joined -> JoinPill.Leave
-    !linked -> JoinPill.Going
+    !mayJoin -> JoinPill.Going
     full -> JoinPill.Full
     else -> JoinPill.Join
 }
@@ -1555,7 +1601,7 @@ private fun JoinButton(plugin: VillaNetPlugin, p: VnPlan) {
     val myId = plugin.repo?.me?.collectAsState()?.value?.id.orEmpty()
     val joined = myId.isNotEmpty() && p.joined.orEmpty().any { it.userId == myId }
     val mine = myId.isNotEmpty() && p.userId == myId
-    when (joinPillOf(mine = mine, linked = me?.linked == true, full = p.full, joined = joined)) {
+    when (joinPillOf(mine = mine, mayJoin = mayDo(me, CAN_JOIN), full = p.full, joined = joined)) {
         JoinPill.Yours -> Text("Your plan", color = Matty.colors.textSecondary, style = MaterialTheme.typography.labelLarge)
         JoinPill.Going -> Text("${p.joined.orEmpty().size} going", color = Matty.colors.textSecondary, style = MaterialTheme.typography.labelLarge)
         JoinPill.Full -> Text("Full", color = Matty.colors.textSecondary, style = MaterialTheme.typography.labelLarge,
@@ -1634,7 +1680,12 @@ private fun BoardsTab(plugin: VillaNetPlugin, snap: VnSnapshot?, snapError: Stri
         }
         return
     }
-    var month by rememberSaveable { mutableStateOf(true) }
+    // A third board, Chat, while levels are on.
+    val access by plugin.access.collectAsState()
+    val chatOn = snap.levels != null && levelsOffered(access?.version)
+    var chosen by rememberSaveable { mutableStateOf(0) }
+    val board = if (chosen == 2 && !chatOn) 0 else chosen
+    val month = board == 0
     val list = if (month) boards.month else boards.allTime
     val c = Matty.colors
     // A readable column, centred when the window is wide.
@@ -1646,9 +1697,17 @@ private fun BoardsTab(plugin: VillaNetPlugin, snap: VnSnapshot?, snapError: Stri
         ) {
             item {
                 SegmentedPill(
-                    listOf(boards.monthLabel.ifBlank { "This month" }, "All time"), selected = if (month) 0 else 1,
-                    onSelect = { month = it == 0 }, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp).width(260.dp),
+                    listOf(boards.monthLabel.ifBlank { "This month" }, "All time") + (if (chatOn) listOf("Chat") else emptyList()), selected = board,
+                    onSelect = { chosen = it }, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp).width(if (chatOn) 330.dp else 260.dp),
                 )
+            }
+            if (board == 2) {
+                if (boards.chat.isEmpty()) item { EmptyState(Icons.Outlined.EmojiEvents, "No chat yet", "Chat in the channels to get on the board.") }
+                items(boards.chat) { l -> ChatBoardRow(plugin, l) }
+                chatBoardFoot(boards.chat.size, boards.chatTotal)?.let { foot ->
+                    item { Text(foot, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 10.dp, top = 4.dp)) }
+                }
+                return@LazyColumn
             }
             if (list.isEmpty()) item { EmptyState(Icons.Outlined.EmojiEvents, "No airtime yet", "Stream on Broadcast Box to get on the board.") }
             items(list) { l ->
@@ -1666,6 +1725,22 @@ private fun BoardsTab(plugin: VillaNetPlugin, snap: VnSnapshot?, snapError: Stri
 }
 
 private fun hours(sec: Long): String = if (sec >= 3600) "%.1f h".format(sec / 3600f) else "${sec / 60} min"
+
+/** A row of the Chat board: the place, who, their level, and their XP. */
+@Composable
+private fun ChatBoardRow(plugin: VillaNetPlugin, l: VnChatRow) {
+    val c = Matty.colors
+    val name = l.title.ifBlank { l.displayName.ifBlank { l.username } }
+    Row(Modifier.fillMaxWidth().clip(Matty.RowShape).background(if (l.rank <= 3) c.card else Color.Transparent).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(when (l.rank) { 1 -> "🥇"; 2 -> "🥈"; 3 -> "🥉"; else -> "${l.rank}" }, fontSize = 18.sp, color = c.textSecondary, modifier = Modifier.width(36.dp))
+        Avatar(if (l.userId.isNotEmpty()) plugin.repo?.avatarUrl(l.userId) else null, name, 36.dp)
+        Spacer(Modifier.width(12.dp))
+        Text(name, color = c.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        ceo.villa.matty.ui.home.LevelChip(l.level, c.textSecondary)
+        Spacer(Modifier.weight(1f).width(8.dp))
+        Text("${thousands(l.xp)} XP", color = c.textSecondary, style = MaterialTheme.typography.labelLarge)
+    }
+}
 
 // ---- clips --------------------------------------------------------------------------------
 
@@ -1778,7 +1853,9 @@ private fun androidx.compose.foundation.layout.BoxScope.ClipClosed(icon: ImageVe
 
 /**
  * A clip, popped out over whatever it was opened from (the Clips tab, or the chat it was shared
- * in). The thumbs up is the big button under the video, so it's one tap while it plays.
+ * in). The thumbs up is the big button under the video, so it's one tap while it plays. The video
+ * has one play-and-pause button and nothing else; a tap anywhere but on the card closes it, as
+ * Back does.
  */
 @Composable
 internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String, onUnlock: () -> Unit, onClose: () -> Unit) {
@@ -1795,6 +1872,8 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
     // old failure for its own.
     var playErrors by remember { mutableIntStateOf(0) }
     val playErrorsSeen = remember { intArrayOf(0) }
+    // Its video failed: the video area waits for why, while the rest of the card stays.
+    var videoFailed by remember { mutableStateOf(false) }
     var voting by remember { mutableStateOf(false) }
     val access by plugin.access.collectAsState()
     val mayWatch = access?.canWatch == true
@@ -1803,11 +1882,12 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
     LaunchedEffect(clipId, tries, mayWatch, playErrors) {
         val afterFailure = playErrors != playErrorsSeen[0]
         playErrorsSeen[0] = playErrors
+        // Anything but a failed video (Try again, the reader's access changing) tries the video again.
+        if (!afterFailure) videoFailed = false
         closed = null
-        when (val opened = clipOpenAfterPlay(plugin.openClip(clipId), afterFailure)) {
-            is ClipOpen.Found -> clip = opened.clip
-            else -> { clip = null; closed = opened }
-        }
+        val shown = clipShownAfter(plugin.openClip(clipId), afterFailure, clip)
+        clip = shown.clip
+        closed = shown.closed
     }
     fun vote(cl: VnClip) {
         if (voting) return
@@ -1835,11 +1915,12 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
             Box(m.aspectRatio(16f / 9f).background(Color.Black)) {
                 val cl = clip
                 when (val why = closed) {
-                    null -> if (cl != null) api.clipVideoUrl(cl.id).let { url ->
-                        VideoPlayer(url, api.mediaHeaders(url), Modifier.fillMaxSize(), startMs = cl.leadMs, onError = {
+                    // Drawn through a TextureView (clippable), so the card's rounded corners round the video too.
+                    null -> if (cl != null && !videoFailed) api.clipVideoUrl(cl.id).let { url ->
+                        VideoPlayer(url, api.mediaHeaders(url), Modifier.fillMaxSize(), startMs = cl.leadMs, controls = VideoControls.PlayPause, clippable = true, onError = {
                             // The player that failed leaves at once: the wait for why is a
-                            // spinner, not a black box.
-                            clip = null
+                            // spinner, not a black box. The clip itself stays.
+                            videoFailed = true
                             playErrors++
                         })
                     } else CenteredLoading(Modifier.align(Alignment.Center))
@@ -1852,14 +1933,13 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
             }
         }
     }
+    val title = clip?.title?.ifBlank { "Untitled clip" } ?: "Clip"
     val header: @Composable () -> Unit = {
         val cl = clip
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(cl?.title?.ifBlank { "Untitled clip" } ?: "Clip", color = c.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(title, color = c.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (cl != null) Text("${cl.streamer.name} · clipped by ${cl.clipper.name}", color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // One of the 3 most upvoted clips, which the server keeps past its time.
-                if (cl != null && cl.top > 0) Text("Kept while in the top 3", color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val channelId = host.repo.activeChannelId.value
             if (cl != null && cl.canShare && channelId != null) {
@@ -1877,7 +1957,6 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
                     }
                 }
             }
-            PillIconButton(Icons.Outlined.Close, "Close", onClick = onClose)
         }
     }
     val downloads by plugin.clipDownloads.collectAsState()
@@ -1889,20 +1968,29 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ThumbsUpButton(cl.voted, cl.upvotes, enabled = cl.canVote, busy = voting) { vote(cl) }
+                ThumbsUpButton(cl.voted, cl.upvotes, enabled = cl.canVote && mayDo(access, CAN_VOTE), busy = voting) { vote(cl) }
                 if (clipDownloadShown(cl, access)) ClipDownloadButton(downloads[cl.id]) { plugin.downloadClip(cl) }
             }
         }
     }
+    val close by rememberUpdatedState(onClose)
+    // The card takes its own taps; TalkBack names it and offers Close among its actions.
+    val card = Modifier.clip(Matty.DialogShape).background(c.pill)
+        .pointerInput(Unit) { detectTapGestures { } }
+        .semantics { paneTitle = title; dismiss(label = "Close") { close(); true } }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         // Sized to the window, so the thumbs up is always on screen: beside the video when the
         // window is wide (a phone on its side), under it otherwise, the video shrinking to fit.
-        // Wraps its card (not the whole window), so a tap beside the card still closes it.
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.padding(12.dp)) {
+        // The whole window, so there is always somewhere to tap: a tap anywhere but on the card
+        // closes it, even in the margin round the card.
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } }.padding(12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             val panel = 300.dp
             if (maxWidth > maxHeight && maxWidth >= 600.dp) {
                 val videoWidth = minOf(maxWidth - panel, maxHeight * (16f / 9f))
-                Row(Modifier.clip(Matty.DialogShape).background(c.pill)) {
+                Row(card) {
                     video(Modifier.width(videoWidth))
                     Column(
                         Modifier.width(panel).height(videoWidth * (9f / 16f)).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 16.dp),
@@ -1915,7 +2003,7 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
             } else {
                 // Room under the video for the title row and the button (about 170dp).
                 val width = minOf(maxWidth, 720.dp, (maxHeight - 170.dp).coerceAtLeast(120.dp) * (16f / 9f))
-                Column(Modifier.width(width).clip(Matty.DialogShape).background(c.pill)) {
+                Column(Modifier.width(width).then(card)) {
                     video(Modifier.fillMaxWidth())
                     Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 16.dp)) {
                         header()
@@ -2045,8 +2133,8 @@ fun ClipPostCard(plugin: VillaNetPlugin, post: Post, host: PluginHost) {
             if (!gone) Box(Modifier.align(Alignment.Center).size(52.dp).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
                 Icon(if (me?.canWatch == true) Icons.Outlined.PlayArrow else Icons.Outlined.Lock, null, tint = Color.White, modifier = Modifier.size(30.dp))
             }
-            Text("🎬 ${nameOf(me)} clip · ${duration(durMs)}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(8.dp).background(Color(0xAA000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+            // How long it is, as the Clips tab's tiles say it.
+            if (durMs > 0) GlassBadge(duration(durMs), small = true, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))
             if (card != null && !gone) TopBadge(card.top, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
         Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2057,7 +2145,7 @@ fun ClipPostCard(plugin: VillaNetPlugin, post: Post, host: PluginHost) {
             if (card != null && !gone) {
                 Row(
                     Modifier.clip(RoundedCornerShape(16.dp)).background(if (card.voted) VillaNetRed.copy(alpha = 0.2f) else c.pill)
-                        .clickable(enabled = card.canVote) { host.repo.launchAction("Couldn't vote") { plugin.vote(id, !card.voted) } }
+                        .clickable(enabled = card.canVote && mayDo(me, CAN_VOTE)) { host.repo.launchAction("Couldn't vote") { plugin.vote(id, !card.voted) } }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

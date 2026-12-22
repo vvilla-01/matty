@@ -25,6 +25,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -52,6 +54,7 @@ class StreamService : Service() {
     override fun onCreate() {
         super.onCreate()
         live = this
+        _runningFlow.value = true
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Stream playing", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Shown while a stream plays, so it can keep playing with Matty minimised"
@@ -209,6 +212,7 @@ class StreamService : Service() {
     override fun onDestroy() {
         // Only its own: a newer instance may already be up (one stream stopped, another started).
         if (live === this) live = null
+        _runningFlow.value = live != null
         if (up === this) up = null
         following?.cancel()
         scope.cancel()
@@ -237,6 +241,11 @@ class StreamService : Service() {
 
         /** Whether the service is up: while it is, the stream may keep playing in the background. */
         val running: Boolean get() = live != null
+
+        private val _runningFlow = MutableStateFlow(false)
+
+        /** [running] to follow: true from onCreate, false once onDestroy has let the last instance go. */
+        val runningFlow: StateFlow<Boolean> = _runningFlow
 
         /**
          * Brings the service up for the stream that just started. Only possible while Matty is on

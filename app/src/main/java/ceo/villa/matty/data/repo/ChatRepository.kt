@@ -28,6 +28,9 @@ import ceo.villa.matty.data.session.AppNeedKeeper
 import ceo.villa.matty.data.session.PolicyKeeper
 import ceo.villa.matty.data.session.ServerPolicy
 import ceo.villa.matty.data.session.TwoFactor
+import ceo.villa.matty.ui.chat.JUMP_MAX
+import ceo.villa.matty.ui.chat.JUMP_PAGE
+import ceo.villa.matty.ui.chat.JUMP_WAIT_MS
 import ceo.villa.matty.ui.chat.Mentions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -71,6 +74,22 @@ data class Timeline(
 
 enum class SendState { Sending, Failed }
 
+/**
+ * What [ChatRepository.loadUntil] came to: the message is in the timeline ([Found]); it is further
+ * back than a jump pages ([TooFar]); it is not in the channel's list ([NotThere]); the channel, its
+ * newest messages or a page did not come ([Failed]). [ChatRepository.loadThreadUntil] comes to the
+ * same for a reply in its thread.
+ */
+enum class PagedTo { Found, TooFar, NotThere, Failed }
+
+/**
+ * Whether an older page asked for did not come: the timeline is just as it was [before] and not
+ * loading, with more said to be there ([after]). A page that came, or a fresh start meanwhile,
+ * changes it.
+ */
+internal fun pageMissing(before: Timeline, after: Timeline): Boolean =
+    after.order == before.order && !after.loading && after.hasMoreOlder
+
 data class ChannelUnread(val unread: Boolean, val mentions: Long, val muted: Boolean)
 
 /**
@@ -103,6 +122,13 @@ class ChatRepository(
      * scope, so a sign-out cancels it before anything is wiped.
      */
     private val preloadPictures: suspend (urls: List<String>, budget: PictureBudget, wanted: () -> Boolean) -> Unit = { _, _, _ -> },
+    /** Whether a video has nothing to measure: its shape is known, or its header couldn't be read before (see [aheadVideos]). */
+    private val videoShapeKnown: (fileId: String) -> Boolean = { false },
+    /**
+     * Measures videos ahead, without a frame (see [loadAhead]), from the same budget as the
+     * pictures. Called on this session's scope, so a sign-out cancels it.
+     */
+    private val measureVideos: suspend (videos: List<ceo.villa.matty.data.net.VideoStill>, budget: PictureBudget, wanted: () -> Boolean) -> Unit = { _, _, _ -> },
     /** Milliseconds, only ever compared with itself. */
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     /** Waits this many milliseconds between tries of the start ([startUntilReady]). */
@@ -1002,22 +1028,23 @@ class ChatRepository(
     private fun newestPostAt(channelId: String): Long? =
         timelines.value[channelId]?.order?.firstOrNull { !it.contains(':') }?.let { posts.value[it]?.createAt }
 
-    suspend fun refreshChannel(channelId: String, since: Long? = null) {
+    /** Brings [channelId]'s timeline up to date with the server; false when the server did not answer. */
+    suspend fun refreshChannel(channelId: String, since: Long? = null): Boolean {
         // Never loaded (opened offline, say): there's nothing to bring up to date, only to load
         // (unless that is already under way).
         val held = timelines.value[channelId]
-        if (held?.loaded != true) { if (held?.loading != true) loadLatest(channelId); return }
+        if (held?.loaded != true) { if (held?.loading != true) loadLatest(channelId); return timelines.value[channelId]?.loaded == true }
         // From the last thing the server itself reported, which also catches edits and deletions
         // of older messages; failing that, from the newest message there was.
-        val from = watermarks[channelId] ?: since ?: newestPostAt(channelId) ?: return
-        runCatchingCancellable { client.postsSince(channelId, from, collapsedThreads) }.onSuccess { list ->
+        val from = watermarks[channelId] ?: since ?: newestPostAt(channelId) ?: return true
+        return runCatchingCancellable { client.postsSince(channelId, from, collapsedThreads) }.onSuccess { list ->
             behind -= channelId
             // More than one answer holds: there may be a stretch missing, so start from the newest page.
             if (list.posts.size >= SINCE_LIMIT) { watermarks.remove(channelId); loadLatest(channelId) }
             // Into the timeline as it is now (posts that arrived meanwhile stay), newest first:
             // a missed post can be older than one the socket delivered while this was loading.
             else mergeSince(channelId, list)
-        }
+        }.isSuccess && timelines.value[channelId]?.loaded == true
     }
 
     /** Pending sends stay on top as they are; everything else by time, newest first. */
@@ -1030,14 +1057,15 @@ class ChatRepository(
     /** Counts each fresh start of a conversation's timeline: an answer asked of an earlier one is not for this one. */
     private val starts = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-    suspend fun loadOlder(channelId: String) {
+    /** The page before the oldest message held, [perPage] messages (the server gives at most 200). */
+    suspend fun loadOlder(channelId: String, perPage: Int = 60) {
         val t = timelines.value[channelId] ?: return
         if (t.loading || !t.hasMoreOlder) return
         val oldest = t.order.lastOrNull { !it.contains(':') } ?: return
         val start = starts[channelId]
         timelines.update { it + (channelId to (it[channelId] ?: t).copy(loading = true)) }
         try {
-            val list = client.channelPosts(channelId, before = oldest, collapsed = collapsedThreads)
+            val list = client.channelPosts(channelId, before = oldest, perPage = perPage, collapsed = collapsedThreads)
             mergePosts(list)
             // Started afresh meanwhile (restored, reloaded from the newest page, dropped): this
             // page continues the old stretch and would leave a hole in the new one, and the
@@ -1048,7 +1076,7 @@ class ChatRepository(
                 // Gone meanwhile means dropped on purpose (stale after a reconnect): don't rebuild it.
                 val cur = m[channelId] ?: return@update m
                 val older = list.order.filter { id -> id !in cur.order && list.posts[id]?.let { p -> !collapsedThreads || p.rootId.isEmpty() } == true }
-                m + (channelId to cur.copy(order = cur.order + older, hasMoreOlder = list.order.size >= 60, loading = false))
+                m + (channelId to cur.copy(order = cur.order + older, hasMoreOlder = list.order.size >= perPage, loading = false))
             }
             keepSoon(channelId)
         } catch (e: CancellationException) {
@@ -1057,6 +1085,53 @@ class ChatRepository(
         } catch (e: Exception) {
             Log.w("Matty", "older messages", e)
             if (starts[channelId] == start) timelines.update { m -> m[channelId]?.let { m + (channelId to it.copy(loading = false)) } ?: m }
+        }
+    }
+
+    /**
+     * Pages [channelId]'s timeline back, [perPage] messages a page, until [postId] is in it: the
+     * timeline stays one stretch from the newest message back. It waits first for the channel's
+     * newest page (a channel just opened is still loading), until a load ends without it or for
+     * [waitMs] at most ([PagedTo.Failed] then). Saved messages the server has not been asked about
+     * yet, or a message newer than the newest one held, bring the channel up to date first
+     * ([PagedTo.Failed] when the server does not answer). Stops at the channel's start, once the
+     * oldest message held is older than the one wanted ([createAt], when known: it is not in the
+     * channel's list, a reply under collapsed threads say), after [max] messages asked for, or
+     * when a page does not come.
+     */
+    suspend fun loadUntil(
+        channelId: String, postId: String, createAt: Long = 0, max: Int = JUMP_MAX, perPage: Int = JUMP_PAGE,
+        waitMs: Long = JUMP_WAIT_MS,
+    ): PagedTo {
+        var sawLoading = false
+        kotlinx.coroutines.withTimeoutOrNull(waitMs) {
+            timelines.first { m ->
+                val t = m[channelId]
+                if (t?.loading == true) sawLoading = true
+                t?.loaded == true || (sawLoading && t?.loading != true)
+            }
+        }
+        val held = timelines.value[channelId]
+        if (held?.loaded != true) return PagedTo.Failed
+        // What is held may end before the message: a saved copy shown while the server is still
+        // being asked what changed since, or a message posted after the newest one held. Once up
+        // to date, what is held reaches the channel's newest message, as the paging below needs.
+        val stale = postId !in held.order && (channelId in behind || createAt > (newestPostAt(channelId) ?: 0L))
+        if (stale && !refreshChannel(channelId)) return PagedTo.Failed
+        var asked = 0
+        while (true) {
+            val t = timelines.value[channelId] ?: return PagedTo.NotThere
+            if (postId in t.order) return PagedTo.Found
+            // Somebody else's page on its way (scrolling up, loading ahead): wait for it, then look again.
+            if (t.loading) { timelines.first { it[channelId]?.loading != true }; continue }
+            if (!t.hasMoreOlder) return PagedTo.NotThere
+            val oldestAt = t.order.lastOrNull { !it.contains(':') }?.let { posts.value[it]?.createAt }
+            if (createAt > 0 && oldestAt != null && oldestAt < createAt) return PagedTo.NotThere
+            if (asked >= max) return PagedTo.TooFar
+            loadOlder(channelId, perPage)
+            asked += perPage
+            val now = timelines.value[channelId] ?: return PagedTo.NotThere
+            if (pageMissing(t, now)) return PagedTo.Failed
         }
     }
 
@@ -1094,8 +1169,10 @@ class ChatRepository(
      * one after another, goes to the disk cache only, never into the timelines in memory, so
      * nothing is marked read or unread by it; a conversation opened later shows at once from the
      * cache and catches up as usual. Only while messages are kept ([ChatCache.usable]); a
-     * conversation whose kept copy is as new as the channel is skipped. Then the pictures in those
-     * pages ([aheadPictures]), as many as the round's [aheadBudget] has left. Nothing while Matty is
+     * conversation whose kept copy is as new as the channel is skipped. Then the videos in those
+     * pages whose shape isn't known are measured ([aheadVideos]), so their tiles have it when they
+     * are first drawn, and then their pictures ([aheadPictures]), together as many as the round's
+     * [aheadBudget] has left. Nothing while Matty is
      * in the background (its screen stopping stops a round under way, its pictures too, see
      * [screenShown]), and nothing for a
      * server closed to this version. It runs on this session's scope, so signing out stops it.
@@ -1128,6 +1205,11 @@ class ChatRepository(
             }
         }
         if (pages.isEmpty() || !aheadGoesOn()) return
+        // Videos first: a tile drawn at a guessed shape changes size when its real one arrives, a
+        // picture not fetched ahead only comes in a moment later.
+        val videos = aheadVideos(pages, videoShapeKnown, client::fileUrl)
+        if (videos.isNotEmpty()) measureVideos(videos, budget, ::aheadGoesOn)
+        if (!aheadGoesOn()) return
         val previews = settings.value.linkPreviews
         val proxy = imageProxyEnabled
         val pictures = aheadPictures(
@@ -1235,13 +1317,54 @@ class ChatRepository(
         }
     }
 
+    /** Per thread, the last post of its latest page while more follow it on the server; none once it is whole. */
+    private val threadNext = java.util.concurrent.ConcurrentHashMap<String, Post>()
+
+    /** Where the thread of [rootId] goes on after [list], a page of it that began after [after]. */
+    private fun noteThreadNext(rootId: String, list: PostList, after: Post? = null) {
+        val byTime = compareBy<Post>({ it.createAt }, { it.id })
+        val last = list.posts.values.filter { it.id != rootId }.maxWithOrNull(byTime)
+        if (list.hasNext && last != null && (after == null || byTime.compare(last, after) > 0)) threadNext[rootId] = last
+        else threadNext.remove(rootId)
+    }
+
+    /** The thread of [rootId] from its start: its first page (200 posts) into [threadOrders]. */
     suspend fun loadThread(rootId: String) {
         val list = client.thread(rootId)
         mergePosts(list)
         threadOrders.update { it + (rootId to list.posts.values.sortedBy { p -> p.createAt }.map { p -> p.id }) }
+        noteThreadNext(rootId, list)
         val root = list.posts[rootId]
         val teamId = root?.let { channels.value[it.channelId]?.teamId }?.ifEmpty { null } ?: currentTeamId.value
         if (teamId != null && collapsedThreads) launchSafe { client.markThreadRead(myId, teamId, rootId) }
+    }
+
+    /**
+     * Pages the thread of [rootId] on from its latest page, [perPage] posts a page, until [postId]
+     * is in [threadOrders]: a reply beyond the thread's first page. The thread is loaded first
+     * ([loadThread]). Stops at the thread's end ([PagedTo.NotThere]), after [max] posts asked for
+     * ([PagedTo.TooFar]), or when the thread or a page does not come ([PagedTo.Failed]).
+     */
+    suspend fun loadThreadUntil(rootId: String, postId: String, max: Int = JUMP_MAX, perPage: Int = JUMP_PAGE): PagedTo {
+        var asked = 0
+        while (true) {
+            val held = threadOrders.value[rootId] ?: return PagedTo.Failed
+            if (postId in held) return PagedTo.Found
+            val from = threadNext[rootId] ?: return PagedTo.NotThere
+            if (asked >= max) return PagedTo.TooFar
+            val list = try {
+                client.thread(rootId, fromPost = from.id, fromCreateAt = from.createAt, perPage = perPage)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return PagedTo.Failed
+            }
+            asked += perPage
+            mergePosts(list)
+            val more = list.posts.values.filter { it.id != rootId }.sortedWith(compareBy({ it.createAt }, { it.id })).map { it.id }
+            threadOrders.update { m -> m[rootId]?.let { m + (rootId to (it + more).distinct()) } ?: m }
+            noteThreadNext(rootId, list, after = from)
+        }
     }
 
     /** One pending "viewed" per channel: marking B read must never cancel marking A read. */
@@ -1489,9 +1612,18 @@ class ChatRepository(
         return list.ordered().sortedByDescending { it.createAt }
     }
 
+    /**
+     * Search: in the current team, or from direct messages (no current team) in every team. A
+     * server without the search across teams (404 or 405) is searched in the first team instead.
+     */
     suspend fun search(terms: String): List<Post> {
-        val teamId = currentTeamId.value ?: teams.value.firstOrNull()?.id ?: return emptyList()
-        val list = client.searchPosts(teamId, terms)
+        val team = currentTeamId.value
+        val list = if (team != null) client.searchPosts(team, terms) else try {
+            client.searchPosts(null, terms)
+        } catch (e: ceo.villa.matty.data.api.ApiException) {
+            if (e.status != 404 && e.status != 405) throw e
+            client.searchPosts(teams.value.firstOrNull()?.id ?: return emptyList(), terms)
+        }
         mergePosts(list)
         // Channels from search results may be ones we have not loaded (e.g. archived).
         return list.ordered().sortedByDescending { it.createAt }

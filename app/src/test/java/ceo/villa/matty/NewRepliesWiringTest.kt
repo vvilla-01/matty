@@ -54,7 +54,7 @@ class NewRepliesWiringTest {
         assertTrue(screen.contains("if (scrollAway.hidden) (dock - navBottom).coerceAtLeast(0.dp) else 0.dp,"))
         assertTrue(screen.contains("val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()"))
         assertTrue("the thread's own count", screen.contains("val newReplies = rememberNewReplies(rootId, threadList, rows, repo.myId)"))
-        val follow = line(screen, "FollowNewest(threadList, rootId, rows, repo.myId) { newest, followed ->")
+        val follow = line(screen, "FollowNewest(threadList, rootId, rows, repo.myId, jumps) { newest, followed ->")
         assertEquals("newReplies.decided(newest, followed, threadList.firstVisibleKey() as? String)", screen[follow + 1])
     }
 
@@ -78,7 +78,7 @@ class NewRepliesWiringTest {
         val pill = code(body(replies, "internal fun NewRepliesPill("))
         assertTrue(pill.contains("newReplies.count > 0, newReplies.words, modifier,"))
         assertTrue(pill.contains("actionLabel = \"Jump to the newest reply\", role = Role.Button, announce = true,"))
-        assertTrue(pill.contains(") { scope.launch { state.glideToPresent() } }"))
+        assertTrue(pill.contains(") { jumps.endHold(); scope.launch { state.glideToPresent() } }"))
     }
 
     @Test
@@ -87,7 +87,7 @@ class NewRepliesWiringTest {
         assertTrue("one list per conversation", screen.contains("val listState = remember(ch.id) { androidx.compose.foundation.lazy.LazyListState() }"))
         // A channel's list is in the order the phone received it, so it counts by place.
         val count = line(screen, "val newMessages = rememberNewReplies(ch.id, listState, rows, repo.myId, ::newMessagesWords, byPlace = true)")
-        val follow = line(screen, "FollowNewest(listState, ch.id, rows, repo.myId) { newest, followed ->")
+        val follow = line(screen, "FollowNewest(listState, ch.id, rows, repo.myId, jumps) { newest, followed ->")
         assertTrue("the count is there before the list decides", count < follow)
         assertEquals("newMessages.decided(newest, followed, listState.firstVisibleKey() as? String)", screen[follow + 1])
         // Only what is a row of the list counts: a reply folded into its thread is not one.
@@ -101,7 +101,7 @@ class NewRepliesWiringTest {
     fun theChannelsPillShowsOnANumberOrFarUpAndIsPlacedAsItWas() {
         val screen = code(body(channel, "fun ChatScreen("))
         val dock = line(screen, "ComposerDock(inView && !scrollAway.hidden, Modifier.align(Alignment.BottomCenter), onHeight = { dock = it }) {")
-        val call = line(screen, "JumpToPresent(listState, newMessages, inView, dock, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = dock + 8.dp + bar)")
+        val call = line(screen, "JumpToPresent(listState, newMessages, jumps, inView, dock, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = dock + 8.dp + bar)")
         assertTrue("drawn after the dock, so over it", call > dock)
         assertEquals(".offset { androidx.compose.ui.unit.IntOffset(0, drop.roundToPx()) })", screen[call + 1])
         assertTrue(screen.contains("if (scrollAway.hidden) (dock - navBottom).coerceAtLeast(0.dp) else 0.dp,"))
@@ -124,7 +124,7 @@ class NewRepliesWiringTest {
                 "enabled = inView,",
                 "actionLabel = if (says.counting) \"Jump to the newest message\" else null,",
                 "role = if (says.counting) androidx.compose.ui.semantics.Role.Button else null, announce = says.counting && inView,",
-                ") { scope.launch { state.glideToPresent() } }"),
+                ") { jumps.endHold(); scope.launch { state.glideToPresent() } }"),
             jump.dropWhile { it != "NewestPill(" }.dropLast(1),
         )
         // Left to its defaults, the shared pill has no label, role or live region: "Jump to present" as it is.

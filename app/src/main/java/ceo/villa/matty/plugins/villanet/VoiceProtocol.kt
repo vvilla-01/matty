@@ -76,6 +76,12 @@ internal fun endSentence(code: String, reason: String): String = reason.ifBlank 
     }
 }
 
+/**
+ * What voice says while joins to [server] are answered and their connection never comes up: the
+ * server's voice port is not reached, most likely because the network drops what goes to it.
+ */
+internal fun unreachableSentence(server: String): String = "Can't reach the voice port of $server. The network may block it."
+
 /** What a refused join or move means: wait and try again, or stop. */
 internal enum class VoiceRetry { Wait, Stop }
 

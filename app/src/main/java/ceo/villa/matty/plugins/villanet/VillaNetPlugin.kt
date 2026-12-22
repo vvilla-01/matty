@@ -160,6 +160,32 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
 
     /** The picture on the crop screen, between being picked (or Adjust) and being used or cancelled. See [BannerCropSession]. */
     internal val bannerCropping = MutableStateFlow<BannerCropSession?>(null)
+
+    /**
+     * Everybody's level (Matty Plugin 4.8.0, while levels are on): read when the snapshot's word
+     * for them moves and when something that shows them opens. See [PeopleShelf]. Null while
+     * nothing has been read, or levels are off.
+     */
+    private val _levels = MutableStateFlow<VnLevels?>(null)
+    internal val levels: StateFlow<VnLevels?> = _levels
+    private var levelShelf: PeopleShelf<VnLevels>? = null
+
+    /** Everybody's look (Matty Plugin 4.8.0, while profile looks are on), read as the levels are. */
+    private val _looks = MutableStateFlow<VnLooks?>(null)
+    internal val looks: StateFlow<VnLooks?> = _looks
+    private var lookShelf: PeopleShelf<VnLooks>? = null
+
+    /** What somebody in no map is shown as: at level 0 while levels are on and read. See [unlistedFacts]. */
+    private val _unlisted = MutableStateFlow<PersonFacts?>(null)
+
+    /**
+     * The look editor's choice while it is open, held here, not by the editor: it is opened from
+     * a profile sheet, whose window Material builds afresh when the screen's density changes.
+     */
+    internal val lookEditing = MutableStateFlow<LookDraft?>(null)
+
+    /** Why the last change to the reader's look failed (the server's sentence), said in the editor. */
+    internal val lookTrouble = MutableStateFlow<String?>(null)
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
@@ -263,7 +289,38 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     private var proofs: ProofScheduler? = null
 
     private fun derive() {
-        _persons.value = personsOf(_snapshot.value, _accounts.value, _access.value?.canWatch == true, shownName)
+        val base = personsOf(_snapshot.value, _accounts.value, _access.value?.canWatch == true, shownName)
+        val levels = _levels.value?.people?.takeIf { levelsOn() }
+        _persons.value = withLevelsAndLooks(base, levels, personLooksOf(_looks.value?.takeIf { looksOn() }))
+        _unlisted.value = unlistedFacts(levels != null)
+    }
+
+    /** Whether levels are shown: in step with this app, Matty Plugin 4.8.0 or newer, and on (the snapshot says). */
+    internal fun levelsOn(): Boolean = _outdated.value == null && levelsOffered(_access.value?.version) && _snapshot.value?.levels != null
+
+    /** Whether profile looks are shown, as [levelsOn] says of levels. */
+    internal fun looksOn(): Boolean = _outdated.value == null && looksOffered(_access.value?.version) && _snapshot.value?.looks != null
+
+    /** Whether a reader may choose a picture behind their name: looks are on, and pictures with them (the snapshot says). */
+    internal fun lookPicturesOn(): Boolean = looksOn() && lookPicturesOffered(_snapshot.value?.looks)
+
+    /** The snapshot's words for the levels and looks: followed while on, and what was held goes when one is off. */
+    private fun followPeople(s: VnSnapshot?) {
+        if (s?.levels == null) levelShelf?.clear() else levelShelf?.follow(s.levels.version)
+        if (s?.looks == null) { lookShelf?.clear(); lookEditing.value = null } else lookShelf?.follow(s.looks.version)
+    }
+
+    /** Something that shows levels or looks has opened (a profile, the Boards tab): read what is behind. */
+    fun peopleLookedAt() {
+        if (closed()) return
+        if (levelsOn()) levelShelf?.lookedAt()
+        if (looksOn()) lookShelf?.lookedAt()
+    }
+
+    /** What [userId]'s rank card shows, from the server; null when levels are off or it did not answer. */
+    internal suspend fun levelPerson(userId: String): VnLevelPerson? {
+        val a = api?.takeIf { levelsOn() && !closed() } ?: return null
+        return runCatchingCancellable { a.levelPerson(userId) }.getOrNull()
     }
 
     private fun show(s: VnSnapshot?, tag: String?) {
@@ -275,6 +332,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // And of the boards, if a copy is in hand, until the snapshot's word for them moves.
         boardShelf?.follow(s?.boards?.version)
         bannerShelf?.follow(s?.banners?.version)
+        followPeople(s)
         derive()
     }
 
@@ -306,6 +364,10 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         bannerShelf?.clear()
         bannerTrouble.value = null
         bannerCropping.value = null
+        levelShelf?.clear()
+        lookShelf?.clear()
+        lookEditing.value = null
+        lookTrouble.value = null
         heldPush = null
         accountsStale = false
         accountsRetryAsked = false
@@ -365,6 +427,16 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         )
         bannerShelf?.clear()
         bannerShelf = BannerShelf(scope = repo.scope, fetch = { tag -> a.banners(tag) }, held = _banners, allowed = { api === a && bannersOn() })
+        levelShelf?.clear()
+        levelShelf = PeopleShelf(
+            scope = repo.scope, clock = android.os.SystemClock::elapsedRealtime, fetch = { tag -> a.levels(tag) }, held = _levels, versionOf = { it.version },
+            allowed = { api === a && levelsOn() && !closed() }, visible = { repo.appInForeground },
+        )
+        lookShelf?.clear()
+        lookShelf = PeopleShelf(
+            scope = repo.scope, clock = android.os.SystemClock::elapsedRealtime, fetch = { tag -> a.looks(tag) }, held = _looks, versionOf = { it.version },
+            allowed = { api === a && looksOn() && !closed() }, visible = { repo.appInForeground },
+        )
         // What this server's last session kept of the boards and banners, read off the main thread
         // now and shown once `/access` lets the reader read (see seedKept).
         val store = c.keptFiles(repo.server.id)
@@ -446,6 +518,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
             },
             // The boards and banners as they now are, kept a moment after they change.
             repo.scope.launch { combine(_boards, _banners) { b, n -> b.boards to n }.distinctUntilChanged().collect { keepPluginSoon() } },
+            // Everybody's level and look, beside their names as soon as they are read.
+            repo.scope.launch { combine(_levels, _looks) { l, k -> l to k }.distinctUntilChanged().drop(1).collect { derive() } },
             repo.scope.launch {
                 // Playing, not merely chosen: a stream that has failed or ended asks nothing more.
                 val playing = combine(playingHandle, p.state) { handle, state -> handle.takeIf { state == WhepState.Connecting || state == WhepState.Playing } }
@@ -482,6 +556,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         boardShelf?.close()
         boardShelf = null
         bannerShelf = null
+        levelShelf = null
+        lookShelf = null
         kept = null
         keptRead = null
         repo = null
@@ -663,6 +739,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
             bannerShelf?.clear()
             bannerCropping.value = null
         }
+        // Nor of levels and looks before 4.8.0; from it, what the snapshot already said of them is read now.
+        if (!levelsOffered(next.version)) levelShelf?.clear() else if (levelsOn()) levelShelf?.lookedAt()
+        if (!looksOffered(next.version)) { lookShelf?.clear(); lookEditing.value = null } else if (looksOn()) lookShelf?.lookedAt()
         checkRelease(next)
         proveIfDue(next)
         // Locked out (or VillaNET switched off): the stream stops, as the web panel's does.
@@ -976,6 +1055,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
             // The boards changed while nobody was looking, and there is a copy to bring up to
             // date; a copy that is merely old waits for somebody to open a board or a profile.
             if (_outdated.value == null && !closed()) boardShelf?.cameBack()
+            // Levels and looks whose word moved while Matty was away.
+            levelShelf?.cameBack()
+            lookShelf?.cameBack()
             resyncIfBehind()
         }
         // Minimised (or the screen off) with a stream on: it keeps playing, held up by
@@ -1082,6 +1164,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
      * said on the profile, and the list is read again.
      */
     internal fun useBannerCrop(s: BannerCropSession) {
+        if (s.shape === ROW_SHAPE) return useLookCrop(s)
         val chosen = s.rect
         // Adjusting and nothing moved: there is nothing to send.
         if (s.adjusting && chosen == null) return cancelBannerCrop(s)
@@ -1129,6 +1212,157 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     internal fun removeBanner(userId: String) = bannerAction(BANNER_REMOVE_FAILED, userId) { a, _ ->
         a.removeBanner(userId)
         if (api === a) bannerShelf?.took(userId, null)
+    }
+
+    // ---- the reader's look ----------------------------------------------------------------------
+
+    /** The look editor opens on the reader's look as saved (or nothing). */
+    internal fun editLook() {
+        if (!looksOn()) return
+        lookTrouble.value = null
+        lookEditing.value = draftOf(_looks.value?.people?.get(repo?.myId.orEmpty()))
+    }
+
+    /** The editor closed: what was chosen and not saved goes. */
+    internal fun closeLookEditor() {
+        lookEditing.value = null
+        lookTrouble.value = null
+    }
+
+    /**
+     * Save in the editor: the colours chosen go to the server, which makes them readable or
+     * refuses them with its sentence (said in the editor, which stays open). Taken, the look shows
+     * at once and the editor closes.
+     */
+    internal fun saveLook(draft: LookDraft) = lookAction(LOOK_SAVE_FAILED) { a, r ->
+        val saved = a.setLook(lookBody(draft))
+        if (api !== a) return@lookAction
+        lookShelf?.took { held -> lookTaken(held, r.myId, saved) }
+        if (lookEditing.value == draft) lookEditing.value = null
+    }
+
+    /** Remove in the editor: the reader's colours go (the picture stays until it is removed too). */
+    internal fun clearMyLook() = lookAction(LOOK_REMOVE_FAILED) { a, r ->
+        a.clearLook()
+        if (api !== a) return@lookAction
+        lookShelf?.took { held -> lookTaken(held, r.myId, held?.people?.get(r.myId)?.picture?.let { VnLook(picture = it) }) }
+        lookEditing.value = null
+    }
+
+    /** A system admin taking [userId]'s look and picture away. */
+    internal fun removeLook(userId: String) = lookAction(LOOK_REMOVE_FAILED) { a, _ ->
+        a.removeLook(userId)
+        if (api === a) lookShelf?.took { held -> lookTaken(held, userId, null) }
+    }
+
+    /**
+     * A picture picked to go behind the reader's name goes to the crop screen in the row's shape,
+     * as a banner's does ([pickedBanner]): a still always, a GIF when it has a part the server keeps.
+     */
+    internal fun pickedLookPicture(cr: android.content.ContentResolver, uri: android.net.Uri, screenPixels: Int) = lookAction(LOOK_PICTURE_FAILED) { a, r ->
+        if (!lookPicturesOn()) return@lookAction
+        when (val gif = withContext(Dispatchers.IO) { readBannerGif(cr, uri, ROW_SHAPE) }) {
+            is PreparedBanner.Refused -> lookTrouble.value = gif.text
+            is PreparedBanner.Ready -> {
+                val size = gifScreenSize(gif.bytes)
+                if (size != null && gifCropPossible(size.first, size.second, ROW_SHAPE)) {
+                    if (api === a) bannerCropping.value = BannerCropSession(r.myId, null, null, gif.bytes, size.first, size.second, shape = ROW_SHAPE)
+                } else {
+                    a.setLookPicture(gif.bytes, gif.type)
+                    if (api === a) lookShelf?.behind()
+                }
+            }
+            null -> {
+                val preview = withContext(Dispatchers.IO) { decodeBannerPreview(cr, uri, screenPixels, ROW_SHAPE) }
+                if (preview == null) lookTrouble.value = BANNER_UNREADABLE
+                else if (api === a) bannerCropping.value = BannerCropSession(r.myId, uri, preview, null, preview.width, preview.height, shape = ROW_SHAPE)
+            }
+        }
+    }
+
+    /** Adjust: the reader's GIF behind their name as it is stored, on the crop screen from the part showing now. */
+    internal fun adjustLookPicture() = lookAction(LOOK_PICTURE_FAILED) { a, r ->
+        if (!lookPicturesOn()) return@lookAction
+        val mine = _looks.value?.people?.get(r.myId)?.picture?.takeIf { it.v.isNotEmpty() && it.type == "gif" } ?: return@lookAction
+        val bytes = a.lookPictureBytes(r.myId, mine.v)
+        val size = gifScreenSize(bytes)?.takeIf { (w, h) -> gifCropPossible(w, h, ROW_SHAPE) }
+        if (size == null) { lookTrouble.value = BANNER_NOT_ADJUSTABLE; return@lookAction }
+        if (api === a) bannerCropping.value = BannerCropSession(
+            r.myId, null, null, bytes, size.first, size.second, adjusting = true, start = bannerCropOf(mine.crop), v = mine.v, shape = ROW_SHAPE,
+        )
+    }
+
+    /** Use on the crop screen for the picture behind the reader's name: as [useBannerCrop] does for a banner. */
+    private fun useLookCrop(s: BannerCropSession) {
+        val chosen = s.rect
+        if (s.adjusting && chosen == null) return cancelBannerCrop(s)
+        val cr = c.app.contentResolver
+        val failed: (String, Exception) -> Unit = { text, e ->
+            if (bannerUseRefusalCloses((e as? VillaNetException)?.code.orEmpty(), s.adjusting)) {
+                cancelBannerCrop(s)
+                lookShelf?.behind()
+            } else {
+                s.trouble = text
+            }
+        }
+        lookAction(LOOK_PICTURE_FAILED, onFailure = failed) { a, _ ->
+            s.trouble = null
+            val crop = chosen?.let { wireCrop(it) }
+            if (s.gif != null && crop != null && !cropAccepted(crop, s.width, s.height, ROW_SHAPE)) {
+                s.trouble = BANNER_PART_REFUSED
+                return@lookAction
+            }
+            when {
+                s.gif == null -> when (val picture = withContext(Dispatchers.IO) { prepareBanner(cr, s.uri!!, chosen, ROW_SHAPE) }) {
+                    is PreparedBanner.Refused -> { s.trouble = picture.text; return@lookAction }
+                    is PreparedBanner.Ready -> a.setLookPicture(picture.bytes, picture.type)
+                }
+                s.adjusting -> a.setLookPictureCrop(crop, s.v)
+                else -> a.setLookPicture(s.gif, "image/gif", crop)
+            }
+            cancelBannerCrop(s)
+            if (api === a) lookShelf?.behind()
+        }
+    }
+
+    /** Takes the picture behind the reader's name away. */
+    internal fun removeLookPicture() = lookAction(LOOK_PICTURE_REMOVE_FAILED) { a, r ->
+        a.removeLookPicture()
+        if (api === a) lookShelf?.took { held -> lookTaken(held, r.myId, held?.people?.get(r.myId)?.copy(picture = null)) }
+    }
+
+    /** [held] with [userId]'s look made [look] (taken away with null, or one with nothing in it). */
+    private fun lookTaken(held: VnLooks?, userId: String, look: VnLook?): VnLooks {
+        val copy = held ?: VnLooks()
+        val keep = look?.takeIf { it != VnLook() }
+        return copy.copy(people = if (keep == null) copy.people - userId else copy.people + (userId to keep))
+    }
+
+    /**
+     * One change to the reader's look, as [bannerAction] makes one to a banner, and one at a time
+     * with those (a picture on its way is a picture on its way): its failure is said in the editor.
+     */
+    private fun lookAction(failure: String, onFailure: (String, Exception) -> Unit = { _, _ -> }, work: suspend (VillaNetApi, ChatRepository) -> Unit) {
+        val r = repo ?: return
+        val a = api?.takeIf { looksOn() } ?: return
+        if (_bannerBusy.value) return
+        _bannerBusy.value = true
+        lookTrouble.value = null
+        r.launchAction(failure) {
+            try {
+                work(a, r)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (api === a) r.failureText(failure, e).let { text ->
+                    lookTrouble.value = text
+                    onFailure(text, e)
+                }
+                throw e
+            } finally {
+                _bannerBusy.value = false
+            }
+        }
     }
 
     /**
@@ -1405,13 +1639,20 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // Keyed by the person: a place that shows somebody else next (a DM's header, on switching
         // conversation) starts from that person's facts, never a frame of the last one's.
         androidx.compose.runtime.key(userId) {
-            val theirs = androidx.compose.runtime.remember { _persons.map { it[userId] }.distinctUntilChanged() }
-            val facts by theirs.collectAsState(_persons.value[userId])
+            // Somebody in no map is at level 0 while levels are on.
+            val theirs = androidx.compose.runtime.remember { combine(_persons, _unlisted) { m, none -> m[userId] ?: none }.distinctUntilChanged() }
+            val facts by theirs.collectAsState(_persons.value[userId] ?: _unlisted.value)
             facts
         }
 
     @Composable
     override fun ProfileExtras(userId: String, host: PluginHost) = VillaNetProfileExtras(this, userId, host)
+
+    @Composable
+    override fun ProfileCards(userId: String, host: PluginHost) = VillaNetProfileCards(this, userId, host)
+
+    @Composable
+    override fun NameBackdrop(userId: String, modifier: androidx.compose.ui.Modifier) = VillaNetNameBackdrop(this, userId, modifier)
 
     @Composable
     override fun ProfileBanner(userId: String, host: PluginHost, modifier: androidx.compose.ui.Modifier, inView: Boolean) =
@@ -1507,6 +1748,10 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         private const val BANNER_ADJUST_FAILED = "Couldn't adjust your banner"
         private const val BANNER_NOT_ADJUSTABLE = "This GIF is too tall or too wide to adjust."
         private const val BANNER_PART_REFUSED = "That part can't be used. Try a larger part."
+        private const val LOOK_SAVE_FAILED = "Couldn't save your look"
+        private const val LOOK_REMOVE_FAILED = "Couldn't remove the look"
+        private const val LOOK_PICTURE_FAILED = "Couldn't change the picture behind your name"
+        private const val LOOK_PICTURE_REMOVE_FAILED = "Couldn't remove the picture behind your name"
         const val POST_CLIP = "custom_villanet_clip"
         const val POST_PLAN = "custom_villanet_plan"
     }

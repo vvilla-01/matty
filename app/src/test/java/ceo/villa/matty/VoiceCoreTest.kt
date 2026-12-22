@@ -13,6 +13,9 @@ import ceo.villa.matty.plugins.villanet.VoiceSeat
 import ceo.villa.matty.plugins.villanet.VoiceSound
 import ceo.villa.matty.plugins.villanet.VoiceStateSender
 import ceo.villa.matty.plugins.villanet.VoiceStatus
+import ceo.villa.matty.plugins.villanet.VOICE_LEAVE_RETRY_MS
+import ceo.villa.matty.plugins.villanet.unreachableSentence
+import ceo.villa.matty.plugins.villanet.voiceLeaveTries
 import ceo.villa.matty.plugins.villanet.voiceMessageOf
 import ceo.villa.matty.plugins.villanet.voiceRefusalOf
 import ceo.villa.matty.plugins.villanet.voiceShown
@@ -26,6 +29,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+/** The longest a test waits on the fake clock for something to happen before it fails. */
+private const val LONGEST_WAIT_MS = 600_000L
 
 /** The voice session's state machine, driven by a fake signalling side and a fake clock. */
 class VoiceCoreTest {
@@ -76,6 +82,7 @@ class VoiceCoreTest {
         /** What was kept of a refusal for good, in order. */
         val refusals = mutableListOf<Boolean>()
         override fun rememberRefusal(forGood: Boolean) { refusals += forGood }
+        override fun serverName() = "Example Chat"
 
         /** Moves the clock on by [ms], running every timer that falls due, in order. */
         fun advance(ms: Long) {
@@ -90,6 +97,15 @@ class VoiceCoreTest {
         }
 
         val lastAttempt get() = joins.last().first
+
+        /** Moves the clock on 100 ms at a time until [done]; fails rather than wait past [LONGEST_WAIT_MS] for it. */
+        fun advanceUntil(what: String, done: () -> Boolean) {
+            val start = clock
+            while (!done()) {
+                assertTrue("$what: still waiting after ten minutes", clock - start < LONGEST_WAIT_MS)
+                advance(100)
+            }
+        }
     }
 
     private val joined = VnVoiceJoined(sdp = "v=0", session = 12, channel = 1, name = "dave (Matty)")
@@ -381,14 +397,263 @@ class VoiceCoreTest {
         assertEquals(VoiceStatus.Reconnecting, core.status.value)
     }
 
+    /**
+     * The link has [VoiceCore.CONNECT_MS] from the join's answer, not from the join: a server
+     * still making the join is not given up on. Until the answer, [VoiceCore.JOIN_MS] at most.
+     */
     @Test
-    fun aJoinThatNeverConnectsIsTriedAgain() {
+    fun aJoinThatNeverConnectsIsTriedAgainCountingFromItsAnswer() {
         val port = FakePort()
         val core = VoiceCore(port)
         core.micChecked(true)
         core.join(1, false, "u-dave")
-        port.advance(VoiceCore.CONNECT_MS)
+        port.advance(VoiceCore.CONNECT_MS + 5_000)
+        assertEquals("the server is still making the join", VoiceStatus.Connecting, core.status.value)
+        assertEquals(1, port.joins.size)
+        core.answered(port.lastAttempt, joined)
+        port.advance(VoiceCore.CONNECT_MS - 1)
+        assertEquals(VoiceStatus.Connecting, core.status.value)
+        port.advance(1)
         assertEquals(VoiceStatus.Reconnecting, core.status.value)
+
+        // A join nothing ever answers is given up at JOIN_MS, later than the HTTP join's own limit.
+        val port2 = FakePort()
+        val never = VoiceCore(port2)
+        never.micChecked(true)
+        never.join(1, false, "u-dave")
+        assertTrue(VoiceCore.JOIN_MS > 30_000L + 4_000L)
+        port2.advance(VoiceCore.JOIN_MS - 1)
+        assertEquals(VoiceStatus.Connecting, never.status.value)
+        port2.advance(1)
+        assertEquals(VoiceStatus.Reconnecting, never.status.value)
+
+        // Connected in time after the answer: nothing more is tried.
+        val port3 = FakePort()
+        val fine = VoiceCore(port3)
+        fine.micChecked(true)
+        fine.join(1, false, "u-dave")
+        port3.advance(20_000)
+        fine.answered(port3.lastAttempt, joined)
+        port3.advance(20_000)
+        fine.link(port3.lastAttempt, VoiceLink.Connected)
+        port3.advance(60_000)
+        assertEquals(VoiceStatus.Connected, fine.status.value)
+        assertEquals(1, port3.joins.size)
+    }
+
+    /** Answers each join at once and never connects, until the core stops trying; the times the joins went. */
+    private fun neverConnecting(core: VoiceCore, port: FakePort, words: MutableList<String?> = mutableListOf()): List<Long> {
+        val at = mutableListOf<Long>()
+        val start = port.clock
+        while (core.active) {
+            assertTrue("voice still trying after ten minutes", port.clock - start < LONGEST_WAIT_MS)
+            val before = port.joins.size
+            at += port.clock
+            core.answered(port.lastAttempt, joined)
+            port.advance(VoiceCore.CONNECT_MS)
+            words += core.waitWords.value
+            port.advanceUntil("the next join") {
+                val waiting = core.active && port.joins.size == before
+                if (waiting) assertEquals("the same words while the try waits", words.last(), core.waitWords.value)
+                !waiting
+            }
+            if (core.active) assertEquals("and while the next one is made", words.last(), core.waitWords.value)
+        }
+        return at
+    }
+
+    /**
+     * Two attempts in a row whose join was answered and whose link never came up: the voice port
+     * can't be reached, and the sentence says so beside Reconnecting; the tries go on, and voice
+     * fails with it after about two minutes: here, where every join is answered at once, rather
+     * than start a try whose time to connect would end past two minutes from the first answer.
+     */
+    @Test
+    fun aVoicePortThatIsNeverReachedIsSaidAndGivenUpAfterAboutTwoMinutes() {
+        val port = FakePort()
+        val core = VoiceCore(port)
+        port.core = core
+        core.micChecked(true)
+        core.join(1, false, "u-dave")
+        val words = mutableListOf<String?>()
+        val at = neverConnecting(core, port, words)
+        val sentence = "Can't reach the voice port of Example Chat. The network may block it."
+        assertEquals(sentence, unreachableSentence("Example Chat"))
+        assertEquals("one is not enough; from the second on, the sentence", listOf(null, sentence, sentence, sentence), words)
+        assertEquals("the tries went on, on the schedule", listOf(0L, 26_000L, 53_000L, 83_000L), at)
+        assertEquals("the next try (at 118 s) could run past two minutes", 118_000L, port.clock)
+        assertEquals(VoiceStatus.Failed(sentence), core.status.value)
+        assertEquals("the server is told the phone left", "end+leave", port.calls.last())
+        assertNull(core.waitWords.value)
+        assertTrue(port.clock <= VoiceCore.UNREACHABLE_MS)
+    }
+
+    /**
+     * The count is of attempts in a row: a connection, another default network and a new join
+     * start it again; a refusal waited out (its own sentence shows meanwhile), no answer, and a
+     * loss of every network neither count nor end it.
+     */
+    @Test
+    fun theUnreachableCountStartsAgainOnAConnectionAnotherNetworkOrAJoin() {
+        val sentence = unreachableSentence("Example Chat")
+        fun neverUp(core: VoiceCore, port: FakePort) {
+            core.answered(port.lastAttempt, joined)
+            port.advance(VoiceCore.CONNECT_MS)
+        }
+        fun nextJoin(port: FakePort) { val n = port.joins.size; port.advanceUntil("the next join") { port.joins.size != n } }
+
+        val port = FakePort()
+        val core = VoiceCore(port)
+        port.core = core
+        core.micChecked(true)
+        core.join(1, false, "u-dave")
+        core.network(true, 100)
+        neverUp(core, port)
+        nextJoin(port)
+        // A connection in between: one again is not two in a row.
+        core.answered(port.lastAttempt, joined)
+        core.link(port.lastAttempt, VoiceLink.Connected)
+        core.link(port.lastAttempt, VoiceLink.Failed)
+        nextJoin(port)
+        neverUp(core, port)
+        assertNull(core.waitWords.value)
+        nextJoin(port)
+        neverUp(core, port)
+        assertEquals(sentence, core.waitWords.value)
+
+        // A refusal to wait out shows its own sentence, then this one again; it does not count.
+        nextJoin(port)
+        core.refused(port.lastAttempt, voiceRefusalOf(503, "The voice server did not answer.", 2_000, "Matty"))
+        assertEquals("The voice server did not answer.", core.waitWords.value)
+        nextJoin(port)
+        assertEquals(sentence, core.waitWords.value)
+        // Nor does a join nothing answered, nor a loss of every network.
+        core.refused(port.lastAttempt, voiceRefusalOf(null, null, 0, "Matty"))
+        assertEquals(sentence, core.waitWords.value)
+        nextJoin(port)
+        core.answered(port.lastAttempt, joined)
+        port.online = false
+        core.network(false)
+        assertEquals(sentence, core.waitWords.value)
+        port.online = true
+        // Another default network may reach the port: the count starts again.
+        core.network(true, 101)
+        assertNull(core.waitWords.value)
+        assertEquals(VoiceStatus.Reconnecting, core.status.value)
+        nextJoin(port)
+        neverUp(core, port)
+        assertNull("one on the new network is not two in a row", core.waitWords.value)
+        nextJoin(port)
+        neverUp(core, port)
+        assertEquals(sentence, core.waitWords.value)
+
+        // Leaving and joining again starts it again too.
+        core.leave()
+        core.join(1, false, "u-dave")
+        neverUp(core, port)
+        assertNull(core.waitWords.value)
+        // And connecting clears it at once.
+        nextJoin(port)
+        neverUp(core, port)
+        assertEquals(sentence, core.waitWords.value)
+        nextJoin(port)
+        core.answered(port.lastAttempt, joined)
+        core.link(port.lastAttempt, VoiceLink.Connected)
+        assertNull(core.waitWords.value)
+        assertEquals(VoiceStatus.Connected, core.status.value)
+    }
+
+    /**
+     * A loss of every network neither counts towards the unreachable port nor starts the count
+     * again: back on the same network, one more attempt that never connects makes two in a row.
+     */
+    @Test
+    fun aLossOfEveryNetworkNeitherCountsNorStartsTheCountAgain() {
+        val sentence = unreachableSentence("Example Chat")
+        val port = FakePort()
+        val core = VoiceCore(port)
+        port.core = core
+        core.micChecked(true)
+        core.join(1, false, "u-dave")
+        core.network(true, 100)
+        core.answered(port.lastAttempt, joined)
+        port.advance(VoiceCore.CONNECT_MS)
+        val n = port.joins.size
+        port.advanceUntil("the next join") { port.joins.size != n }
+        core.answered(port.lastAttempt, joined)
+        port.online = false
+        core.network(false)
+        assertEquals(VoiceStatus.Reconnecting, core.status.value)
+        assertNull("an attempt cut off with every network is not counted", core.waitWords.value)
+
+        // No join while there is no network; the same one comes back: the count goes on from one.
+        val m = port.joins.size
+        port.advance(60_000)
+        assertEquals(m, port.joins.size)
+        port.online = true
+        core.network(true, 100)
+        assertEquals("joined again as the network came", m + 1, port.joins.size)
+        assertNull(core.waitWords.value)
+        core.answered(port.lastAttempt, joined)
+        port.advance(VoiceCore.CONNECT_MS)
+        assertEquals("the one before the loss and this one are two in a row", sentence, core.waitWords.value)
+    }
+
+    /**
+     * A move the voice server didn't answer during a join comes back as 503 "The voice server did
+     * not answer." with retryAfterMs: waited out as the server asks, with its sentence, and tried again.
+     */
+    @Test
+    fun aJoinWhoseMoveTimedOutIsWaitedOutAsTheServerAsks() {
+        val port = FakePort()
+        val core = VoiceCore(port)
+        core.micChecked(true)
+        core.join(1, false, "u-dave")
+        val r = voiceRefusalOf(503, "The voice server did not answer.", 2_000, "Matty", code = "unavailable")
+        assertEquals(VoiceRefusal(VoiceRetry.Wait, "The voice server did not answer.", 2_000, serverSaid = true), r)
+        core.refused(port.lastAttempt, r)
+        assertEquals(VoiceStatus.Reconnecting, core.status.value)
+        assertEquals("The voice server did not answer.", core.waitWords.value)
+        port.advance(1_999)
+        assertEquals("not before the server's 2 s", 1, port.joins.size)
+        port.advance(1)
+        assertEquals(2, port.joins.size)
+        core.answered(port.lastAttempt, joined)
+        core.link(port.lastAttempt, VoiceLink.Connected)
+        assertEquals(VoiceStatus.Connected, core.status.value)
+    }
+
+    /** The leave: sent again after 1, 2 and 4 s while nothing answers or the server asks to wait; any other answer ends it. */
+    @Test
+    fun aLeaveIsTriedAgainThreeTimesOnlyWhileATryCouldStillLand() {
+        fun run(answers: List<VoiceRefusal?>): Pair<Int, List<Long>> {
+            val waits = mutableListOf<Long>()
+            var i = 0
+            val sent = runBlocking { voiceLeaveTries(post = { answers.getOrNull(i++) }, wait = { waits += it }) }
+            return sent to waits
+        }
+        val none = voiceRefusalOf(null, null, 0, "Matty")
+        assertEquals(listOf(1_000L, 2_000L, 4_000L), VOICE_LEAVE_RETRY_MS)
+        assertEquals("taken at once", 1 to emptyList<Long>(), run(listOf(null)))
+        assertEquals("nothing ever answers: three more, after 1, 2 and 4 s", 4 to listOf(1_000L, 2_000L, 4_000L), run(listOf(none, none, none, none, null)))
+        assertEquals(2 to listOf(1_000L), run(listOf(voiceRefusalOf(503, "Busy.", 0, "Matty"), null)))
+        assertEquals("the plugin restarting", 3 to listOf(1_000L, 2_000L), run(listOf(voiceRefusalOf(404, null, 0, "Matty"), none, null)))
+        assertEquals("a refusal a try can't change: no more", 1 to emptyList<Long>(), run(listOf(voiceRefusalOf(403, "Unlock Matty to join voice.", 0, "Matty"))))
+        assertEquals(1 to emptyList<Long>(), run(listOf(voiceRefusalOf(401, null, 0, "Matty"))))
+    }
+
+    /** A leave's tries given up (a join again on that server) send nothing more. */
+    @Test
+    fun aLeaveGivenUpSendsNothingMore() {
+        var sent = 0
+        val gate = CompletableDeferred<Unit>()
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val job = scope.launch { voiceLeaveTries(post = { sent++; voiceRefusalOf(null, null, 0, "Matty") }, wait = { gate.await() }) }
+        assertEquals(1, sent)
+        job.cancel()
+        gate.complete(Unit)
+        assertEquals(1, sent)
+        assertTrue(job.isCancelled)
     }
 
     @Test

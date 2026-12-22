@@ -1,6 +1,9 @@
 package ceo.villa.matty.ui
 
 import ceo.villa.matty.ui.chat.asOpened
+import ceo.villa.matty.ui.chat.PostFocus
+import ceo.villa.matty.ui.chat.postFocus
+import ceo.villa.matty.ui.chat.threadFocus
 import android.content.Context
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -148,6 +151,8 @@ class Navigator(
     val stack = mutableStateListOf<Route>()
     /** The Admin page's People search, kept while that page is on [stack]. */
     val peopleSearch = PeopleSearchTerm()
+    /** What each Search page on [stack] found, kept while it is there. */
+    val searchKept = ceo.villa.matty.ui.chat.SearchKept()
     var tab by mutableStateOf(HomeTab.Home)
     /** Selected channel per team id ("" = Home / DMs). */
     var channelId by mutableStateOf<String?>(repo.server.lastChannelId.ifEmpty { null })
@@ -196,7 +201,7 @@ class Navigator(
 
     /** A second tap while a screen is opening doesn't stack another copy of it. */
     fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); stack.add(r) } }
-    fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); true } else false
+    fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); searchKept.keepOnly(stack); true } else false
 
     fun selectChannel(id: String, reveal: Boolean = true) {
         // Something shared from another app goes into the conversation picked next, even the open one.
@@ -278,6 +283,26 @@ class Navigator(
         push(Route.Thread(rootId))
     }
 
+    /** A message asked for, waiting for its channel's or its thread's list to bring it into view. */
+    var focus by mutableStateOf<PostFocus?>(null)
+    private var focusAsked = 0
+
+    /**
+     * A message, opened where it is: its channel at the message, or its thread at the message
+     * (see [postFocus]).
+     */
+    fun openPost(post: ceo.villa.matty.data.api.Post) =
+        openFocus(postFocus(post, repo.collapsedThreads, repo.channels.value.containsKey(post.channelId), ++focusAsked))
+
+    /** The thread of [rootId], at the message [postId]. */
+    fun openPostInThread(postId: String, channelId: String, rootId: String) =
+        openFocus(threadFocus(postId, channelId, rootId, ++focusAsked))
+
+    private fun openFocus(f: PostFocus) {
+        focus = f
+        if (f.inThread) openThread(f.rootId) else openChannel(f.channelId)
+    }
+
     /** A link waiting for the person to say it may open: where it goes, and the host it really reaches. */
     var pendingLink by mutableStateOf<Pair<String, String>?>(null)
 
@@ -298,9 +323,7 @@ class Navigator(
             val path = target.toHttpUrlOrNull()?.encodedPath?.removePrefix(repo.client.origin.encodedPath.trimEnd('/')).orEmpty()
             Regex("^/[^/]+/pl/([a-z0-9]{26})").find(path)?.let { m ->
                 scope.launch {
-                    ceo.villa.matty.data.runCatchingCancellable { repo.client.post(m.groupValues[1]) }.onSuccess { p ->
-                        if (p.rootId.isNotEmpty()) openThread(p.rootId) else { openChannel(p.channelId); openThread(p.id) }
-                    }
+                    ceo.villa.matty.data.runCatchingCancellable { repo.client.post(m.groupValues[1]) }.onSuccess { p -> openPost(p) }
                 }
                 return
             }

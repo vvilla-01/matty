@@ -122,9 +122,9 @@ fun MediaViewer(nav: Navigator, items: List<MediaItem>, start: Int) {
         val onServer = repo.client.isSameOrigin(current.url)
         AnimatedVisibility(chrome, modifier = Modifier.align(Alignment.TopStart),
             enter = fadeIn() + slideInVertically { -it / 2 }, exit = fadeOut() + slideOutVertically { -it / 2 }) {
+            // No file name: it says nothing here (the download and TalkBack keep it).
             FloatingTopBar(
-                current.title.ifBlank { if (current.video) "Video" else "Image" },
-                subtitle = if (items.size > 1) "${pager.currentPage + 1} of ${items.size}" else null,
+                viewerTitle(pager.currentPage, items.size),
                 onBack = { nav.pop() },
             ) {
                 Pill {
@@ -144,6 +144,9 @@ fun MediaViewer(nav: Navigator, items: List<MediaItem>, start: Int) {
         }
     }
 }
+
+/** The viewer's title: where you are among several ("2 of 5"), nothing for one. */
+internal fun viewerTitle(page: Int, count: Int): String = if (count > 1) "${page.coerceIn(0, count - 1) + 1} of $count" else ""
 
 /** Where you are in the post's photos, MarkOut-style: the current one stretched into a pill. */
 @Composable

@@ -1,6 +1,7 @@
 package ceo.villa.matty.data.session
 
 import android.content.Context
+import ceo.villa.matty.data.media.VideoQuality
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -15,6 +16,8 @@ data class Settings(
     val compactMessages: Boolean = false,
     val colorfulNames: Boolean = true,
     val autoplayGifs: Boolean = true,
+    /** The pictures behind people's names in the member list hold still (a GIF shows its first frame). */
+    val holdNamePictures: Boolean = false,
     val doubleTapReaction: String = "heart",
     val sendGifsImmediately: Boolean = true,
     val backgroundConnection: Boolean = true,
@@ -23,6 +26,8 @@ data class Settings(
     val sendTyping: Boolean = true,
     val enterToSend: Boolean = false,
     val linkPreviews: Boolean = true,
+    /** How videos from Photos & videos and shares go up: made smaller (Standard, High) or as they are. */
+    val videoQuality: VideoQuality = VideoQuality.Standard,
     /** Recent messages kept (encrypted) on the device, so conversations open at once. */
     val keepMessages: Boolean = true,
     /**
@@ -52,6 +57,7 @@ class AppSettings(context: Context) {
         compactMessages = p.getBoolean("compact", false),
         colorfulNames = p.getBoolean("colorful_names", true),
         autoplayGifs = p.getBoolean("autoplay_gifs", true),
+        holdNamePictures = p.getBoolean("hold_name_pictures", false),
         doubleTapReaction = p.getString("double_tap", "heart") ?: "heart",
         sendGifsImmediately = p.getBoolean("gif_immediate", true),
         backgroundConnection = p.getBoolean("bg_connection", true),
@@ -60,6 +66,7 @@ class AppSettings(context: Context) {
         sendTyping = p.getBoolean("send_typing", true),
         enterToSend = p.getBoolean("enter_send", false),
         linkPreviews = p.getBoolean("link_previews", true),
+        videoQuality = VideoQuality.saved(p.getString("video_quality", null)),
         keepMessages = p.getBoolean("keep_messages", true),
         loadAhead = p.getBoolean("load_ahead", true),
         haptics = p.getBoolean("haptics", true),
@@ -79,6 +86,7 @@ class AppSettings(context: Context) {
             .putBoolean("compact", s.compactMessages)
             .putBoolean("colorful_names", s.colorfulNames)
             .putBoolean("autoplay_gifs", s.autoplayGifs)
+            .putBoolean("hold_name_pictures", s.holdNamePictures)
             .putString("double_tap", s.doubleTapReaction)
             .putBoolean("gif_immediate", s.sendGifsImmediately)
             .putBoolean("bg_connection", s.backgroundConnection)
@@ -87,6 +95,7 @@ class AppSettings(context: Context) {
             .putBoolean("send_typing", s.sendTyping)
             .putBoolean("enter_send", s.enterToSend)
             .putBoolean("link_previews", s.linkPreviews)
+            .putString("video_quality", s.videoQuality.name)
             .putBoolean("keep_messages", s.keepMessages)
             .putBoolean("load_ahead", s.loadAhead)
             .putBoolean("haptics", s.haptics)

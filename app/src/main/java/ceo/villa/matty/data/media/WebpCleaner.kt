@@ -74,7 +74,7 @@ internal object WebpCleaner {
         out.addAll(kept)
         // EXIF belongs after the picture's data.
         out.put(tail)
-        return out.build()
+        return out.build(orientation)
     }
 
     private fun chunk(type: String, data: ByteArray): ByteArray =

@@ -603,7 +603,7 @@ class ConnectionGateTest {
     @Test fun settingsSaysWhatIsTrue() {
         val settings = source("ui/settings/SettingsScreen.kt")
         for (s in listOf(
-            "\"Instant mentions and DMs on phones without push. Android shows a silent notification while it runs. Matty does not stay connected while push works for this server.\"",
+            "\"Instant mentions and DMs on phones without push. Android shows a silent notification while it runs. Matty does not stay connected while push works for this server. While Matty stays connected, Mattermost shows you as Away instead of Offline.\"",
             "\"Push works for this server, so Matty is not staying connected in the background and shows no notification for it.\"",
             "\"Turn off Background connection there: Matty stays connected and the notification goes.\"",
             "\"Its notification is hidden. Matty stays connected.\"",

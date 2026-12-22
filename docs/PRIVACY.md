@@ -83,8 +83,11 @@ and from the server with one request; beyond that request, nothing of this is se
 push is off. A server that can't be reached right then is told at Matty's next start, or when the
 network comes back while Matty runs, and until then may go on sending encrypted pushes to the old
 address. While push works for a server, Matty does not keep itself running in the background to
-stay connected to it: once Android pauses Matty, the server sees you leave. A voice call or a
-stream you are playing keeps Matty running as long as it lasts.
+stay connected to it. Whenever nothing keeps Matty connected in the background, it closes its
+connection 15 seconds after you leave it, and the server sees you leave. A voice call or a stream
+you are playing keeps Matty running and connected as long as it lasts. While Matty is open, it tells
+your server you are active when you come back to it and when you touch it, at most once a minute;
+never from a notification or the background.
 
 **Notifications on the phone.** Whether or not push is on, so that a message shows only once,
 Matty keeps the ids of the posts it showed in the last day (500 at most), never what they said;
@@ -131,9 +134,10 @@ goes as Matty signs out of it, even while another server is in use.
 conversations, those with unread messages first, and keeps them as above (only while it keeps
 messages) without marking anything read, and, with a Matty Plugin, reads its clips, boards and
 banners from your server as it would when you open them; on a network that isn't metered and outside
-Battery Saver it also fetches the pictures in them, at most 60 each time it loads ahead (the clips'
-thumbnails among them), from your server only (a link preview's picture only while link previews are
-on and only when your server serves it). Once Matty is in the background, loading ahead asks for
+Battery Saver it also fetches the pictures in them, and reads the header of each video in them whose
+shape it doesn't know yet (where the file says its size and turn: at most 2 MB of it, never a frame),
+at most 60 each time it loads ahead (the clips' thumbnails among them), from your server only (a
+link preview's picture only while link previews are on and only when your server serves it). Once Matty is in the background, loading ahead asks for
 nothing more and fetches no more pictures; answers already on their way may still arrive. Nothing
 more leaves the phone than when you open those conversations yourself, and the sites pictures come
 from see nothing of it.
@@ -176,8 +180,18 @@ of a motion photo stays behind. HEIC, AVIF, DNG and any other picture the phone 
 drawn again from their pixels as a JPEG (a PNG when they have see-through parts). MP4, MOV and
 3GP videos are cleaned in place without re-encoding: their location, maker, XMP and dates are
 blanked, in a recording made in fragments too. A picture or video that can't be cleaned, or that
-the phone hasn't the free space to clean, isn't attached, and Matty says so. Other video
-formats (WebM, MKV, AVI) and documents (a PDF, say) go as they are, with whatever they contain.
+the phone hasn't the free space to clean, isn't attached, and Matty says so. A video from the
+photo picker or a share is first made smaller on the phone, as an MP4 (Settings › Chat › Video
+quality; Original skips it). What that writes carries only which way up the video is, none of
+the original's location, maker, XMP or dates, and it is cleaned as above all the same. A WebM or
+MKV video from the photo picker or a share goes as that MP4; one the phone can't read goes as it
+is, with whatever it contains. The copies Matty works on stay in its cache folder only until the
+upload is over, removed or failed; any left behind by a Matty that was stopped are deleted when
+it next starts. Other video formats (AVI, and WebM and MKV picked with the file picker) and
+documents (a PDF, say) go as they are, with whatever they contain. Your own picture's or video's
+size and turn are read on the phone before it is sent, so its tile has its shape at once; only
+the shape is kept, as for other people's files: a picture's in memory, a video's on the phone
+with the other videos' shapes, wiped at sign-out.
 
 **The microphone (voice channels).** Matty asks for the microphone the first time you join a
 voice channel unmuted or unmute in one, and never otherwise; refused, you stay in the channel
@@ -200,6 +214,16 @@ rest of it never leaves.
 A GIF is sent whole, since cutting it would mean encoding it again, and the plugin keeps the part to
 show beside it: every Matty draws only that part, but the whole GIF is on the server, where
 anybody signed in to it could load it.
+
+**What a picture behind your name sends.** The same holds for the picture behind your name in the
+member list (a Matty Plugin feature): a still picture is cut on the phone to the part you choose
+and sent as a small JPEG of at most 600 by 100 pixels, without where it was taken or on what; a
+GIF is sent whole with the part to show. Anybody signed in to the server could load it. The colors
+you choose are kept by the plugin with your account.
+
+**Levels.** Only on a server whose Matty Plugin is 4.8.0 or newer and whose admins have levels on.
+Matty sends nothing for them: the plugin works them out on your server from the messages posted
+there, and Matty only reads everybody's level, a profile's rank card and the Chat board.
 
 **Checking the app and the plugin.** How this copy of Matty is signed is read from Android on
 the phone, and sent nowhere on its own. Whether your server's Matty Plugin is a signed release is
@@ -263,7 +287,8 @@ locked or you may not watch its streams, and when Matty reaches your server unde
 than its Site URL's.
 
 **Everything else.** Matty connects to the servers you add, plus Giphy when you open the GIF
-picker, Twitch while you watch a Twitch stream inside Matty (above), GitHub in a browser tab when you tap **Get the update** or a line saying a newer Matty
+picker (trending once, and a search only when you stop typing or press Search; what it found is kept only while
+the picker is open), Twitch while you watch a Twitch stream inside Matty (above), GitHub in a browser tab when you tap **Get the update** or a line saying a newer Matty
 Plugin is out, and to the sites that pictures in messages live on: a picture somebody posts or links to
 from another site is loaded from that site, which shows it your address and when you looked
 (never your sign-in). If your server's image proxy is on (System Console › Environment › Image

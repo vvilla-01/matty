@@ -1,0 +1,132 @@
+package ceo.villa.matty
+
+import androidx.media3.common.Player
+import ceo.villa.matty.ui.components.PLAY_PAUSE_SHOWN_MS
+import ceo.villa.matty.ui.components.meansToPlay
+import ceo.villa.matty.ui.components.playPauseLabel
+import ceo.villa.matty.ui.components.playPauseListener
+import ceo.villa.matty.ui.components.playPauseShown
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.lang.reflect.Proxy
+
+/** The clip viewer: one play-and-pause button over the clip, and nothing on the card to close it but a tap beside it. */
+class ClipViewerTest {
+    private val main = generateSequence(File("").absoluteFile) { it.parentFile }
+        .map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
+    private val ui = File(main, "plugins/villanet/VillaNetUi.kt").readText()
+    private fun body(start: String): String { val i = ui.indexOf(start); assertTrue(start, i >= 0); return ui.substring(i, ui.indexOf("\n}\n", i)) }
+
+    @Test
+    fun theButtonShowsWhilePausedAndForAMomentAfterATapWhilePlaying() {
+        // Playing, never tapped: nothing over the clip.
+        assertFalse(playPauseShown(playing = true, tappedAt = null, now = 10_000))
+        // A tap shows it, until its time is up.
+        assertTrue(playPauseShown(playing = true, tappedAt = 10_000, now = 10_000))
+        assertTrue(playPauseShown(playing = true, tappedAt = 10_000, now = 10_000 + PLAY_PAUSE_SHOWN_MS - 1))
+        assertFalse(playPauseShown(playing = true, tappedAt = 10_000, now = 10_000 + PLAY_PAUSE_SHOWN_MS))
+        // Paused, or back at the start after the end: always, tapped or not.
+        assertTrue(playPauseShown(playing = false, tappedAt = null, now = 10_000))
+        assertTrue(playPauseShown(playing = false, tappedAt = 1_000, now = 99_000))
+        assertEquals(2_000L, PLAY_PAUSE_SHOWN_MS)
+    }
+
+    @Test
+    fun talkBackHearsWhatATapDoesNext() {
+        assertEquals("Pause", playPauseLabel(playing = true))
+        assertEquals("Play", playPauseLabel(playing = false))
+        // On the video itself, which is always there: a double tap plays or pauses, said as such.
+        val overlay = File(main, "ui/components/PlayPause.kt").readText()
+        assertTrue(overlay.contains("onClick(label = playPauseLabel(playing)) { toggle(); true }"))
+    }
+
+    @Test
+    fun atTheEndTheClipGoesBackToItsStartAndWaitsThere() {
+        val player = FakePlayer(playWhenReady = true, state = Player.STATE_READY)
+        val heard = mutableListOf<Boolean>()
+        val listener = playPauseListener(player.proxy, { 4_500L }) { heard += it }
+        listener.onPlaybackStateChanged(Player.STATE_BUFFERING)
+        assertEquals("only an end moves it", emptyList<Long>(), player.seeks)
+        assertEquals(listOf(true), heard)
+        player.state = Player.STATE_ENDED
+        listener.onPlaybackStateChanged(Player.STATE_ENDED)
+        assertEquals(listOf(4_500L), player.seeks)
+        assertFalse("paused there", player.playWhenReady)
+        assertEquals("the button shows", listOf(true, false), heard)
+        // Ended and still told to play is not playing either.
+        assertFalse(meansToPlay(FakePlayer(playWhenReady = true, state = Player.STATE_ENDED).proxy))
+    }
+
+    @Test
+    fun theViewerHasOnlyPlayAndPauseAndClosesByATapBesideIt() {
+        val viewer = body("internal fun ClipViewer(")
+        assertTrue(viewer.contains("controls = VideoControls.PlayPause"))
+        assertFalse("no close button", viewer.contains("Icons.Outlined.Close"))
+        assertFalse(viewer.contains("Kept while in the top 3"))
+        // A tap anywhere in the window but on the card closes it; the card takes its own taps.
+        assertTrue(viewer.contains("Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } }"))
+        assertTrue(viewer.contains(".pointerInput(Unit) { detectTapGestures { } }"))
+        // TalkBack names the card and offers Close.
+        assertTrue(viewer.contains("paneTitle = title; dismiss(label = \"Close\") { close(); true }"))
+        // Chat media keep media3's own controller.
+        val media = File(main, "ui/components/MediaViewer.kt").readText()
+        assertTrue(media.contains("VideoPlayer(item.url, headers, Modifier.fillMaxSize(), onControlsVisible = onControlsVisible)"))
+        assertTrue(File(main, "ui/components/Media.kt").readText().contains("controls: VideoControls = VideoControls.Full,"))
+    }
+
+    /**
+     * The video is drawn through a TextureView, so the card's rounded shape clips it. A SurfaceView
+     * is drawn apart from the window, and its square corners would show over the card's round ones.
+     */
+    @Test
+    fun theVideoIsRoundedByTheCardsCorners() {
+        val viewer = body("internal fun ClipViewer(")
+        assertTrue(viewer.contains("controls = VideoControls.PlayPause, clippable = true,"))
+        assertTrue("the card clips what it holds", viewer.contains("val card = Modifier.clip(Matty.DialogShape)"))
+        assertTrue(viewer.contains("Column(Modifier.width(width).then(card)) {\n                    video(Modifier.fillMaxWidth())"))
+        assertTrue(viewer.contains("Row(card) {\n                    video(Modifier.width(videoWidth))"))
+        val media = File(main, "ui/components/Media.kt").readText()
+        assertTrue(media.contains("(if (clippable) android.view.LayoutInflater.from(ctx).inflate(ceo.villa.matty.R.layout.texture_player_view, null) as PlayerView else PlayerView(ctx))"))
+        val layout = File(main, "../../../../res/layout/texture_player_view.xml").readText()
+        assertTrue(layout.contains("<androidx.media3.ui.PlayerView"))
+        assertTrue(layout.contains("app:surface_type=\"texture_view\""))
+    }
+
+    /** A video that won't play keeps the card: only the video area waits, then says it didn't load. */
+    @Test
+    fun aVideoThatFailsLeavesTheRestOfTheCard() {
+        val viewer = body("internal fun ClipViewer(")
+        val failed = viewer.substringAfter("onError = {").substringBefore("})")
+        assertTrue(failed.contains("videoFailed = true"))
+        assertTrue(failed.contains("playErrors++"))
+        assertFalse("the clip stays", failed.contains("clip = null"))
+        assertTrue(viewer.contains("null -> if (cl != null && !videoFailed) api.clipVideoUrl(cl.id).let { url ->"))
+        assertTrue(viewer.contains("val shown = clipShownAfter(plugin.openClip(clipId), afterFailure, clip)"))
+        assertTrue(viewer.contains("if (!afterFailure) videoFailed = false"))
+    }
+
+    @Test
+    fun theSharedCardSaysHowLongTheClipIsInABadgeAndNothingAtItsTopLeft() {
+        val card = body("fun ClipPostCard(")
+        assertFalse(card.contains("🎬"))
+        assertFalse(card.contains(" clip · "))
+        assertTrue(card.contains("if (durMs > 0) GlassBadge(duration(durMs), small = true, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))"))
+    }
+
+    /** A [Player] that holds what it was told: play when ready, the state, and the seeks. */
+    private class FakePlayer(var playWhenReady: Boolean, var state: Int) {
+        val seeks = mutableListOf<Long>()
+        val proxy: Player = Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { _, method, args ->
+            when (method.name) {
+                "getPlayWhenReady" -> playWhenReady
+                "getPlaybackState" -> state
+                "setPlayWhenReady" -> { playWhenReady = args[0] as Boolean; null }
+                "seekTo" -> { if (args.size == 1) seeks += args[0] as Long; null }
+                else -> error("not expected: ${method.name}")
+            }
+        } as Player
+    }
+}

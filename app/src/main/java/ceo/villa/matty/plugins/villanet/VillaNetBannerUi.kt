@@ -233,12 +233,23 @@ internal fun VillaNetProfileOver(plugin: VillaNetPlugin, userId: String, host: P
         onDispose {
             forget()
             // The crop screen goes with the profile, unless what it sent is still on its way:
-            // a failure then finds the picture there to try again.
+            // a failure then finds the picture there to try again. So does the look editor.
             if (!plugin.bannerBusy.value) plugin.bannerCropping.value?.takeIf { it.userId == userId }?.let { plugin.cancelBannerCrop(it) }
+            if (!plugin.bannerBusy.value && userId == host.repo.myId) plugin.closeLookEditor()
         }
     }
+    // The look editor, under the crop screen it opens for the picture behind one's name.
+    val editing by plugin.lookEditing.collectAsState()
+    if (userId == host.repo.myId) editing?.let { LookEditor(plugin, it) }
     cropping?.takeIf { it.showsOn(userId, userId == host.repo.myId, left) }?.let { s ->
-        BannerCropScreen(s, busy, onCancel = { plugin.cancelBannerCrop(s) }, onUse = { plugin.useBannerCrop(s) })
+        // The picture behind a name is cut six by one, with its row shown as it will be drawn.
+        val row = s.shape === ROW_SHAPE
+        val preview: (@Composable (androidx.compose.ui.graphics.painter.Painter, CropRect) -> Unit)? =
+            if (row) { p, shown -> RowCropPreview(plugin, s, p, shown) } else null
+        BannerCropScreen(
+            s, busy, onCancel = { plugin.cancelBannerCrop(s) }, onUse = { plugin.useBannerCrop(s) },
+            previewHeight = if (row) ROW_CROP_PREVIEW_HEIGHT else 0.dp, preview = preview,
+        )
     }
 }
 
@@ -262,7 +273,7 @@ internal fun VillaNetProfileBannerNote(plugin: VillaNetPlugin, userId: String) =
 private class BannerMotion(val animation: Animatable)
 
 /** Scales a banner's picture so that its [crop] covers the box (see [cropScale]). */
-private class CropFill(private val crop: CropRect) : ContentScale {
+internal class CropFill(private val crop: CropRect) : ContentScale {
     override fun computeScaleFactor(srcSize: Size, dstSize: Size): ScaleFactor {
         val s = cropScale(srcSize.width.toDouble(), srcSize.height.toDouble(), dstSize.width.toDouble(), dstSize.height.toDouble(), crop).toFloat()
         return ScaleFactor(s, s)
@@ -270,7 +281,7 @@ private class CropFill(private val crop: CropRect) : ContentScale {
 }
 
 /** Places a banner's picture, as [CropFill] scaled it, with the middle of its [crop] in the middle of the box (see [cropOffset]). */
-private class CropAlign(private val crop: CropRect) : Alignment {
+internal class CropAlign(private val crop: CropRect) : Alignment {
     override fun align(size: IntSize, space: IntSize, layoutDirection: LayoutDirection): IntOffset {
         val (x, y) = cropOffset(size.width.toDouble(), size.height.toDouble(), space.width.toDouble(), space.height.toDouble(), crop)
         return IntOffset(x.roundToInt(), y.roundToInt())

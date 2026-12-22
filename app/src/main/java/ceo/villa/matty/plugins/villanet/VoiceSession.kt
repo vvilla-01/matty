@@ -128,6 +128,9 @@ class VoiceSession internal constructor(private val c: AppContainer, private val
     private var peer: VoicePeer? = null
     private var connecting: Job? = null
     private var networkWatch: ConnectivityManager.NetworkCallback? = null
+    /** The tries of the last leave ([voiceLeaveTries]), in the app's scope, and the plugin they go to. */
+    private var leaving: Job? = null
+    private var leavingTo: String? = null
 
     /** POST /voice/state, the newest state one request at a time; what the server answered goes to the core. */
     private val states = VoiceStateSender(
@@ -274,6 +277,8 @@ class VoiceSession internal constructor(private val c: AppContainer, private val
             // A join right after a leave: the audio the leaving sound kept stays started for this call.
             release?.invoke()
             release = null
+            // A leave still being tried on this server would end the session this join takes over.
+            if (leavingTo != null && leavingTo == api?.base) { leaving?.cancel(); leaving = null; leavingTo = null }
             audio.start()
             sounds.load()
             watchOthers(true)
@@ -293,7 +298,8 @@ class VoiceSession internal constructor(private val c: AppContainer, private val
                 try {
                     val r = rtc ?: VoiceRtc(c.app, this@VoiceSession.micGranted()).also { rtc = it }
                     r.adm.setSpeakerMute(core.deafened.value)
-                    val p = VoicePeer.open(r, join.record, observer(attempt), dataObserver(attempt))
+                    // TCP candidates only while the server says it takes voice over TCP (4.8.0 and newer).
+                    val p = VoicePeer.open(r, join.record, voiceTcpOn(plugin.access.value), observer(attempt), dataObserver(attempt))
                     peer = p
                     if (BuildConfig.DEBUG) scope.launch { while (peer === p) { delay(2_000); if (peer === p) p.logStats() } }
                     // After every wait, the connection is still this one: a closed one is never touched again.
@@ -337,7 +343,14 @@ class VoiceSession internal constructor(private val c: AppContainer, private val
 
         override fun end(tell: Boolean, wasUp: Boolean) {
             val a = api
-            if (tell && a != null) c.appScope.launch { runCatching { a.voiceLeave() } }
+            if (tell && a != null) {
+                // A plugin of 4.8.0 or newer hears the bye on the data channel and ends the session at once.
+                if (voiceByeOffered(plugin.access.value?.version)) peer?.sayBye()
+                // The leave, tried again a few times (in place of one still tried on this server); a join again on this server gives it up.
+                if (leavingTo == a.base) leaving?.cancel()
+                leavingTo = a.base
+                leaving = c.appScope.launch { voiceLeaveTries(post = { leaveOnce(a) }, wait = { delay(it) }) }
+            }
             watchOthers(false)
             states.stop()
             closePeer()
@@ -398,6 +411,20 @@ class VoiceSession internal constructor(private val c: AppContainer, private val
         }
 
         override fun notice(text: String) { plugin.repo?.emitNotice(text) }
+
+        override fun serverName(): String = plugin.repo?.siteName ?: plugin.shownName
+    }
+
+    /** POST /voice/leave once: null when taken, else the refusal ([voiceLeaveTries] decides on another try). */
+    private suspend fun leaveOnce(a: VillaNetApi): VoiceRefusal? = try {
+        a.voiceLeave()
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: VillaNetException) {
+        voiceRefusalOf(e.status, e.serverMessage, e.retryAfterMs, plugin.shownName, e.code)
+    } catch (e: Exception) {
+        voiceRefusalOf(null, null, 0, plugin.shownName)
     }
 
     /** The call's audio let go: back to the phone's normal audio, and the volume keys to media. */

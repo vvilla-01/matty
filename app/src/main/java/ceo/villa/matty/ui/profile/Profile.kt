@@ -113,7 +113,8 @@ import kotlinx.coroutines.withContext
 @Composable
 private fun Banner(userId: String, height: androidx.compose.ui.unit.Dp = 110.dp) {
     val c = Matty.colors
-    val base = nameColor(userId, true)
+    // Their own accent, when they chose one.
+    val base = ceo.villa.matty.plugins.personOf(userId).look?.accent ?: nameColor(userId, true)
     Box(Modifier.fillMaxWidth().height(height).background(Brush.linearGradient(listOf(base.copy(alpha = 0.85f), base.copy(alpha = 0.35f), c.card))))
 }
 
@@ -158,7 +159,9 @@ private fun rememberAvatarPicker(onPicked: () -> Unit = {}): () -> Unit {
             // Through the same cleaning as an attachment: the server gets the picture, not where it was taken.
             val picture = ceo.villa.matty.data.media.OutgoingMedia.prepare(ctx, uri, mime)
             val (bytes, type) = when (picture) {
-                ceo.villa.matty.data.media.OutgoingMedia.Outcome.Refused -> {
+                // A picture is never made smaller (that is for videos), so only Refused comes of the last two.
+                ceo.villa.matty.data.media.OutgoingMedia.Outcome.Refused, ceo.villa.matty.data.media.OutgoingMedia.Outcome.NotCompressed,
+                is ceo.villa.matty.data.media.OutgoingMedia.Outcome.TooBig -> {
                     repo.emitNotice("That picture wasn't used because its hidden details couldn't be removed.")
                     return@launchAction
                 }
@@ -310,7 +313,8 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
                 // Your own picture changes from the camera on it; this is for the rest.
                 if (mine) PillButton("Edit profile", icon = Icons.Outlined.Edit, modifier = Modifier.fillMaxWidth()) { nav.push(Route.EditProfile) }
                 else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillButton("Message", icon = Icons.AutoMirrored.Outlined.Chat, primary = true, modifier = Modifier.weight(1f)) { actions.messageUser(userId) }
+                    PillButton("Message", icon = Icons.AutoMirrored.Outlined.Chat, primary = true, modifier = Modifier.weight(1f),
+                        colors = ceo.villa.matty.ui.home.accentButton(facts.look, c.isDark)) { actions.messageUser(userId) }
                     PillButton("Mention", icon = Icons.Outlined.AlternateEmail) {
                         // Into the message box in view: the thread's when a thread is open, else the
                         // channel's (brought into view if the member list or another tab covers it).
@@ -336,6 +340,8 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(12.dp))
+                // Their level (and on your own, the way to choose your look), then the rest.
+                plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileCards(userId, nav) } }
                 plugins.forEach { p -> p.ProfileExtras(userId, nav) }
             }
         }
@@ -477,6 +483,8 @@ fun YouScreen(nav: Navigator) {
                 }
             }
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Your level, and the way to choose your look.
+                plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileCards(u.id, nav) } }
                 MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                     ActionRow(Icons.Outlined.Edit, "Edit profile") { nav.push(Route.EditProfile) }
                     ActionRow(Icons.Outlined.Bookmark, "Saved messages") { nav.tab = HomeTab.Activity }

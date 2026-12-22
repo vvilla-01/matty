@@ -13,6 +13,7 @@ import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpTransceiver
 import org.webrtc.audio.JavaAudioDeviceModule
+import java.nio.ByteBuffer
 
 /** How voice channels sound: a call, speech. */
 val VOICE_AUDIO: AudioAttributes = AudioAttributes.Builder()
@@ -58,9 +59,9 @@ internal class VoiceRtc(context: Context, val withMic: Boolean) {
 
 /**
  * One voice connection: the microphone's sending section, [VOICE_SLOTS] receiving sections (one
- * per voice the server passes on at once) and the data channel `voice`, which only the server
- * speaks on. [record] is set before anything is negotiated, so that a phone joining muted never
- * opens the microphone.
+ * per voice the server passes on at once) and the data channel `voice`, which the server speaks
+ * on and where the phone says only its [VOICE_BYE] ([sayBye]). [record] is set before anything is
+ * negotiated, so that a phone joining muted never opens the microphone.
  */
 internal class VoicePeer private constructor(
     val pc: PeerConnection,
@@ -94,6 +95,14 @@ internal class VoicePeer private constructor(
         }
     }
 
+    /**
+     * Says [VOICE_BYE] on the data channel while it is open (to a plugin of 4.8.0 or newer, which
+     * ends the session at once): before [close]. Whether it went out to the library.
+     */
+    fun sayBye(): Boolean = runCatching {
+        data.state() == DataChannel.State.OPEN && data.send(DataChannel.Buffer(ByteBuffer.wrap(VOICE_BYE.toByteArray(Charsets.UTF_8)), false))
+    }.getOrDefault(false)
+
     /** Closes it, in the order that frees everything: the connection, then the microphone's track and source. */
     fun close() {
         runCatching { data.unregisterObserver() }
@@ -109,17 +118,19 @@ internal class VoicePeer private constructor(
          * A voice connection's settings: no ICE servers, and nothing trickled either way (the
          * answer carries the server's candidates). Every section goes over one transport (max
          * bundle) and only UDP candidates are gathered, since the server listens on one UDP port:
-         * the offer carries its candidates once.
+         * the offer carries its candidates once. With [tcp] (the server takes voice over TCP too:
+         * [voiceTcpOn]), TCP candidates as well, so the phone can reach it over TCP where UDP is
+         * blocked.
          */
-        fun config(): PeerConnection.RTCConfiguration = PeerConnection.RTCConfiguration(emptyList()).apply {
+        fun config(tcp: Boolean = false): PeerConnection.RTCConfiguration = PeerConnection.RTCConfiguration(emptyList()).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_ONCE
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
-            tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.DISABLED
+            tcpCandidatePolicy = if (tcp) PeerConnection.TcpCandidatePolicy.ENABLED else PeerConnection.TcpCandidatePolicy.DISABLED
         }
 
-        fun open(rtc: VoiceRtc, record: Boolean, observer: PeerConnection.Observer, channel: (DataChannel) -> DataChannel.Observer): VoicePeer {
-            val pc = rtc.factory.createPeerConnection(config(), observer) ?: error("WebRTC unavailable")
+        fun open(rtc: VoiceRtc, record: Boolean, tcp: Boolean, observer: PeerConnection.Observer, channel: (DataChannel) -> DataChannel.Observer): VoicePeer {
+            val pc = rtc.factory.createPeerConnection(config(tcp), observer) ?: error("WebRTC unavailable")
             var source: AudioSource? = null
             var track: AudioTrack? = null
             var data: DataChannel? = null

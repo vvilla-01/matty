@@ -8,6 +8,7 @@ import ceo.villa.matty.data.api.OpenGraph
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.api.PostList
 import ceo.villa.matty.data.api.User
+import ceo.villa.matty.data.net.VideoStill
 import kotlinx.coroutines.ensureActive
 
 /** How many conversations one round of loading ahead fetches, at most. */
@@ -21,6 +22,9 @@ const val AHEAD_EVERY_MS = 5 * 60_000L
 
 /** How many pictures one round fetches ahead, at most. */
 const val AHEAD_PICTURES = 60
+
+/** How many videos one round measures, at most; each one counts against the round's [AHEAD_PICTURES]. */
+const val AHEAD_VIDEOS = 12
 
 /** A page as long as this says there may be older messages above it. */
 private const val PAGE = 60
@@ -115,6 +119,28 @@ internal fun aheadPictures(
 }
 
 /**
+ * The videos of [posts] to measure before they are scrolled to, at most [limit]: those the server
+ * gave no size (it never measures a video) whose shape is not [known] yet, each as the still it
+ * would show, at [url].
+ */
+internal fun aheadVideos(
+    posts: Collection<Post>,
+    known: (fileId: String) -> Boolean,
+    url: (fileId: String) -> String,
+    limit: Int = AHEAD_VIDEOS,
+): List<VideoStill> =
+    posts.asSequence()
+        .flatMap { p -> p.metadata.files.orEmpty().asSequence() }
+        .filter { it.isVideo && (it.width <= 0 || it.height <= 0) }
+        .map { it.id }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .filterNot(known)
+        .take(limit)
+        .map { VideoStill(it, url(it)) }
+        .toList()
+
+/**
  * One round's pictures: at most [limit] of them, whoever fetches them (the conversations' and a
  * plugin's), each taken just before it is fetched.
  */
@@ -126,10 +152,10 @@ class PictureBudget(limit: Int = AHEAD_PICTURES) {
 }
 
 /**
- * Fetches [urls] one at a time, each only while [goesOn] still says so (asked before each one)
- * and while [budget] has one left.
+ * Fetches [urls] (pictures, or videos to measure) one at a time, each only while [goesOn] still
+ * says so (asked before each one) and while [budget] has one left.
  */
-internal suspend fun preloadEach(urls: List<String>, budget: PictureBudget, goesOn: () -> Boolean, fetch: suspend (String) -> Unit) {
+internal suspend fun <T> preloadEach(urls: List<T>, budget: PictureBudget, goesOn: () -> Boolean, fetch: suspend (T) -> Unit) {
     for (url in urls.distinct()) {
         kotlin.coroutines.coroutineContext.ensureActive()
         if (!goesOn() || !budget.take()) return

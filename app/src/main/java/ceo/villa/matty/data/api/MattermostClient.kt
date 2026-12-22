@@ -434,8 +434,17 @@ class MattermostClient(
     suspend fun postsSince(channelId: String, since: Long, collapsed: Boolean): PostList =
         get("/channels/$channelId/posts?since=$since&collapsedThreads=$collapsed&skipFetchThreads=false", PostList.serializer())
 
-    suspend fun thread(postId: String): PostList =
-        get("/posts/$postId/thread?skipFetchThreads=false&collapsedThreads=true&collapsedThreadsExtended=false&direction=down&perPage=200", PostList.serializer())
+    /**
+     * The thread of [postId], oldest first, [perPage] posts: from its start, or after the post
+     * [fromPost] posted at [fromCreateAt] (the server's has_next says whether more follow).
+     */
+    suspend fun thread(postId: String, fromPost: String? = null, fromCreateAt: Long = 0, perPage: Int = 200): PostList {
+        val q = buildString {
+            append("/posts/$postId/thread?skipFetchThreads=false&collapsedThreads=true&collapsedThreadsExtended=false&direction=down&perPage=$perPage")
+            if (fromPost != null) append("&fromPost=").append(enc(fromPost)).append("&fromCreateAt=").append(fromCreateAt)
+        }
+        return get(q, PostList.serializer())
+    }
 
     suspend fun post(id: String): Post = get("/posts/$id", Post.serializer())
 
@@ -465,8 +474,9 @@ class MattermostClient(
     suspend fun markPostUnread(userId: String, postId: String) =
         send("POST", "/users/$userId/posts/$postId/set_unread", buildJsonObject { put("collapsed_threads_supported", true) })
 
-    suspend fun searchPosts(teamId: String, terms: String, page: Int = 0): PostList =
-        post("/teams/$teamId/posts/search", buildJsonObject {
+    /** Messages matching [terms] in the team [teamId], or in every team of the person's when it is null. */
+    suspend fun searchPosts(teamId: String?, terms: String, page: Int = 0): PostList =
+        post(if (teamId == null) "/posts/search" else "/teams/$teamId/posts/search", buildJsonObject {
             put("terms", terms); put("is_or_search", false); put("include_deleted_channels", false)
             put("time_zone_offset", java.util.TimeZone.getDefault().rawOffset / 1000)
             put("page", page); put("per_page", 40)

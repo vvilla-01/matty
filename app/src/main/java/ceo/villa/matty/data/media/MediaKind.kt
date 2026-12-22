@@ -135,3 +135,6 @@ const val CLEANING_SPARE_BYTES = 64L * 1024 * 1024
 
 /** Whether a private copy of a file [length] bytes long fits in [usable] free bytes; a length the other app doesn't say is tried. */
 fun roomToClean(length: Long, usable: Long) = length < 0 || length <= usable - CLEANING_SPARE_BYTES
+
+/** Whether [head] starts a Matroska file (WebM is one): its EBML header. */
+fun isMatroska(head: ByteArray) = head.startsWith(byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte()))

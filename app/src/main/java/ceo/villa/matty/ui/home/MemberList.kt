@@ -1,6 +1,7 @@
 package ceo.villa.matty.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.foundation.clickable
@@ -92,22 +93,34 @@ fun MemberRow(u: User, status: String) {
     val actions = LocalActions.current
     val c = Matty.colors
     val settings by LocalContext.current.container.settings.state.collectAsState()
-    // On the air, in voice, in a game: one lookup, which only changes when this person's facts do.
+    // On the air, in voice, in a game, their level and look: one lookup, which only changes when this person's facts do.
     val facts = ceo.villa.matty.plugins.personOf(u.id)
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(Matty.RowShape).clickable { actions.openUser(u.id) }
-            .padding(horizontal = 8.dp, vertical = 6.dp).alpha(if (status == "offline") 0.55f else 1f),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Avatar(repo.avatarUrl(u.id), repo.nameOf(u), 40.dp, status = status, ringColor = c.card, live = facts.live, voice = facts.voice)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(repo.nameOf(u), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (settings.colorfulNames) nameColor(u.id, c.isDark) else c.title)
-                if (u.isBot) BotTag()
+    val look = facts.look
+    val colors = memberRowColors(look, settings.colorfulNames, nameColor(u.id, c.isDark), c.title, c.textSecondary, c.card)
+    val offline = status == "offline"
+    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(Matty.RowShape)) {
+        // Their background colour, and over it their picture, blurred under its scrim.
+        look?.background?.let { Box(Modifier.matchParentSize().background(it)) }
+        if (look?.picture == true) ceo.villa.matty.plugins.NameBackdrops(u.id, Modifier.matchParentSize())
+        Row(
+            Modifier.fillMaxWidth().clickable { actions.openUser(u.id) }
+                .padding(horizontal = 8.dp, vertical = 6.dp).alpha(if (offline && colors.dimRow) 0.55f else 1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // On a row of their own colour only the picture is dimmed: the words keep the contrast the server checked.
+            Avatar(repo.avatarUrl(u.id), repo.nameOf(u), 40.dp, status = status, ringColor = look?.background ?: c.card, live = facts.live, voice = facts.voice,
+                modifier = Modifier.alpha(if (offline && !colors.dimRow) 0.55f else 1f))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // The name gives way to the chip after it, never the other way round.
+                    Text(repo.nameOf(u), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = colors.name, modifier = Modifier.weight(1f, fill = false))
+                    levelShown(facts.level, u)?.let { LevelChip(it, colors.words ?: c.textSecondary) }
+                    if (u.isBot) BotTag(colors.words)
+                }
+                StatusLine(ownStatus(u, facts), facts.live, facts.activity, colors.second, strong = colors.words)
             }
-            StatusLine(ownStatus(u, facts), facts.live, facts.activity, c.textSecondary)
         }
     }
 }
@@ -165,8 +178,11 @@ fun StatusLine(
     activity: ceo.villa.matty.plugins.UserActivity?,
     color: androidx.compose.ui.graphics.Color,
     style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodySmall,
+    /** What "Live now" and "Streaming …" are drawn in, red by default; on a row of somebody's own colour, its words. */
+    strong: androidx.compose.ui.graphics.Color? = null,
 ) {
     val c = Matty.colors
+    val red = strong ?: c.dnd
     when (val line = lineOf(custom, live, activity)) {
         is StatusLineContent.Custom -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(line.text, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -188,11 +204,11 @@ fun StatusLine(
                     append(if (streaming) "Streaming " else "Playing ")
                     withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold)) { append(line.activity.title) }
                 },
-                style = style, color = if (streaming) c.dnd else color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = style, color = if (streaming) red else color, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
         is StatusLineContent.InGame -> Text(line.lead + "In a game", style = style, color = color, maxLines = 1)
-        is StatusLineContent.Live -> Text(line.lead + "Live now", style = style, color = c.dnd, maxLines = 1)
+        is StatusLineContent.Live -> Text(line.lead + "Live now", style = style, color = red, maxLines = 1)
         StatusLineContent.None -> {}
     }
 }
@@ -209,8 +225,14 @@ fun activityLabel(a: ceo.villa.matty.plugins.UserActivity): String = when {
     else -> "Playing ${a.title}" + (if (a.source.isNotEmpty()) " on ${a.source}" else "")
 }
 
+/** "BOT" after a bot's name: on the accent, or on a row of somebody's own colour outlined in its words ([words]). */
 @Composable
-fun BotTag() {
+fun BotTag(words: androidx.compose.ui.graphics.Color? = null) {
+    if (words != null) {
+        Text("BOT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = words,
+            modifier = Modifier.padding(start = 6.dp).border(1.dp, words, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
+        return
+    }
     Text("BOT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Matty.colors.onAccent,
         modifier = Modifier.padding(start = 6.dp).background(Matty.colors.accent, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
 }

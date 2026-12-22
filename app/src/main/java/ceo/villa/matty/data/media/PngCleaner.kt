@@ -58,7 +58,7 @@ internal object PngCleaner {
         // eXIf has to come before the picture's data: straight after the header.
         if (orientation != 1) out.put(chunk("eXIf", Orientation.tiff(orientation)))
         out.addAll(kept)
-        return out.build()
+        return out.build(orientation)
     }
 
     private fun chunk(type: String, data: ByteArray): ByteArray {

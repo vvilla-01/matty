@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -60,6 +61,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -275,11 +277,13 @@ fun PillButton(
     enabled: Boolean = true,
     loading: Boolean = false,
     height: Dp = 48.dp,
+    /** A fill and the words on it in place of the accent's (somebody's own accent, on their profile). */
+    colors: Pair<Color, Color>? = null,
     onClick: () -> Unit,
 ) {
     val c = Matty.colors
-    val bg = if (primary) c.accent else c.selected
-    val fg = if (primary) c.onAccent else c.title
+    val bg = colors?.first ?: if (primary) c.accent else c.selected
+    val fg = colors?.second ?: if (primary) c.onAccent else c.title
     Row(
         modifier.alpha(if (enabled) 1f else 0.35f).heightIn(min = height).clip(RoundedCornerShape(height / 2)).background(bg)
             .clickable(enabled = enabled && !loading, onClick = onClick)
@@ -465,15 +469,19 @@ fun MattyDialog(
     }
 }
 
-/** A tappable chip in a pill, e.g. a filter or quick reply. */
+/**
+ * A tappable chip in a pill, e.g. a filter or quick reply. With a [role] it is one choice of a
+ * group (in a `selectableGroup`), and TalkBack says whether it is [selected].
+ */
 @Composable
-fun ChipPill(text: String, selected: Boolean = false, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+fun ChipPill(text: String, selected: Boolean = false, leading: (@Composable () -> Unit)? = null, role: Role? = null, onClick: () -> Unit) {
     val c = Matty.colors
     val bg by animateColorAsState(if (selected) c.selected else c.pill, label = "chip")
     val scale by animateFloatAsState(if (selected) 1.04f else 1f, Matty.PopSpring, label = "chipScale")
+    val tap = if (role != null) Modifier.selectable(selected = selected, role = role, onClick = onClick) else Modifier.clickable(onClick = onClick)
     Row(
         Modifier.scale(scale).height(36.dp).clip(RoundedCornerShape(18.dp)).background(bg)
-            .clickable(onClick = onClick).padding(horizontal = 14.dp),
+            .then(tap).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) { leading(); Spacer(Modifier.width(6.dp)) }

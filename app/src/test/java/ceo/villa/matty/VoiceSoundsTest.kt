@@ -203,7 +203,7 @@ class VoiceSoundsTest {
         val session = File(main, "plugins/villanet/VoiceSession.kt").readText()
         // The server is told at once; the call's audio is released after the sound, unless a join comes first.
         inOrder(body(session, "override fun end(tell: Boolean, wasUp: Boolean)"),
-            "a.voiceLeave()", "wasUp && play(VoiceSound.Left)", "release = later(LEAVE_SOUND_MS)", "else releaseAudio()")
+            "voiceLeaveTries(post = { leaveOnce(a) }", "wasUp && play(VoiceSound.Left)", "release = later(LEAVE_SOUND_MS)", "else releaseAudio()")
         inOrder(body(session, "override fun begin()"), "release?.invoke()", "release = null", "audio.start()")
         // Never while deafened, only with the switch on, and at most one every 300 ms.
         inOrder(body(session, "private fun play(kind: VoiceSound): Boolean"),

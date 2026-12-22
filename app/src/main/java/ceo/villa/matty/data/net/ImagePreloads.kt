@@ -17,13 +17,14 @@ import coil3.request.ImageRequest
 internal fun preloadAllowed(metered: Boolean?, powerSave: Boolean): Boolean = metered == false && !powerSave
 
 /**
- * Load ahead's pictures, into the image cache before they are drawn: at most [AHEAD_PICTURES] a
- * round, whoever asks for them, one at a time, each through the same loader (and so the same
- * rules for the session's token) as when it is drawn. Nothing on a metered network or in Battery
- * Saver. [load] runs in its caller's coroutine: the session's scope, which a sign-out cancels
- * before it wipes the cache, and the round's own job, which going to the background cancels.
+ * Load ahead's pictures, into the image cache before they are drawn, and its videos, measured
+ * ([VideoStills.measure]): at most [AHEAD_PICTURES] of them a round, whoever asks for them, one at
+ * a time, each through the same loader or client (and so the same rules for the session's token)
+ * as when it is drawn. Nothing on a metered network or in Battery Saver. [load] and [measure] run
+ * in their caller's coroutine: the session's scope, which a sign-out cancels before it wipes the
+ * cache, and the round's own job, which going to the background cancels.
  */
-class ImagePreloads(private val app: Context, private val loader: () -> ImageLoader) {
+class ImagePreloads(private val app: Context, private val loader: () -> ImageLoader, private val stills: () -> VideoStills) {
     private fun allowed(): Boolean {
         val cm = app.getSystemService(ConnectivityManager::class.java) ?: return false
         val power = app.getSystemService(PowerManager::class.java)
@@ -46,6 +47,11 @@ class ImagePreloads(private val app: Context, private val loader: () -> ImageLoa
                 .build()
             loader().execute(request)
         }
+    }
+
+    /** [videos], measured without a frame, by the same rules and from the same [budget] as [load]'s pictures. */
+    suspend fun measure(videos: List<VideoStill>, budget: PictureBudget, wanted: () -> Boolean) {
+        preloadEach(videos, budget, { wanted() && allowed() }) { video -> stills().measure(video) }
     }
 
     private companion object {

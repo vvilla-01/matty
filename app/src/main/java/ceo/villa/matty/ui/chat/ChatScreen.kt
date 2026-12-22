@@ -96,6 +96,7 @@ import ceo.villa.matty.container
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.emoji.EmojiStore
 import ceo.villa.matty.data.giphy.GiphyClient
+import ceo.villa.matty.data.repo.PagedTo
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
@@ -162,7 +163,16 @@ fun ChatScreen(
         ceo.villa.matty.ui.ShareInbox.target == ch.id)
     // The messages by others that arrived below what you have had on screen, for the pill.
     val newMessages = rememberNewReplies(ch.id, listState, rows, repo.myId, ::newMessagesWords, byPlace = true)
-    FollowNewest(listState, ch.id, rows, repo.myId) { newest, followed ->
+    // A message asked for in this channel: paged back to (in its thread when that is too far), then in the middle and lit.
+    val jumps = JumpToPost(nav, listState, rows, ours = { !it.inThread && it.channelId == ch.id }) { f ->
+        when (repo.loadUntil(f.channelId, f.postId, f.createAt)) {
+            PagedTo.Found -> true
+            PagedTo.TooFar -> { repo.emitNotice("That message is far back, so it opens in its thread."); nav.openPostInThread(f.postId, f.channelId, f.rootId); false }
+            PagedTo.NotThere -> { nav.openPostInThread(f.postId, f.channelId, f.rootId); false }
+            PagedTo.Failed -> { repo.emitNotice("Couldn't load that message"); false }
+        }
+    }
+    FollowNewest(listState, ch.id, rows, repo.myId, jumps) { newest, followed ->
         newMessages.decided(newest, followed, listState.firstVisibleKey() as? String)
     }
     val headerPad = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() } + 68.dp
@@ -185,6 +195,7 @@ fun ChatScreen(
                 onLongPress = { sheetFor = it }, onReact = { reactTo = it },
                 onShowReactions = { p, e -> whoFor = p to e },
                 footer = { ChannelIntro(nav, ch.id) },
+                flash = jumps.flash,
             )
         }
         ComposerDock(inView && !scrollAway.hidden, Modifier.align(Alignment.BottomCenter), onHeight = { dock = it }) {
@@ -206,7 +217,7 @@ fun ChatScreen(
             if (scrollAway.hidden) (dock - navBottom).coerceAtLeast(0.dp) else 0.dp,
             androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow), label = "jumpDrop",
         )
-        JumpToPresent(listState, newMessages, inView, dock, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = dock + 8.dp + bar)
+        JumpToPresent(listState, newMessages, jumps, inView, dock, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = dock + 8.dp + bar)
             .offset { androidx.compose.ui.unit.IntOffset(0, drop.roundToPx()) })
         HeaderDock(inView) { ChatHeader(nav, ch.id, showMenu, onMenu, onMembers) }
     }
@@ -248,6 +259,8 @@ fun MessageList(
     onShowReactions: (Post, String) -> Unit,
     footer: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
+    /** The message jumped to, lit for a moment. */
+    flash: PostFlash? = null,
 ) {
     val settings by LocalContext.current.container.settings.state.collectAsState()
     // Older messages are fetched well before the top is reached, so scrolling up rarely meets a wait.
@@ -255,7 +268,8 @@ fun MessageList(
     LaunchedEffect(nearEnd, rows.size) { if (nearEnd && hasMore && !loadingMore) onLoadMore() }
     LazyColumn(state = state, reverseLayout = true, contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding), modifier = modifier.fillMaxSize()) {
         items(rows, key = { it.post.id }, contentType = { if (it.grouped) 1 else 0 }) { info ->
-            MessageRow(info, users, settings, onLongPress, onReact, onShowReactions)
+            MessageRow(info, users, settings, onLongPress, onReact, onShowReactions,
+                flash = if (flash?.postId == info.post.id) flash.nonce else 0)
         }
         item(key = "footer") {
             if (loadingMore) CenteredLoading(size = 32.dp) else if (!hasMore) footer()
@@ -332,6 +346,8 @@ internal fun ScrollAwayEffects(away: ScrollAway, state: LazyListState, keep: Boo
 @Composable
 internal fun FollowNewest(
     state: LazyListState, key: Any?, rows: List<MessageRowInfo>, myId: String,
+    /** The list's jumps to a message asked for: each stops following, and following the newest ends a jump's hold. */
+    jumps: PostJumps? = null,
     onDecided: (newest: Post, followed: Boolean) -> Unit = { _, _ -> },
 ) {
     val newest = rows.firstOrNull()?.post
@@ -350,6 +366,10 @@ internal fun FollowNewest(
             }
         }
     }
+    // A jump to a message asked for puts the list where the reader wanted it: not following, so a
+    // message arriving meanwhile does not take the list away from it (a jump's own scroll may come
+    // to rest without the list being seen to move, which would leave it following).
+    LaunchedEffect(jumps?.count, key) { if ((jumps?.count ?: 0) > 0) following = false }
     // The reader's own drag or flick ends "following" at once (the list's own glide to a new
     // message doesn't): a message landing mid-flick must not cancel the flick and pull the list
     // back down. Where it comes to rest decides again.
@@ -370,6 +390,7 @@ internal fun FollowNewest(
         if (!follows) return@LaunchedEffect
         // The server's copy of the reader's message has not arrived: without this it would stop the glide to it.
         if (mine) following = true
+        jumps?.endHold()
         state.animateScrollToItem(0)
     }
 }
@@ -481,9 +502,10 @@ internal val DockClearance = 8.dp
  * changes. With nothing new it says "Jump to present", shown only while the list is more than 8
  * messages up. It sinks and fades with the message pill when the channel list or the member list
  * slides in (the same spring, as far as the pill goes: [dock]), and can't be pressed while it's away.
+ * A tap ends a jump's hold ([jumps]) and glides to the newest message.
  */
 @Composable
-private fun JumpToPresent(state: LazyListState, newMessages: NewReplies, inView: Boolean, dock: androidx.compose.ui.unit.Dp, modifier: Modifier) {
+private fun JumpToPresent(state: LazyListState, newMessages: NewReplies, jumps: PostJumps, inView: Boolean, dock: androidx.compose.ui.unit.Dp, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val farUp by remember(state) { derivedStateOf { state.firstVisibleItemIndex > 8 } }
     val show = newMessages.count > 0 || farUp
@@ -504,7 +526,7 @@ private fun JumpToPresent(state: LazyListState, newMessages: NewReplies, inView:
         actionLabel = if (says.counting) "Jump to the newest message" else null,
         // Away with the message pill, it is no live region: nothing is spoken for a pill that is not there.
         role = if (says.counting) androidx.compose.ui.semantics.Role.Button else null, announce = says.counting && inView,
-    ) { scope.launch { state.glideToPresent() } }
+    ) { jumps.endHold(); scope.launch { state.glideToPresent() } }
 }
 
 /** What the channel's pill says: [words], and whether they are a count of new messages ([counting]) rather than "Jump to present". */
@@ -716,8 +738,20 @@ fun TypingIndicator(channelId: String, parentId: String) {
 
 // ---- long-press actions -------------------------------------------------------------------
 
+/**
+ * Whether the message menu offers Quote: for a message with words whose channel Matty has
+ * ([channelKnown]), so its box can be opened with the quote in it, in the chat or in a thread. A
+ * message of an archived or left channel gets no Quote, in a list of results or in its thread.
+ */
+internal fun quoteOffered(message: String, channelKnown: Boolean): Boolean =
+    message.isNotBlank() && channelKnown
+
 @Composable
-fun MessageActionsSheet(nav: Navigator, post: Post, onDismiss: () -> Unit, onMoreReactions: () -> Unit, onEdit: () -> Unit, inThread: Boolean) {
+fun MessageActionsSheet(
+    nav: Navigator, post: Post, onDismiss: () -> Unit, onMoreReactions: () -> Unit, onEdit: () -> Unit, inThread: Boolean,
+    /** Whether Edit is offered (not where there is no message box to edit in, a list of results). */
+    canEdit: Boolean = true,
+) {
     val repo = LocalRepo.current
     val c = Matty.colors
     val settings by LocalContext.current.container.settings.state.collectAsState()
@@ -746,12 +780,13 @@ fun MessageActionsSheet(nav: Navigator, post: Post, onDismiss: () -> Unit, onMor
             }
             Column(Modifier.padding(horizontal = 12.dp)) {
                 if (!pending && !inThread) ActionRow(Icons.AutoMirrored.Outlined.Reply, "Reply") { close(); nav.openThread(post.rootId.ifEmpty { post.id }) }
-                if (post.message.isNotBlank()) ActionRow(Icons.Outlined.FormatQuote, "Quote") {
+                if (quoteOffered(post.message, repo.channels.value.containsKey(post.channelId))) ActionRow(Icons.Outlined.FormatQuote, "Quote") {
                     close()
                     val quoted = post.message.lines().joinToString("\n") { "> $it" }
                     // Onto whatever is being written there, live in the box (cursor after it).
                     Drafts.append("${post.channelId}|${if (inThread) post.rootId.ifEmpty { post.id } else ""}", "$quoted\n\n", block = true)
-                    nav.selectChannel(post.channelId)
+                    // Into the channel's box, the channel in view (from a list of results too).
+                    if (inThread) nav.selectChannel(post.channelId) else nav.openChannel(post.channelId)
                 }
                 if (post.message.isNotBlank()) ActionRow(Icons.Outlined.ContentCopy, "Copy text") { clipboard.setText(AnnotatedString(post.message)); close() }
                 if (!pending) ActionRow(Icons.Outlined.Link, "Copy link") {
@@ -770,7 +805,7 @@ fun MessageActionsSheet(nav: Navigator, post: Post, onDismiss: () -> Unit, onMor
                 if (!pending && !mine) ActionRow(Icons.Outlined.MarkChatUnread, "Mark unread") {
                     repo.launchAction("Couldn't mark it unread") { repo.markUnread(post) }; close()
                 }
-                if (mine && !pending && !post.isSystem) {
+                if (canEdit && mine && !pending && !post.isSystem) {
                     // Past the server's edit window the row stays, to say why, rather than vanish or fail.
                     if (repo.editWindowClosed(post)) ActionRow(
                         Icons.Outlined.Edit, "Edit", tint = c.textTertiary, enabled = false,

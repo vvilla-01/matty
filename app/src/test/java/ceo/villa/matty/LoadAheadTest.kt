@@ -19,6 +19,12 @@ import ceo.villa.matty.data.api.WsEvent
 import ceo.villa.matty.data.repo.AHEAD_CHANNELS
 import ceo.villa.matty.data.repo.AHEAD_EVERY_MS
 import ceo.villa.matty.data.repo.AHEAD_PICTURES
+import ceo.villa.matty.data.repo.AHEAD_VIDEOS
+import ceo.villa.matty.data.repo.aheadVideos
+import ceo.villa.matty.data.net.Measured
+import ceo.villa.matty.data.net.VideoStill
+import ceo.villa.matty.data.net.VideoStills
+import ceo.villa.matty.data.net.measuredOf
 import ceo.villa.matty.data.repo.ChatCache
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.data.repo.PictureBudget
@@ -139,7 +145,12 @@ class LoadAheadTest {
     private val budgets: MutableList<PictureBudget> = Collections.synchronizedList(ArrayList())
     /** The pictures actually fetched, one by one, through the same rules as ImagePreloads. */
     private val fetched: MutableList<String> = Collections.synchronizedList(ArrayList())
-    @Volatile private var onPicture: (String) -> Unit = {}
+    @Volatile private var onPicture: suspend (String) -> Unit = {}
+    /** The videos each round asked to have measured, and those actually measured, in order with the pictures. */
+    private val toMeasure: MutableList<List<VideoStill>> = Collections.synchronizedList(ArrayList())
+    private val measureBudgets: MutableList<PictureBudget> = Collections.synchronizedList(ArrayList())
+    /** Videos whose shape the phone already knows. */
+    @Volatile private var knownVideos: Set<String> = emptySet()
     @Volatile private var now = 10_000_000L
 
     private fun repo(): ChatRepository {
@@ -151,6 +162,12 @@ class LoadAheadTest {
                 preloaded += urls
                 budgets += budget
                 preloadEach(urls, budget, wanted) { u -> fetched += u; onPicture(u) }
+            },
+            videoShapeKnown = { it in knownVideos },
+            measureVideos = { videos, budget, wanted ->
+                toMeasure += videos
+                measureBudgets += budget
+                preloadEach(videos, budget, wanted) { v -> fetched += "measure:" + v.fileId; onPicture("measure:" + v.fileId) }
             },
             clock = { now },
         ).also { it.ready.value = true; it.appInForeground = true }
@@ -414,7 +431,6 @@ class LoadAheadTest {
         val job = r.loadAhead()!!
         withTimeout(10_000) { job.join() }
         assertEquals("no picture after Matty went to the background: $fetched", 2, fetched.size)
-        assertTrue("the round itself is stopped", job.isCancelled)
         // Switched off while the pictures are on their way: the same.
         fetched.clear()
         val r2 = repo()
@@ -436,7 +452,6 @@ class LoadAheadTest {
         val job = r.loadAhead()!!
         withTimeout(10_000) { job.join() }
         assertEquals("no picture after the screen stopped: $fetched", 2, fetched.size)
-        assertTrue("the round itself is stopped", job.isCancelled)
         assertTrue("the process still counts as in front", r.appInForeground)
         // Nothing starts while the screen is stopped; shown again, a round may start.
         now += AHEAD_EVERY_MS
@@ -461,6 +476,32 @@ class LoadAheadTest {
     }
 
     @Test
+    fun theRoundIsCancelledAtOnceWithAPictureOnItsWay() = runBlocking {
+        // The picture being fetched stops too, not only the ones after it: the round's job is
+        // cancelled the moment Matty goes to the background, or its screen stops.
+        val stops = listOf<Pair<String, (ChatRepository) -> Unit>>(
+            "background" to { it.appInForeground = false },
+            "screen" to { it.screenShown = false },
+        )
+        for ((name, stop) in stops) {
+            fetched.clear()
+            val reached = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val never = kotlinx.coroutines.CompletableDeferred<Unit>()
+            onPicture = { reached.complete(Unit); never.await() }
+            val r = repo()
+            withPictures(r, id(name), count = 5)
+            val job = r.loadAhead()!!
+            // The first picture is on its way, and the round's job has been handed back.
+            withTimeout(10_000) { reached.await() }
+            assertFalse(name, job.isCancelled)
+            stop(r)
+            assertTrue("$name: the round is cancelled with its picture on its way", job.isCancelled)
+            withTimeout(10_000) { job.join() }
+            assertEquals("$name: $fetched", 1, fetched.size)
+        }
+    }
+
+    @Test
     fun oneRoundFetchesAtMostSixtyPicturesWhoeverAsksForThem() = runBlocking {
         val budget = PictureBudget()
         val got = ArrayList<String>()
@@ -480,6 +521,116 @@ class LoadAheadTest {
         assertEquals(2, budgets.size)
         assertTrue("a new round, a new budget", budgets.last() !== first)
         assertTrue("which the plugins take from", budgets.last() === r.aheadBudget)
+    }
+
+    @Test
+    fun whichVideosAreMeasuredAndHowMany() {
+        val posts = listOf(
+            Post(id = "a", userId = "u-bob", metadata = PostMetadata(files = listOf(
+                FileInfo(id = "v-bare", mimeType = "video/mp4"),
+                FileInfo(id = "v-webm", extension = "webm", mimeType = "audio/webm"),
+                FileInfo(id = "v-sized", mimeType = "video/mp4", width = 1920, height = 1080),
+                FileInfo(id = "v-known", mimeType = "video/quicktime"),
+                FileInfo(id = "f-pic", mimeType = "image/jpeg", hasPreviewImage = true),
+                FileInfo(id = "f-song", mimeType = "audio/mpeg"),
+            ))),
+            // The same video in another post is measured once.
+            Post(id = "b", userId = "u-carol", metadata = PostMetadata(files = listOf(FileInfo(id = "v-bare", mimeType = "video/mp4")))),
+        )
+        val videos = aheadVideos(posts, known = { it == "v-known" }, url = { "$base/api/v4/files/$it" })
+        assertEquals(listOf(VideoStill("v-bare", "$base/api/v4/files/v-bare"), VideoStill("v-webm", "$base/api/v4/files/v-webm")), videos)
+        // At most 12 a round, the known ones not counted.
+        val crowd = (1..30).map { Post(id = "p$it", metadata = PostMetadata(files = listOf(FileInfo(id = "v$it", mimeType = "video/mp4")))) }
+        val some = aheadVideos(crowd, known = { it == "v1" }, url = { it })
+        assertEquals(AHEAD_VIDEOS, some.size)
+        assertEquals("v2", some.first().fileId)
+        assertEquals(12, AHEAD_VIDEOS)
+    }
+
+    @Test
+    fun aVideoWhoseHeaderCantBeReadIsNotReadAgainUntilMattyStartsAgain() {
+        // A cut connection says nothing about the video; an unreadable header or one past its budget does.
+        assertEquals(Measured.Size(1080, 1920), measuredOf(1080 to 1920, interrupted = false, starved = false))
+        assertEquals(Measured.Again, measuredOf(null, interrupted = true, starved = false))
+        assertEquals(Measured.Again, measuredOf(1080 to 1920, interrupted = true, starved = true))
+        assertEquals(Measured.Unreadable, measuredOf(null, interrupted = false, starved = false))
+        assertEquals(Measured.Unreadable, measuredOf(1080 to 1920, interrupted = false, starved = true))
+        val prefs = MapPrefs()
+        val stills = VideoStills({ okhttp3.OkHttpClient() }, prefs)
+        val posts = listOf("v-bad", "v-cut", "v-good").map { Post(id = it, metadata = PostMetadata(files = listOf(FileInfo(id = it, mimeType = "video/mp4")))) }
+        fun round() = aheadVideos(posts, stills::nothingToMeasure, { it }, limit = 1).map { it.fileId }
+        assertEquals(listOf("v-bad"), round())
+        stills.record("v-bad", Measured.Unreadable)
+        // Its slot goes to the next one; a cut read keeps its place and is read again.
+        assertEquals(listOf("v-cut"), round())
+        stills.record("v-cut", Measured.Again)
+        assertEquals(listOf("v-cut"), round())
+        stills.record("v-cut", Measured.Size(1080, 1920))
+        assertEquals(listOf("v-good"), round())
+        assertEquals(1080f / 1920f, stills.aspect("v-cut"))
+        // Kept in memory only: Matty started again reads it again; so does a wipe.
+        assertTrue(VideoStills({ okhttp3.OkHttpClient() }, prefs).let { !it.nothingToMeasure("v-bad") })
+        stills.forget()
+        assertEquals(listOf("v-bad"), round())
+        // The still is not given up on: a still taken later still measures it.
+        assertFalse(stills.known("v-bad"))
+        val code = File("src/main/java/ceo/villa/matty/data/net/VideoStills.kt").readText()
+        assertTrue(code.contains("readSize(source).let { measuredOf(it, source.interrupted, source.starved) }"))
+        // Whatever the read came to is kept, an unreadable header too: the last thing measure() does.
+        assertTrue(code.contains("        }\n        record(still.fileId, measured)\n    }\n"))
+        assertTrue(code.contains("if (nothingToMeasure(still.fileId) || !TransportPolicy.isAllowed(still.url)) return"))
+    }
+
+    @Test
+    fun theirVideosAreMeasuredFirstFromTheSameBudgetAsThePictures() = runBlocking {
+        val r = repo()
+        val c = id("chan")
+        r.channels.value = mapOf(c to Channel(id = c, lastPostAt = 100))
+        r.members.value = mapOf(c to ChannelMember(c, lastViewedAt = 1))
+        knownVideos = setOf("v-known")
+        val files = listOf(FileInfo(id = "v1", mimeType = "video/mp4"), FileInfo(id = "v-known", mimeType = "video/mp4"), FileInfo(id = "v-sized", mimeType = "video/mp4", width = 1280, height = 720)) +
+            (1..70).map { FileInfo(id = "f$it", mimeType = "image/png", hasPreviewImage = true) }
+        pages[c] = page(c, 100, meta = PostMetadata(files = files))
+        withTimeout(10_000) { r.loadAhead()!!.join() }
+        assertEquals(listOf(listOf(VideoStill("v1", "$base/api/v4/files/v1"))), toMeasure.toList())
+        assertTrue("one budget for the round", measureBudgets.single() === budgets.single())
+        assertEquals("measured before any picture: $fetched", "measure:v1", fetched.first())
+        assertEquals("the video counts as one of the 60", AHEAD_PICTURES, fetched.size)
+    }
+
+    @Test
+    fun noVideoIsMeasuredInTheBackgroundOrSwitchedOff() = runBlocking {
+        val meta = PostMetadata(files = listOf(FileInfo(id = "v1", mimeType = "video/mp4"), FileInfo(id = "v2", mimeType = "video/mp4")))
+        val r = repo()
+        val c = id("chan")
+        r.channels.value = mapOf(c to Channel(id = c, lastPostAt = 100))
+        r.members.value = mapOf(c to ChannelMember(c, lastViewedAt = 1))
+        r.users.value = mapOf("u-alice" to User("u-alice", "alice", lastPictureUpdate = 7))
+        pages[c] = page(c, 100, meta = meta)
+        // Matty goes to the background while the first one is measured: no second one, and no picture.
+        onPicture = { if (it == "measure:v1") r.appInForeground = false }
+        val job = r.loadAhead()!!
+        withTimeout(10_000) { job.join() }
+        assertEquals(listOf("measure:v1"), fetched.toList())
+        // Load ahead switched off: nothing at all.
+        val r2 = repo()
+        r2.channels.value = r.channels.value
+        r2.members.value = r.members.value
+        fetched.clear()
+        toMeasure.clear()
+        settings.update { it.copy(loadAhead = false) }
+        assertNull(r2.loadAhead())
+        assertTrue(toMeasure.isEmpty() && fetched.isEmpty())
+    }
+
+    @Test
+    fun theVideosAreMeasuredByTheSameRulesAsThePictures() {
+        val preloads = File("src/main/java/ceo/villa/matty/data/net/ImagePreloads.kt").readText()
+        assertTrue(preloads.contains("preloadEach(videos, budget, { wanted() && allowed() }) { video -> stills().measure(video) }"))
+        val app = File("src/main/java/ceo/villa/matty/MattyApp.kt").readText()
+        assertTrue(app.contains("videoShapeKnown = c.videoStills::nothingToMeasure,"))
+        assertTrue(app.contains("measureVideos = { videos, budget, wanted -> c.preloads.measure(videos, budget, wanted) },"))
+        assertTrue(app.contains("ceo.villa.matty.data.net.ImagePreloads(app, { imageLoader }) { videoStills }"))
     }
 
     @Test

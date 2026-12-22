@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -150,6 +151,12 @@ fun MessageRow(
     onLongPress: (Post) -> Unit,
     onReact: (Post) -> Unit,
     onShowReactions: (Post, String) -> Unit,
+    /** A tap on the message (a list of results: it opens the message). Null: a tap does nothing, as in a chat. */
+    onTap: (() -> Unit)? = null,
+    /** Whether a double tap adds the double-tap reaction (not in a list of results). */
+    doubleTapReacts: Boolean = true,
+    /** Lit as the message jumped to, for this ask ([PostFlash.nonce]); 0: not lit. */
+    flash: Int = 0,
 ) {
     val repo = LocalRepo.current
     val actions = LocalActions.current
@@ -172,21 +179,23 @@ fun MessageRow(
             SystemRow(post)
             return@Column
         }
+        val glow = if (flash != 0) rememberFlash(flash) else null
         Row(
             Modifier.fillMaxWidth()
                 .background(if (mentionsMe) c.mention else Color.Transparent)
+                .then(if (glow != null) Modifier.drawBehind { drawRect(c.accent.copy(alpha = FLASH_ALPHA * glow.value)) } else Modifier)
                 .combinedClickable(
-                    onClick = {},
+                    onClick = onTap ?: {},
                     onLongClick = {
                         if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onLongPress(post)
                     },
-                    onDoubleClick = {
+                    onDoubleClick = if (!doubleTapReacts) null else ({
                         if (!post.id.contains(':')) {
                             repo.toggleReaction(post.id, settings.doubleTapReaction)
                             heartPop = true
                         }
-                    },
+                    }),
                 )
                 .alpha(if (info.sendState == SendState.Sending) 0.55f else 1f)
                 .leftBar(if (mentionsMe) c.mentionBar else Color.Transparent, 3.dp),
@@ -253,32 +262,43 @@ private fun Header(post: Post, user: User?, settings: Settings) {
     val c = Matty.colors
     val renamed = post.overrideUsername(repo.postUsernameOverride)
     val name = renamed ?: repo.nameOf(user)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            name,
-            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
-            color = if (settings.colorfulNames && renamed == null) nameColor(post.userId, c.isDark) else c.title,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false).clickable { actions.openUser(post.userId) },
-        )
-        if (user?.isBot == true || post.fromBot) BotTag()
-        // The same author as the avatar's LIVE ring: nobody's on a webhook's or a renamed bot's post.
-        val marks = headerMarks(user, ceo.villa.matty.plugins.personOf(if (post.byAuthor(repo.postUsernameOverride)) post.userId else null))
-        marks.emoji?.let { emoji ->
-            Spacer(Modifier.width(4.dp))
-            EmojiGlyph(emoji, 16.dp)
-        }
-        if (marks.live) LiveChip()
-        Spacer(Modifier.width(8.dp))
-        Text(
-            (if (sameDay(post.createAt, System.currentTimeMillis())) "" else dayLabel(post.createAt) + " · ") + timeLabel(post.createAt),
-            style = MaterialTheme.typography.labelSmall, color = c.textTertiary, maxLines = 1,
-        )
-        if (post.isPinned) {
-            Spacer(Modifier.width(4.dp))
-            Icon(Icons.Outlined.PushPin, "Pinned", tint = c.away, modifier = Modifier.size(13.dp))
-        }
-    }
+    // The same author as the avatar's LIVE ring: nobody's on a webhook's or a renamed bot's post.
+    val facts = ceo.villa.matty.plugins.personOf(if (post.byAuthor(repo.postUsernameOverride)) post.userId else null)
+    // The name keeps at least 96 dp; the marks after it give way first.
+    ceo.villa.matty.ui.home.HeaderLine(
+        name = {
+            Text(
+                name,
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                color = ceo.villa.matty.ui.home.headerNameColor(facts.look, settings.colorfulNames, renamed != null, nameColor(post.userId, c.isDark), c.title, c.background),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { actions.openUser(post.userId) },
+            )
+        },
+        marks = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // The level first, right after the name.
+                ceo.villa.matty.ui.home.levelShown(facts.level, user)?.let { ceo.villa.matty.ui.home.LevelChip(it, c.textSecondary) }
+                if (user?.isBot == true || post.fromBot) BotTag()
+                val marks = headerMarks(user, facts)
+                marks.emoji?.let { emoji ->
+                    Spacer(Modifier.width(4.dp))
+                    EmojiGlyph(emoji, 16.dp)
+                }
+                if (marks.live) LiveChip()
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    (if (sameDay(post.createAt, System.currentTimeMillis())) "" else dayLabel(post.createAt) + " · ") + timeLabel(post.createAt),
+                    style = MaterialTheme.typography.labelSmall, color = c.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (post.isPinned) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Outlined.PushPin, "Pinned", tint = c.away, modifier = Modifier.size(13.dp))
+                }
+            }
+        },
+    )
 }
 
 /** Posted by its author as themselves: not by a webhook or slash command, nor a bot under another name. */

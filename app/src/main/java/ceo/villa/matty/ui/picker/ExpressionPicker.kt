@@ -33,10 +33,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
@@ -79,12 +82,13 @@ import androidx.compose.ui.unit.sp
 import ceo.villa.matty.container
 import ceo.villa.matty.data.api.GiphyGif
 import ceo.villa.matty.data.emoji.EmojiStore
+import ceo.villa.matty.data.giphy.GifFeed
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.CenteredLoading
+import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.theme.Matty
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -104,6 +108,13 @@ fun ExpressionPicker(
     var gif by rememberSaveable { mutableStateOf(startOnGif && gifsEnabled && onGif != null) }
     // Opened from the GIF button: the search has the keyboard at once. A tab chosen by hand doesn't.
     var typeAtOnce by remember { mutableStateOf(gif) }
+    // The GIF tab's box and results live as long as the sheet, so going to Emoji and back asks Giphy nothing.
+    val repo = LocalRepo.current
+    val giphy = LocalContext.current.container.giphy
+    val scope = rememberCoroutineScope()
+    val gifGrids = remember { HashMap<String, LazyStaggeredGridState>() }
+    val gifFeed = remember { GifFeed(giphy, { repo.giphyKey }, scope, onDrop = { gifGrids.remove(it) }) }
+    var gifText by remember { mutableStateOf("") }
     if (startOnGif) KeyboardBackOnClose()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.82f)) {
@@ -114,7 +125,11 @@ fun ExpressionPicker(
                 }
                 Spacer(Modifier.height(10.dp))
             }
-            if (gif && onGif != null) GifTab(onGif, if (typeAtOnce) sheet else null) else EmojiTab(onEmoji)
+            if (gif && onGif != null) {
+                GifTab(gifFeed, gifText, { gifText = it }, gifGrids, onGif, if (typeAtOnce) sheet else null)
+            } else {
+                EmojiTab(onEmoji)
+            }
         }
     }
 }
@@ -146,7 +161,7 @@ private fun showKeyboardAgain(view: android.view.View, keyboard: SoftwareKeyboar
 @Composable
 private fun SearchField(
     value: String, placeholder: String, modifier: Modifier = Modifier.padding(horizontal = 16.dp),
-    focus: FocusRequester? = null, onChange: (String) -> Unit,
+    focus: FocusRequester? = null, onSearch: (() -> Unit)? = null, onChange: (String) -> Unit,
 ) {
     val c = Matty.colors
     Row(
@@ -158,7 +173,9 @@ private fun SearchField(
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(placeholder, color = c.textTertiary, style = MaterialTheme.typography.bodyLarge)
             BasicTextField(value, onChange, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
-                cursorBrush = SolidColor(c.accent), modifier = if (focus != null) Modifier.fillMaxWidth().focusRequester(focus) else Modifier.fillMaxWidth())
+                cursorBrush = SolidColor(c.accent), modifier = if (focus != null) Modifier.fillMaxWidth().focusRequester(focus) else Modifier.fillMaxWidth(),
+                keyboardOptions = if (onSearch != null) KeyboardOptions(imeAction = ImeAction.Search) else KeyboardOptions.Default,
+                keyboardActions = if (onSearch != null) KeyboardActions(onSearch = { onSearch() }) else KeyboardActions.Default)
         }
     }
 }
@@ -244,7 +261,7 @@ private fun EmojiTab(onEmoji: (String) -> Unit) {
 /**
  * The server's custom emoji, floating just above the composer whether it is empty or not (the
  * keyboard already has the standard ones). Each one picked shows in the box itself; the popup stays
- * open for picking several.
+ * open for picking several. It has no search: typing `:` and a few letters in the box finds one.
  */
 @Composable
 fun CustomEmojiPopup(
@@ -256,11 +273,7 @@ fun CustomEmojiPopup(
     val repo = LocalRepo.current
     val c = Matty.colors
     val customs by repo.customEmojis.collectAsState()
-    var query by remember { mutableStateOf("") }
-    val list = remember(query, customs) {
-        val q = query.trim().trim(':').lowercase()
-        customs.values.filter { q.isEmpty() || it.name.contains(q) }.sortedBy { it.name }
-    }
+    val list = remember(customs) { customs.values.sortedBy { it.name } }
     Column(
         modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).heightIn(max = maxHeight)
             .shadow(16.dp, Matty.CardShape, ambientColor = Color.Black, spotColor = Color.Black)
@@ -275,12 +288,8 @@ fun CustomEmojiPopup(
                 Icon(Icons.Outlined.Close, "Close emoji", tint = c.icon, modifier = Modifier.size(20.dp))
             }
         }
-        if (customs.size > 12) {
-            Spacer(Modifier.height(8.dp))
-            SearchField(query, "Search ${repo.siteName} emoji", Modifier.padding(horizontal = 12.dp)) { query = it }
-        }
         if (list.isEmpty()) {
-            Text(if (customs.isEmpty()) "${repo.siteName} has no custom emoji yet." else "No custom emoji match “$query”.",
+            Text("${repo.siteName} has no custom emoji yet.",
                 color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp))
         } else {
             // Shrinks first when room is short, so the header stays readable.
@@ -314,43 +323,25 @@ private fun CustomCell(url: String, name: String? = null, onClick: () -> Unit) {
 
 @Composable
 private fun ColumnScope.GifTab(
+    feed: GifFeed,
+    text: String,
+    onText: (String) -> Unit,
+    /** A grid per search, so a new list never starts from another list's scroll. */
+    grids: HashMap<String, LazyStaggeredGridState>,
     onGif: (GiphyGif) -> Unit,
     /** The sheet, when the search is to have the keyboard as soon as it's fully up. */
     typeOnceUp: SheetState? = null,
 ) {
-    val repo = LocalRepo.current
     val c = Matty.colors
-    val giphy = LocalContext.current.container.giphy
-    var query by remember { mutableStateOf("") }
-    var gifs by remember { mutableStateOf<List<GiphyGif>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var loadingMore by remember { mutableStateOf(false) }
-    val state = rememberLazyStaggeredGridState()
-    val key = repo.giphyKey
-    LaunchedEffect(query) {
-        delay(if (query.isBlank()) 0 else 350)
-        error = null
-        gifs = null
-        // A newer search cancels this one: that's not "GIFs aren't loading".
-        gifs = ceo.villa.matty.data.runCatchingCancellable {
-            if (query.isBlank()) giphy.trending(key) else giphy.search(key, query, lang = java.util.Locale.getDefault().language)
-        }.onFailure { error = "GIFs aren't loading. The server's Giphy key may be over its limit — you can set your own in Settings." }
-            .getOrDefault(emptyList())
+    val view by feed.view.collectAsState()
+    LaunchedEffect(Unit) { feed.open(text) }
+    val list = view.gifs
+    val state = grids.getOrPut(view.query) { LazyStaggeredGridState() }
+    // From the grid that shows this list, never another one.
+    val nearEnd by remember(state, list) {
+        derivedStateOf { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { list != null && it > list.size - 8 } == true }
     }
-    val nearEnd by remember { derivedStateOf { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it > (gifs?.size ?: 0) - 8 } == true } }
-    LaunchedEffect(nearEnd) {
-        val current = gifs ?: return@LaunchedEffect
-        if (!nearEnd || loadingMore || current.isEmpty()) return@LaunchedEffect
-        loadingMore = true
-        val q = query
-        try {
-            ceo.villa.matty.data.runCatchingCancellable { if (q.isBlank()) giphy.trending(key, current.size) else giphy.search(key, q, current.size) }
-                .onSuccess { more -> if (q == query) gifs = (current + more).distinctBy { it.id } }
-        } finally {
-            // Also when scrolling back up cancels this page: otherwise paging would stop for good.
-            loadingMore = false
-        }
-    }
+    LaunchedEffect(nearEnd, list?.size, view.query) { if (nearEnd) feed.more() }
     val gifScroll = ceo.villa.matty.ui.components.rememberSheetScrolling { state.canScrollForward || state.canScrollBackward }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -360,28 +351,40 @@ private fun ColumnScope.GifTab(
         runCatching { focus.requestFocus() }
         keyboard?.show()
     }
-    SearchField(query, "Search Giphy", focus = focus) { query = it }
+    val searchNow: () -> Unit = { feed.search(text); keyboard?.hide() }
+    SearchField(text, "Search Giphy", focus = focus, onSearch = searchNow) { onText(it); feed.type(it) }
     Spacer(Modifier.height(8.dp))
-    val list = gifs
     when {
-        error != null -> Text(error!!, color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp))
         list == null -> CenteredLoading()
-        list.isEmpty() -> Text("No GIFs for “$query”.", color = c.textSecondary, modifier = Modifier.padding(24.dp))
-        else -> LazyVerticalStaggeredGrid(
-            StaggeredGridCells.Fixed(2), state = state, contentPadding = PaddingValues(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalItemSpacing = 8.dp,
-            // Bounces at either end straight away, not after the sheet has had the fling.
-            modifier = Modifier.weight(1f).nestedScroll(gifScroll.connection), overscrollEffect = gifScroll.overscroll,
-        ) {
-            items(list, key = { it.id }) { g ->
-                val img = g.images.fixedWidthSmall.takeIf { it.url.isNotBlank() } ?: g.images.fixedHeight
-                val w = img.width.toFloatOrNull() ?: 1f
-                val h = img.height.toFloatOrNull() ?: 1f
-                AsyncImage(
-                    model = img.webp.ifBlank { img.url }, contentDescription = g.title, contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().aspectRatio((w / h).coerceIn(0.5f, 2.5f)).clip(RoundedCornerShape(14.dp))
-                        .background(c.pill).clickable { onGif(g) },
-                )
+        list.isEmpty() -> Column(Modifier.padding(24.dp)) {
+            Text(view.error ?: if (view.query.isEmpty()) "No GIFs." else "No GIFs for “${view.query}”.",
+                color = c.textSecondary, style = MaterialTheme.typography.bodyMedium)
+            if (view.failed && !view.limited) {
+                Spacer(Modifier.height(12.dp))
+                PillButton("Try again", onClick = searchNow)
+            }
+        }
+        else -> {
+            LazyVerticalStaggeredGrid(
+                StaggeredGridCells.Fixed(2), state = state, contentPadding = PaddingValues(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalItemSpacing = 8.dp,
+                // Bounces at either end straight away, not after the sheet has had the fling.
+                modifier = Modifier.weight(1f).nestedScroll(gifScroll.connection), overscrollEffect = gifScroll.overscroll,
+            ) {
+                items(list, key = { it.id }) { g ->
+                    val img = g.images.fixedWidthSmall.takeIf { it.url.isNotBlank() } ?: g.images.fixedHeight
+                    val w = img.width.toFloatOrNull() ?: 1f
+                    val h = img.height.toFloatOrNull() ?: 1f
+                    AsyncImage(
+                        model = img.webp.ifBlank { img.url }, contentDescription = g.title, contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().aspectRatio((w / h).coerceIn(0.5f, 2.5f)).clip(RoundedCornerShape(14.dp))
+                            .background(c.pill).clickable { onGif(g) },
+                    )
+                }
+            }
+            view.error?.let {
+                Text(it, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp))
             }
         }
     }

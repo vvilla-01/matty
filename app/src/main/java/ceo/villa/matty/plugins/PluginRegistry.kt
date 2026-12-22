@@ -191,6 +191,21 @@ interface MattyPlugin {
     fun ProfileExtras(userId: String, host: PluginHost) {}
 
     /**
+     * Cards on a user's profile sheet and on your own You page, under who they are (VillaNET: the
+     * rank card while levels are on, and on your own the way to choose your look).
+     */
+    @Composable
+    fun ProfileCards(userId: String, host: PluginHost) {}
+
+    /**
+     * Drawn behind somebody's row in the member list, filling [modifier]'s bounds, when their
+     * [PersonLook.picture] says they have a picture there (VillaNET: it blurred, under a scrim of
+     * their background colour, or black). Nothing by default.
+     */
+    @Composable
+    fun NameBackdrop(userId: String, modifier: Modifier) {}
+
+    /**
      * Floating UI the module shows over whatever is on screen, without leaving it (VillaNET pops
      * a clip out over the chat it was shared in). Drawn above the app while a server with the
      * plugin is signed in.
@@ -256,14 +271,67 @@ data class PersonFacts(
     val voice: VoiceState? = null,
     val activity: UserActivity? = null,
     val holdsStatus: Boolean = false,
+    /** Their level (VillaNET's levels), shown as "Lv N" beside their name; null when there are none. */
+    val level: Int? = null,
+    /** How they chose their name and row to look; null when they chose nothing, or there is nothing to choose. */
+    val look: PersonLook? = null,
 ) {
     /** Two modules' facts about one person, as one. */
-    operator fun plus(o: PersonFacts) = PersonFacts(live || o.live, voice ?: o.voice, activity ?: o.activity, holdsStatus || o.holdsStatus)
+    operator fun plus(o: PersonFacts) = PersonFacts(
+        live || o.live, voice ?: o.voice, activity ?: o.activity, holdsStatus || o.holdsStatus, level ?: o.level, look ?: o.look,
+    )
 
     companion object {
         /** Nothing to say. */
         val None = PersonFacts()
     }
+}
+
+/**
+ * How somebody chose to look, every colour made readable by the plugin's server: [name] as chosen
+ * (null for none), drawn as [nameOnDark] on a dark surface and [nameOnLight] on a light one (see
+ * [isDarkSurface]); [background] behind their row in the member list; [accent] for their
+ * profile's band, and [accentOnDark] or [accentOnLight] where it carries words; [text] for every
+ * word on a row with a background or a [picture], which the server picked to read on it.
+ */
+data class PersonLook(
+    val name: androidx.compose.ui.graphics.Color? = null,
+    val nameOnDark: androidx.compose.ui.graphics.Color? = null,
+    val nameOnLight: androidx.compose.ui.graphics.Color? = null,
+    val background: androidx.compose.ui.graphics.Color? = null,
+    val accent: androidx.compose.ui.graphics.Color? = null,
+    val accentOnDark: androidx.compose.ui.graphics.Color? = null,
+    val accentOnLight: androidx.compose.ui.graphics.Color? = null,
+    val text: androidx.compose.ui.graphics.Color? = null,
+    val picture: Boolean = false,
+) {
+    /** Whether their row has a surface of its own (a background or a picture) that its words are drawn on. */
+    val surfaced: Boolean get() = background != null || picture
+}
+
+/** The scrim over a picture behind a name: the person's background colour (black with none) at this opacity, over the picture blurred by [NAME_PICTURE_BLUR_DP]. */
+const val NAME_SCRIM_OPACITY = 0.7f
+
+/** How far the picture behind a name is blurred, in dp. */
+const val NAME_PICTURE_BLUR_DP = 12
+
+/**
+ * Whether a surface of [color] is dark by the looks' one rule: its relative luminance (WCAG) is
+ * under 0.18. A name is drawn in its colour for dark surfaces there, and for light ones elsewhere.
+ */
+fun isDarkSurface(color: androidx.compose.ui.graphics.Color): Boolean = relativeLuminance(color) < 0.18
+
+/** WCAG's relative luminance of [color] (its alpha left out). */
+fun relativeLuminance(color: androidx.compose.ui.graphics.Color): Double {
+    fun lin(c: Float): Double = if (c <= 0.04045f) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+    return 0.2126 * lin(color.red) + 0.7152 * lin(color.green) + 0.0722 * lin(color.blue)
+}
+
+/** What [plugins] draw behind [userId]'s row (see [MattyPlugin.NameBackdrop]). */
+@Composable
+fun NameBackdrops(userId: String, modifier: Modifier) {
+    val plugins by androidx.compose.ui.platform.LocalContext.current.container.plugins.active.collectAsState()
+    plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.NameBackdrop(userId, modifier) } }
 }
 
 /** What the active plugins say about [userId] right now ([PersonFacts.None] when nothing, or nobody). */

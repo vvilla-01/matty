@@ -99,8 +99,16 @@ import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.components.SwitchRow
 import ceo.villa.matty.ui.picker.ExpressionPicker
 import ceo.villa.matty.ui.theme.Matty
+import ceo.villa.matty.data.media.VideoQuality
 import ceo.villa.matty.ui.theme.accentFor
 import kotlinx.coroutines.launch
+
+/** What the chosen Video quality does, under its name in Settings. */
+internal fun videoQualityWords(q: VideoQuality): String = when (q) {
+    VideoQuality.Standard -> "Videos from Photos & videos and shares are made smaller before they're sent. Files always go as they are"
+    VideoQuality.High -> "Made smaller too, but sharper: about twice the size of Standard. Files always go as they are"
+    VideoQuality.Original -> "Videos are sent as they are, as long as the server takes files that large"
+}
 
 @Composable
 fun SettingsScreen(nav: Navigator) {
@@ -154,6 +162,7 @@ fun SettingsScreen(nav: Navigator) {
                 }
                 Spacer(Modifier.padding(top = 8.dp))
                 SwitchRow("Colorful names", "Give everyone their own name color in chat", s.colorfulNames) { v -> upd { it.copy(colorfulNames = v) } }
+                SwitchRow("Hold member list pictures still", "Pictures behind names don't move", s.holdNamePictures) { v -> upd { it.copy(holdNamePictures = v) } }
             }
 
             SectionLabel("Chat")
@@ -161,6 +170,16 @@ fun SettingsScreen(nav: Navigator) {
                 SwitchRow("Autoplay GIFs", "Animate GIFs in chat as they scroll by", s.autoplayGifs) { v -> upd { it.copy(autoplayGifs = v) } }
                 SwitchRow("Send GIFs right away", "Off: a picked GIF goes into the message box first", s.sendGifsImmediately) { v -> upd { it.copy(sendGifsImmediately = v) } }
                 SwitchRow("Link previews", "Cards for links, from your server's previews", s.linkPreviews) { v -> upd { it.copy(linkPreviews = v) } }
+                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 4.dp)) {
+                    Text("Video quality", style = MaterialTheme.typography.bodyLarge, color = c.text)
+                    Text(videoQualityWords(s.videoQuality), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    Spacer(Modifier.padding(top = 8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(VideoQuality.Standard to "Standard", VideoQuality.High to "High", VideoQuality.Original to "Original").forEach { (q, label) ->
+                            ChipPill(label, selected = s.videoQuality == q) { upd { it.copy(videoQuality = q) } }
+                        }
+                    }
+                }
                 SwitchRow("Keep recent messages on this device", "Conversations open at once, then catch up. Encrypted, and cleared when you sign out", s.keepMessages) { v ->
                     upd { it.copy(keepMessages = v) }
                     if (!v) container.wipeSavedMessages()
@@ -202,7 +221,7 @@ fun SettingsScreen(nav: Navigator) {
                 PushSettings(nav, repo.server.id, push)
                 SwitchRow(
                     "Stay connected in the background",
-                    "Instant mentions and DMs on phones without push. Android shows a silent notification while it runs. Matty does not stay connected while push works for this server.",
+                    "Instant mentions and DMs on phones without push. Android shows a silent notification while it runs. Matty does not stay connected while push works for this server. While Matty stays connected, Mattermost shows you as Away instead of Offline.",
                     s.backgroundConnection,
                 ) { v -> upd { it.copy(backgroundConnection = v) }; ConnectionService.sync(ctx, v) }
                 // The setting stays as the person left it: while push works, the connection waits.

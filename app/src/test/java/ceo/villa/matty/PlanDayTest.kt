@@ -33,18 +33,18 @@ class PlanDayTest {
 
     @Test
     fun somebodyInAPlanCanAlwaysLeaveIt() {
-        // Linked: join, or leave; a full plan offers no Join, but still lets its members go.
-        assertEquals(JoinPill.Join, joinPillOf(mine = false, linked = true, full = false, joined = false))
-        assertEquals(JoinPill.Leave, joinPillOf(mine = false, linked = true, full = false, joined = true))
-        assertEquals(JoinPill.Full, joinPillOf(mine = false, linked = true, full = true, joined = false))
-        assertEquals(JoinPill.Leave, joinPillOf(mine = false, linked = true, full = true, joined = true))
-        // No longer linked (let in, locked, or not known yet): leaving is open to anybody signed in.
-        assertEquals(JoinPill.Leave, joinPillOf(mine = false, linked = false, full = false, joined = true))
-        assertEquals(JoinPill.Leave, joinPillOf(mine = false, linked = false, full = true, joined = true))
+        // May join (linked, or let in with the server's word): join, or leave; a full plan offers no Join, but still lets its members go.
+        assertEquals(JoinPill.Join, joinPillOf(mine = false, mayJoin = true, full = false, joined = false))
+        assertEquals(JoinPill.Leave, joinPillOf(mine = false, mayJoin = true, full = false, joined = true))
+        assertEquals(JoinPill.Full, joinPillOf(mine = false, mayJoin = true, full = true, joined = false))
+        assertEquals(JoinPill.Leave, joinPillOf(mine = false, mayJoin = true, full = true, joined = true))
+        // May not join (let in to watch only, locked, or not known yet): leaving is open to anybody signed in.
+        assertEquals(JoinPill.Leave, joinPillOf(mine = false, mayJoin = false, full = false, joined = true))
+        assertEquals(JoinPill.Leave, joinPillOf(mine = false, mayJoin = false, full = true, joined = true))
         // Joining is not, and neither is being told it's full.
-        assertEquals(JoinPill.Going, joinPillOf(mine = false, linked = false, full = false, joined = false))
-        assertEquals(JoinPill.Going, joinPillOf(mine = false, linked = false, full = true, joined = false))
+        assertEquals(JoinPill.Going, joinPillOf(mine = false, mayJoin = false, full = false, joined = false))
+        assertEquals(JoinPill.Going, joinPillOf(mine = false, mayJoin = false, full = true, joined = false))
         // The owner's plan is theirs.
-        assertEquals(JoinPill.Yours, joinPillOf(mine = true, linked = false, full = true, joined = false))
+        assertEquals(JoinPill.Yours, joinPillOf(mine = true, mayJoin = false, full = true, joined = false))
     }
 }

@@ -73,6 +73,23 @@ internal fun clipViewerShown(outdated: String?, access: VnAccess?): Boolean =
 internal fun clipOpenAfterPlay(opened: ClipOpen, playFailed: Boolean): ClipOpen =
     if (playFailed && opened is ClipOpen.Found) ClipOpen.Failed(CLIP_UNPLAYED_WORDS) else opened
 
+/** What the clip viewer shows: the [clip] it knows (null for none), and why its video doesn't play ([closed], null while it plays). */
+internal data class ClipShown(val clip: VnClip?, val closed: ClipOpen?)
+
+/**
+ * What the viewer shows once the clip has been asked about ([opened]; [playFailed] when it was
+ * asked because its video wouldn't play). A clip whose video failed, or that couldn't be asked
+ * about again, keeps everything known about it ([known], or the clip the server just gave): its
+ * title, streamer line, thumbs up, Share and Download stay, and only the video says it didn't
+ * load. A clip that is gone, or that the reader may not watch, is not shown.
+ */
+internal fun clipShownAfter(opened: ClipOpen, playFailed: Boolean, known: VnClip?): ClipShown =
+    when (val why = clipOpenAfterPlay(opened, playFailed)) {
+        is ClipOpen.Found -> ClipShown(why.clip, null)
+        is ClipOpen.Failed -> ClipShown((opened as? ClipOpen.Found)?.clip ?: known, why)
+        else -> ClipShown(null, why)
+    }
+
 // ---- how long a shared clip's card is good for (the web panel's rules, its clipLogic.ts) -------
 
 /** What the server said about a clip is asked again once it is this old, when its card is next shown. */

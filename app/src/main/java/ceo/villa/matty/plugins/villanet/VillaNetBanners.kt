@@ -195,17 +195,26 @@ internal const val BANNER_GIF_MAX_BYTES = 8L shl 20
  */
 internal data class BannerCut(val x: Int, val y: Int, val cutWidth: Int, val cutHeight: Int, val outWidth: Int, val outHeight: Int)
 
-internal fun bannerCut(width: Int, height: Int): BannerCut {
+internal fun bannerCut(width: Int, height: Int, shape: PictureShape = BANNER_SHAPE): BannerCut {
     require(width > 0 && height > 0) { "a picture has sides" }
-    val wide = width.toLong() >= 3L * height
-    val cw = if (wide) 3 * height else width
-    val ch = if (wide) height else maxOf(1, width / 3)
-    val (ow, oh) = when {
-        cw > BANNER_MAX_WIDTH -> BANNER_MAX_WIDTH to BANNER_MAX_HEIGHT
-        ch < BANNER_MIN_SIDE -> 3 * BANNER_MIN_SIDE to BANNER_MIN_SIDE
-        else -> cw to ch
-    }
-    return BannerCut((width - cw) / 2, (height - ch) / 2, cw, ch, ow, oh)
+    val wide = width.toDouble() >= shape.aspect * height
+    val cw = if (wide) kotlin.math.floor(shape.aspect * height).toInt() else width
+    val ch = if (wide) height else maxOf(1, kotlin.math.floor(width / shape.aspect).toInt())
+    return BannerCut((width - cw) / 2, (height - ch) / 2, cw, ch, sentWidth(cw, ch, shape), sentHeight(cw, ch, shape))
+}
+
+/** The width a cut [cutWidth] by [cutHeight] is sent at in [shape]: its own, at most the shape's widest, and the shape's at its least height. */
+internal fun sentWidth(cutWidth: Int, cutHeight: Int, shape: PictureShape): Int = when {
+    cutWidth > shape.maxWidth -> shape.maxWidth
+    cutHeight < shape.minHeight -> (shape.aspect * shape.minHeight).roundToInt()
+    else -> cutWidth
+}
+
+/** The height that cut is sent at, beside [sentWidth]. */
+internal fun sentHeight(cutWidth: Int, cutHeight: Int, shape: PictureShape): Int = when {
+    cutWidth > shape.maxWidth -> shape.maxHeight
+    cutHeight < shape.minHeight -> shape.minHeight
+    else -> cutHeight
 }
 
 /**
@@ -214,8 +223,8 @@ internal fun bannerCut(width: Int, height: Int): BannerCut {
  * held whole. Taken the larger either way round, since a photo is turned upright as it decodes
  * and its sides may be said before that.
  */
-internal fun bannerDecodeScale(width: Int, height: Int): Double {
-    fun scale(w: Int, h: Int) = minOf(1.0, BANNER_MAX_WIDTH.toDouble() / bannerCut(w, h).cutWidth)
+internal fun bannerDecodeScale(width: Int, height: Int, shape: PictureShape = BANNER_SHAPE): Double {
+    fun scale(w: Int, h: Int) = minOf(1.0, shape.maxWidth.toDouble() / bannerCut(w, h, shape).cutWidth)
     // A very long picture (a scrolling screenshot, a stitched panorama) keeps its whole width by
     // the rule above however long it is: it is held to a budget of pixels as well.
     val budget = kotlin.math.sqrt(BANNER_DECODE_MAX_PIXELS.toDouble() / (width.toDouble() * height))
@@ -260,7 +269,7 @@ internal fun cleanBannerGif(bytes: ByteArray): ByteArray? {
  * no larger than VillaNET keeps. Null when it is not a GIF, or is one that can't be followed,
  * which is then drawn again as a still, like any other picture. Blocking.
  */
-internal fun readBannerGif(cr: ContentResolver, uri: Uri): PreparedBanner? {
+internal fun readBannerGif(cr: ContentResolver, uri: Uri, shape: PictureShape = BANNER_SHAPE): PreparedBanner? {
     if (cr.getType(uri) != "image/gif") return null
     val out = ByteArrayOutputStream()
     val read = cr.openInputStream(uri)?.use { input ->
@@ -269,7 +278,7 @@ internal fun readBannerGif(cr: ContentResolver, uri: Uri): PreparedBanner? {
             val n = input.read(buf)
             if (n < 0) break
             // Read to the limit and a byte, and no further.
-            if (out.size() + n > BANNER_GIF_MAX_BYTES) return PreparedBanner.Refused(BANNER_GIF_TOO_LARGE)
+            if (out.size() + n > shape.gifMaxBytes) return PreparedBanner.Refused(shape.gifTooLarge)
             out.write(buf, 0, n)
         }
         true
@@ -285,8 +294,8 @@ internal fun readBannerGif(cr: ContentResolver, uri: Uri): PreparedBanner? {
  * scaled to at most 1500 by 500 and written as a JPEG
  * (or a PNG when it has see-through parts and that fits), neither carrying location or camera data. Blocking: run it off the main thread.
  */
-internal fun prepareBanner(cr: ContentResolver, uri: Uri, crop: CropRect? = null): PreparedBanner {
-    readBannerGif(cr, uri)?.let { return it }
+internal fun prepareBanner(cr: ContentResolver, uri: Uri, crop: CropRect? = null, shape: PictureShape = BANNER_SHAPE): PreparedBanner {
+    readBannerGif(cr, uri, shape)?.let { return it }
     val decoded = try {
         // ImageDecoder applies the photo's EXIF rotation itself.
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(cr, uri)) { decoder, info, _ ->
@@ -294,7 +303,7 @@ internal fun prepareBanner(cr: ContentResolver, uri: Uri, crop: CropRect? = null
             val w = info.size.width
             val h = info.size.height
             // Decoded once more for the cut, at the size the part chosen needs.
-            val s = if (crop == null) bannerDecodeScale(w, h) else bannerCropDecodeScale(w, h, crop.w)
+            val s = if (crop == null) bannerDecodeScale(w, h, shape) else bannerCropDecodeScale(w, h, crop.w, shape)
             if (s < 1.0) decoder.setTargetSize(maxOf(1, (w * s).roundToInt()), maxOf(1, (h * s).roundToInt()))
         }
     } catch (e: java.io.IOException) {
@@ -303,7 +312,7 @@ internal fun prepareBanner(cr: ContentResolver, uri: Uri, crop: CropRect? = null
         return PreparedBanner.Refused(BANNER_UNREADABLE)
     }
     // Fractions of the picture upright, so they hold at whatever size it was decoded.
-    val cut = if (crop == null) bannerCut(decoded.width, decoded.height) else bannerCutFor(crop, decoded.width, decoded.height)
+    val cut = if (crop == null) bannerCut(decoded.width, decoded.height, shape) else bannerCutFor(crop, decoded.width, decoded.height, shape)
     val window = Bitmap.createBitmap(decoded, cut.x, cut.y, cut.cutWidth, cut.cutHeight)
     val sized = if (window.width == cut.outWidth && window.height == cut.outHeight) window
     else Bitmap.createScaledBitmap(window, cut.outWidth, cut.outHeight, true)
@@ -314,7 +323,8 @@ internal fun prepareBanner(cr: ContentResolver, uri: Uri, crop: CropRect? = null
         sized.getPixels(it, 0, sized.width, 0, 0, sized.width, sized.height)
         hasTransparency(it)
     }
-    if (transparent) {
+    // A shape VillaNET takes no PNG in (the picture behind a name) is laid on the grey at once.
+    if (transparent && shape.png) {
         val png = ByteArrayOutputStream().also { sized.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         if (sendsAsPng(true, png.size)) {
             listOf(decoded, window, sized).distinct().forEach { it.recycle() }
@@ -336,14 +346,14 @@ internal class BannerPreview(val bitmap: Bitmap, val width: Int, val height: Int
  * The still picture at [uri] decoded for the crop screen, on a screen whose longer side is
  * [screenPixels] (see [bannerPreviewScale]); null when it can't be read. Blocking.
  */
-internal fun decodeBannerPreview(cr: ContentResolver, uri: Uri, screenPixels: Int): BannerPreview? {
+internal fun decodeBannerPreview(cr: ContentResolver, uri: Uri, screenPixels: Int, shape: PictureShape = BANNER_SHAPE): BannerPreview? {
     var said = 0 to 0
     val bitmap = try {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(cr, uri)) { decoder, info, _ ->
             val w = info.size.width
             val h = info.size.height
             said = w to h
-            val s = bannerPreviewScale(w, h, screenPixels)
+            val s = bannerPreviewScale(w, h, screenPixels, shape)
             if (s < 1.0) decoder.setTargetSize(maxOf(1, (w * s).roundToInt()), maxOf(1, (h * s).roundToInt()))
         }
     } catch (e: java.io.IOException) {
