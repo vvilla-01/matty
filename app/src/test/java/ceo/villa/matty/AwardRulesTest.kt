@@ -30,6 +30,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * The reader's own awards: what the server says they hold, what a choice of theirs will look
@@ -205,5 +206,9 @@ class AwardRulesTest {
         assertNull(again.steps(alice))
         assertEquals(mapOf("streamed" to 1), again.steps(AwardNotes.who("s2", "alice")))
         assertEquals("the board last looked at is the device's", "Chat", again.board)
+        // At the sign-out itself, not only when a server is next opened: there may be none.
+        val app = File("src/main/java/ceo/villa/matty/MattyApp.kt").readText()
+        val gone = app.substring(app.indexOf("private fun wipeServersGone()"), app.indexOf("fun wipeOwed()"))
+        assertTrue(gone.contains("awardNotes.keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.id })"))
     }
 }
