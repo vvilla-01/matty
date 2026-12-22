@@ -199,6 +199,7 @@ private fun StreamFeed(
     val upcoming = plansListed(snap.schedule, now)
     val tails = clipTailsNow(plugin, snap)
     val previews = snap.livePreviews
+    val soundboard = soundboardOffered(plugin)
     val state = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier.fillMaxSize(), state = state,
@@ -253,6 +254,7 @@ private fun StreamFeed(
                             onOpen = if (v.channels.isNotEmpty()) { p -> openVoiceChannel(plugin, host, p.channel) } else null,
                         )
                     }
+                    if (soundboard) item(key = "soundboard", span = full) { Box(Modifier.padding(bottom = 20.dp).animateItem()) { SoundboardButton(plugin) } }
                 }
                 if (upcoming.isNotEmpty()) {
                     item(key = "hdr-next", span = full) { SectionLabel("Up next", Modifier.padding(top = 8.dp).animateItem()) }

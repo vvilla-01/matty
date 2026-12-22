@@ -1178,23 +1178,29 @@ class VillaNetApi(
      */
     suspend fun bannerBytes(userId: String, v: String): ByteArray = pictureBytes(bannerUrl(userId, v), BANNER_GIF_MAX_BYTES)
 
-    internal suspend fun pictureBytes(url: String, most: Long): ByteArray = withContext(Dispatchers.IO) {
-        val r = Request.Builder().url(url).apply { mediaHeaders(url).forEach { (k, value) -> header(k, value) } }.get().build()
+    internal suspend fun pictureBytes(url: String, most: Long): ByteArray =
+        bytes(Request.Builder().url(url).apply { mediaHeaders(url).forEach { (k, value) -> header(k, value) } }.get().build(), most)
+
+    /** What [r] answers with, whatever it is, and no more than [most] of it. */
+    internal suspend fun bytes(r: Request, most: Long): ByteArray = reading(r) { input, _ ->
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            if (out.size() + n > most) throw IOException("The answer is larger than it can be")
+            out.write(buf, 0, n)
+        }
+        out.toByteArray()
+    }
+
+    /** Gives [read] what [r] answers with while it is open, on the IO dispatcher, and its length (-1 when not said). */
+    internal suspend fun <T> reading(r: Request, read: (InputStream, Long) -> T): T = withContext(Dispatchers.IO) {
         mm.newCall(r).execute().use { resp ->
             if (!resp.isSuccessful) throw refusal(resp.code, resp.body?.string().orEmpty())
             answered(r)
-            val body = resp.body ?: throw IOException("No picture")
-            val out = java.io.ByteArrayOutputStream()
-            body.byteStream().use { input ->
-                val buf = ByteArray(64 * 1024)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    if (out.size() + n > most) throw IOException("The picture is larger than it can be")
-                    out.write(buf, 0, n)
-                }
-            }
-            out.toByteArray()
+            val body = resp.body ?: throw IOException("No answer")
+            read(body.byteStream(), body.contentLength())
         }
     }
 

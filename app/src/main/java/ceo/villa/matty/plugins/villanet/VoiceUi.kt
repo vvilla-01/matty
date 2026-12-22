@@ -486,14 +486,14 @@ internal fun VoiceScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -
                     }
                 }
             }
-            VoiceHeader(title, subtitle, connected = shown == VoiceStatus.Connected && moving == null, onBack = onClose)
+            VoiceHeader(title, subtitle, connected = shown == VoiceStatus.Connected && moving == null, onBack = onClose) { SoundboardIcon(plugin) }
         }
     }
 }
 
 /** The screen's top: back, and over the tiles, the channel and how the call is going (green while connected). */
 @Composable
-private fun VoiceHeader(title: String, subtitle: String, connected: Boolean, onBack: () -> Unit) {
+private fun VoiceHeader(title: String, subtitle: String, connected: Boolean, onBack: () -> Unit, end: @Composable () -> Unit = {}) {
     val c = Matty.colors
     Row(
         // A solid band, so the tiles scrolling under it never show through the words.
@@ -510,6 +510,7 @@ private fun VoiceHeader(title: String, subtitle: String, connected: Boolean, onB
                 color = if (connected) c.online else c.textSecondary, fontWeight = if (connected) FontWeight.SemiBold else FontWeight.Normal,
             )
         }
+        end()
     }
 }
 
