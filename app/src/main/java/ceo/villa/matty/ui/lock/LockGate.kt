@@ -66,9 +66,13 @@ import ceo.villa.matty.container
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.data.session.SavedServer
 import ceo.villa.matty.ui.components.ActionRow
+import ceo.villa.matty.ui.components.AskServerUnreads
+import ceo.villa.matty.ui.components.ServerUnreadBadge
+import ceo.villa.matty.ui.components.rememberServerName
 import ceo.villa.matty.ui.components.MattyDialog
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.sheetVerticalScroll
+import ceo.villa.matty.ui.rememberServerSwitch
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.flow.first
 
@@ -125,7 +129,7 @@ fun ServerGate(activity: MainActivity, repo: ChatRepository, content: @Composabl
     }
     var prompt by remember { mutableStateOf<CancellationSignal?>(null) }
     DisposableEffect(Unit) { onDispose { prompt?.cancel() } }
-    val name = repo.server.name
+    val name = rememberServerName(repo)
     fun ask() {
         if (prompt != null) return
         prompt = promptUnlock(activity, name) { outcome ->
@@ -165,8 +169,9 @@ internal fun ClosedServer(
 ) {
     val container = LocalContext.current.container
     val id = repo.server.id
-    val name = repo.server.name
+    val name = rememberServerName(repo)
     val pending by activity.pendingIntent
+    val serverSwitch = rememberServerSwitch(repo)
     LaunchedEffect(pending) {
         val intent = pending ?: return@LaunchedEffect
         // Left behind another server's lock: it is that server's, not this one's to act on.
@@ -175,8 +180,11 @@ internal fun ClosedServer(
             intent.action == MainActivity.ACTION_OPEN_CHANNEL
         val signedIn = container.sessionStore.servers.value.mapTo(HashSet()) { it.id }
         when (val next = whileLocked(own, intent.getStringExtra(MainActivity.EXTRA_SERVER_ID), id, signedIn)) {
-            // The intent stays pending: the other server's session opens it.
-            is WhileLocked.Switch -> container.sessions.switchTo(next.serverId)
+            // The intent stays pending: the other server's session opens it. A no to leaving a call
+            // here drops it, or it would ask again.
+            is WhileLocked.Switch -> serverSwitch.ask(stay = { if (activity.pendingIntent.value === intent) activity.pendingIntent.value = null }) {
+                container.sessions.switchTo(next.serverId)
+            }
             WhileLocked.Waits -> {}
         }
     }
@@ -189,12 +197,15 @@ internal fun ClosedServer(
         val others = exits.switchTo.mapNotNull { other -> servers.firstOrNull { it.id == other } }
         SwitchServerSheet(others, onDismiss = { choosing = false }) { target ->
             choosing = false
-            // The other server comes up under its own rules (its own lock, if it asks for one);
-            // what was waiting here keeps waiting for this server's unlock.
-            AppLock.waiting.switchedAway(activity.pendingIntent.value, id)
-            container.sessions.switchTo(target.id)
+            serverSwitch.ask {
+                // The other server comes up under its own rules (its own lock, if it asks for one);
+                // what was waiting here keeps waiting for this server's unlock.
+                AppLock.waiting.switchedAway(activity.pendingIntent.value, id)
+                container.sessions.switchTo(target.id)
+            }
         }
     }
+    serverSwitch.Question()
     if (confirmSignOut) {
         MattyDialog("Sign out of $name?", onDismiss = { confirmSignOut = false }, icon = Icons.AutoMirrored.Outlined.Logout, actions = {
             TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") }
@@ -215,11 +226,12 @@ internal fun ClosedServer(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SwitchServerSheet(servers: List<SavedServer>, onDismiss: () -> Unit, onPick: (SavedServer) -> Unit) {
+    AskServerUnreads()
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = Matty.colors.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Column(Modifier.navigationBarsPadding().sheetVerticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
             servers.forEach { s ->
-                ActionRow(Icons.Outlined.Dns, s.name, lockSheetHint(s.policy.asksUnlock, s.username, s.url)) { onPick(s) }
+                ActionRow(Icons.Outlined.Dns, s.shownName, lockSheetHint(s.policy.asksUnlock, s.username, s.url), trailing = { ServerUnreadBadge(s) }) { onPick(s) }
             }
         }
     }

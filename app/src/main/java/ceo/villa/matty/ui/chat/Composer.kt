@@ -194,6 +194,7 @@ object Drafts {
         val mine = "$channelId|"
         map.keys.removeAll { it.startsWith(mine) }
         uploads.keys.filter { it.startsWith(mine) }.forEach { key -> uploads.remove(key)?.forEach { it.job?.cancel() } }
+        PastedPictures.tidy()
     }
 
     /** Whether a chip of any draft shows the file at [uri]. */
@@ -384,6 +385,7 @@ fun Composer(
         // Taken now too: the Video quality the files were picked under, and the server's file limit.
         val quality = if (ceo.villa.matty.data.media.compressesVideos(from)) container.settings.value.videoQuality else ceo.villa.matty.data.media.VideoQuality.Original
         val limit = ceo.villa.matty.data.media.maxFileSizeOf(repo.config.value)
+        val photo = if (ceo.villa.matty.data.media.compressesPhotos(from)) container.settings.value.photoQuality else ceo.villa.matty.data.media.PhotoQuality.Original
         repo.scope.launch {
             for ((i, uri) in uris.withIndex()) {
                 // Look before showing a chip: a file that can't be opened (a recording still being
@@ -413,7 +415,7 @@ fun Composer(
                     repo.emitNotice("${if (name == "file") "That file" else name} is empty, so there's nothing to send.")
                     continue
                 }
-                // Photos and videos go up under a random MarkOut-style name; documents keep theirs.
+                // Photos, videos and sound go up under a random MarkOut-style name; documents keep theirs.
                 val shownName = name
                 val claimedMime = mime
                 fun mediaName(type: String) = if (ceo.villa.matty.data.net.MediaNames.isMedia(type)) ceo.villa.matty.data.net.MediaNames.random(type, shownName) else shownName
@@ -433,7 +435,7 @@ fun Composer(
                         val notSent = if (shownName == "file") "That video" else shownName
                         // Removing the chip or leaving the conversation cancels the upload: that isn't a failure.
                         ceo.villa.matty.data.runCatchingCancellable {
-                            val out = ceo.villa.matty.data.media.OutgoingMedia.prepare(appContext, uri, claimedMime, work)
+                            val out = ceo.villa.matty.data.media.OutgoingMedia.prepare(appContext, uri, claimedMime, work, photo)
                             if (!(out is ceo.villa.matty.data.media.OutgoingMedia.Outcome.Ready && out.compressed)) hold?.release()
                             when (out) {
                                 is ceo.villa.matty.data.media.OutgoingMedia.Outcome.TooBig -> {
@@ -857,7 +859,7 @@ fun Composer(
             }
             SendCluster(
                 hasContent = canSend,
-                gifs = repo.gifEnabled,
+                gifs = gifsOffered(repo),
                 hasCustomEmoji = customs.isNotEmpty(),
                 emojiOpen = emojiPopup,
                 onGif = { onOpenPicker(PickerMode.Gif) { insert(it) } },

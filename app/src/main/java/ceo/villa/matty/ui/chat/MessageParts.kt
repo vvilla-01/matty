@@ -111,7 +111,8 @@ fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp
     val repo = LocalRepo.current
     val actions = LocalActions.current
     val settings by LocalContext.current.container.settings.state.collectAsState()
-    val src = remember(url) { repo.client.proxiedImage(url, repo.imageProxyEnabled) }
+    val waits = rememberPictureWaits(url)
+    val src = remember(url, waits) { if (waits) null else repo.client.proxiedImage(url, repo.imageProxyEnabled) }
     val ratio = if (meta != null && meta.width > 0 && meta.height > 0) meta.width.toFloat() / meta.height else 16f / 9f
     val isGif = meta?.format == "gif" || url.contains(".gif", true) || url.contains("giphy.com", true)
     val context = LocalContext.current
@@ -122,12 +123,16 @@ fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp
     Box(
         Modifier.widthIn(max = maxWidth).heightIn(max = maxHeight).aspectRatio(ratio.coerceIn(0.5f, 3f), matchHeightConstraintsFirst = ratio < 1f)
             .clip(RoundedCornerShape(12.dp)).background(Matty.colors.pill)
-            .combinedClickable(onClick = { actions.openMedia(url, title = alt) }, onLongClick = ceo.villa.matty.ui.LocalMessageLongPress.current),
+            .combinedClickable(
+                onClickLabel = if (waits) "Load the picture" else null,
+                onClick = { if (waits) TappedPictures.add(url) else actions.openMedia(url, title = alt) },
+                onLongClick = ceo.villa.matty.ui.LocalMessageLongPress.current,
+            ),
     ) {
-        Icon(Icons.Outlined.Image, null, tint = Matty.colors.textTertiary, modifier = Modifier.align(Alignment.Center))
+        if (waits) WaitingPicture(url, Modifier.align(Alignment.Center)) else Icon(Icons.Outlined.Image, null, tint = Matty.colors.textTertiary, modifier = Modifier.align(Alignment.Center))
         // Whole, inside its own shape (a 16:9 box when its size is unknown); any bars are the tile's colour.
         if (model != null) AsyncImage(model = model, contentDescription = alt.ifBlank { null }, contentScale = contentScale, modifier = Modifier.fillMaxSize())
-        if (isGif) {
+        if (isGif && !waits) {
             Text(
                 "GIF", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color(0x99000000), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
@@ -374,7 +379,7 @@ private fun AttachmentCard(post: Post, a: MessageAttachment) {
             Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 12.dp, bottom = 12.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (a.authorName.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
                     if (a.authorIcon.isNotBlank()) {
-                        AsyncImage(model = repo.client.proxiedImage(a.authorIcon, repo.imageProxyEnabled), contentDescription = null, modifier = Modifier.size(18.dp).clip(CircleShape))
+                        AsyncImage(model = rememberSidePicture(a.authorIcon), contentDescription = null, modifier = Modifier.size(18.dp).clip(CircleShape))
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(a.authorName, style = MaterialTheme.typography.labelLarge, color = c.title,
@@ -403,14 +408,14 @@ private fun AttachmentCard(post: Post, a: MessageAttachment) {
                 }
                 if (a.footer.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
                     if (a.footerIcon.isNotBlank()) {
-                        AsyncImage(model = repo.client.proxiedImage(a.footerIcon, repo.imageProxyEnabled), contentDescription = null, modifier = Modifier.size(14.dp).clip(CircleShape))
+                        AsyncImage(model = rememberSidePicture(a.footerIcon), contentDescription = null, modifier = Modifier.size(14.dp).clip(CircleShape))
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(a.footer, style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
                 }
             }
-            if (a.thumbUrl.isNotBlank()) {
-                AsyncImage(model = repo.client.proxiedImage(a.thumbUrl, repo.imageProxyEnabled), contentDescription = null, contentScale = ContentScale.Crop,
+            if (a.thumbUrl.isNotBlank()) rememberSidePicture(a.thumbUrl)?.let { thumb ->
+                AsyncImage(model = thumb, contentDescription = null, contentScale = ContentScale.Crop,
                     modifier = Modifier.padding(12.dp).size(56.dp).clip(RoundedCornerShape(10.dp)))
             }
         }

@@ -248,12 +248,24 @@ interface MattyPlugin {
     @Composable
     fun MiniBar(host: PluginHost, modifier: Modifier) {}
 
+    /**
+     * What goes on here now that switching to another server would end, asked at the moment of the
+     * switch (the Matty plugin: a voice channel, a stream). Null when nothing does.
+     */
+    fun ongoing(): Ongoing? = null
+
+    /** "Check again" under Verification in Settings: what [checks] says is found out anew, once a tap. */
+    fun checkAgain() {}
+
     /** Return a reason to stop a message from being sent (e.g. a secret pasted by mistake). */
     fun checkOutgoing(text: String): String? = null
 
     /** Handle an in-app link such as `/plug/<id>/...`; return panel args to open, or null. */
     fun panelArgsForLink(path: String): Map<String, String>? = null
 }
+
+/** What a module has going on that ends with its server's session: see [MattyPlugin.ongoing]. */
+data class Ongoing(val voice: Boolean, val watching: Boolean)
 
 /** Someone in voice chat: talking freely, with their mic muted, or deafened (hearing nothing, and muted too). */
 enum class VoiceState { Open, Muted, Deafened }

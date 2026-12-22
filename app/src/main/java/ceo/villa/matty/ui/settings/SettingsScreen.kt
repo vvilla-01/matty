@@ -97,8 +97,10 @@ import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.components.SwitchRow
 import ceo.villa.matty.ui.theme.Matty
+import ceo.villa.matty.data.media.PhotoQuality
 import ceo.villa.matty.data.media.VideoQuality
 import ceo.villa.matty.ui.theme.accentFor
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What the chosen Video quality does, under its name in Settings. */
@@ -106,6 +108,12 @@ internal fun videoQualityWords(q: VideoQuality): String = when (q) {
     VideoQuality.Standard -> "Videos from Photos & videos and shares are made smaller before they're sent. Files always go as they are"
     VideoQuality.High -> "Made smaller too, but sharper: about twice the size of Standard. Files always go as they are"
     VideoQuality.Original -> "Videos are sent as they are, as long as the server takes files that large"
+}
+
+/** What the chosen Photo quality does, under its name in Settings. */
+internal fun photoQualityWords(q: PhotoQuality): String = when (q) {
+    PhotoQuality.Smaller -> "Large photos from Photos & videos and shares are made smaller before they're sent. A photo picked under Files keeps its size"
+    PhotoQuality.Original -> "Photos keep their full size. Where they were taken and the camera's details are still removed"
 }
 
 @Composable
@@ -178,6 +186,19 @@ fun SettingsScreen(nav: Navigator) {
                         }
                     }
                 }
+                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 4.dp)) {
+                    Text("Photo quality", style = MaterialTheme.typography.bodyLarge, color = c.text)
+                    Text(photoQualityWords(s.photoQuality), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    Spacer(Modifier.padding(top = 8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(PhotoQuality.Smaller to "Smaller", PhotoQuality.Original to "Original").forEach { (q, label) ->
+                            ChipPill(label, selected = s.photoQuality == q) { upd { it.copy(photoQuality = q) } }
+                        }
+                    }
+                }
+                SwitchRow("Even out volume", "Loud passages in chat videos and clips are softened. Voice and live streams keep their own volume", s.evenVolume) { v -> upd { it.copy(evenVolume = v) } }
+                SwitchRow("Ask before opening links", "Shows the site a link really goes to first. A link whose words name another site always asks", s.confirmLinks) { v -> upd { it.copy(confirmLinks = v) } }
+                SwitchRow("Load pictures from other sites", "Off: a GIF or picture that isn't on your server waits for a tap, and GIF search, which asks giphy.com from this phone, is turned off", s.remotePictures) { v -> upd { it.copy(remotePictures = v) } }
                 SwitchRow("Keep recent messages on this device", "Conversations open at once, then catch up, and messages not sent yet outlast a restart. Encrypted, and cleared when you sign out", s.keepMessages) { v ->
                     upd { it.copy(keepMessages = v) }
                     if (!v) container.wipeSavedMessages()
@@ -250,6 +271,16 @@ fun SettingsScreen(nav: Navigator) {
                     else "Off: only when you're mentioned",
                     s.notifyAllDms,
                 ) { v -> upd { it.copy(notifyAllDms = v) } }
+                SwitchRow(
+                    "Show who and what in notifications",
+                    "Include the server, the sender and the message. Off: a notification only says there is a new message, on the lock screen too",
+                    s.messagePreviews,
+                ) { v ->
+                    upd { it.copy(messagePreviews = v) }
+                    container.notifier.previewsChanged(v)
+                    // The background connection's own notification names the server as well.
+                    ConnectionService.sync(ctx, s.backgroundConnection)
+                }
                 ActionRow(Icons.Outlined.OpenInNew, "System notification settings") {
                     ctx.startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
@@ -283,6 +314,7 @@ fun SettingsScreen(nav: Navigator) {
                         Text(line.text, style = MaterialTheme.typography.bodySmall, color = if (line.warning) c.dnd else c.textSecondary, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
+                if (plugins.isNotEmpty()) CheckAgain { plugins.forEach { it.checkAgain() } }
             }
 
             // What the server requires of the app: information, not switches (its admin sets them).
@@ -297,6 +329,21 @@ fun SettingsScreen(nav: Navigator) {
         }
     }
 }
+
+/**
+ * "Check again" under Verification: one try a tap. The lines above say what comes of it as it
+ * comes; the button rests a moment meanwhile, so a second tap doesn't start the try over.
+ */
+@Composable
+private fun CheckAgain(onCheck: () -> Unit) {
+    var checking by remember { mutableStateOf(false) }
+    if (checking) LaunchedEffect(Unit) { delay(CHECK_REST_MS); checking = false }
+    Row(Modifier.padding(top = 10.dp)) {
+        PillButton(if (checking) "Checking…" else "Check again", enabled = !checking) { checking = true; onCheck() }
+    }
+}
+
+private const val CHECK_REST_MS = 3_000L
 
 /**
  * OLED black or Dim, for the System theme at night: one pill, the chosen half filled, the fill

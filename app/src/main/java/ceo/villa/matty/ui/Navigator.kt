@@ -358,6 +358,25 @@ class Navigator(
 
     override fun confirmUrl(url: String, host: String) { pendingLink = url to host }
 
+    /** With "Ask before opening links" on: a link that leaves Matty, waiting for the person's yes. */
+    var outsideLink by mutableStateOf<OutsideLink?>(null)
+
+    /** The link just said yes to (or shown in full with its own Open): it isn't asked about again. */
+    private var agreed: String? = null
+
+    /** Opens [link], which the person has seen where it goes and agreed to. */
+    fun openAgreed(link: OutsideLink) {
+        agreed = link.url
+        try { if (link.inApp) openInApp(link.url) else openUrl(link.url) } finally { agreed = null }
+    }
+
+    /** Whether [url] waits for a yes first; then the question is up. */
+    private fun asks(url: String, inApp: Boolean): Boolean {
+        if (agreed != null || !asksBefore(url, c.settings.value.confirmLinks, repo.client::isSameOrigin)) return false
+        outsideLink = OutsideLink(url, inApp)
+        return true
+    }
+
     override fun showLink(url: String) { heldLink = url }
 
     override fun openUrl(url: String) {
@@ -379,6 +398,7 @@ class Navigator(
             Regex("^/[^/]+/channels/([a-z0-9_\\-]+)").find(path)?.let { m -> openChannelByName(m.groupValues[1]); return }
             Regex("^/[^/]+/messages/@([a-zA-Z0-9._\\-]+)").find(path)?.let { m -> openUsername(m.groupValues[1]); return }
         }
+        if (asks(target, inApp = false)) return
         // One with no scheme is https: the same reading a link's words are checked against (LinkHosts.kt).
         val uri = runCatching { Uri.parse(asOpened(target)) }.getOrNull() ?: return
         // Message text, attachments and link previews are written by other people: only web
@@ -401,7 +421,7 @@ class Navigator(
      * to their app when it is installed, so it plays there; in a Custom Tab otherwise.
      */
     override fun openInApp(url: String) {
-        if (url.toHttpUrlOrNull()?.isHttps != true) return
+        if (url.toHttpUrlOrNull()?.isHttps != true || asks(url, inApp = true)) return
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
         if (context !is android.app.Activity) view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

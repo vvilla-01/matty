@@ -173,6 +173,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
     val snackbar = remember { SnackbarHostState() }
     var dialog by remember { mutableStateOf<OpenDialogRequest?>(null) }
     var addingServer by remember { mutableStateOf(false) }
+    val serverSwitch = rememberServerSwitch(repo)
 
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(ready) {
@@ -195,7 +196,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
             if (repo.client.isSameOrigin(url) || url.startsWith("/")) nav.openUrl(if (url.startsWith("/")) repo.client.baseUrl + url else url)
             else {
                 val host = runCatching { Uri.parse(url).host }.getOrNull() ?: url
-                if (snackbar.showSnackbar("Open $host?", actionLabel = "Open", withDismissAction = true) == SnackbarResult.ActionPerformed) nav.openUrl(url)
+                if (snackbar.showSnackbar("Open $host?", actionLabel = "Open", withDismissAction = true) == SnackbarResult.ActionPerformed) nav.openAgreed(OutsideLink(url))
             }
         }
     }
@@ -222,7 +223,8 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
         val serverId = intent.getStringExtra(MainActivity.EXTRA_SERVER_ID)
         if ((intent.action == MainActivity.ACTION_OPEN_CHANNEL || intent.action == MainActivity.ACTION_OPEN_VOICE) && serverId != null && serverId != repo.server.id) {
             // A notification from another signed-in server: switch, then let that session open it.
-            if (container.sessionStore.servers.value.any { it.id == serverId }) {
+            // Not at once when that would end a call or a stream here: then it waits for a yes.
+            if (container.sessionStore.servers.value.any { it.id == serverId }) serverSwitch.ask {
                 activity.pendingIntent.value = intent
                 container.sessions.switchTo(serverId)
             }
@@ -314,7 +316,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
         nav.pendingLink?.let { (url, host) ->
             MattyDialog("Open link?", onDismiss = { nav.pendingLink = null }, icon = Icons.Outlined.Link, actions = {
                 TextButton(onClick = { nav.pendingLink = null }) { Text("Cancel") }
-                TextButton(onClick = { nav.pendingLink = null; nav.openUrl(url) }) { Text("Open") }
+                TextButton(onClick = { nav.pendingLink = null; nav.openAgreed(OutsideLink(url)) }) { Text("Open") }
             }) {
                 Text("This link shows one address but goes to $host.",
                     style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary)
@@ -324,11 +326,15 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
             val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
             MattyDialog("Link", onDismiss = { nav.heldLink = null }, icon = Icons.Outlined.Link, actions = {
                 TextButton(onClick = { nav.heldLink = null; clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)) }) { Text("Copy link") }
-                TextButton(onClick = { nav.heldLink = null; nav.openUrl(url) }) { Text("Open") }
+                TextButton(onClick = { nav.heldLink = null; nav.openAgreed(OutsideLink(url)) }) { Text("Open") }
             }) {
                 Text(url, style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary, maxLines = 6,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
+        }
+        serverSwitch.Question()
+        nav.outsideLink?.let { link ->
+            OutsideLinkDialog(link, onOpen = { nav.outsideLink = null; nav.openAgreed(link) }, onDismiss = { nav.outsideLink = null })
         }
         nav.pendingDownload?.let { f ->
             MattyDialog("Save File", onDismiss = { nav.pendingDownload = null }, icon = Icons.Outlined.Download, actions = {
