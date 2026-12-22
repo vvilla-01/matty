@@ -1823,6 +1823,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
             NewAchievementNote(this, host)
         }
         if (theirs == null) VillaNetColors { VoiceSheetHost(this, host) }
+        if (theirs == null) VillaNetColors { SoundsOverlay(this, host) }
         // Gone with the screen it was opened over (signing in to another server, the activity
         // closing): it mustn't pop back up, playing, when the app's UI comes back.
         androidx.compose.runtime.DisposableEffect(Unit) { onDispose { poppedClip.value = null; voiceSheet.value = null } }
@@ -1835,6 +1836,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         clipMaking.maker.value?.close()
         plans.closeOverlays()
         watching.closeAbout()
+        sounds.closeOverlays()
     }
 
     @Composable

@@ -9,6 +9,12 @@ import ceo.villa.matty.plugins.villanet.DRAFT_PUBLISHED
 import ceo.villa.matty.plugins.villanet.DRAFT_READY
 import ceo.villa.matty.plugins.villanet.RankWords
 import ceo.villa.matty.plugins.villanet.VOICE_BYE
+import ceo.villa.matty.plugins.villanet.BoardPhase
+import ceo.villa.matty.plugins.villanet.VnSoundBoard
+import ceo.villa.matty.plugins.villanet.VnSoundEmoji
+import ceo.villa.matty.plugins.villanet.VnSoundLimits
+import ceo.villa.matty.plugins.villanet.addTrouble
+import ceo.villa.matty.plugins.villanet.boardPhase
 import ceo.villa.matty.plugins.villanet.VnAppConnect
 import ceo.villa.matty.plugins.villanet.VnAppFinish
 import ceo.villa.matty.plugins.villanet.VnAwardsMine
@@ -282,6 +288,23 @@ class VillaNetContractTest {
         assertEquals("the clip made of a draft keeps its id", drafts[1].id, drafts[1].clipId)
         assertEquals("warming_up", decoded("refusal-clip-warming-up.json", VnError.serializer()).code)
         assertEquals("recording_failed", decoded("refusal-clip-recording-failed.json", VnError.serializer()).code)
+    }
+
+    @Test
+    fun theSoundboardIsReadInVoiceAndOutOfIt() {
+        val board = decoded("sounds.json", VnSoundBoard.serializer())
+        assertEquals(listOf("Doorbell", "Sad trombone"), board.sounds?.map { it.name })
+        assertEquals(listOf(true, false), board.sounds?.map { it.mine })
+        assertEquals(VnSoundEmoji("custom", "trombone", id = "tromboneemoji0000000000000"), board.sounds?.get(1)?.emoji)
+        assertEquals(BoardPhase.Ready, boardPhase(board, null, null, 1))
+        assertNull("they may add one", addTrouble(board, "Matty"))
+        // What the app assumes until the server says is what the server says.
+        assertEquals(VnSoundLimits(total = 120, left = 15), board.limits)
+        val out = decoded("sounds-not-in-voice.json", VnSoundBoard.serializer())
+        assertNull("no list for somebody who isn't there", out.sounds)
+        assertNull(out.limits)
+        assertEquals(BoardPhase.Off("not_in_voice"), boardPhase(out, null, null, 1))
+        assertEquals("Join a voice channel to add sounds.", addTrouble(out, "Matty"))
     }
 
     @Test

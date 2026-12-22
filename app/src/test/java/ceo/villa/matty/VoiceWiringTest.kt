@@ -105,7 +105,7 @@ class VoiceWiringTest {
         val screen = code(body(ui, "internal fun VoiceScreen("))
         assertTrue(screen.contains("val shown = voiceShownStatus(status, linkDown)"))
         assertTrue(screen.any { "voiceStatusWords(shown)" in it })
-        assertTrue(screen.contains("VoiceHeader(title, subtitle, connected = shown == VoiceStatus.Connected && moving == null, onBack = onClose)"))
+        assertTrue(screen.contains("VoiceHeader(title, subtitle, connected = shown == VoiceStatus.Connected && moving == null, onBack = onClose) { SoundboardIcon(plugin) }"))
         val bar = code(body(ui, "internal fun VoiceBarPill("))
         assertTrue(bar.contains("val now = voiceBarOf(voiceShownStatus(status, linkDown), voiceChannelName(snap?.voice, channel), host.repo.siteName)"))
         val service = File(main, "plugins/villanet/VoiceService.kt").readText()

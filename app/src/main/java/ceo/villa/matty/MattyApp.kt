@@ -347,6 +347,7 @@ class AppContainer(val app: Application) {
         runCatching { imageHttpCache.evictAll() }
         runCatching { File(app.cacheDir, "shared").deleteRecursively() }
         runCatching { ceo.villa.matty.plugins.villanet.removeLeftUpdates(app.cacheDir) }
+        runCatching { ceo.villa.matty.plugins.villanet.soundDir(app.cacheDir).deleteRecursively() }
         devicePrefs.edit().remove("wipe_pending").apply()
     }
 
