@@ -84,7 +84,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
 
     // Networking: REST + the Mattermost WebSocket.
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
 
     // Images, animated GIF/WebP (ImageDecoder on API 28+), and video frames.
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
@@ -105,7 +105,7 @@ dependencies {
     // (audio both ways, to the plugin), with no ICE servers. The webrtc-sdk
     // build of libwebrtc (M150): kept current, and it has VideoTrack.setShouldReceive, which
     // minimised playback needs to stop decoding the picture (Google's own builds lack it).
-    implementation("io.github.webrtc-sdk:android:150.7871.04")
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.2.10")
