@@ -317,7 +317,7 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, color = c.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (cl != null) Text("${cl.streamer.name} · clipped by ${cl.clipper.name}", color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (cl != null) ClippedBy(plugin, cl)
             }
             val channelId = host.repo.activeChannelId.value
             if (cl != null && cl.canShare && channelId != null) {

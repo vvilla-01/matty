@@ -1,0 +1,209 @@
+package ceo.villa.matty
+
+import ceo.villa.matty.data.api.MattermostJson
+import ceo.villa.matty.plugins.villanet.AWARDS_AUTOMATIC
+import ceo.villa.matty.plugins.villanet.AWARDS_SHOWN_MOST
+import ceo.villa.matty.plugins.villanet.AwardNotes
+import ceo.villa.matty.plugins.villanet.NewStep
+import ceo.villa.matty.plugins.villanet.VnAchievementKind
+import ceo.villa.matty.plugins.villanet.VnAchievementsMine
+import ceo.villa.matty.plugins.villanet.VnAwardHeld
+import ceo.villa.matty.plugins.villanet.VnAwardsMine
+import ceo.villa.matty.plugins.villanet.VnAwardsShown
+import ceo.villa.matty.plugins.villanet.VnFan
+import ceo.villa.matty.plugins.villanet.VnProgress
+import ceo.villa.matty.plugins.villanet.VnStepHeld
+import ceo.villa.matty.plugins.villanet.awardNameOf
+import ceo.villa.matty.plugins.villanet.awardsShownBody
+import ceo.villa.matty.plugins.villanet.familyCounts
+import ceo.villa.matty.plugins.villanet.familyHead
+import ceo.villa.matty.plugins.villanet.moved
+import ceo.villa.matty.plugins.villanet.newAwards
+import ceo.villa.matty.plugins.villanet.progressRows
+import ceo.villa.matty.plugins.villanet.shownAwards
+import ceo.villa.matty.plugins.villanet.stepName
+import ceo.villa.matty.plugins.villanet.stepShort
+import ceo.villa.matty.plugins.villanet.stepsToSay
+import ceo.villa.matty.plugins.villanet.toggled
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The reader's own awards: what the server says they hold, what a choice of theirs will look
+ * like, the words of the achievements, and which new step there is to tell them of. The rules
+ * are the web panel's (its awardLogic.ts), so the two never disagree.
+ */
+class AwardRulesTest {
+    private val hours = VnAchievementKind("streamed", "Streamed", "hours", listOf(10, 50, 100), listOf("Streamed 10 hours", "Streamed 50 hours", "Streamed 100 hours"))
+    private val podium = VnAchievementKind("podium", "Podium", "months", listOf(1, 3), listOf("On the podium 1 month", "On the podium 3 months"))
+    private val thumbs = VnAchievementKind("thumbs", "Thumbs up", "thumbs", listOf(10, 50), listOf("10 thumbs up", "50 thumbs up"))
+    private val radio = VnAchievementKind("ch-1a2b", "Lo-fi radio", "hours", listOf(10), listOf("Lo-fi radio: 10 hours"))
+
+    private fun held(vararg ids: String) = ids.map { VnAwardHeld(id = it, kind = it.substringBefore(':'), label = it) }
+
+    @Test
+    fun theReadersAwardsAreReadAsTheServerSendsThem() {
+        val mine = MattermostJson.decodeFromString(
+            VnAwardsMine.serializer(),
+            """{"show":["month","ach:streamed"],"readable":true,"held":[
+                {"id":"month","kind":"month","rank":2,"label":"2nd for airtime this month","short":"This month, 2nd"},
+                {"id":"past","kind":"past","rank":1,"label":"Monthly champion, 3 months","short":"Monthly champion","wins":3,"months":["2026-06"]},
+                {"id":"fan:u-dave","kind":"fan","label":"Biggest fan of Dave, 41 hours","short":"Biggest fan of Dave","streamer":"Dave","hours":41},
+                {"id":"ach:streamed","kind":"ach","family":"streamed","tier":3,"label":"Streamed 100 hours","short":"Streamed 100 hours"}]}""",
+        )
+        assertEquals(listOf("month", "ach:streamed"), mine.show)
+        assertTrue(mine.readable)
+        assertEquals(listOf("month", "past", "fan:u-dave", "ach:streamed"), mine.held.map { it.id })
+        assertEquals("streamed" to 3, mine.held.last().beside.let { it.family to it.tier })
+        // Automatic is null, which is not the same as showing nothing.
+        val automatic = MattermostJson.decodeFromString(VnAwardsMine.serializer(), """{"show":null,"readable":false,"held":[]}""")
+        assertNull(automatic.show)
+        assertFalse(automatic.readable)
+        assertEquals(emptyList<String>(), MattermostJson.decodeFromString(VnAwardsMine.serializer(), """{"show":[],"readable":true,"held":[]}""").show)
+        // What was stored, as the answer to a choice.
+        assertNull(MattermostJson.decodeFromString(VnAwardsShown.serializer(), """{"ok":true,"show":null}""").show)
+        assertEquals(listOf("month"), MattermostJson.decodeFromString(VnAwardsShown.serializer(), """{"ok":true,"show":["month"]}""").show)
+        val along = MattermostJson.decodeFromString(VnAchievementsMine.serializer(), """{"progress":[{"id":"streamed","value":62,"next":100},{"id":"podium","value":12,"next":0}]}""")
+        assertEquals(listOf(VnProgress("streamed", 62, 100), VnProgress("podium", 12, 0)), along.progress)
+    }
+
+    @Test
+    fun aChoiceIsSentWithNothingBesideIt() {
+        // The server refuses a body with a field it doesn't know, and tells null from nothing.
+        assertEquals("""{"show":["past","month"]}""", awardsShownBody(listOf("past", "month")).toString())
+        assertEquals("""{"show":[]}""", awardsShownBody(emptyList()).toString())
+        assertEquals("""{"show":null}""", awardsShownBody(null).toString())
+    }
+
+    @Test
+    fun whatAChoiceShowsIsTheServersRule() {
+        val all = held("clipper", "month", "past", "alltime", "fan:u-dave")
+        // Automatic: the four, whichever are held, in its own order, and nothing new by itself.
+        assertEquals(listOf("alltime", "month", "clipper"), shownAwards(all, null).map { it.id })
+        assertEquals(4, AWARDS_AUTOMATIC.size)
+        // A choice: in the order chosen, without what isn't held now, never the same twice, never more than four.
+        assertEquals(listOf("fan:u-dave", "month"), shownAwards(all, listOf("fan:u-dave", "snooper", "month", "month")).map { it.id })
+        assertEquals(listOf("past", "month", "alltime", "clipper"), shownAwards(all, listOf("past", "month", "alltime", "clipper", "fan:u-dave")).map { it.id })
+        assertEquals(emptyList<VnAwardHeld>(), shownAwards(all, emptyList()))
+    }
+
+    @Test
+    fun aChoiceIsMadeOneAwardAtATimeAndPutInOrder() {
+        assertEquals(listOf("month", "past"), toggled(listOf("month"), "past"))
+        assertEquals(listOf("past"), toggled(listOf("month", "past"), "month"))
+        val full = listOf("a", "b", "c", "d")
+        assertEquals("no room for a fifth", full, toggled(full, "e"))
+        assertEquals(AWARDS_SHOWN_MOST, full.size)
+        assertEquals(listOf("a", "c", "d"), toggled(full, "b"))
+        assertEquals(listOf("b", "a", "c", "d"), moved(full, "b", -1))
+        assertEquals(listOf("a", "c", "b", "d"), moved(full, "b", 1))
+        assertEquals("already first", full, moved(full, "a", -1))
+        assertEquals("already last", full, moved(full, "d", 1))
+        assertEquals(full, moved(full, "z", 1))
+    }
+
+    @Test
+    fun anAwardIsNewOnlyOnceThePickerHasBeenSeen() {
+        val now = held("alltime", "past", "ach:streamed")
+        assertEquals("the first time nothing is new", emptySet<String>(), newAwards(now, null, null))
+        assertEquals(setOf("past", "ach:streamed"), newAwards(now, setOf("alltime"), null))
+        assertEquals("one already chosen is not pointed out", setOf("past"), newAwards(now, setOf("alltime"), listOf("ach:streamed")))
+        assertEquals(emptySet<String>(), newAwards(now, setOf("alltime", "past", "ach:streamed", "month"), null))
+    }
+
+    @Test
+    fun anAwardNoLongerHeldKeepsItsName() {
+        val kinds = listOf(hours, radio)
+        val fans = listOf(VnFan(streamerId = "u-dave", streamer = "Dave"))
+        assertEquals("All-time place", awardNameOf("alltime", kinds, fans))
+        assertEquals("This month's place", awardNameOf("month", kinds, fans))
+        assertEquals("Top Snooper", awardNameOf("snooper", kinds, fans))
+        assertEquals("Best Clipper", awardNameOf("clipper", kinds, fans))
+        assertEquals("Monthly champion", awardNameOf("past", kinds, fans))
+        assertEquals("Biggest fan of Dave", awardNameOf("fan:u-dave", kinds, fans))
+        assertEquals("Biggest fan", awardNameOf("fan:u-gone", kinds, fans))
+        assertEquals("On air", awardNameOf("ach:streamed", kinds, fans))
+        assertEquals("Lo-fi radio", awardNameOf("ach:ch-1a2b", kinds, fans))
+        assertEquals("never an id for a name", "An award", awardNameOf("ach:ch-gone", kinds, fans))
+    }
+
+    @Test
+    fun theLaddersWordsAreThePanels() {
+        assertEquals("Streamed 50 hours", stepName(hours, 2))
+        assertEquals("past the last step, the last", "Streamed 100 hours", stepName(hours, 9))
+        assertEquals("Streamed 10 hours", stepName(hours, 0))
+        assertEquals("Streamed", stepName(hours.copy(names = emptyList()), 2))
+        assertEquals(listOf("250 h", "1 month", "6 months", "50"), listOf(stepShort(hours, 250), stepShort(podium, 1), stepShort(podium, 6), stepShort(thumbs, 50)))
+        assertEquals(listOf("On air", "Podium", "Clipper", "Lo-fi radio"), listOf(hours, podium, thumbs, radio).map(::familyHead))
+        assertEquals(listOf("Hours streamed", "Months ended on a podium", "Thumbs up on their clips", "Hours watching"), listOf(hours, podium, thumbs, radio).map(::familyCounts))
+    }
+
+    @Test
+    fun progressIsSaidOnlyOnceItIsKnown() {
+        val kinds = listOf(hours, podium, thumbs, radio)
+        val have = listOf(VnStepHeld("streamed", 3), VnStepHeld("podium", 1))
+        // Not answered yet: the step the boards say they hold, and no figure, rather than "0 of 10 hours".
+        val waiting = progressRows(kinds, have, null)
+        assertEquals(listOf(3, 1, 0, 0), waiting.map { it.tier })
+        assertTrue(waiting.all { it.share == null && it.words == null })
+        assertEquals("Next: 10 thumbs up", waiting[2].title)
+        // Answered: by its figures alone.
+        val rows = progressRows(kinds, have, listOf(VnProgress("streamed", 62, 100), VnProgress("podium", 5, 0), VnProgress("thumbs", 4, 10)))
+        assertEquals(listOf(2, 2, 0, 0), rows.map { it.tier })
+        assertEquals(listOf("62 of 100 hours", "All done", "4 of 10 thumbs up", "0 of 10 hours"), rows.map { it.words })
+        assertEquals(listOf(0.62f, 1f, 0.4f, 0f), rows.map { it.share })
+        assertEquals("Streamed 50 hours", rows[0].title)
+        assertEquals("0 of 1 month", progressRows(listOf(podium), emptyList(), listOf(VnProgress("podium", 0, 1))).single().words)
+    }
+
+    @Test
+    fun aNewStepIsSaidOnceAndAnOldOneNever() {
+        val kinds = listOf(hours, podium, thumbs)
+        // The first sight of somebody says nothing, however much they hold; every family is noted, held or not.
+        val (first, quiet) = stepsToSay(null, kinds, listOf(VnStepHeld("streamed", 2)))
+        assertEquals(emptyList<NewStep>(), quiet)
+        assertEquals(mapOf("streamed" to 2, "podium" to 0, "thumbs" to 0), first)
+        // The same again: nothing.
+        assertEquals(first to emptyList<NewStep>(), stepsToSay(first, kinds, listOf(VnStepHeld("streamed", 2))))
+        // Two families at once are two, in the catalogue's order, each at its highest step.
+        val (second, says) = stepsToSay(first, kinds, listOf(VnStepHeld("podium", 2), VnStepHeld("streamed", 3)))
+        assertEquals(listOf(NewStep("streamed", 3), NewStep("podium", 2)), says)
+        // A figure that dips (a Twitch disconnect takes hours away) and comes back is no news.
+        val (dipped, none) = stepsToSay(second, kinds, listOf(VnStepHeld("streamed", 1)))
+        assertEquals(second, dipped)
+        assertEquals(emptyList<NewStep>(), none)
+        assertEquals(emptyList<NewStep>(), stepsToSay(dipped, kinds, listOf(VnStepHeld("streamed", 3), VnStepHeld("podium", 2))).second)
+        // A family there was none of before is a first sight of its own; one switched off meanwhile keeps what was noted.
+        val (third, still) = stepsToSay(second, listOf(hours, radio), listOf(VnStepHeld("streamed", 3), VnStepHeld("ch-1a2b", 1)))
+        assertEquals(emptyList<NewStep>(), still)
+        assertEquals(mapOf("streamed" to 3, "podium" to 2, "thumbs" to 0, "ch-1a2b" to 1), third)
+    }
+
+    @Test
+    fun whatIsNotedIsEachPersonsOnEachServerAndGoesWithTheServer() {
+        val prefs = MemoryPrefs()
+        val notes = AwardNotes { prefs }
+        val alice = AwardNotes.who("s1", "alice")
+        assertNull(notes.steps(alice))
+        notes.keepSteps(alice, emptyMap())
+        assertEquals("noted, and nothing held: not a first sight any more", emptyMap<String, Int>(), notes.steps(alice))
+        notes.keepSteps(alice, mapOf("streamed" to 2))
+        notes.keepHeld(alice, setOf("month"))
+        notes.keepSteps(AwardNotes.who("s2", "alice"), mapOf("streamed" to 1))
+        notes.board = "Chat"
+        // Read by another start of the app.
+        val again = AwardNotes { prefs }
+        assertEquals(mapOf("streamed" to 2), again.steps(alice))
+        assertEquals(setOf("month"), again.held(alice))
+        assertNull("another person on the same server", again.steps(AwardNotes.who("s1", "bob")))
+        assertEquals("Chat", again.board)
+        // Signed out of the first server.
+        again.keepOnly(setOf("s2"))
+        assertNull(again.steps(alice))
+        assertEquals(mapOf("streamed" to 1), again.steps(AwardNotes.who("s2", "alice")))
+        assertEquals("the board last looked at is the device's", "Chat", again.board)
+    }
+}

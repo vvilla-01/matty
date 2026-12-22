@@ -4,6 +4,7 @@ import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.data.api.User
 import ceo.villa.matty.plugins.PersonFacts
 import ceo.villa.matty.plugins.PersonLook
+import ceo.villa.matty.plugins.villanet.BoardTab
 import ceo.villa.matty.plugins.villanet.PEOPLE_RETRY_MOST_MS
 import ceo.villa.matty.plugins.villanet.PEOPLE_RETRY_MS
 import ceo.villa.matty.plugins.villanet.PEOPLE_SPREAD_MS
@@ -13,6 +14,7 @@ import ceo.villa.matty.plugins.villanet.VnBoards
 import ceo.villa.matty.plugins.villanet.VnLevelPerson
 import ceo.villa.matty.plugins.villanet.VnLevels
 import ceo.villa.matty.plugins.villanet.VnSnapshot
+import ceo.villa.matty.plugins.villanet.boardTabs
 import ceo.villa.matty.plugins.villanet.chatBoardFoot
 import ceo.villa.matty.plugins.villanet.levelsOffered
 import ceo.villa.matty.plugins.villanet.looksOffered
@@ -359,14 +361,21 @@ class VillaNetLevelsTest {
         val row = list.substring(list.indexOf("fun MemberRow("), list.indexOf("sealed interface StatusLineContent"))
         assertTrue("the name gives way to the chip", row.contains("color = colors.name, modifier = Modifier.weight(1f, fill = false)"))
         assertTrue(row.indexOf("LevelChip(") in 1 until row.indexOf("BotTag(colors.words)"))
+        // Then the awards, after the chip in both, leaving the rest of the line its room.
+        assertTrue(header.indexOf("AwardBadges(facts.awards, 15.sp, leaves = headerRest(facts.live, ") in chip until header.indexOf("BotTag()"))
+        assertTrue(row.indexOf("AwardBadges(facts.awards, 15.sp, leaves = HEADER_NAME_LEAST)") in row.indexOf("LevelChip(") until row.indexOf("BotTag(colors.words)"))
     }
 
     @Test
     fun theBoardsTabHasAChatBoardWhileLevelsAreOn() {
         val ui = panelSource()
-        val tab = ui.substring(ui.indexOf("internal fun BoardsTab("), ui.indexOf("internal fun hours("))
+        val tab = ui.substring(ui.indexOf("internal fun BoardsTab("), ui.indexOf("private fun BoardTabRow("))
         assertTrue(tab.contains("val chatOn = snap.levels != null && levelsOffered(access?.version)"))
-        assertTrue(tab.contains("listOf(\"Chat\")"))
-        assertTrue(tab.contains("ChatBoardRow(plugin, l)"))
+        assertTrue(tab.contains("chatOn = chatOn, own = mayDo(access, CAN_AWARDS))"))
+        assertTrue(tab.contains("BoardTab.Chat -> chat(host, snap, boards, me)"))
+        val board = ui.substring(ui.indexOf("private fun LazyListScope.chat("), ui.indexOf("private fun LazyListScope.achievements("))
+        assertTrue(board.contains("ChatBoardRow(host, snap, l, me, most)"))
+        assertEquals(listOf(BoardTab.Streamers, BoardTab.Chat), boardTabs(VnBoards(), clipsOn = false, chatOn = true, own = false))
+        assertEquals(listOf(BoardTab.Streamers), boardTabs(VnBoards(), clipsOn = false, chatOn = false, own = false))
     }
 }

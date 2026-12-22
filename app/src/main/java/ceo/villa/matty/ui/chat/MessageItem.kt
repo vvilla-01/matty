@@ -279,6 +279,8 @@ private fun Header(post: Post, user: User?, settings: Settings) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // The level first, right after the name.
                 ceo.villa.matty.ui.home.levelShown(facts.level, user)?.let { ceo.villa.matty.ui.home.LevelChip(it, c.textSecondary) }
+                // Then the awards they show, as many as leave the rest of the line its room.
+                ceo.villa.matty.ui.home.AwardBadges(facts.awards, 15.sp, leaves = headerRest(facts.live, sameDay(post.createAt, System.currentTimeMillis())))
                 if (user?.isBot == true || post.fromBot) BotTag()
                 val marks = headerMarks(user, facts)
                 marks.emoji?.let { emoji ->
@@ -300,6 +302,13 @@ private fun Header(post: Post, user: User?, settings: Settings) {
         },
     )
 }
+
+/**
+ * The room in a header's marks that the awards leave for what comes after them: the time, with
+ * its day when that isn't [today], and the Live chip while they are [live].
+ */
+internal fun headerRest(live: Boolean, today: Boolean): androidx.compose.ui.unit.Dp =
+    60.dp + (if (live) 44.dp else 0.dp) + (if (today) 0.dp else 64.dp)
 
 /** Posted by its author as themselves: not by a webhook or slash command, nor a bot under another name. */
 private fun Post.byAuthor(nameOverride: Boolean): Boolean = overrideUsername(nameOverride) == null && prop("from_webhook") != "true"

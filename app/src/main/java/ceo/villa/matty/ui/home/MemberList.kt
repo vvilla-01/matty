@@ -117,6 +117,8 @@ fun MemberRow(u: User, status: String) {
                     Text(repo.nameOf(u), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = colors.name, modifier = Modifier.weight(1f, fill = false))
                     levelShown(facts.level, u)?.let { LevelChip(it, colors.words ?: c.textSecondary) }
+                    // The awards they show give way to the name in turn.
+                    AwardBadges(facts.awards, 15.sp, leaves = HEADER_NAME_LEAST)
                     if (u.isBot) BotTag(colors.words)
                 }
                 StatusLine(ownStatus(u, facts), facts.live, facts.activity, colors.second, strong = colors.words)

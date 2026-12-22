@@ -273,7 +273,9 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
                 // Who they are, in one glance: name; handle and their local time; what they say
                 // about themselves; what they're up to. No cards or labels below to dig through.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(repo.nameOf(u), style = MaterialTheme.typography.headlineSmall, color = c.title, fontWeight = FontWeight.SemiBold)
+                    Text(repo.nameOf(u), style = MaterialTheme.typography.headlineSmall, color = c.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                    // The awards they show beside their name.
+                    ceo.villa.matty.ui.home.AwardBadges(facts.awards, 20.sp, leaves = 160.dp, lead = 8.dp)
                     if (u?.isBot == true) BotTag()
                 }
                 val zone = if (mine) null else u?.zoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
@@ -453,7 +455,10 @@ fun YouScreen(nav: Navigator) {
                         }
                     }
                     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 8.dp)) {
-                        Text(repo.nameOf(u), style = MaterialTheme.typography.headlineSmall, color = c.title, fontWeight = FontWeight.SemiBold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(repo.nameOf(u), style = MaterialTheme.typography.headlineSmall, color = c.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                            ceo.villa.matty.ui.home.AwardBadges(ceo.villa.matty.plugins.personOf(u.id).awards, 20.sp, leaves = 160.dp, lead = 8.dp)
+                        }
                         Text("@${u.username} · ${repo.siteName}", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
                         // Why the last change to your banner failed, when it did.
                         plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileBannerNote(u.id, nav) } }

@@ -286,10 +286,13 @@ data class PersonFacts(
     val level: Int? = null,
     /** How they chose their name and row to look; null when they chose nothing, or there is nothing to choose. */
     val look: PersonLook? = null,
+    /** The awards they show beside their name (VillaNET's), in order; empty for most people. */
+    val awards: List<PersonAward> = emptyList(),
 ) {
     /** Two modules' facts about one person, as one. */
     operator fun plus(o: PersonFacts) = PersonFacts(
         live || o.live, voice ?: o.voice, activity ?: o.activity, holdsStatus || o.holdsStatus, level ?: o.level, look ?: o.look,
+        awards.ifEmpty { o.awards },
     )
 
     companion object {
@@ -297,6 +300,12 @@ data class PersonFacts(
         val None = PersonFacts()
     }
 }
+
+/**
+ * One award beside somebody's name, already worked out by the module that knows of it: its picture
+ * ([art], with [studs] gold studs along its lower rim), and [says], what a screen reader hears of it.
+ */
+data class PersonAward(@param:androidx.annotation.DrawableRes val art: Int, val studs: Int = 0, val says: String = "")
 
 /**
  * How somebody chose to look, every colour made readable by the plugin's server: [name] as chosen

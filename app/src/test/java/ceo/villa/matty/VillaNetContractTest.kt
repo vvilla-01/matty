@@ -37,6 +37,10 @@ import ceo.villa.matty.plugins.UserActivity
 import ceo.villa.matty.plugins.VoiceState
 import ceo.villa.matty.plugins.villanet.BADGE_BIRTHDAY
 import ceo.villa.matty.plugins.villanet.BADGE_LIVE
+import ceo.villa.matty.plugins.villanet.BoardTab
+import ceo.villa.matty.plugins.villanet.boardTabs
+import ceo.villa.matty.plugins.villanet.CAN_AWARDS
+import ceo.villa.matty.plugins.villanet.cardAwards
 import ceo.villa.matty.plugins.villanet.VOICE_MUTED
 import ceo.villa.matty.plugins.villanet.VOICE_OPEN
 import ceo.villa.matty.plugins.villanet.VillaNetApi
@@ -53,6 +57,7 @@ import ceo.villa.matty.plugins.villanet.VnCards
 import ceo.villa.matty.plugins.villanet.VnClip
 import ceo.villa.matty.plugins.villanet.VnClipCard
 import ceo.villa.matty.plugins.villanet.cardExpired
+import ceo.villa.matty.plugins.villanet.ladder
 import ceo.villa.matty.plugins.villanet.topBadgeWords
 import ceo.villa.matty.plugins.villanet.VnError
 import ceo.villa.matty.plugins.villanet.VnPersonFacts
@@ -63,6 +68,8 @@ import ceo.villa.matty.plugins.villanet.VnTwitchWatch
 import ceo.villa.matty.plugins.villanet.VnClipTicket
 import ceo.villa.matty.plugins.villanet.lastSeenAnswer
 import ceo.villa.matty.plugins.villanet.lastSeenOffered
+import ceo.villa.matty.plugins.villanet.MedalRow
+import ceo.villa.matty.plugins.villanet.medalRows
 import ceo.villa.matty.plugins.villanet.ticketValue
 import ceo.villa.matty.plugins.villanet.twitchPlayerAddress
 import kotlinx.coroutines.runBlocking
@@ -87,6 +94,7 @@ import ceo.villa.matty.plugins.villanet.nameOf
 import ceo.villa.matty.plugins.villanet.olderThan
 import ceo.villa.matty.plugins.villanet.personsOf
 import ceo.villa.matty.plugins.villanet.steamGameOf
+import ceo.villa.matty.plugins.villanet.stepName
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -341,9 +349,14 @@ class VillaNetContractTest {
         // And what the rest of the app is told about them. The cake is Bob's to show; only the
         // live badge is "not their own words".
         val persons = personsOf(s, null, canWatch = false)
-        assertEquals(PersonFacts(live = true, voice = VoiceState.Open, holdsStatus = true), persons["u-dave"])
+        assertEquals(PersonFacts(live = true, voice = VoiceState.Open, holdsStatus = true, awards = VillaNetAwardLogic.beside(dave.awards)), persons["u-dave"])
         // Bob is deafened in the voice roster: the index still says "muted", the roster says more.
-        assertEquals(PersonFacts(voice = VoiceState.Deafened), persons["u-bob"])
+        assertEquals(PersonFacts(voice = VoiceState.Deafened, awards = VillaNetAwardLogic.beside(bob.awards)), persons["u-bob"])
+        // The awards are for everybody to see (nobody may watch here): each one sent has a picture, and the server's order and words.
+        assertEquals(bob.awards.map { it.label }, persons.getValue("u-bob").awards.map { it.says })
+        assertEquals(dave.awards.map { it.label }, persons.getValue("u-dave").awards.map { it.says })
+        // And on a card, a stream nobody is linked to included.
+        assertTrue(s.streams.filter { it.awards.isNotEmpty() }.let { cards -> cards.any { it.userId.isEmpty() } && cards.all { cardAwards(it).size == it.awards.size } })
         assertEquals("everybody in the index, and nobody else", s.people.keys, persons.keys)
     }
 
@@ -695,15 +708,14 @@ class VillaNetContractTest {
         val member = decoded("access-everybody.json", VnAccess.serializer())
         assertEquals("still let in, so an older app keeps working", "letIn", member.access)
         assertTrue(member.everybody)
-        // "awards" is for the panel's You tab, which Matty doesn't have: read, and never a reason to fail.
-        assertEquals(listOf(CAN_VOTE, CAN_JOIN, "awards"), member.can)
-        assertTrue(mayDo(member, CAN_VOTE) && mayDo(member, CAN_JOIN))
+        assertEquals(listOf(CAN_VOTE, CAN_JOIN, CAN_AWARDS), member.can)
+        assertTrue(mayDo(member, CAN_VOTE) && mayDo(member, CAN_JOIN) && mayDo(member, CAN_AWARDS))
         assertEquals("Member", accessLine(member, null))
         assertTrue(linkOffered(member))
         val watcher = decoded("access.json", VnAccess.serializer())
         assertFalse(watcher.everybody)
         assertTrue(watcher.can.isEmpty())
-        assertFalse(mayDo(watcher, CAN_VOTE) || mayDo(watcher, CAN_JOIN))
+        assertFalse(mayDo(watcher, CAN_VOTE) || mayDo(watcher, CAN_JOIN) || mayDo(watcher, CAN_AWARDS))
         assertEquals("Watch only", accessLine(watcher, null))
     }
 
@@ -754,6 +766,33 @@ class VillaNetContractTest {
     }
 
     @Test
+    fun everyBoardTheWebPanelShowsIsRead() {
+        val b = decoded("boards.json", VnBoards.serializer())
+        assertEquals(3 to 3, b.monthTotal to b.allTimeTotal)
+        // Who won the months that are over, each place a list of months.
+        assertEquals(
+            listOf(MedalRow("u-bob", "Bob Turner", listOf(listOf("2026-06"), listOf("2026-05"), emptyList())), MedalRow("u-dave", "Dave", listOf(listOf("2026-05"), listOf("2026-06"), emptyList()))),
+            medalRows(b.monthMedals),
+        )
+        // The Snoopers' boards are the streamers' rows with hours of watching.
+        assertTrue(b.watchBoards)
+        assertEquals(listOf("Bob Turner" to 90_000L, "Dave" to 4_000L), b.watchAllTime.map { it.title to it.seconds })
+        assertEquals(1 to 2, b.watchMonthTotal to b.watchAllTimeTotal)
+        assertEquals(Triple("u-bob", 12, 3), b.bestClipper?.let { Triple(it.userId, it.upvotes, it.clips) })
+        assertEquals("a clip by its id, asked for only by those who may watch it", "00000000000000a1", b.bestClipper?.bestClip?.id)
+        // The achievements there are, with the server's name for every step, and who stands on which.
+        assertEquals(listOf("streamed" to "hours", "podium" to "months"), b.achievementKinds.map { it.id to it.unit })
+        b.achievementKinds.forEach { assertEquals("a name for every step of ${it.id}", it.tiers.size, it.names.size) }
+        assertEquals(listOf("u-bob", "u-dave"), ladder(b.achievementKinds[1], b.achievements).last().people.map { it.userId })
+        assertEquals("On the podium 1 month", stepName(b.achievementKinds[1], 1))
+        assertEquals(listOf(BoardTab.Streamers, BoardTab.Snoopers, BoardTab.Clippers, BoardTab.Achievements), boardTabs(b, clipsOn = false, chatOn = false, own = false))
+        // Switched off, a board is absent, and its tab with it.
+        val quiet = decoded("boards-quiet.json", VnBoards.serializer())
+        assertFalse(quiet.watchBoards)
+        assertEquals(listOf(BoardTab.Streamers), boardTabs(quiet, clipsOn = false, chatOn = false, own = false))
+    }
+
+    @Test
     fun theChatBoardIsTheOtherBoardsRowWithXpAndALevel() {
         val b = decoded("boards-chat.json", VnBoards.serializer())
         assertEquals(listOf(Triple(1, 600L, 3), Triple(2, 120L, 1), Triple(3, 15L, 0)), b.chat.map { Triple(it.rank, it.xp, it.level) })
@@ -796,22 +835,15 @@ class VillaNetContractTest {
             "startAt" to "when in the stream the clip begins: only the web panel's editor uses it",
             "codecs" to "the player finds out what the file holds from the file",
         )
-        val trophies = "the web panel's Trophies card: the app shows the two airtime boards, and each person's record from their rows"
         val boards = mapOf(
             "allTime[].displayName" to names, "allTime[].username" to names,
             "month[].displayName" to names, "month[].username" to names,
-            "allTimeTotal" to "how many are on the whole board: the app shows the rows it is sent",
-            "monthTotal" to "how many are on the whole board: the app shows the rows it is sent",
-            "monthMedals" to "$trophies (the months somebody won are a row of their record)",
         )
         mapOf(
             "boards-quiet.json" to boards,
             "boards.json" to boards + mapOf(
-                "watchBoards" to trophies, "watchAllTime" to trophies, "watchMonth" to trophies,
-                "watchAllTimeTotal" to trophies, "watchMonthTotal" to trophies,
-                "bestClipper" to "$trophies (the Best Clipper's score is a row of their record)",
-                "achievementKinds" to "$trophies (a step's name comes with the row it is on)",
-                "achievements" to "$trophies (a person's steps are a row of their record)",
+                "watchAllTime[].displayName" to names, "watchAllTime[].username" to names,
+                "watchMonth[].displayName" to names, "watchMonth[].username" to names,
                 "fans[].fanUsername" to names,
             ),
             "access.json" to mapOf(
