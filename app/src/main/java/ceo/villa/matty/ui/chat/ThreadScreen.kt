@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Search
@@ -42,6 +43,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,6 +66,7 @@ import ceo.villa.matty.ui.Route
 import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.FloatingTopBar
+import ceo.villa.matty.ui.components.LoadFailed
 import ceo.villa.matty.ui.components.Pill
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.picker.ExpressionPicker
@@ -81,9 +84,13 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
     val posts by repo.posts.collectAsState()
     val users by repo.users.collectAsState()
     val sendStates by repo.sendStates.collectAsState()
-    var failed by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf<Throwable?>(null) }
     var loaded by remember { mutableStateOf(false) }
-    LaunchedEffect(rootId) { runCatching { repo.loadThread(rootId) }.onSuccess { loaded = true }.onFailure { failed = true } }
+    var tries by remember { mutableIntStateOf(0) }
+    LaunchedEffect(rootId, tries) {
+        failed = null
+        ceo.villa.matty.data.runCatchingCancellable { repo.loadThread(rootId) }.onSuccess { loaded = true }.onFailure { failed = it }
+    }
     val root = posts[rootId]
     val ids = orders[rootId]
     val rows = remember(ids, posts, sendStates) {
@@ -118,7 +125,7 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
             // A message asked for in this thread: in the middle and lit, once the thread has loaded and
             // paged on to it (up to 1,000 posts past its first 200). When it does not come, a notice says why.
             val jumps = JumpToPost(nav, threadList, rows, ours = { it.inThread && it.rootId == rootId }) { f ->
-                kotlinx.coroutines.withTimeoutOrNull(JUMP_WAIT_MS) { androidx.compose.runtime.snapshotFlow { loaded || failed }.first { it } }
+                kotlinx.coroutines.withTimeoutOrNull(JUMP_WAIT_MS) { androidx.compose.runtime.snapshotFlow { loaded || failed != null }.first { it } }
                 val paged = if (loaded) repo.loadThreadUntil(rootId, f.postId) else ceo.villa.matty.data.repo.PagedTo.Failed
                 threadJumpNotice(paged)?.let { repo.emitNotice(it) }
                 paged == ceo.villa.matty.data.repo.PagedTo.Found
@@ -131,8 +138,11 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
                 ceo.villa.matty.ui.ShareInbox.target == "thread:$rootId")
             ceo.villa.matty.ui.ReportBottomChrome("thread:$rootId", if (root != null && !scrollAway.hidden) dock else null)
             val bar = ceo.villa.matty.ui.BottomChrome.barSpace
+            // Why there is nothing to show; a thread already held stays up whatever became of asking again.
+            val why = failed.takeIf { ids == null || root == null }
             when {
-                failed && root == null -> EmptyState(Icons.Outlined.Search, "This thread isn't available", "It may have been deleted.")
+                why != null && threadGone(why) -> EmptyState(Icons.Outlined.Search, "This thread isn't available", "It may have been deleted.")
+                why != null -> LoadFailed(Icons.Outlined.Forum, repo.failureText("Couldn't load the thread", why)) { tries++ }
                 ids == null -> CenteredLoading(Modifier.padding(bottom = dock + bar))
                 else -> MessageList(
                     rows = rows, state = threadList, users = users, topPadding = 8.dp, bottomPadding = dock + DockClearance + bar,
@@ -155,7 +165,7 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
                 if (scrollAway.hidden) (dock - navBottom).coerceAtLeast(0.dp) else 0.dp,
                 spring(stiffness = Spring.StiffnessMediumLow), label = "newRepliesDrop",
             )
-            if (ids != null && !(failed && root == null)) NewRepliesPill(newReplies, threadList, jumps,
+            if (ids != null && why == null) NewRepliesPill(newReplies, threadList, jumps,
                 Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = dock + 8.dp + bar).offset { IntOffset(0, drop.roundToPx()) })
         }
     }
@@ -171,6 +181,9 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
     sheetFor?.let { p -> MessageActionsSheet(nav, p, { sheetFor = null }, { reactTo = p }, { editing = p.id to p.message }, inThread = true) }
     whoFor?.let { (p, e) -> ReactionsWhoSheet(p, e) { whoFor = null } }
 }
+
+/** Whether the server said there is no such thread for this person, rather than failing to answer. */
+internal fun threadGone(e: Throwable): Boolean = e is ceo.villa.matty.data.api.ApiException && (e.status == 404 || e.status == 403)
 
 /**
  * A thread's [replies], newest first, as its list shows them. Your own replies still being sent
@@ -193,6 +206,8 @@ class SearchKept {
     class Page(initial: String) {
         var query by mutableStateOf(initial)
         var results by mutableStateOf<List<Post>?>(null)
+        /** Why the last search came to nothing, when it failed; never shown as no results. */
+        var failed by mutableStateOf<String?>(null)
         /** Whether a search was asked for (the page opened with words, or Search was pressed). */
         var asked = initial.isNotBlank()
         var firstItem = 0
@@ -210,12 +225,15 @@ class SearchKept {
         }
 
         /**
-         * Searches for [words] with [find] and keeps what came back (a failure keeps an empty list).
-         * A search called off midway (the page was left) keeps nothing, so the page searches again
-         * when it shows ([onShow]).
+         * Searches for [words] with [find] and keeps what came back, or, for a failure, no results
+         * and what [why] says of it: the page asks again when it next shows. A search
+         * called off midway (the page was left) keeps nothing, so the page searches again when it
+         * shows ([onShow]).
          */
-        suspend fun search(words: String, find: suspend (String) -> List<Post>) {
-            results = ceo.villa.matty.data.runCatchingCancellable { find(words) }.getOrDefault(emptyList())
+        suspend fun search(words: String, why: (Throwable) -> String, find: suspend (String) -> List<Post>) {
+            ceo.villa.matty.data.runCatchingCancellable { find(words) }
+                .onSuccess { results = it; failed = null }
+                .onFailure { results = null; failed = why(it) }
         }
     }
 
@@ -255,7 +273,7 @@ fun SearchScreen(nav: Navigator, route: Route.Search) {
         page.asked = true
         busy = true
         scope.launch {
-            page.search(words.trim()) { repo.search(it) }
+            page.search(words.trim(), { repo.failureText("Couldn't search", it) }) { repo.search(it) }
             // A new search shows its results from the top; only the return from a result keeps the place.
             list.requestScrollToItem(0)
             busy = false
@@ -284,8 +302,10 @@ fun SearchScreen(nav: Navigator, route: Route.Search) {
             }
         }
         val r = results
+        val why = page.failed
         when {
             busy -> CenteredLoading()
+            why != null -> LoadFailed(Icons.Outlined.Search, why) { run() }
             r == null -> EmptyState(Icons.Outlined.Search, "Search everything", "Try from:alice, in:off-topic, or a #hashtag.")
             r.isEmpty() -> EmptyState(Icons.Outlined.Search, "No results", "Nothing matched “$query”.")
             else -> LazyColumn(state = list, contentPadding = PaddingValues(bottom = 32.dp)) {

@@ -80,19 +80,27 @@ class SearchKeptTest {
 
     @Test fun aSearchCalledOffMidwayKeepsNothing() = runBlocking {
         val page = SearchKept.Page("albatross")
-        val running = launch(start = CoroutineStart.UNDISPATCHED) { page.search("albatross") { awaitCancellation() } }
+        val running = launch(start = CoroutineStart.UNDISPATCHED) { page.search("albatross", { "Couldn't search" }) { awaitCancellation() } }
         // The page is left while the search runs.
         running.cancelAndJoin()
         assertNull(page.results)
         assertEquals(SearchKept.OnShow.Search, page.onShow())
     }
 
-    @Test fun aSearchKeepsWhatItFoundAndAFailureFindsNothing() = runBlocking {
+    @Test fun aSearchKeepsWhatItFoundAndAFailureIsNotNoResults() = runBlocking {
         val page = SearchKept.Page("albatross")
-        page.search("albatross") { found }
+        page.search("albatross", { "Couldn't search" }) { found }
         assertEquals(found, page.results)
-        page.search("albatross") { error("offline") }
+        page.asked = true
+        page.search("albatross", { "Couldn't search: ${it.message}" }) { error("offline") }
+        assertNull(page.results)
+        assertEquals("Couldn't search: offline", page.failed)
+        // Back on the page, it asks again.
+        assertEquals(SearchKept.OnShow.Search, page.onShow())
+        // An answer of nothing found is an answer, and clears the failure.
+        page.search("albatross", { "Couldn't search" }) { emptyList() }
         assertEquals(emptyList<Post>(), page.results)
+        assertNull(page.failed)
         assertEquals(SearchKept.OnShow.AsItWas, page.onShow())
     }
 

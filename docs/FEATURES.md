@@ -76,6 +76,8 @@ ready).
   you have scrolled away. Scrolled away, a pill above the reply box counts the replies by others
   that arrived below what you have seen ("2 new replies"), counts down as they come into view, and
   glides to the newest reply when tapped
+- Search, Mentions, Threads, Saved, Pinned, a thread, Channels, New Message and the slash commands
+  under Plugins: when loading fails, the page says why, with Try again, and never looks empty.
 - Search, Pinned, Mentions and Saved: tapping a message opens it where it is. In its channel, the
   channel pages back to it (up to 1,000 messages) and it sits in the middle of the screen, lit for
   a moment, kept there while the pictures around it take their shape. A reply under collapsed

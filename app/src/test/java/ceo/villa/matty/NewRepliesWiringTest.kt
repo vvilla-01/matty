@@ -48,7 +48,7 @@ class NewRepliesWiringTest {
     fun theThreadDrawsThePillOverTheReplyBoxAsTheChannelPlacesItsOwn() {
         val screen = code(body(thread, "fun ThreadScreen("))
         val dock = line(screen, "if (root != null) ComposerDock(")
-        val pill = line(screen, "if (ids != null && !(failed && root == null)) NewRepliesPill(newReplies, threadList,")
+        val pill = line(screen, "if (ids != null && why == null) NewRepliesPill(newReplies, threadList,")
         assertTrue("drawn after the dock, so over it", pill > dock)
         assertEquals("Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = dock + 8.dp + bar).offset { IntOffset(0, drop.roundToPx()) })", screen[pill + 1])
         assertTrue(screen.contains("if (scrollAway.hidden) (dock - navBottom).coerceAtLeast(0.dp) else 0.dp,"))
