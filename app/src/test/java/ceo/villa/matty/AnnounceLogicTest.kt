@@ -146,6 +146,11 @@ class AnnounceLogicTest {
         assertEquals(listOf("America/New_York"), zoneChoices("new york", all))
         assertTrue("the phone knows some", "Europe/London" in zoneChoices("lond"))
         assertEquals("America/New York", zoneShown("America/New_York"))
+        val zones = listOf("America/New_York", "Asia/Tokyo", "Europe/London", "UTC")
+        assertEquals(listOf("Europe/London", "Asia/Tokyo", "America/New_York", "UTC"), likelyFirst(zones, "Europe/London", "Asia/Tokyo"))
+        assertEquals("the phone's own is the one chosen", listOf("UTC", "America/New_York", "Asia/Tokyo", "Europe/London"), likelyFirst(zones, "UTC", "UTC"))
+        assertEquals("a chosen one the list leaves out", listOf("GMT") + zones, likelyFirst(zones, "GMT", "GMT+01:00"))
+        assertEquals("none is chosen", zones, likelyFirst(zones, "", "nowhere"))
         assertEquals("UTC", zoneShown("Etc/UTC"))
     }
 
@@ -207,6 +212,8 @@ class AnnounceLogicTest {
         val a = Announcement(good, JsonObject(emptyMap()))
         assertEquals("Saved “Movie night”.", savedWords(AnnounceSaved(a, emptyList(), 0)))
         assertEquals("Saved “Movie night”. The last copy was changed in 2 channels. Careful.", savedWords(AnnounceSaved(a, listOf("Careful."), 2)))
+        assertEquals("Saved “Movie night”. The last copy was changed in one channel.", savedWords(AnnounceSaved(a, emptyList(), 1), copies = true))
+        assertEquals("what was asked for and not done is said", "Saved “Movie night”. No copy was changed: none could be found where it was posted.", savedWords(AnnounceSaved(a, emptyList(), 0), copies = true))
     }
 
     @Test
@@ -270,5 +277,6 @@ class AnnounceLogicTest {
         assertTrue(draft.changed)
         assertFalse(draft.hasCopy)
         assertTrue(AnnounceDraft(good, Announcement(good.copy(last = VnAnnounceCopy(state = "posted")), JsonObject(emptyMap()))).hasCopy)
+        assertTrue("one channel failed, and the copies in the others stand", AnnounceDraft(good, Announcement(good.copy(last = VnAnnounceCopy(state = "failed")), JsonObject(emptyMap()))).hasCopy)
     }
 }

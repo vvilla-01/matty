@@ -32,6 +32,9 @@ internal fun <T> matching(list: List<T>, query: String, wordsOf: (T) -> List<Str
     return if (q.isEmpty()) list else list.filter { row -> wordsOf(row).any { it.contains(q, ignoreCase = true) } }
 }
 
+/** Whether a list of [size] rows has its search box. One with something typed in it stays however short the list gets: without it the words would go on hiding rows. */
+internal fun searchShown(size: Int, query: String): Boolean = size >= SEARCH_FROM || query.isNotBlank()
+
 // ---- who may watch --------------------------------------------------------------------------------
 
 /** How many people are on the list, and how many fit once it is nearly full. */

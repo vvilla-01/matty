@@ -74,11 +74,11 @@ internal fun StillsPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () ->
                 asking = Asking(removeStillWords(s)) { work.run("still", "Couldn't take the picture down") { it.removeStill(s.handle); "The picture is gone." } }
             }
             if (s.byUserId.isNotEmpty()) {
-                if (read.value?.blocked?.none { it.userId == s.byUserId } != false) SharingRow(stopped = false) {
+                if (read.value?.blocked?.none { it.userId == s.byUserId } != false) SharingRow(stopped = false, who = who) {
                     chosen = null
                     asking = Asking(blockStillsWords(who)) { stopSharing(work, s.byUserId, who) }
                 }
-                ActionRow(Icons.Outlined.Person, "Open their profile") { chosen = null; host.openUser(s.byUserId) }
+                ActionRow(Icons.Outlined.Person, "Open the profile of $who") { chosen = null; host.openUser(s.byUserId) }
             }
         }
     }
@@ -94,11 +94,11 @@ internal fun StillsPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () ->
 internal fun stopSharing(work: PageWork, userId: String, who: String) = work.run("still:$userId", "Couldn't stop them") { it.blockStills(userId); "$who can't share preview pictures now." }
 internal fun letShare(work: PageWork, userId: String, who: String) = work.run("still:$userId", "Couldn't let them share again") { it.unblockStills(userId); "$who can share preview pictures again." }
 
-/** Stops somebody sharing preview pictures, or lets them again. */
+/** Stops somebody sharing preview pictures, or lets them again. [who]: their name, where the page is of somebody else's stream. */
 @Composable
-internal fun SharingRow(stopped: Boolean, enabled: Boolean = true, onClick: () -> Unit) =
+internal fun SharingRow(stopped: Boolean, enabled: Boolean = true, who: String = "them", onClick: () -> Unit) =
     if (stopped) ActionRow(Icons.Outlined.LockOpen, "Let them share previews again", "They can't share preview pictures now", enabled = enabled, onClick = onClick)
-    else ActionRow(Icons.Outlined.Block, "Stop them from sharing previews", "Everything they have shared comes down", tint = Matty.colors.destructive, enabled = enabled, onClick = onClick)
+    else ActionRow(Icons.Outlined.Block, "Stop $who from sharing previews", "Everything they have shared comes down", tint = Matty.colors.destructive, enabled = enabled, onClick = onClick)
 
 @Composable
 private fun StillPicture(plugin: VillaNetPlugin, s: VnStillAdmin, modifier: Modifier) {

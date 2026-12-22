@@ -51,7 +51,7 @@ private const val PERSON_FOR_MS = 60_000L
  * keeps for everybody. Each part is read by itself, so that one that can't be read hides no other.
  */
 @Stable
-internal class PersonAbout(val userId: String, val work: PageWork) {
+internal class PersonAbout(val userId: String, val work: PageWork, private val changes: () -> Int) {
     val letIn = PageRead<PersonLetIn>()
     val points = PageRead<PersonPoints>()
     val clipping = PageRead<PersonClipping>()
@@ -59,16 +59,16 @@ internal class PersonAbout(val userId: String, val work: PageWork) {
     val sounds = PageRead<PersonSounds>()
     val accounts: Map<SignInService, PageRead<PersonAccount>> = SignInService.entries.associateWith { PageRead() }
 
-    private var readTurn = -1
+    private var readChange = -1
     private var readAt = 0L
 
-    /** Whether it is time to read it (again): something was done since, it is old, or the points were left out while it wasn't known that there are [levels]. */
+    /** Whether it is time to read it (again): something was done since, here or on another page, it is old, or the points were left out while it wasn't known that there are [levels]. */
     fun due(now: Long, levels: Boolean): Boolean =
-        readTurn != work.turns || now - readAt >= PERSON_FOR_MS || (levels && points.value == null && points.failed == null)
+        readChange != changes() || now - readAt >= PERSON_FOR_MS || (levels && points.value == null && points.failed == null)
 
     suspend fun read(plugin: VillaNetPlugin, repo: ChatRepository, levels: Boolean) {
         val api = plugin.asking
-        val turn = work.turns
+        val change = changes()
         suspend fun <T : Any> PageRead<T>.of(failure: String, load: suspend (VillaNetApi) -> T) =
             read({ refusalOf(repo, failure, it) }) { load(api ?: throw NotAnswering(plugin.shownName)) }
         coroutineScope {
@@ -86,7 +86,7 @@ internal class PersonAbout(val userId: String, val work: PageWork) {
             }
             accounts.forEach { (service, read) -> launch { read.of("Couldn't read the ${service.title} accounts") { personAccount(it.connections(service), userId) } } }
         }
-        readTurn = turn
+        readChange = change
         readAt = SystemClock.elapsedRealtime()
     }
 }
@@ -132,11 +132,17 @@ internal fun personAccountLine(service: SignInService, a: PersonAccount): String
 internal class PersonDesk(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
     private var held: Pair<ChatRepository, PersonAbout>? = null
 
+    /** Moves when anything was changed about anybody, from any of an admin's pages: what is held may be wrong by it. */
+    var changes by mutableIntStateOf(0)
+        private set
+
+    fun changed() { changes++ }
+
     override fun forget() { held = null }
 
     fun about(userId: String, repo: ChatRepository): PersonAbout {
         held?.let { (r, p) -> if (r === repo && p.userId == userId) return p }
-        return PersonAbout(userId, PageWork(plugin, repo)).also { held = repo to it }
+        return PersonAbout(userId, PageWork(plugin, repo)) { changes }.also { held = repo to it }
     }
 }
 
@@ -151,10 +157,12 @@ internal fun PersonAdminCards(plugin: VillaNetPlugin, userId: String, host: Plug
     val people by repo.users.collectAsState()
     val levels = ModerationTopic.Levels.offered(access?.version)
     var tries by remember { mutableIntStateOf(0) }
-    LaunchedEffect(about, work.turns, levels, tries) {
+    LaunchedEffect(about, plugin.personDesk.changes, levels, tries) {
         if (tries > 0 || about.due(SystemClock.elapsedRealtime(), levels)) about.read(plugin, repo, levels)
     }
 
+    // The questions name them: somebody only found by the search is not known here yet.
+    LaunchedEffect(repo, userId) { repo.ensureUsers(listOf(userId)) }
     val who = people[userId]?.let { repo.nameOf(it) } ?: "This person"
     val free = !work.busy
     var asking by remember { mutableStateOf<Asking?>(null) }

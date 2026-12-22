@@ -220,6 +220,7 @@ internal class PageWork(private val plugin: VillaNetPlugin, private val repo: Ch
             } finally {
                 doing = null
                 turns++
+                plugin.personDesk.changed()
             }
             said = words
             words?.let(repo::emitNotice)
@@ -227,9 +228,12 @@ internal class PageWork(private val plugin: VillaNetPlugin, private val repo: Ch
     }
 }
 
-/** The username of [userId]: some of the server's routes take no id. */
+/**
+ * The username of [userId], for the routes that take no id. Always asked of the server: a name this
+ * phone holds may have been given up since and be somebody else's now, and the change would land on them.
+ */
 internal suspend fun usernameOf(repo: ChatRepository, userId: String): String =
-    repo.users.value[userId]?.username?.ifBlank { null } ?: repo.client.user(userId).username
+    repo.client.user(userId).username.ifBlank { throw java.io.IOException("No username") }
 
 /** The server's own sentence for a refusal, else what is known of [failure]. */
 internal fun refusalOf(repo: ChatRepository, failure: String, e: Throwable): String = refusalWords(e) ?: repo.failureText(failure, e)
