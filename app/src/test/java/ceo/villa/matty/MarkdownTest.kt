@@ -144,4 +144,14 @@ class MarkdownTest {
         assertIs<MdBlock.ListBlock>(inner)
         assertIs<MdBlock.ListBlock>(inner.items.single().last())
     }
+
+    @Test fun oneDashIsEnoughForATable() {
+        // Mattermost's own page takes "|:-:|" for a table: here it was shown as the bare characters.
+        val table = assertIs<MdBlock.Table>(Markdown.parse("| Who | Brings |\n|:-|:-:|\n| Ann | Cake |").single())
+        assertEquals(1, table.rows.size)
+        assertIs<MdBlock.Table>(Markdown.parse("Who | Brings\n:-: | -\nAnn | Cake").single())
+        // A line of dashes without a bar is still a line, and words between bars no table's head.
+        assertTrue(Markdown.parse("a\n\n-\n\nb").none { it is MdBlock.Table })
+        assertTrue(Markdown.parse("| a | b |\n| - x | y |").none { it is MdBlock.Table })
+    }
 }

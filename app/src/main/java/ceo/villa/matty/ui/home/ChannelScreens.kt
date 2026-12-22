@@ -2,6 +2,7 @@ package ceo.villa.matty.ui.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,6 +74,7 @@ import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
 import ceo.villa.matty.ui.chat.MarkdownText
 import ceo.villa.matty.ui.chat.SearchResult
+import ceo.villa.matty.ui.chat.stillThere
 import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.CenteredLoading
@@ -119,8 +121,8 @@ fun ChannelInfoScreen(nav: Navigator, channelId: String) {
                     if (other != null) PillButton("View profile", primary = true, modifier = Modifier.fillMaxWidth()) { nav.openUser(other) }
                 }
                 if (ch.purpose.isNotBlank() || ch.header.isNotBlank()) MattyCard(Modifier.fillMaxWidth()) {
-                    if (ch.purpose.isNotBlank()) { SectionLabel("Purpose"); MarkdownText(ch.purpose, style = MaterialTheme.typography.bodyMedium) }
-                    if (ch.header.isNotBlank()) { Spacer(Modifier.height(8.dp)); SectionLabel("Header"); MarkdownText(ch.header, style = MaterialTheme.typography.bodyMedium) }
+                    if (ch.purpose.isNotBlank()) { SectionLabel("Purpose"); MarkdownText(ch.purpose, modifier = Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyMedium) }
+                    if (ch.header.isNotBlank()) { Spacer(Modifier.height(8.dp)); SectionLabel("Header"); MarkdownText(ch.header, modifier = Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyMedium) }
                 }
                 if (!ch.isDirect) MattyCard(Modifier.fillMaxWidth(), padding = PaddingValues(8.dp)) {
                     ActionRow(Icons.Outlined.Groups, "Members", membersLine(counts)) { nav.push(Route.ChannelMembers(channelId)) }
@@ -155,9 +157,11 @@ fun PinnedScreen(nav: Navigator, channelId: String) {
     val list = remember(channelId) { ListLoad<Post>() }
     var tries by remember { mutableIntStateOf(0) }
     LaunchedEffect(channelId, tries) { list.read({ repo.failureText("Couldn't load the pinned messages", it) }) { repo.pinnedPosts(channelId) } }
+    // One unpinned or deleted from here, or by somebody else, leaves the list.
+    val held by repo.posts.collectAsState()
     Column(Modifier.fillMaxSize().background(Matty.colors.background)) {
         FloatingTopBar("Pinned", onBack = { nav.pop() })
-        val l = list.items
+        val l = remember(list.items, held) { list.items?.let { all -> stillThere(all, held) { it.isPinned } } }
         val why = list.failed
         when {
             why != null -> LoadFailed(Icons.Outlined.PushPin, why) { tries++ }
@@ -190,7 +194,7 @@ fun NewMessageScreen(nav: Navigator) {
         people.items?.let { l -> repo.refreshStatuses(l.map { it.id }) }
     }
     Column(Modifier.fillMaxSize().background(c.background).navigationBarsPadding()) {
-        FloatingTopBar("New Message", subtitle = if (picked.size > 1) "Group of ${picked.size + 1}" else null, onBack = { nav.pop() })
+        FloatingTopBar("New message", subtitle = if (picked.size > 1) "Group of ${picked.size + 1}" else null, onBack = { nav.pop() })
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(24.dp)).background(c.pill).padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -198,8 +202,13 @@ fun NewMessageScreen(nav: Navigator) {
             Icon(Icons.Outlined.Search, null, tint = c.textSecondary)
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text("Who do you want to talk to?", color = c.textTertiary, style = MaterialTheme.typography.bodyLarge)
-                BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth())
+                BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth()) { field ->
+                    // Inside the field, so a screen reader says what it is for while it is empty.
+                    Box {
+                        if (query.isEmpty()) Text("Who do you want to talk to?", color = c.textTertiary, style = MaterialTheme.typography.bodyLarge)
+                        field()
+                    }
+                }
             }
         }
         if (picked.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -212,7 +221,7 @@ fun NewMessageScreen(nav: Navigator) {
             else if (results == null) item { CenteredLoading() }
             else items(results, key = { it.id }) { u ->
                 val sel = picked.any { it.id == u.id }
-                Row(Modifier.fillMaxWidth().clickable { if (sel) picked.removeAll { it.id == u.id } else picked += u }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().toggleable(value = sel, role = androidx.compose.ui.semantics.Role.Checkbox) { if (sel) picked.removeAll { it.id == u.id } else picked += u }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(repo.avatarUrl(u.id), repo.nameOf(u), 40.dp, status = statuses[u.id] ?: "offline")
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {

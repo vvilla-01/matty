@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -111,6 +112,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextGeometricTransform
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.editableText
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.round
@@ -820,13 +822,13 @@ fun Composer(
         AnimatedVisibility(editing != null) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).clip(RoundedCornerShape(20.dp)).background(c.pill)
-                    .pointerInput(Unit) {}.padding(horizontal = 14.dp, vertical = 10.dp),
+                    .pointerInput(Unit) {}.padding(start = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Outlined.Edit, null, tint = c.accent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(if (saving) "Saving…" else "Editing message", color = c.accent, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                Icon(Icons.Outlined.Close, "Cancel edit", tint = c.textSecondary, modifier = Modifier.size(20.dp).clickable { onCancelEdit(); restoreDraft() })
+                CloseMark("Cancel edit") { onCancelEdit(); restoreDraft() }
             }
         }
         if (uploads.isNotEmpty()) {
@@ -837,10 +839,10 @@ fun Composer(
         blocked?.let { reason ->
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).clip(RoundedCornerShape(20.dp)).background(c.pill)
-                    .background(c.error.copy(alpha = 0.14f)).pointerInput(Unit) {}.padding(14.dp),
+                    .background(c.error.copy(alpha = 0.14f)).pointerInput(Unit) {}.padding(start = 14.dp),
             ) {
-                Text(reason, color = c.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                Icon(Icons.Outlined.Close, "Dismiss", tint = c.textSecondary, modifier = Modifier.size(18.dp).clickable { blocked = null })
+                Text(reason, color = c.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).padding(vertical = 14.dp))
+                CloseMark("Dismiss") { blocked = null }
             }
         }
         // The same pill as the tab bar (60dp tall, fully round, 18dp above the navigation bar),
@@ -868,7 +870,9 @@ fun Composer(
                 onPaste = if (remember { holdsPicture(clipboard.types()) }) ({ attachMenu = false; pastePictures(clipboard.pictures()) }) else null,
             )
             Box(Modifier.weight(1f).padding(vertical = 14.dp, horizontal = 4.dp)) {
-                if (value.text.isEmpty()) Text(placeholder, color = c.textTertiary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (value.text.isEmpty()) Text(placeholder, color = c.textTertiary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    // The box itself says it (below).
+                    modifier = Modifier.clearAndSetSemantics {})
                 Box(Modifier.fillMaxWidth().heightIn(max = boxMaxHeight).verticalScroll(boxScroll)) {
                     PictureInput(clipboard, { pastePictures(it) }) {
                         BasicTextField(
@@ -888,6 +892,8 @@ fun Composer(
                                 .onFocusChanged { fieldFocused = it.isFocused }
                                 // A screen reader reads the text as typed, each emoji by its :name:.
                                 .semantics { editableText = AnnotatedString(value.text) }
+                                // Empty, it says whom the message is for.
+                                .semantics { if (value.text.isEmpty()) contentDescription = placeholder }
                                 // A physical keyboard (a tablet's, say): Enter sends, Shift+Enter adds a line,
                                 // as on a desktop. The on-screen keyboard keeps its own Enter (see Settings).
                                 .onPreviewKeyEvent { e ->
@@ -932,6 +938,14 @@ fun Composer(
                 busy = saving,
             )
         }
+    }
+}
+
+/** The cross at the end of a line above the box, with room around it for a finger. */
+@Composable
+private fun CloseMark(label: String, onClick: () -> Unit) {
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(Icons.Outlined.Close, label, tint = Matty.colors.textSecondary, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -1241,9 +1255,9 @@ private fun SuggestionCard(
                     SuggestRow(onClick = { onUser(s.token, u) }) {
                         Avatar(repo.avatarUrl(u.id), repo.nameOf(u), 32.dp, status = statuses[u.id], ringColor = c.pill)
                         Spacer(Modifier.width(10.dp))
-                        Text(repo.nameOf(u), color = c.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text(repo.nameOf(u), color = c.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(6.dp))
-                        Text("@${u.username}", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium)
+                        Text("@${u.username}", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         if (u.isBot) BotTag()
                     }
                 }
@@ -1251,9 +1265,9 @@ private fun SuggestionCard(
                     SuggestRow(onClick = { onChannel(s.token, ch) }) {
                         Icon(Icons.Outlined.Tag, null, tint = c.textSecondary)
                         Spacer(Modifier.width(10.dp))
-                        Text(ch.displayName, color = c.title, style = MaterialTheme.typography.bodyLarge)
+                        Text(ch.displayName, color = c.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(6.dp))
-                        Text("~${ch.name}", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium)
+                        Text("~${ch.name}", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     }
                 }
                 is Suggest.Emojis -> {
@@ -1314,11 +1328,12 @@ internal fun commandLabel(s: ceo.villa.matty.data.api.AutocompleteSuggestion): S
 }
 
 @Composable
-private fun SuggestRow(onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun SuggestRow(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-    ) { content() }
+        content = content,
+    )
 }
 
 @Suppress("unused")

@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -136,12 +137,23 @@ private fun RenameServerDialog(s: SavedServer, onDismiss: () -> Unit, onSave: (S
     }
 }
 
+/** What signing out takes from the phone, with the messages nobody but this phone has. */
+internal fun signOutWords(unsent: Int): String = "Its messages and notifications are removed from this phone." + when (unsent) {
+    0 -> ""
+    1 -> " 1 message that isn't sent yet is lost."
+    else -> " $unsent messages that aren't sent yet are lost."
+}
+
 @Composable
 private fun SignOutOfDialog(s: SavedServer, onDismiss: () -> Unit, onSignOut: () -> Unit) {
+    val store = LocalContext.current.container.outboxes.let { remember(s.id) { it.of(s.id) } }
+    // A server that wasn't opened since the app started has them on the disk only.
+    LaunchedEffect(store) { store.open() }
+    val unsent by store.items.collectAsState()
     MattyDialog("Sign out of ${s.shownName}?", onDismiss = onDismiss, icon = Icons.AutoMirrored.Outlined.Logout, actions = {
         TextButton(onClick = onDismiss) { Text("Cancel") }
         TextButton(onClick = onSignOut) { Text("Sign out", color = Matty.colors.destructive) }
     }) {
-        Text("Its messages and notifications are removed from this phone.", style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary)
+        Text(signOutWords(unsent.size), style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary)
     }
 }

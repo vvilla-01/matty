@@ -84,6 +84,10 @@ class MorePosts {
     private companion object { const val MAX_EMPTY_HANDED = 5 }
 }
 
+/** Of the messages a list [found], those still held, as they are now, that still [belong] in it. */
+internal fun stillThere(found: List<Post>, held: Map<String, Post>, belong: (Post) -> Boolean = { true }): List<Post> =
+    found.filter { p -> held[p.id]?.let(belong) == true }
+
 /** Asks for more as the end of the list comes near, and again after each page that came. */
 @Composable
 internal fun MoreAtEnd(state: LazyListState, count: Int, more: MorePosts, onMore: () -> Unit) {

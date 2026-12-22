@@ -44,6 +44,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -107,6 +108,7 @@ import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.MattyDialog
 import ceo.villa.matty.ui.components.Pill
 import ceo.villa.matty.ui.components.PillIconButton
+import ceo.villa.matty.ui.components.sheetVerticalScroll
 import ceo.villa.matty.ui.picker.ExpressionPicker
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.launch
@@ -623,9 +625,13 @@ private fun ChatHeader(nav: Navigator, channelId: String, showMenu: Boolean, onM
         ch.isDirect -> ceo.villa.matty.ui.components.statusLabel(statuses[other] ?: "offline")
         else -> ch.purpose.ifBlank { ch.header }.lineSequence().firstOrNull()?.ifBlank { null }
     }
+    val panels = plugins.count { it.panel != null }
+    var width by remember { mutableStateOf(androidx.compose.ui.unit.Dp.Unspecified) }
+    val density = LocalDensity.current
+    val tools = headerTools(width, showMenu, panels, threads = repo.collapsedThreads, members = !ch.isDirect)
     Row(
         // Just the pills, floating over the conversation: no band or fade behind them.
-        Modifier.fillMaxWidth()
+        Modifier.fillMaxWidth().onSizeChanged { width = with(density) { it.width.toDp() } }
             .statusBarsPadding().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -665,11 +671,33 @@ private fun ChatHeader(nav: Navigator, channelId: String, showMenu: Boolean, onM
                 val title = p.panelTitle()
                 PillIconButton(panel.icon, if (count > 0) "$title, $count live" else title, badge = count) { nav.push(Route.Plugin(p.id)) }
             }
-            if (repo.collapsedThreads) PillIconButton(Icons.Outlined.Forum, "Threads") { nav.tab = ceo.villa.matty.ui.HomeTab.Activity }
+            if (tools.threads) PillIconButton(Icons.Outlined.Forum, "Threads") { nav.openActivity(ceo.villa.matty.ui.activity.ActivityPage.THREADS) }
             PillIconButton(Icons.Outlined.Search, "Search") { nav.push(Route.Search()) }
-            if (!ch.isDirect) PillIconButton(Icons.Outlined.Groups, "Members", onClick = onMembers)
+            if (tools.members) PillIconButton(Icons.Outlined.Groups, "Members", onClick = onMembers)
         }
     }
+}
+
+/** Which of the header's tools show beside the conversation's name, of those that can be reached another way too. */
+internal data class HeaderTools(val threads: Boolean, val members: Boolean)
+
+/** The least the pill with the conversation's name gets, its icon and margins included. */
+private val HeaderNameRoom = 120.dp
+
+/**
+ * The tools of a header [width] wide, beside a [menu] button, the [panels] of the server's modules
+ * and Search. On a narrow phone they left the name no room at all: Threads goes first (it is a tab of
+ * Activity), then Members (a swipe opens them, and the name opens the page that lists them).
+ */
+internal fun headerTools(width: androidx.compose.ui.unit.Dp, menu: Boolean, panels: Int, threads: Boolean, members: Boolean): HeaderTools {
+    // Not laid out yet: as on an ordinary phone.
+    if (width == androidx.compose.ui.unit.Dp.Unspecified) return HeaderTools(threads, members)
+    fun room(tools: Int) = width - 20.dp - (if (menu) 56.dp else 0.dp) - 8.dp - 48.dp * tools
+    val kept = panels + 1
+    val all = kept + (if (threads) 1 else 0) + (if (members) 1 else 0)
+    if (room(all) >= HeaderNameRoom) return HeaderTools(threads, members)
+    if (room(kept + (if (members) 1 else 0)) >= HeaderNameRoom) return HeaderTools(false, members)
+    return HeaderTools(false, false)
 }
 
 @Composable
@@ -762,7 +790,8 @@ fun MessageActionsSheet(
     var confirmDelete by remember { mutableStateOf(false) }
     fun close() = onDismiss()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+        // Its rows are more than a small phone, a turned one or large text has room for.
+        Column(Modifier.sheetVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
             if (!pending) {
                 SheetLazyRow {
                     items(quick.map { it.name }) { name ->
@@ -819,7 +848,7 @@ fun MessageActionsSheet(
         }
     }
     if (confirmDelete) {
-        MattyDialog("Delete Message", onDismiss = { confirmDelete = false }, icon = Icons.Outlined.Delete, actions = {
+        MattyDialog("Delete message?", onDismiss = { confirmDelete = false }, icon = Icons.Outlined.Delete, actions = {
             androidx.compose.material3.TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
             androidx.compose.material3.TextButton(onClick = {
                 confirmDelete = false

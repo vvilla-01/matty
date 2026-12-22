@@ -491,7 +491,7 @@ fun YouScreen(nav: Navigator) {
                 plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileCards(u.id, nav) } }
                 MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                     ActionRow(Icons.Outlined.Edit, "Edit profile") { nav.push(Route.EditProfile) }
-                    ActionRow(Icons.Outlined.Bookmark, "Saved messages") { nav.tab = HomeTab.Activity }
+                    ActionRow(Icons.Outlined.Bookmark, "Saved messages") { nav.openActivity(ceo.villa.matty.ui.activity.ActivityPage.SAVED) }
                     ActionRow(Icons.Outlined.Settings, "Settings", "Appearance, chat, notifications, GIFs") { nav.push(Route.Settings) }
                     ActionRow(Icons.Outlined.Extension, "Plugins", "What your server runs, and how Matty supports it") { nav.push(Route.Plugins) }
                     if (u.isSystemAdmin) ActionRow(Icons.Outlined.AdminPanelSettings, "Server admin", "People, their sessions and passwords, and the Matty Plugin",

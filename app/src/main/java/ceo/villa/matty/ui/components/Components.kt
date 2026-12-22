@@ -313,7 +313,8 @@ fun CountBadge(count: Int, modifier: Modifier = Modifier, color: Color = Matty.c
         modifier.heightIn(min = 18.dp).background(color, RoundedCornerShape(9.dp)).padding(horizontal = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(if (count > 99) "99+" else count.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        // Its own line height: the body text's made the badge a tall bar over the icon with large text.
+        Text(if (count > 99) "99+" else count.toString(), color = Color.White, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
     }
 }
 
