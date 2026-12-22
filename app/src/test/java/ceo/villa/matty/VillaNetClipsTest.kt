@@ -30,7 +30,9 @@ import ceo.villa.matty.plugins.villanet.thumbsUpDescription
 import ceo.villa.matty.plugins.villanet.topBadgeWords
 import ceo.villa.matty.plugins.villanet.topVotedOrder
 import ceo.villa.matty.plugins.villanet.VnClipsInfo
+import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.api.MattermostJson
+import ceo.villa.matty.data.net.VideoStill
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -40,6 +42,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -55,6 +58,15 @@ private const val C = "cccccccccccccccc"
 
 /** Clips in the app: why one didn't open, and the one copy that the list, the viewer and the cards share. */
 class VillaNetClipsTest {
+    // ---- a clip's picture ------------------------------------------------------------------------
+
+    @Test
+    fun `a clip with no picture shows a frame of its own video`() {
+        val api = VillaNetApi(MattermostClient("https://chat.example.test", "token", OkHttpClient()))
+        assertEquals(api.clipThumbUrl(A, "c2c26490"), api.clipPicture(A, "c2c26490"))
+        assertEquals(VideoStill("clip-$A", api.clipVideoUrl(A), refusalPasses = true), api.clipPicture(A, ""))
+    }
+
     // ---- why a clip didn't open ------------------------------------------------------------------
 
     @Test

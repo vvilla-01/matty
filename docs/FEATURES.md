@@ -197,7 +197,8 @@ ready).
   tile and their card in chat, the list says "The 3 most upvoted clips are kept." under New and
   Top), a viewer with one play and pause button in the middle (shown while the clip is paused and
   for a moment after a tap; at its end the clip goes back to its start and waits there) that a tap
-  beside it or Back closes, the clip's length at the bottom right of its card in chat, a thumbs-up pill
+  beside it or Back closes, a frame of its own video for a clip the server has no picture for,
+  the clip's length at the bottom right of its card in chat, a thumbs-up pill
   with its count and, for a linked reader on a server whose admins allow it, **Download** (the
   clip is saved to Movies/Matty under the server's name for it, a long title shortened, with its
   progress on the button), Twitch lives (from Matty Plugin 4.6.0, while its admins have **Play
@@ -248,8 +249,8 @@ ready).
   meanwhile, and picks up again a moment after Matty is back), with a media notification to mute
   or stop it (and lets go by itself when the stream ends, dies, or has sat muted and unseen for
   five minutes). The app and
-  Matty Plugin are written to one contract and released as a pair (Matty 0.1.40 works with
-  Matty Plugin 4.8.0, and with every release from 4.0.0, and says so when it meets an older one;
+  Matty Plugin are written to one contract and released as a pair (Matty 0.1.41 works with
+  Matty Plugin 4.9.0, and with every release from 4.0.0, and says so when it meets an older one;
   push notifications need 4.1.0, voice channels 4.3.0, the voice server's own mute, the
   update line, the Admin page's Matty Plugin card and a minimum Matty 4.4.0, last online from the
   plugin and Twitch inside Matty 4.6.0, the three most upvoted clips kept 4.7.0, and levels,
