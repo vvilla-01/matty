@@ -234,7 +234,9 @@ class PluginSettingsTest {
         assertEquals("status" to "push", adminPlaceOf("push", "Status")?.let { it.page to it.of })
         assertEquals("status" to "updates", adminPlaceOf("updates", "Status")?.let { it.page to it.of })
         assertNull(adminPlaceOf("origin", "Status"))
-        assertNull(adminPlaceOf("clips", "Clips on the server"))
+        assertEquals("people" to "clips", adminPlaceOf("clips", "Clips on the server")?.let { it.page to it.of })
+        assertEquals("people" to "accounts", adminPlaceOf("steam", "Steam connections")?.let { it.page to it.of })
+        assertNull(adminPlaceOf("backup", "Settings file"))
     }
 
     // ---- the page's own state ------------------------------------------------------------------------

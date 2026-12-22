@@ -29,6 +29,8 @@ object AdminWords {
     const val DEACTIVATED = "Deactivated"
     const val TOKENS_STAY = "Personal access tokens keep working; they are revoked in System Console."
     const val UPDATES_OFF = "Looking for updates is off. An admin turns on Look for updates in System Console, Plugins, Matty, Updates."
+    /** The same where the plugin's settings can be changed in Matty, whose button is under it. */
+    const val UPDATES_OFF_HERE = "Looking for updates is off. Turn on Look for updates in its settings."
     const val PASSWORD_SET = "Password set."
     const val SIGNED_OUT_EVERYWHERE = "Signed out everywhere."
     const val PASSWORD_TOO_LONG = "That password is too long for Mattermost. Use a shorter one."

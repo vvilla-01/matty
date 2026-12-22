@@ -451,6 +451,8 @@ class AdminTest {
         val off = "Looking for updates is off. An admin turns on Look for updates in System Console, Plugins, Matty, Updates."
         assertEquals(off, AdminWords.UPDATES_OFF)
         assertEquals(listOf("This server runs Matty Plugin 4.9.0.", off), updateCardLines(VnUpdateStatus(enabled = false, running = "4.9.0"), ::ago).map { it.text })
+        // From 4.10.0 the switch is in Matty too, a button away.
+        assertEquals("Looking for updates is off. Turn on Look for updates in its settings.", updateCardLines(VnUpdateStatus(enabled = false, running = "4.10.0"), ::ago).last().text)
         // Check now refused because updates went off meanwhile: the same sentence, not the server's.
         assertEquals(off, checkNowRefusal(VillaNetException("conflict", "Updates are off. Switch on Look for updates above and save first.", 409, "Updates are off. Switch on Look for updates above and save first.")))
         // Too soon: the server's own sentence.

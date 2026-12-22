@@ -66,7 +66,7 @@ internal fun missingWords(missing: String, version: String, platform: String): S
 internal fun updateCardLines(view: VnUpdateStatus, ago: (Long) -> String): List<UpdateCardLine> {
     val lines = mutableListOf(UpdateCardLine("This server runs $UPDATE_PRODUCT ${view.running}."))
     if (!view.enabled) {
-        lines += UpdateCardLine(AdminWords.UPDATES_OFF)
+        lines += UpdateCardLine(if (settingsOffered(view.running)) AdminWords.UPDATES_OFF_HERE else AdminWords.UPDATES_OFF)
         return lines
     }
     lines += when {

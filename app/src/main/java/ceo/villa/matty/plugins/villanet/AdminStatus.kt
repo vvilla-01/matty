@@ -9,6 +9,7 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.ui.graphics.vector.ImageVector
+import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.chat.dateLabel
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -501,7 +502,10 @@ internal enum class StatusCard(val section: String, val title: String, val icon:
 internal const val APP_CHECK_CARD_SINCE = "4.4.0"
 
 /** Where in Matty something is that the settings only name as being in the System Console. */
-internal data class AdminPlace(val page: String, val of: String?, val icon: ImageVector)
+internal data class AdminPlace(val page: String, val of: String?, val icon: ImageVector) {
+    fun open(plugin: VillaNetPlugin, host: PluginHost) =
+        if (page == ADMIN_PEOPLE) openModeration(plugin, host, ModerationTopic.of(of)) else host.openAdmin(page, of)
+}
 
 /**
  * Where the thing the settings' [section] calls [name] is in Matty, or null when it is in the
@@ -515,6 +519,13 @@ internal fun adminPlaceOf(section: String, name: String): AdminPlace? = when (se
     "airtime" to "Recorded airtime" -> placeOf(StatusCard.Airtime)
     "media" to "Remembered titles" -> placeOf(StatusCard.Media)
     "updates" to "Status" -> AdminPlace(ADMIN_STATUS, STATUS_UPDATES, Icons.Outlined.SystemUpdate)
+    "access" to "Let in without a token" -> placeOf(ModerationTopic.Access)
+    "clips" to "Clips on the server" -> placeOf(ModerationTopic.Clips)
+    "panel" to "Preview pictures in use" -> placeOf(ModerationTopic.Stills)
+    "soundboard" to "Sounds on the server" -> placeOf(ModerationTopic.Sounds)
+    "twitch" to "Twitch connections", "steam" to "Steam connections", "hytale" to "Hytale connections" -> placeOf(ModerationTopic.Accounts)
+    "levels" to "XP on the server" -> placeOf(ModerationTopic.Levels)
+    "announcements" to "Announcements" -> placeOf(ModerationTopic.Announcements)
     "history" to "Count and confirm" -> AdminPlace(ADMIN_HISTORY, null, Icons.Outlined.AutoDelete)
     else -> null
 }
@@ -523,3 +534,4 @@ internal fun adminPlaceOf(section: String, name: String): AdminPlace? = when (se
 internal const val STATUS_UPDATES = "updates"
 
 private fun placeOf(card: StatusCard) = AdminPlace(ADMIN_STATUS, card.section, card.icon)
+private fun placeOf(topic: ModerationTopic) = AdminPlace(ADMIN_PEOPLE, topic.id, topic.icon)

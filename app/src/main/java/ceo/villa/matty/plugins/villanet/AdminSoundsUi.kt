@@ -187,9 +187,6 @@ private class SoundBotAway(line: String) : java.io.IOException(line), ceo.villa.
     override val serverMessage: String? = line.trim().ifEmpty { null }
 }
 
-/** The account name the server is told of [userId] by. */
-private suspend fun usernameOf(repo: ChatRepository, userId: String): String = repo.users.value[userId]?.username ?: repo.client.user(userId).username
-
 @Composable
 private fun AdminSoundRows(
     list: VnAdminSounds, name: String, busy: Boolean,

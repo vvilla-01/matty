@@ -140,7 +140,7 @@ internal fun mayChangeOwn(board: VnSoundBoard?): Boolean = board != null && !boa
 
 // ---- the list ----------------------------------------------------------------------------------
 
-/** From this many sounds on, the board has a search field. */
+/** From this many rows on, a list has a search field: the board, and the system admins' lists. */
 internal const val SEARCH_FROM = 9
 
 /** [sounds] with [query] in their name, their emoji's name or the name of whoever added them; those whose name starts with it first. */

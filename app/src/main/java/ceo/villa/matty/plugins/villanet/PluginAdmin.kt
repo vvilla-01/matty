@@ -58,6 +58,8 @@ internal const val PLUGIN_ADMIN_OF = "of"
 internal const val ADMIN_SETTINGS = "settings"
 internal const val ADMIN_STATUS = "status"
 internal const val ADMIN_HISTORY = "history"
+/** The pages about people ([ModerationTopic]), which open by themselves. */
+internal const val ADMIN_PEOPLE = "people"
 
 /** What the releases are called, whatever this server calls the plugin. */
 internal const val ADMIN_PRODUCT = "Matty Plugin"
@@ -143,6 +145,7 @@ internal fun PluginAdminCards(plugin: VillaNetPlugin, host: PluginHost) {
             ActionRow(Icons.Outlined.MonitorHeart, STATUS_TITLE, "Push notifications, voice, the app check, airtime and remembered titles") {
                 host.openAdmin(ADMIN_STATUS)
             }
+            ModerationEntry(plugin, host)
             if (historyOffered(version)) ActionRow(Icons.Outlined.AutoDelete, HISTORY_TITLE, "What is kept, what goes each night, and what went") {
                 host.openAdmin(ADMIN_HISTORY)
             }

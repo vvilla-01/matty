@@ -143,7 +143,7 @@ internal fun PluginSettingsScreen(plugin: VillaNetPlugin, host: PluginHost, of: 
         // A new section starts at its top; the list is found where it was left.
         section != null -> key(section.key) {
             AdminFrame(section.title, { back() }, subtitle = SETTINGS_TITLE, bottom = bottom) {
-                SectionPage(s, section, editing, host)
+                SectionPage(s, section, editing, plugin, host)
             }
         }
         else -> AdminFrame(
@@ -200,7 +200,7 @@ private fun Note(text: String) = MattyCard(Modifier.fillMaxWidth()) {
 }
 
 @Composable
-private fun ColumnScope.SectionPage(s: SettingsShown, section: SettingSection, editing: SettingsEditing, host: PluginHost) {
+private fun ColumnScope.SectionPage(s: SettingsShown, section: SettingSection, editing: SettingsEditing, plugin: VillaNetPlugin, host: PluginHost) {
     val c = Matty.colors
     val problems = s.problems
     s.note?.let { Note(it) }
@@ -222,7 +222,7 @@ private fun ColumnScope.SectionPage(s: SettingsShown, section: SettingSection, e
     if (here.isNotEmpty()) MattyCard(padding = PaddingValues(8.dp)) {
         here.forEach { name ->
             val place = adminPlaceOf(section.key, name) ?: return@forEach
-            ActionRow(place.icon, name) { host.openAdmin(place.page, place.of) }
+            ActionRow(place.icon, name) { place.open(plugin, host) }
         }
     }
     if (console.isNotEmpty()) Text(

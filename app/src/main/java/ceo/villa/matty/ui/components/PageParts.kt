@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.ui.theme.Matty
@@ -128,6 +129,7 @@ fun WordsDialog(
     initial: String = "", icon: ImageVector? = null, hint: String? = null,
     lines: Int = 1, max: Int, length: (String) -> Int = { it.trim().let { t -> t.codePointCount(0, t.length) } },
     problem: (String) -> String?,
+    keyboard: KeyboardType = KeyboardType.Text,
     onDismiss: () -> Unit,
     save: suspend (String) -> String?,
 ) {
@@ -163,10 +165,12 @@ fun WordsDialog(
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim),
                 keyboardOptions = KeyboardOptions(
                     capitalization = if (lines > 1) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
+                    keyboardType = keyboard,
                     imeAction = if (lines == 1) ImeAction.Done else ImeAction.Default,
                 ),
                 keyboardActions = KeyboardActions(onDone = { send() }),
-                supportingText = { Text("${length(typed)} / $max") },
+                // How long a number may be is nothing to count along with.
+                supportingText = if (keyboard == KeyboardType.Number) null else { { Text("${length(typed)} / $max") } },
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
             if (said != null) Text(said, style = MaterialTheme.typography.bodySmall, color = c.destructive,
