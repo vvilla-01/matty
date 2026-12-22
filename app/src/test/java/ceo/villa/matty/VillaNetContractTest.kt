@@ -771,8 +771,6 @@ class VillaNetContractTest {
             "codecs" to "the player finds out what the file holds from the file",
             "bytes" to "the file's size: shown only where clips are downloaded and managed, on the web",
             "ofMyStream" to "why Delete is offered: the app goes by canDelete",
-            "canReport" to "reporting a clip: not built in the app yet",
-            "reported" to "reporting a clip: not built in the app yet",
         )
         val trophies = "the web panel's Trophies card: the app shows the two airtime boards, and each person's record from their rows"
         val boards = mapOf(

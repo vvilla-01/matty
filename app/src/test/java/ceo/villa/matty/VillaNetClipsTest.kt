@@ -367,6 +367,10 @@ class VillaNetClipsTest {
         assertTrue(inList.voted)
         assertEquals("nobody else's is touched", 0, f.list.value.clips!!.first { it.id == B }.upvotes)
 
+        // A report too, and on that clip alone.
+        f.shelf.reported(A)
+        assertEquals(listOf(A), f.list.value.clips!!.filter { it.reported }.map { it.id })
+
         // The viewer reading the clip afresh is the newest word on it, for the other two as well.
         f.shelf.took(VnClip(id = A, title = "renamed", upvotes = 9, voted = true, expiresAt = 123, top = 2))
         assertEquals("renamed", f.list.value.clips!!.first { it.id == A }.title)
