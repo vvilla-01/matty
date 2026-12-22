@@ -33,6 +33,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -330,6 +331,34 @@ class PeopleKeptTest {
         // Not over a copy in hand.
         shelf.seed(VnBanners("w0"), "\"b0\"")
         assertEquals(banners, held.value)
+    }
+
+    @Test
+    fun whatAnotherVersionKeptIsShownAndReadAgainInFull() = runBlocking {
+        // As 0.1.41 wrote it: no word of the medals, the Snoopers or the achievements it knew nothing of.
+        val old = """{"v":1,"boards":{"version":"w1","monthLabel":"November 2026"},"boardsTag":"\"b1\"","banners":{"version":"w2"},"bannersTag":"\"b2\""}"""
+        val kept = MattermostJson.decodeFromString(KeptPlugin.serializer(), old).forThisVersion()
+        assertEquals("w1", kept.boards?.version)
+        assertEquals("w2", kept.banners?.version)
+        assertNull(kept.boardsTag)
+        assertNull(kept.bannersTag)
+        val tags = Channel<String?>(Channel.UNLIMITED)
+        val held = MutableStateFlow(BoardsHeld())
+        // The server still has the boards of that tag, and says so to whoever sends it.
+        val whole = VnBoards(version = "w1", monthLabel = "November 2026", watchBoards = true)
+        val shelf = BoardsShelf(
+            scope = this, clock = { 0L }, held = held,
+            fetch = { tag -> tags.send(tag); if (tag == "\"b1\"") null else VillaNetApi.Tagged(whole, "\"b1\"") },
+        )
+        shelf.seed(kept.boards!!, kept.boardsTag)
+        shelf.lookedAt()
+        assertEquals("asked for in full", null, withTimeout(2_000) { tags.receive() })
+        assertEquals(whole, withTimeout(2_000) { held.first { it.boards?.watchBoards == true } }.boards)
+        assertEquals("kept with its tag from then on", "\"b1\"", shelf.heldTag)
+        // What this version kept goes back under its tags.
+        val own = KeptPlugin(boards = whole, boardsTag = "\"b1\"", banners = VnBanners("w2"), bannersTag = "\"b2\"")
+        assertEquals(own, MattermostJson.decodeFromString(KeptPlugin.serializer(), MattermostJson.encodeToString(KeptPlugin.serializer(), own)).forThisVersion())
+        assertTrue(File("src/main/java/ceo/villa/matty/plugins/villanet/VillaNetPlugin.kt").readText().contains("it.read(KEPT_VILLANET, KeptPlugin.serializer())?.forThisVersion()"))
     }
 
     @Test

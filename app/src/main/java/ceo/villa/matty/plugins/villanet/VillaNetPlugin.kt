@@ -481,7 +481,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // now and shown once `/access` lets the reader read (see seedKept).
         val store = c.keptFiles(repo.server.id)
         kept = store
-        keptRead = store?.let { repo.scope.async(Dispatchers.IO) { runCatching { it.read(KEPT_VILLANET, KeptPlugin.serializer()) }.getOrNull() } }
+        keptRead = store?.let { repo.scope.async(Dispatchers.IO) { runCatching { it.read(KEPT_VILLANET, KeptPlugin.serializer())?.forThisVersion() }.getOrNull() } }
         rounds?.cancel()
         rounds = SingleFlight(repo.scope, RESYNC_GAP_MS, android.os.SystemClock::elapsedRealtime) { missed = false; round() }
         unknownAgain?.cancel()
