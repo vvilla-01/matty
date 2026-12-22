@@ -484,7 +484,7 @@ private fun WhenFields(draft: PlanDraft) {
 }
 
 @Composable
-private fun DayPicker(day: LocalDate, days: ClosedRange<LocalDate>, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+internal fun DayPicker(day: LocalDate, days: ClosedRange<LocalDate>, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
     val c = Matty.colors
     // A calendar needs height: on a phone on its side the date is typed instead.
     val short = LocalConfiguration.current.screenHeightDp < 480
@@ -510,7 +510,7 @@ private fun DayPicker(day: LocalDate, days: ClosedRange<LocalDate>, onDismiss: (
 }
 
 @Composable
-private fun TimeOfDayPicker(time: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime) -> Unit) {
+internal fun TimeOfDayPicker(time: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime) -> Unit) {
     val context = LocalContext.current
     val state = rememberTimePickerState(time.hour, time.minute, is24Hour = android.text.format.DateFormat.is24HourFormat(context))
     val tall = LocalConfiguration.current.screenHeightDp.dp >= TimePickerDialogDefaults.MinHeightForTimePicker

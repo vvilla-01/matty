@@ -121,7 +121,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     internal val plans = PlansFeature(this)
     internal val myStream = MyStreamFeature(this)
     internal val sounds = SoundsFeature(this)
-    private val features: List<VillaNetFeature> = listOf(awards, clipMaking, plans, myStream, sounds)
+    internal val announcing = AnnounceDesk(this)
+    internal val personDesk = PersonDesk(this)
+    private val features: List<VillaNetFeature> = listOf(awards, clipMaking, plans, myStream, sounds, announcing, personDesk)
 
     /**
      * What every avatar, member row and status line asks about a person, by user id: see
@@ -1687,6 +1689,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         else if (SignInService.of(args[CONNECT_ARG]) != null) VillaNetColors { SignInService.of(args[CONNECT_ARG])?.let { ConnectScreen(this, host, it, onClose) } }
         // And the reader's own page: their stream, accounts, awards and sounds.
         else if (args[YOU_ARG] != null) VillaNetColors { YouScreen(this, host, onClose) }
+        // And a system admin's pages about people: who may watch, clips, levels, accounts and announcements.
+        else if (args[MODERATION_ARG] != null) VillaNetColors { ModerationScreen(this, host, args, onClose) }
         else VillaNetPanel(this, host, args, onClose)
     }
 
@@ -1720,7 +1724,13 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     }
 
     @Composable
-    override fun AdminCard(host: PluginHost) = AdminUpdateCard(this, host)
+    override fun AdminCard(host: PluginHost) {
+        AdminUpdateCard(this, host)
+        ModerationCard(this, host)
+    }
+
+    @Composable
+    override fun AdminUserCards(userId: String, host: PluginHost) = PersonAdminCards(this, userId, host)
 
     /**
      * A system admin's install of a newer release, for this server ([repo]): kept while the
