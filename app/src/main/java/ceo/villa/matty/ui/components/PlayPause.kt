@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -118,6 +119,7 @@ internal fun BoxScope.PlayPauseOverlay(player: Player, startMs: Long) {
         Modifier.matchParentSize()
             .pointerInput(player) { detectTapGestures { tap() } }
             .semantics {
+                contentDescription = "Video"
                 role = Role.Button
                 onClick(label = playPauseLabel(playing)) { toggle(); true }
             },

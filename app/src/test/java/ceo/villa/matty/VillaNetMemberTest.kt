@@ -81,7 +81,7 @@ class VillaNetMemberTest {
     fun theVoteJoinAndMenuControlsAskTheServersWord() {
         val ui = panelSource()
         assertTrue(ui.contains("ThumbsUpButton(cl.voted, cl.upvotes, enabled = cl.canVote && mayDo(access, CAN_VOTE), busy = voting)"))
-        assertTrue(ui.contains(".clickable(enabled = card.canVote && mayDo(me, CAN_VOTE))"))
+        assertTrue(ui.contains(".clickable(enabled = card.canVote && mayDo(me, CAN_VOTE), onClickLabel = "))
         assertTrue(ui.contains("joinPillOf(mine = mine, mayJoin = mayDo(me, CAN_JOIN), full = p.full, joined = joined)"))
         // And the More menu draws by the rules above.
         val menu = ui.substring(ui.indexOf("private fun PanelMenu("), ui.indexOf("\n}\n", ui.indexOf("private fun PanelMenu(")))
