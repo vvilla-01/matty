@@ -380,6 +380,10 @@ covers:
   made a safe file name. The button shows how far it has got, then "Saved to Movies/Matty."; a
   refusal shows "Couldn't download the clip: " and the server's sentence. It goes on when the
   viewer closes; a sign-out stops it and deletes the unfinished file
+- Reporting a clip, when the clip says `canReport` and the reader is linked: a flag beside Share
+  asks first, then sends `POST /api/v1/clips/report?id=`. "Reported. The admins will take a look."
+  follows, and the flag stays filled and off, as it is for a clip that comes with `reported`; a
+  refusal shows "Couldn't report the clip: " and the server's sentence
 - Last online, from plugin 4.6.0 and only while `/access` says `lastSeen` (the admins' **Show when
   people were last on**): a profile of somebody offline who is neither a bot nor the reader asks
   `GET /api/v1/people/seen?id=`, and "Last online" says the newer of its `seen` and Mattermost's

@@ -1480,6 +1480,13 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         return v
     }
 
+    /** Reports a clip to the server's admins; a refusal throws with the server's sentence. */
+    internal suspend fun reportClip(clipId: String) {
+        val a = api?.takeIf { _outdated.value == null } ?: throw java.io.IOException("$shownName isn't available")
+        a.reportClip(clipId)
+        if (api === a) shelf?.reported(clipId)
+    }
+
     /** The clips coming down now, by id, with how far each has got (0 to 100). */
     private val _clipDownloads = MutableStateFlow<Map<String, Int>>(emptyMap())
     internal val clipDownloads: StateFlow<Map<String, Int>> = _clipDownloads

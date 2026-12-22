@@ -803,6 +803,10 @@ data class VnClip(
     val canDelete: Boolean = false,
     val canShare: Boolean = true,
     val canDownload: Boolean = false,
+    /** Whether the reader may report it to the admins: not their own, and not a reader let in only to watch. */
+    val canReport: Boolean = false,
+    /** The reader has reported it already; the server counts each person once, and there is no taking it back. */
+    val reported: Boolean = false,
     /** Its place among the 3 most upvoted clips the server keeps (1 to 3); 0 when it is not one of them. */
     val top: Int = 0,
 )
@@ -1181,6 +1185,10 @@ class VillaNetApi(
         get("/clips/cards?ids=${ids.joinToString(",")}", VnCards.serializer()).cards
     suspend fun vote(id: String, up: Boolean): VnVote =
         post("/clips/vote?id=$id", buildJsonObject { put("up", up) }, VnVote.serializer())!!
+    /** Reports clip [id] to the server's admins. Reporting it again changes nothing, and is no refusal. */
+    suspend fun reportClip(id: String) {
+        post<Unit>("/clips/report?id=${enc(id)}", buildJsonObject { }, null)
+    }
     suspend fun shareClip(id: String, channelId: String): VnShare =
         share("/clips/share?id=$id", buildJsonObject { put("channelId", channelId) })
     suspend fun joinPlan(id: String, join: Boolean) {

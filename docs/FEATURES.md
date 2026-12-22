@@ -201,7 +201,7 @@ ready).
   the clip's length at the bottom right of its card in chat, a thumbs-up pill
   with its count and, for a linked reader on a server whose admins allow it, **Download** (the
   clip is saved to Movies/Matty under the server's name for it, a long title shortened, with its
-  progress on the button), Twitch lives (from Matty Plugin 4.6.0, while its admins have **Play
+  progress on the button), a flag that reports somebody else's clip to the server's admins, Twitch lives (from Matty Plugin 4.6.0, while its admins have **Play
   Twitch streams inside Matty** on, its Site URL is one Twitch's player accepts, the server's
   address is its Site URL's host and the reader may watch its streams) played in Twitch's own
   player on a screen of their own inside Matty, full screen when you turn the phone sideways,

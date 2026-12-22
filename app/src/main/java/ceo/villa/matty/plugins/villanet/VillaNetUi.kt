@@ -123,6 +123,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material.icons.outlined.Movie
@@ -139,6 +140,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
 import ceo.villa.matty.ui.components.MattyDialog
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.HeadsetOff
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.Icon
@@ -1908,6 +1910,23 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
             }
         }
     }
+    // The clip whose report waits to be confirmed; null for none.
+    var confirmReport by remember { mutableStateOf<VnClip?>(null) }
+    var reporting by remember { mutableStateOf(false) }
+    fun report(cl: VnClip) {
+        if (reporting) return
+        reporting = true
+        // On the session's scope, so closing the viewer can't cut the report short.
+        host.repo.launchAction("Couldn't report the clip") {
+            try {
+                plugin.reportClip(cl.id)
+                clip = clip?.let { if (it.id == cl.id) it.copy(reported = true) else it }
+                host.repo.emitNotice(CLIP_REPORTED_WORDS)
+            } finally {
+                reporting = false
+            }
+        }
+    }
     // Movable, so turning the phone (side by side <-> stacked) carries the same player across
     // instead of starting the clip over.
     val video = remember(api) {
@@ -1956,6 +1975,14 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
                         })
                     }
                 }
+            }
+            // Once reported it stays, filled and off: there is no taking a report back.
+            if (cl != null && clipReportShown(cl, access)) {
+                PillIconButton(
+                    if (cl.reported) Icons.Filled.Flag else Icons.Outlined.Flag,
+                    if (cl.reported) "Reported" else "Report this clip",
+                    enabled = !cl.reported && !reporting,
+                ) { confirmReport = cl }
             }
         }
     }
@@ -2014,6 +2041,16 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
                     }
                 }
             }
+        }
+    }
+    // Composed after the viewer, so its window opens over it.
+    confirmReport?.let { cl ->
+        MattyDialog("Report Clip", onDismiss = { confirmReport = null }, icon = Icons.Outlined.Flag, actions = {
+            TextButton(onClick = { confirmReport = null }) { Text("Cancel") }
+            TextButton(onClick = { confirmReport = null; report(cl) }) { Text("Report", color = c.destructive) }
+        }) {
+            Text("The server's admins will be asked to look at this clip. You can't take a report back.",
+                style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
         }
     }
 }
