@@ -14,6 +14,7 @@ import ceo.villa.matty.data.repo.isFavorite
 import ceo.villa.matty.data.repo.keptStay
 import ceo.villa.matty.data.repo.placedAfter
 import ceo.villa.matty.data.repo.sidebarSections
+import ceo.villa.matty.data.repo.sortings
 import ceo.villa.matty.data.repo.stepped
 import ceo.villa.matty.data.repo.unseenCategories
 import ceo.villa.matty.data.repo.withMoved
@@ -161,6 +162,11 @@ class SidebarCategoriesTest {
         assertEquals(listOf("apple", "bob", "general", "zebra"), order("alpha"))
         assertEquals(listOf("bob", "zebra", "apple", "general"), order("recent"))
         assertEquals(CategorySorting.Manual, CategorySorting.of("something new"))
+    }
+
+    @Test fun directMessagesAreNotOfferedAnOrderByHandTheServerWouldNotKeep() {
+        assertEquals(listOf(CategorySorting.Recent, CategorySorting.Alphabetical), cat("dms", "direct_messages").sortings)
+        for (type in listOf("custom", "favorites", "channels")) assertEquals(type, CategorySorting.entries.toList(), cat("c", type).sortings)
     }
 
     @Test fun withoutCategoriesEveryChannelIsListed() {

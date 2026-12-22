@@ -175,6 +175,23 @@ class SidebarEditsTest {
         assertEquals("true", cats.field("work", "collapsed"))
     }
 
+    /** A proxy in front of the server may let nothing through but questions: each fold is tried, not one after the other for ever. */
+    @Test fun foldsTheServerRefusesAreNotSentOverAndOver() = runBlocking {
+        edits.refresh("t")
+        refusePuts = true
+        edits.fold("t", "work", true)
+        edits.fold("t", "chans", true)
+        assertTrue(waitFor { server.writes().size >= 2 })
+        kotlinx.coroutines.delay(300)
+        assertTrue("${server.writes().size} tries", server.writes().size <= 3)
+        assertEquals("both hold here", setOf("work", "chans"), edits.folds.value.keys)
+        refusePuts = false
+        edits.refresh("t")
+        assertTrue("and go with the next reading", waitFor { edits.folds.value.isEmpty() })
+        assertEquals("true", cats.field("work", "collapsed"))
+        assertEquals("true", cats.field("chans", "collapsed"))
+    }
+
     @Test fun aCategoryTheAdminsKeepFoldsOnThisPhoneOnly() = runBlocking {
         cats.add("team", "managed", "Company", listOf("news"))
         edits.refresh("t")
@@ -218,6 +235,18 @@ class SidebarEditsTest {
             server.repo.handle(WsEvent(event, buildJsonObject {}, buildJsonObject { put("team_id", "t"); put("user_id", "u-me") }, 1))
             assertTrue(event, waitFor { shown().any { it.displayName == event } })
         }
+    }
+
+    /** A favorite made through the preferences changes every team's list at once, and the event names none of them. */
+    @Test fun aChangeInNoTeamInParticularIsReadInAllOfThem() = runBlocking {
+        server.repo.teams.value = listOf(Team("t"), Team("t2"))
+        edits.refresh("t"); edits.refresh("t2")
+        cats.docs["fav"] = kotlinx.serialization.json.JsonObject(cats.docs.getValue("fav") + ("channel_ids" to kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("bob")))))
+        second.docs["fav2"] = kotlinx.serialization.json.JsonObject(second.docs.getValue("fav2") + ("channel_ids" to kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("bob")))))
+        // The direct messages are open: no team is.
+        assertNull(server.repo.currentTeamId.value)
+        server.repo.handle(WsEvent("sidebar_category_updated", buildJsonObject {}, buildJsonObject { put("team_id", ""); put("user_id", "u-me") }, 1))
+        assertTrue(waitFor { shown("t").first { it.id == "fav" }.channelIds == listOf("bob") && shown("t2").first { it.id == "fav2" }.channelIds == listOf("bob") })
     }
 
     private suspend fun waitFor(what: () -> Boolean): Boolean {

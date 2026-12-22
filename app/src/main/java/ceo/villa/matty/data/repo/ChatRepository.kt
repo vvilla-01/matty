@@ -495,6 +495,9 @@ class ChatRepository(
         val ids = teams.value.mapTo(HashSet()) { it.id }
         val gone = channels.value.values.filter { it.teamId.isNotEmpty() && it.teamId !in ids }.mapTo(HashSet()) { it.id }
         if (gone.isNotEmpty()) { channels.update { it - gone }; members.update { it - gone } }
+        sidebar.keepOnly(ids)
+        // Was it the open one, the first of the others takes its place, as at the start; with none left, the direct messages do.
+        currentTeamId.update { open -> if (open == null || open in ids) open else teams.value.firstOrNull()?.id }
         teams.value.forEach { loadTeam(it.id) }
     }
 
@@ -525,7 +528,8 @@ class ChatRepository(
         // So may the config (and what it requires of the app): its config_changed is not replayed.
         launchSafe { readConfig() }
         runCatchingCancellable {
-            teams.value.forEach { loadTeam(it.id) }
+            // The teams too: one the reader was taken out of meanwhile answers nothing, and would end this here.
+            loadTeams()
             refreshTeamUnreads()
             active?.let { refreshChannel(it, since) }
             timelines.value.keys.filter { it != activeChannelId.value }.forEach { id ->
@@ -1960,8 +1964,9 @@ class ChatRepository(
             "added_to_team", "leave_team", "update_team" -> launchSafe { loadTeams() }
             "sidebar_category_created", "sidebar_category_updated", "sidebar_category_deleted", "sidebar_category_order_updated" ->
                 launchSafe {
-                    val tid = e.teamId.ifEmpty { currentTeamId.value.orEmpty() }
-                    if (tid.isNotEmpty()) sidebar.refresh(tid)
+                    // Saving preferences names no team, and may have made a direct message a favorite in each.
+                    val changed = if (e.teamId.isNotEmpty()) listOf(e.teamId) else teams.value.map { it.id }
+                    changed.forEach { tid -> sidebar.refresh(tid) }
                 }
             // What roles may do, or the reader's place in a team: what is offered in a channel follows.
             "role_updated", "memberrole_updated", "channel_scheme_updated" -> channelRights.forget()
@@ -2064,8 +2069,11 @@ class ChatRepository(
             // A brand-new DM/GM: fetch it so it shows up in the list.
             launchSafe {
                 val ch = client.channel(post.channelId)
+                val member = runCatchingCancellable { client.myChannelMember(ch.id) }.getOrNull()
+                // Or the last word in a channel just left or archived, come after it went: that doesn't bring it back.
+                if (!ch.isDmOrGm && (member == null || ch.deleteAt > 0)) return@launchSafe
                 channels.update { it + (ch.id to ch) }
-                runCatching { client.myChannelMember(ch.id) }.onSuccess { m -> members.update { it + (m.channelId to m) } }
+                if (member != null) members.update { it + (member.channelId to member) }
             }
         }
         val mentions = e.decodeString("mentions", ListSerializer(String.serializer())).orEmpty()
