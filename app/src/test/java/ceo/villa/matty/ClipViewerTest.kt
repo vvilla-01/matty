@@ -42,6 +42,8 @@ class ClipViewerTest {
         val overlay = File(main, "ui/components/PlayPause.kt").readText()
         assertTrue(overlay.contains("onClick(label = playPauseLabel(playing)) { toggle(); true }"))
         assertTrue("with a name of its own", overlay.contains("contentDescription = \"Video\""))
+        // The button that fades is no second one for it: what comes after a clear on a node is cleared, what comes before is kept.
+        assertTrue(overlay.contains(".clearAndSetSemantics {}\n                .clickable(onClick = toggle)"))
     }
 
     @Test

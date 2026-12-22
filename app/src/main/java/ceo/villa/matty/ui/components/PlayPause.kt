@@ -130,9 +130,9 @@ internal fun BoxScope.PlayPauseOverlay(player: Player, startMs: Long) {
     ) {
         Box(
             Modifier.size(64.dp).clip(CircleShape).background(Color(0x99000000))
-                .clickable(onClick = toggle)
-                // TalkBack has the same action on the video, which is always there.
-                .clearAndSetSemantics {},
+                // TalkBack has the same action on the video, which is always there. Before the click, or it would still find a button here, without a name.
+                .clearAndSetSemantics {}
+                .clickable(onClick = toggle),
             contentAlignment = Alignment.Center,
         ) {
             Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(36.dp))
