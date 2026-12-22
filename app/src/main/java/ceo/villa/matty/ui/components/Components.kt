@@ -401,7 +401,7 @@ fun ActionRow(
 ) {
     val c = Matty.colors
     Row(
-        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable(enabled = enabled, onClick = onClick).heightIn(min = 48.dp).padding(vertical = 10.dp, horizontal = 8.dp),
+        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(vertical = 10.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
