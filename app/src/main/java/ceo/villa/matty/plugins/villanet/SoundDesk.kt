@@ -149,7 +149,8 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
     /** The plugin said that a sound plays in the reader's channel until [until], or that it has ended ([until] past). */
     fun heard(until: Long) {
         val now = port.now()
-        if (until > now) _shown.update { it.copy(heard = BusyHeard(until, now)) }
+        // The newest word on it: one that was cut short is over sooner than the board said when it was read.
+        if (until > now) _shown.update { it.copy(heard = BusyHeard(until, now), board = it.board?.copy(busyUntil = 0)) }
         else {
             _shown.update { it.copy(heard = null) }
             read()

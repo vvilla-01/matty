@@ -198,6 +198,7 @@ private fun AdminSoundRows(
     val scrolling = rememberSheetScrolling { state.canScrollForward || state.canScrollBackward }
     val searched = list.sounds.size >= SEARCH_FROM
     val found = remember(list, query, searched) { if (searched) adminSoundsFound(list.sounds, query) else list.sounds }
+    if (searched) SearchBox(query, "Search sounds and people") { query = it }
     LazyColumn(Modifier.fillMaxWidth().nestedScroll(scrolling.connection), state, contentPadding = PaddingValues(horizontal = 12.dp), overscrollEffect = scrolling.overscroll) {
         if (!list.readable) item(key = "unreadable") {
             AdminNote("The list of sounds can't be read, so nothing can be played, added or changed. You can start again with an empty soundboard.", "Start an empty soundboard", busy, onRestart)
@@ -206,7 +207,6 @@ private fun AdminSoundRows(
         } else if (!list.bot.ok) item(key = "bot") {
             AdminNote(list.bot.line.ifBlank { "$name can't play into voice just now." }, "Check again", busy, onCheck)
         }
-        if (searched) item(key = "search") { SearchBox(query, "Search sounds and people") { query = it } }
         if (list.sounds.isEmpty() && list.readable) item(key = "none") { EmptyState(Icons.Outlined.MusicNote, "No sounds yet", "Nobody has added one.") }
         else if (found.isEmpty() && list.readable) item(key = "unfound") { Text("No sound matches.", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
         items(found, key = { it.id }) { sound ->

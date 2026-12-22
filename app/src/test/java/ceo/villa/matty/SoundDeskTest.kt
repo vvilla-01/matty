@@ -204,6 +204,14 @@ class SoundDeskTest {
         desk.heard(0)
         assertEquals("cut short: free at once, and the board is asked", BoardPhase.Ready, phase())
         assertEquals(2, port.boards())
+        // Read while one was playing, the board says until when; its end is told of with the moment of quiet after it.
+        port.onBoard = { boardOf().copy(busyUntil = clock + 6_000) }
+        desk.read()
+        assertTrue(phase() is BoardPhase.Busy)
+        clock += 1_000
+        desk.heard(clock + 250)
+        clock += 300
+        assertEquals("over sooner than the board had said", BoardPhase.Ready, phase())
     }
 
     @Test

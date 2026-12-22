@@ -83,13 +83,30 @@ class SoundBoardRulesTest {
         for (why in listOf("bot_offline", "not_in_voice")) assertTrue(why, addTrouble(off(why), "Matty") != null)
         assertEquals("Join a voice channel to add sounds.", addTrouble(VnSoundBoard(), "Matty"))
         assertEquals("An admin has turned the soundboard off for you.", addTrouble(ready.copy(blocked = true), "Matty"))
-        assertEquals("You have 16 sounds, the most. Delete one to add another.", addTrouble(ready.copy(limits = VnSoundLimits(left = 0, total = 120)), "Matty"))
+        val sixteen = List(16) { VnSound("$it", "Mine", mine = true) }
+        val others = List(104) { VnSound("o$it", "Theirs", owner = "Ana") }
+        assertEquals("You have 16 sounds, the most. Delete one to add another.", addTrouble(ready.copy(sounds = sixteen, limits = VnSoundLimits(left = 0, total = 120)), "Matty"))
+        assertEquals("their own come first: that is what they can do something about", "You have 16 sounds, the most. Delete one to add another.",
+            addTrouble(ready.copy(sounds = sixteen + others, limits = VnSoundLimits(left = 0, total = 120)), "Matty"))
+        // The server counts the board's places in what is left, for somebody with one sound as well.
+        assertEquals("The board is full. Ask an admin to make room.", addTrouble(ready.copy(sounds = sixteen.take(1) + others + others.take(15), limits = VnSoundLimits(left = 0, total = 120)), "Matty"))
         assertEquals("The board is full. Ask an admin to make room.", addTrouble(ready.copy(limits = VnSoundLimits(left = 3, total = 1)), "Matty"))
         assertTrue(addTrouble(null, "Matty") != null)
         assertTrue(mayChangeOwn(off("muted")))
         assertFalse(mayChangeOwn(VnSoundBoard()))
-        assertFalse(mayChangeOwn(ready.copy(blocked = true)))
+        assertTrue("the server takes a new name from somebody it takes no new sounds from", mayChangeOwn(ready.copy(blocked = true)))
         assertFalse(mayChangeOwn(null))
+    }
+
+    /** The server answers with an empty board and no room on it while it can't read its own list. */
+    @Test
+    fun aBoardThatCannotBeReadIsNotAnEmptyOne() {
+        val gone = ready.copy(sounds = emptyList(), limits = VnSoundLimits(left = 0, total = 120))
+        assertTrue(unreadable(gone))
+        assertEquals(UNREADABLE_BOARD, addTrouble(gone, "Matty"))
+        assertFalse("nobody has added one yet", unreadable(gone.copy(limits = VnSoundLimits(left = 16, total = 120))))
+        assertFalse("not in voice", unreadable(VnSoundBoard()))
+        assertFalse(unreadable(ready.copy(limits = VnSoundLimits(left = 0, total = 120))))
     }
 
     @Test
