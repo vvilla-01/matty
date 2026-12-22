@@ -598,6 +598,23 @@ data class VnBoards(
     val chat: List<VnChatRow> = emptyList(),
     /** How many people have any XP, of whom [chat] shows the first ten. */
     val chatTotal: Int = 0,
+    /** How many are on each airtime board, of whom [allTime] and [month] name the first. */
+    val allTimeTotal: Int = 0,
+    val monthTotal: Int = 0,
+    /** Everybody's podiums in the months that have ended. */
+    val monthMedals: List<VnMonthMedals> = emptyList(),
+    /** Whether the Snoopers' boards (hours spent watching others) are on: off is no board, on with nobody on it is an empty one. */
+    val watchBoards: Boolean = false,
+    val watchMonth: List<VnLeader> = emptyList(),
+    val watchAllTime: List<VnLeader> = emptyList(),
+    val watchMonthTotal: Int = 0,
+    val watchAllTimeTotal: Int = 0,
+    /** Whose clips have the most upvotes, all time; null while nobody's have any. */
+    val bestClipper: VnBestClipper? = null,
+    /** The achievements there are, in the catalogue's order; empty while they are off. */
+    val achievementKinds: List<VnAchievementKind> = emptyList(),
+    /** Who holds which steps of them. */
+    val achievements: List<VnAchiever> = emptyList(),
 )
 
 /** Somebody's whole record, as their profile shows it, whatever they show beside their name. */

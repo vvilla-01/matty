@@ -58,6 +58,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     /** The plugin's client while anything may be asked of it: a server is attached, in step with this app, and not closed to its version. */
     internal val asking: VillaNetApi? get() = api?.takeIf { _outdated.value == null && !closed() }
 
+    /** For the features, which keep small things of their own on the device. */
+    internal val app: android.content.Context get() = c.app
+
     /** The reader's access, and which plugin answered (`GET /access`). Null until it has. */
     private val _access = MutableStateFlow<VnAccess?>(null)
     val access: StateFlow<VnAccess?> = _access
@@ -1740,6 +1743,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         if (theirs == null) VillaNetColors {
             ClipMakingOverlay(this, host)
             PlansOverlay(this, host)
+            NewAchievementNote(this, host)
         }
         if (theirs == null) VillaNetColors { VoiceSheetHost(this, host) }
         // Gone with the screen it was opened over (signing in to another server, the activity

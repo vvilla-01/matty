@@ -6,10 +6,10 @@ import ceo.villa.matty.plugins.VoiceState
 
 /**
  * What VillaNET knows about everybody, by user id, as the rest of the app asks for it: on the
- * air, in voice, whether the custom status beside their name is VillaNET's badge, and what
- * they're doing.
+ * air, in voice, whether the custom status beside their name is VillaNET's badge, the awards they
+ * show beside it, and what they're doing.
  *
- * All of it is looked up, none of it worked out. The first three are read straight from the
+ * All of it is looked up, none of it worked out. All but the last are read straight from the
  * snapshot's people index, and what somebody is doing ("Playing ELDEN RING", "Streaming ELDEN
  * RING") from everyone's accounts ([VnAccounts]). VillaNET decides each once, on the server, where
  * everything they depend on is known, and every client (its web panel, this app) only draws the
@@ -39,6 +39,7 @@ internal fun personsOf(snapshot: VnSnapshot?, accounts: VnAccounts?, canWatch: B
             },
             activity = doing[id]?.activity?.let { activityOf(it, name) },
             holdsStatus = p.badge == BADGE_LIVE,
+            awards = VillaNetAwardLogic.beside(p.awards),
         )
         if (facts != PersonFacts.None) out[id] = facts
     }

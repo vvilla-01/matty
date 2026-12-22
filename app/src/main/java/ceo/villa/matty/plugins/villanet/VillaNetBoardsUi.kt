@@ -1,52 +1,90 @@
 package ceo.villa.matty.plugins.villanet
 
-import androidx.compose.animation.core.snap
-import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.min
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ceo.villa.matty.plugins.PersonAward
+import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.CenteredLoading
+import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.EmptyState
+import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.PillButton
+import ceo.villa.matty.ui.home.AwardBadges
+import ceo.villa.matty.ui.home.LevelChip
 import ceo.villa.matty.ui.theme.Matty
+import coil3.compose.AsyncImage
 
 // ---- boards -------------------------------------------------------------------------------
 
+/** The trophies: every board the server keeps, as tabs of their own, and the reader's own awards. [onClip] opens a clip. */
 @Composable
-internal fun BoardsTab(plugin: VillaNetPlugin, snap: VnSnapshot?, snapError: String?, top: Dp, bottom: Dp) {
+internal fun BoardsTab(
+    plugin: VillaNetPlugin, host: PluginHost, snap: VnSnapshot?, snapError: String?, top: Dp, bottom: Dp, onClip: (String) -> Unit,
+) {
     // The boards are not in the snapshot: the plugin reads them as the panel opens, and again
     // each minute while this tab is on screen, since their seconds tick.
     val held by plugin.boards.collectAsState()
@@ -64,14 +102,14 @@ internal fun BoardsTab(plugin: VillaNetPlugin, snap: VnSnapshot?, snapError: Str
         }
         return
     }
-    // A third board, Chat, while levels are on.
     val access by plugin.access.collectAsState()
+    // The Chat board is there while levels are on.
     val chatOn = snap.levels != null && levelsOffered(access?.version)
-    var chosen by rememberSaveable { mutableStateOf(0) }
-    val board = if (chosen == 2 && !chatOn) 0 else chosen
-    val month = board == 0
-    val list = if (month) boards.month else boards.allTime
-    val c = Matty.colors
+    val tabs = boardTabs(boards, clipsOn = snap.clips?.enabled == true, chatOn = chatOn, own = mayDo(access, CAN_AWARDS))
+    // The board last looked at, on this device; one switched off meanwhile gives way to the first.
+    var chosen by rememberSaveable { mutableStateOf(boardOpened(tabs, plugin.awards.notes.board, boards)) }
+    val tab = if (chosen in tabs) chosen else tabs.first()
+    val me = host.repo.myId
     // A readable column, centred when the window is wide.
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -79,49 +117,413 @@ internal fun BoardsTab(plugin: VillaNetPlugin, snap: VnSnapshot?, snapError: Str
             contentPadding = PaddingValues(start = 16.dp, top = top, end = 16.dp, bottom = bottom),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            item {
-                SegmentedPill(
-                    listOf(boards.monthLabel.ifBlank { "This month" }, "All time") + (if (chatOn) listOf("Chat") else emptyList()), selected = board,
-                    onSelect = { chosen = it }, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp).width(if (chatOn) 330.dp else 260.dp),
-                )
+            if (tabs.size > 1) item(key = "tabs") {
+                BoardTabRow(tabs, tab) { chosen = it; plugin.awards.notes.board = it.name }
             }
-            if (board == 2) {
-                if (boards.chat.isEmpty()) item { EmptyState(Icons.Outlined.EmojiEvents, "No chat yet", "Chat in the channels to get on the board.") }
-                items(boards.chat) { l -> ChatBoardRow(plugin, l) }
-                chatBoardFoot(boards.chat.size, boards.chatTotal)?.let { foot ->
-                    item { Text(foot, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 10.dp, top = 4.dp)) }
+            when (tab) {
+                BoardTab.Streamers -> streamers(host, snap, boards, me)
+                BoardTab.Snoopers -> snoopers(host, snap, boards, me, nameOf(access))
+                BoardTab.Clippers -> item(key = "clipper") {
+                    ClipperBoard(host, boards.bestClipper, me) { id ->
+                        if (access?.canWatch == true) BestClipLine(plugin, id, snap.clips?.version, onClip)
+                    }
                 }
-                return@LazyColumn
-            }
-            if (list.isEmpty()) item { EmptyState(Icons.Outlined.EmojiEvents, "No airtime yet", "Stream on Broadcast Box to get on the board.") }
-            items(list) { l ->
-                Row(Modifier.fillMaxWidth().clip(Matty.RowShape).background(if (l.rank <= 3) c.card else Color.Transparent).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(when (l.rank) { 1 -> "🥇"; 2 -> "🥈"; 3 -> "🥉"; else -> "${l.rank}" }, fontSize = 18.sp, color = c.textSecondary, modifier = Modifier.width(36.dp))
-                    Avatar(if (l.userId.isNotEmpty()) plugin.repo?.avatarUrl(l.userId) else null, l.title, 36.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(l.title, color = c.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1)
-                    // The Twitch part is already in the total (twitchSeconds says how much of it).
-                    Text(hours(l.seconds), color = c.textSecondary, style = MaterialTheme.typography.labelLarge)
+                BoardTab.Chat -> chat(host, snap, boards, me)
+                BoardTab.Achievements -> achievements(host, boards, me)
+                BoardTab.You -> item(key = "you") {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { YouAwardsSection(plugin, host) }
                 }
             }
         }
     }
 }
 
-internal fun hours(sec: Long): String = if (sec >= 3600) "%.1f h".format(sec / 3600f) else "${sec / 60} min"
-
-/** A row of the Chat board: the place, who, their level, and their XP. */
+/** The boards' own tabs, which scroll sideways when they are wider than the phone; the chosen one is always in view. */
 @Composable
-private fun ChatBoardRow(plugin: VillaNetPlugin, l: VnChatRow) {
+private fun BoardTabRow(tabs: List<BoardTab>, chosen: BoardTab, onChoose: (BoardTab) -> Unit) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).selectableGroup().padding(top = 6.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEach { t ->
+            val view = remember { BringIntoViewRequester() }
+            LaunchedEffect(chosen == t) { if (chosen == t) view.bringIntoView() }
+            Box(Modifier.bringIntoViewRequester(view)) { ChipPill(t.label, selected = chosen == t, role = Role.Tab) { onChoose(t) } }
+        }
+    }
+}
+
+/** A board's name, and what it comes to in a line. */
+@Composable
+private fun BoardHead(title: String, sub: String?, modifier: Modifier = Modifier) {
     val c = Matty.colors
-    val name = l.title.ifBlank { l.displayName.ifBlank { l.username } }
-    Row(Modifier.fillMaxWidth().clip(Matty.RowShape).background(if (l.rank <= 3) c.card else Color.Transparent).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(when (l.rank) { 1 -> "🥇"; 2 -> "🥈"; 3 -> "🥉"; else -> "${l.rank}" }, fontSize = 18.sp, color = c.textSecondary, modifier = Modifier.width(36.dp))
-        Avatar(if (l.userId.isNotEmpty()) plugin.repo?.avatarUrl(l.userId) else null, name, 36.dp)
+    Column(modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 4.dp)) {
+        Text(title, color = c.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        if (sub != null) Text(sub, color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun BoardNote(text: String) {
+    Text(text, color = Matty.colors.textSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+}
+
+private fun LazyListScope.nobody(title: String, body: String? = null) = item(key = "nobody") { EmptyState(Icons.Outlined.EmojiEvents, title, body) }
+
+/**
+ * The awards somebody shows beside their name, on a board that draws [but] itself: a crown is not
+ * drawn twice on the row it was won with.
+ */
+internal fun boardAwards(snap: VnSnapshot, userId: String, but: String? = null): List<PersonAward> =
+    VillaNetAwardLogic.beside(snap.people?.get(userId)?.awards.orEmpty().filter { it.id != but })
+
+/** One board of hours: its name and total, everybody on it with the leader's time as the measure, and how many more there are. */
+private fun LazyListScope.hoursBoard(
+    key: String, title: String, leaders: List<VnLeader>, total: Int, one: String, host: PluginHost, snap: VnSnapshot, me: String,
+    award: String? = null, medal: (Int) -> AwardMark.Art? = { null }, medalSaid: String? = null,
+) {
+    if (leaders.isEmpty()) return
+    item(key = "$key-head") { BoardHead(title, hoursBoardSub(leaders, total, one)) }
+    val most = leaders.maxOf { it.seconds }
+    itemsIndexed(leaders, key = { i, _ -> "$key-$i" }) { _, l ->
+        PersonRow(
+            host, l.userId, l.title, mine = l.userId.isNotEmpty() && l.userId == me,
+            awards = boardAwards(snap, l.userId, but = award),
+            figure = VillaNetAwardLogic.duration(l.seconds), figureSaid = durationSaid(l.seconds),
+            // The Twitch part is already in the total.
+            below = twitchPart(l), share = boardShare(l.seconds, most),
+        ) { Place(l.rank, medal(l.rank), medalSaid) }
+    }
+    boardFoot(leaders.size, total)?.let { foot -> item(key = "$key-foot") { BoardNote(foot) } }
+}
+
+private fun LazyListScope.streamers(host: PluginHost, snap: VnSnapshot, b: VnBoards, me: String) {
+    val medals = medalRows(b.monthMedals)
+    if (b.month.isEmpty() && b.allTime.isEmpty() && medals.isEmpty()) {
+        nobody("Nobody has streamed yet", "Stream here to get on the board.")
+        return
+    }
+    hoursBoard("month", b.monthLabel.ifBlank { "This month" }, b.month, b.monthTotal, "streamer", host, snap, me, award = "month", medal = VillaNetAwardLogic::monthMedal)
+    hoursBoard("all", "All time", b.allTime, b.allTimeTotal, "streamer", host, snap, me, award = "alltime", medal = VillaNetAwardLogic::allTimeMedal)
+    // What was won in the months that are over, after what is being won now.
+    if (medals.isNotEmpty()) {
+        item(key = "medals-head") { BoardHead("Monthly medals", medalsSub(medals)) }
+        itemsIndexed(medals, key = { i, _ -> "medals-$i" }) { _, row -> MedalsRow(host, row, mine = row.userId.isNotEmpty() && row.userId == me) }
+    }
+}
+
+private fun LazyListScope.snoopers(host: PluginHost, snap: VnSnapshot, b: VnBoards, me: String, name: String) {
+    if (b.watchMonth.isEmpty() && b.watchAllTime.isEmpty()) nobody("Nobody has snooped yet")
+    hoursBoard("watch-month", b.monthLabel.ifBlank { "This month" }, b.watchMonth, b.watchMonthTotal, "snooper", host, snap, me)
+    // The one medal here is the Top Snooper's.
+    hoursBoard("watch-all", "All time", b.watchAllTime, b.watchAllTimeTotal, "snooper", host, snap, me,
+        award = "snooper", medal = VillaNetAwardLogic::snooperMedal, medalSaid = "Top Snooper")
+    item(key = "watch-note") {
+        BoardNote("Time spent watching other people's streams here, by people who have linked their stream and, while an admin lets everybody in, by every member. Several at once count once. Your own stream and 24/7 channels never count.")
+    }
+    if (b.fansOn) {
+        item(key = "fans-head") { BoardHead("Biggest fans", "Who has watched each streamer most in $name, counted while the cards show who is watching.") }
+        val rows = fanRows(b.fans)
+        if (rows.isEmpty()) item(key = "fans-none") { BoardNote("Nobody has watched anybody for an hour yet.") }
+        itemsIndexed(rows, key = { i, _ -> "fans-$i" }) { _, f -> FanRow(host, f, me) }
+    }
+}
+
+private fun LazyListScope.chat(host: PluginHost, snap: VnSnapshot, b: VnBoards, me: String) {
+    if (b.chat.isEmpty()) {
+        nobody("Nobody has XP yet", "Messages in channels earn it.")
+        return
+    }
+    item(key = "chat-head") { BoardHead("Most XP", chatBoardSub(b.chat, b.chatTotal)) }
+    val most = b.chat.maxOf { it.xp }
+    itemsIndexed(b.chat, key = { i, _ -> "chat-$i" }) { _, l -> ChatBoardRow(host, snap, l, me, most) }
+}
+
+private fun LazyListScope.achievements(host: PluginHost, b: VnBoards, me: String) {
+    if (b.achievements.isEmpty()) {
+        nobody("Nobody has an achievement yet", "The first comes at 10 hours streamed or watched.")
+        return
+    }
+    itemsIndexed(b.achievementKinds, key = { i, _ -> "ladder-$i" }) { _, kind -> LadderCard(host, kind, b.achievements, me) }
+}
+
+// ---- rows ---------------------------------------------------------------------------------
+
+/** How a row of a board is laid out and pressed; the reader's own is lit. */
+@Composable
+private fun BoardRow(mine: Boolean, onClick: (() -> Unit)?, content: @Composable RowScope.() -> Unit) {
+    val c = Matty.colors
+    val lit = if (mine) Modifier.background(c.accent.copy(alpha = 0.14f)).border(1.dp, c.accent.copy(alpha = 0.55f), Matty.RowShape) else Modifier
+    Row(
+        Modifier.fillMaxWidth().clip(Matty.RowShape).then(lit)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Open profile", onClick = onClick) else Modifier.semantics(mergeDescendants = true) {})
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, content = content,
+    )
+}
+
+/** Opens [userId]'s profile, or null for a row that is nobody's account. */
+private fun profileOf(host: PluginHost, userId: String): (() -> Unit)? = if (userId.isEmpty()) null else ({ host.openUser(userId) })
+
+/** A place on a board: its medal, when it has one, or its number. */
+@Composable
+private fun Place(rank: Int, medal: AwardMark.Art?, medalSaid: String? = null) {
+    val said = ordinal(rank) + if (medal != null && medalSaid != null) ", $medalSaid" else ""
+    Box(Modifier.width(36.dp).clearAndSetSemantics { contentDescription = said }, contentAlignment = Alignment.CenterStart) {
+        if (medal != null) Mark(medal, 30.dp)
+        else Text("$rank", color = Matty.colors.textSecondary, style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+/** "You", on the reader's own row. */
+@Composable
+private fun YouMark() {
+    val c = Matty.colors
+    Text(
+        "You", color = c.title, maxLines = 1, softWrap = false,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold),
+        modifier = Modifier.padding(start = 6.dp).background(c.accent.copy(alpha = 0.3f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+    )
+}
+
+/** Somebody's name on a board: in the colour they chose, then [after], the awards they show, and "You" for the reader. */
+@Composable
+private fun BoardName(name: String, userId: String, mine: Boolean, awards: List<PersonAward>, modifier: Modifier = Modifier, after: @Composable () -> Unit = {}) {
+    val c = Matty.colors
+    val chosen = chosenNameColor(userId, c.background)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(name, color = chosen ?: c.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (mine) YouMark()
+        after()
+        AwardBadges(awards, 14.sp, leaves = PANEL_NAME_LEAST)
+    }
+}
+
+/** How far a row's figure is of the leader's. Said by the figure itself, so not read out. */
+@Composable
+private fun ShareBar(share: Float, modifier: Modifier = Modifier) {
+    val c = Matty.colors
+    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(c.selected).clearAndSetSemantics {}) {
+        Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(c.accent))
+    }
+}
+
+/** A person on a board: [lead] (their place), who they are, their [figure], the bar beside the leader's, and a line [below]. */
+@Composable
+private fun PersonRow(
+    host: PluginHost, userId: String, name: String, mine: Boolean, awards: List<PersonAward>, figure: String, figureSaid: String,
+    below: String?, share: Float, afterName: @Composable () -> Unit = {}, lead: @Composable () -> Unit,
+) {
+    val c = Matty.colors
+    BoardRow(mine, profileOf(host, userId)) {
+        lead()
+        Avatar(if (userId.isNotEmpty()) host.repo.avatarUrl(userId) else null, name, 36.dp)
         Spacer(Modifier.width(12.dp))
-        Text(name, color = c.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        ceo.villa.matty.ui.home.LevelChip(l.level, c.textSecondary)
-        Spacer(Modifier.weight(1f).width(8.dp))
-        Text("${thousands(l.xp)} XP", color = c.textSecondary, style = MaterialTheme.typography.labelLarge)
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BoardName(name, userId, mine, awards, Modifier.weight(1f), afterName)
+                Text(figure, color = c.textSecondary, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
+                    modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = figureSaid })
+            }
+            ShareBar(share, Modifier.padding(top = 5.dp))
+            if (below != null) Text(below, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 3.dp))
+        }
+    }
+}
+
+/** A row of the Chat board: the place, who, their level, and their XP. No medals: a level is not a place. */
+@Composable
+private fun ChatBoardRow(host: PluginHost, snap: VnSnapshot, l: VnChatRow, me: String, most: Long) {
+    val c = Matty.colors
+    val xp = "${thousands(l.xp)} XP"
+    PersonRow(
+        host, l.userId, l.title.ifBlank { boardName(l.displayName, l.username) }, mine = l.userId.isNotEmpty() && l.userId == me,
+        awards = boardAwards(snap, l.userId), figure = xp, figureSaid = xp, below = null, share = boardShare(l.xp, most),
+        afterName = { LevelChip(l.level, c.textSecondary) },
+    ) { Place(l.rank, null) }
+}
+
+/** Somebody's podiums in the months that have ended, as a calendar and a count for each place they took. */
+@Composable
+private fun MedalsRow(host: PluginHost, row: MedalRow, mine: Boolean) {
+    // In large text the counts go under the name, which they would otherwise leave no room for.
+    val under = LocalDensity.current.fontScale > 1.3f
+    BoardRow(mine, profileOf(host, row.userId)) {
+        Avatar(if (row.userId.isNotEmpty()) host.repo.avatarUrl(row.userId) else null, row.name, 32.dp)
+        Spacer(Modifier.width(10.dp))
+        if (under) Column(Modifier.weight(1f)) {
+            BoardName(row.name, row.userId, mine, emptyList())
+            Row(verticalAlignment = Alignment.CenterVertically) { row.places.forEachIndexed { i, months -> if (months.isNotEmpty()) MedalCount(i + 1, months) } }
+        } else {
+            BoardName(row.name, row.userId, mine, emptyList(), Modifier.weight(1f))
+            // A place never taken keeps its column, empty, so the three line up down the list.
+            row.places.forEachIndexed { i, months -> MedalCount(i + 1, months, Modifier.widthIn(min = 46.dp).padding(start = 6.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun MedalCount(rank: Int, months: List<String>, modifier: Modifier = Modifier.padding(end = 10.dp)) {
+    Row(
+        modifier.clearAndSetSemantics { if (months.isNotEmpty()) contentDescription = VillaNetAwardLogic.tallySaid(rank, months) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (months.isEmpty()) return@Row
+        VillaNetAwardLogic.monthMedal(rank)?.let { Mark(it, 20.dp) }
+        Text("×${months.size}", color = Matty.colors.text, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 2.dp))
+    }
+}
+
+/** A streamer's biggest fan: the fan, whose, and for how long. Lit for the reader on either side of it. */
+@Composable
+private fun FanRow(host: PluginHost, f: VnFan, me: String) {
+    val c = Matty.colors
+    BoardRow(mine = me.isNotEmpty() && (f.fanId == me || f.streamerId == me), profileOf(host, f.fanId)) {
+        FanFace(if (f.fanId.isNotEmpty()) host.repo.avatarUrl(f.fanId) else null, f.fan, 34.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            BoardName(f.fan, f.fanId, mine = me.isNotEmpty() && f.fanId == me, awards = emptyList())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Biggest fan of ", color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false)
+                Text(f.streamer, color = chosenNameColor(f.streamerId, c.background) ?: c.text, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Text("${f.hours} h", color = c.textSecondary, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
+            modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = VillaNetAwardLogic.hoursInWords(f.hours) })
+    }
+}
+
+/** The one Best Clipper, their score, and [best], their most upvoted clip's line; or that nobody holds it. */
+@Composable
+private fun ClipperBoard(host: PluginHost, holder: VnBestClipper?, me: String, best: @Composable (String) -> Unit) {
+    val c = Matty.colors
+    Column(Modifier.fillMaxWidth()) {
+        BoardHead("Best Clipper", "Most upvotes on their clips, all time. A tie keeps the holder.")
+        if (holder == null) {
+            EmptyState(Icons.Outlined.EmojiEvents, "Nobody holds it yet", "The upvotes on people's clips decide it.")
+            return@Column
+        }
+        val name = boardName(holder.displayName, holder.username)
+        val mine = holder.userId.isNotEmpty() && holder.userId == me
+        BoardRow(mine, profileOf(host, holder.userId)) {
+            VillaNetAwardLogic.badge(VnAwardBeside(kind = "clipper"))?.let { Box(Modifier.width(36.dp)) { Mark(it, 30.dp) } }
+            Avatar(if (holder.userId.isNotEmpty()) host.repo.avatarUrl(holder.userId) else null, name, 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                BoardName(name, holder.userId, mine, awards = emptyList())
+                Text(clipperScore(holder.upvotes, holder.clips), color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        holder.bestClip?.id?.takeIf { it.isNotEmpty() }?.let { best(it) }
+    }
+}
+
+/** "142 upvotes · 9 clips". */
+internal fun clipperScore(upvotes: Int, clips: Int): String =
+    counted(upvotes.toLong().coerceAtLeast(0), "upvote") + " · " + counted(clips.toLong().coerceAtLeast(0), "clip")
+
+/**
+ * The Best Clipper's best clip, with Watch. What it is called and its count are asked for as the
+ * board is shown, and again when the clips have changed ([version]); until they are here, and for
+ * a clip that has gone or can't be read, there is no line at all.
+ */
+@Composable
+private fun BestClipLine(plugin: VillaNetPlugin, id: String, version: String?, onWatch: (String) -> Unit) {
+    val c = Matty.colors
+    val clip by produceState<VnClip?>(null, plugin, id, version) {
+        when (val answer = plugin.openClip(id)) {
+            is ClipOpen.Found -> value = answer.clip
+            // It didn't answer, which says nothing of the clip: what is shown stays.
+            is ClipOpen.Failed -> {}
+            else -> value = null
+        }
+    }
+    val shown = clip?.takeIf { it.id == id } ?: return
+    val title = shown.title.ifBlank { "Untitled clip" }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(Matty.RowShape).background(c.card)
+            .clickable(onClickLabel = "Watch") { onWatch(id) }.padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(96.dp).height(54.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
+            AsyncImage(model = plugin.api?.clipPicture(shown.id, shown.thumb), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Icon(Icons.Outlined.PlayArrow, null, tint = Color.White, modifier = Modifier.size(28.dp).background(Color(0x99000000), CircleShape).padding(3.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Their best clip", color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
+            Text(title, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Row(Modifier.padding(start = 8.dp).clearAndSetSemantics { contentDescription = counted(shown.upvotes.toLong(), "upvote") }, verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.ThumbUp, null, tint = c.textSecondary, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("${shown.upvotes}", color = c.textSecondary, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** One family of achievements as a ladder: its coin at the highest step anybody holds, what it counts, and who stands on each step. */
+@Composable
+private fun LadderCard(host: PluginHost, kind: VnAchievementKind, holders: List<VnAchiever>, me: String) {
+    val c = Matty.colors
+    MattyCard(Modifier.fillMaxWidth().padding(bottom = 6.dp), padding = PaddingValues(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Mark(VillaNetAwardLogic.coin(kind.id, highestStep(kind, holders).coerceAtLeast(1)), 34.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(familyHead(kind), color = c.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                Text(familySub(kind, holders), color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        ladder(kind, holders).forEach { rung -> RungRow(host, kind, rung, me) }
+    }
+}
+
+/** The people named on a step before the rest are counted; a tap shows them all. */
+internal const val RUNG_PEOPLE = 24
+
+@Composable
+private fun ColumnScope.RungRow(host: PluginHost, kind: VnAchievementKind, rung: Rung, me: String) {
+    val c = Matty.colors
+    var all by rememberSaveable(kind.id, rung.tier) { mutableStateOf(false) }
+    // A step nobody has reached stays, quieter: the ladder says how far it goes.
+    Row(Modifier.fillMaxWidth().align(Alignment.Start).heightIn(min = 36.dp).padding(vertical = 2.dp).alpha(if (rung.people.isEmpty()) 0.6f else 1f)) {
+        Row(
+            Modifier.heightIn(min = 32.dp).widthIn(min = 104.dp).clearAndSetSemantics { contentDescription = stepName(kind, rung.tier) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Mark(VillaNetAwardLogic.coin(kind.id, rung.tier), 22.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(stepShort(kind, rung.step), color = c.text, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+        }
+        Spacer(Modifier.width(8.dp))
+        if (rung.people.isEmpty()) {
+            Box(Modifier.heightIn(min = 32.dp), contentAlignment = Alignment.CenterStart) { Text("Nobody yet", color = c.textTertiary, style = MaterialTheme.typography.bodySmall) }
+        } else FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            val shown = if (all) rung.people else rung.people.take(RUNG_PEOPLE)
+            shown.forEach { p -> RungPerson(host, p, mine = p.userId.isNotEmpty() && p.userId == me) }
+            if (shown.size < rung.people.size) Box(
+                Modifier.heightIn(min = 32.dp).clip(CircleShape).clickable { all = true }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center,
+            ) { Text("${rung.people.size - shown.size} more", color = c.textSecondary, style = MaterialTheme.typography.labelLarge) }
+        }
+    }
+}
+
+@Composable
+private fun RungPerson(host: PluginHost, p: VnAchiever, mine: Boolean) {
+    val c = Matty.colors
+    val name = boardName(p.displayName, p.username)
+    Row(
+        Modifier.heightIn(min = 32.dp).clip(CircleShape).background(if (mine) c.accent.copy(alpha = 0.3f) else Color.Transparent)
+            .clickable(enabled = p.userId.isNotEmpty(), onClickLabel = "Open profile") { host.openUser(p.userId) }
+            .semantics { if (mine) contentDescription = "$name, you" }
+            .padding(start = 4.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(if (p.userId.isNotEmpty()) host.repo.avatarUrl(p.userId) else null, name, 20.dp)
+        Spacer(Modifier.width(6.dp))
+        Text(name, color = if (mine) c.title else c.text, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontWeight = if (mine) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.widthIn(max = 160.dp))
     }
 }

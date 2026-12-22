@@ -309,7 +309,7 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
                     )
                     1 -> ClipsTab(plugin, host, top = headerH, bottom = bottom) { openClip = it }
                     2 -> PlansTab(plugin, snap, snapError, highlight = args["plan"], top = headerH, bottom = bottom)
-                    3 -> BoardsTab(plugin, snap, snapError, top = headerH, bottom = bottom)
+                    3 -> BoardsTab(plugin, host, snap, snapError, top = headerH, bottom = bottom) { openClip = it }
                 }
             }
             // Another tab while a stream plays: a pill to get back to it (or stop it), so its

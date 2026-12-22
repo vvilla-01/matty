@@ -94,7 +94,7 @@ class VillaNetMemberTest {
 
     @Test
     fun aWordMattyHasNoUseForInCanChangesNothing() {
-        // From 4.8.0 a member's `can` also says "awards" (the web panel's You tab), and later plugins may say more.
+        // From 4.8.0 a member's `can` also says "awards" (which awards show beside their own name), and later plugins may say more.
         val awards = access(
             """{"access":"letIn","configured":true,"contract":4,"version":"4.8.0","name":"Matty","everybody":true,"can":["vote","join","awards","later"],"whip":"https://tv.example.com/api/whip"}""",
         )

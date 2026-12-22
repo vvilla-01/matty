@@ -477,7 +477,7 @@ private fun StreamHero(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHos
             StreamAvatar(api, host, s, 36.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(s.name, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                StreamName(s, cardAwards(s))
                 val meta = streamMeta(s, count = s.watchers.isNullOrEmpty())
                 if (meta.isNotBlank()) Text(meta, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 BiggestFanLine(plugin, s)
@@ -505,7 +505,7 @@ private fun StreamRow(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHost
         StreamThumb(api, host, s, livePreviews, Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RowThumbShape), small = true, twitchOutside = outside)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(s.name, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            StreamName(s, cardAwards(s))
             val meta = streamMeta(s, count = true)
             if (meta.isNotBlank()) Text(meta, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -523,8 +523,7 @@ private fun ChannelTile(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHo
             .semantics { contentDescription = streamDescription(s) },
     ) {
         StreamThumb(api, host, s, livePreviews, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(PanelTileShape), twitchOutside = outside)
-        Text(s.name, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp))
+        StreamName(s, cardAwards(s), Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp))
         if (s.motd.isNotBlank()) Text(s.motd, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 4.dp))
         Spacer(Modifier.height(4.dp))
@@ -701,7 +700,7 @@ private fun NowPlaying(
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-            Text(s.name, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            StreamName(s, cardAwards(s))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).background(if (!ended && !s.paused) c.accent else c.textTertiary, CircleShape))
                 Spacer(Modifier.width(6.dp))
@@ -760,7 +759,7 @@ internal fun MiniPlayerPill(plugin: VillaNetPlugin, host: PluginHost, s: VnStrea
         StreamAvatar(api, host, s, 32.dp)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(s.name, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(s.name, color = chosenNameColor(s.userId, c.pill) ?: c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val live = state != WhepState.Connecting && state != WhepState.Failed && !s.paused
                 if (live) { Box(Modifier.size(6.dp).background(c.accent, CircleShape)); Spacer(Modifier.width(5.dp)) }
@@ -857,7 +856,7 @@ internal fun FullscreenPlayer(plugin: VillaNetPlugin, host: PluginHost, snap: Vn
                     StreamAvatar(api, host, s, 32.dp)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f, fill = false)) {
-                        Text(s.name, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s.name, color = chosenNameColor(s.userId, Color.Black) ?: Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (!s.paused && !s.alwaysOn) { Box(Modifier.size(6.dp).background(VillaNetRed, CircleShape)); Spacer(Modifier.width(5.dp)) }
                             Text(
