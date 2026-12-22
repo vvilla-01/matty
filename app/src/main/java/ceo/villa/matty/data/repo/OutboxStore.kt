@@ -48,7 +48,10 @@ data class Unsent(
     val writtenAt: Long,
     /** The time it is shown with (see [pendingCreateAt]). */
     val shownAt: Long = writtenAt,
-    /** The time of the newest message the phone held of the channel when this was written, by the server's clock; 0: none. */
+    /**
+     * The time of the newest message the phone held of the channel when this was written, or of a
+     * later one that is known to have gone before it, by the server's clock; 0: none.
+     */
     val heard: Long = 0,
     /** When it may first have reached the server, by the server's clock; 0 when it never left the phone, or is known not to be there. */
     val triedAt: Long = 0,
@@ -79,6 +82,8 @@ class OutboxStore internal constructor(
     private val enabled: () -> Boolean = { true },
     private val seal: (String) -> String = { it },
     private val unlock: (String) -> SessionStore.Unseal = { SessionStore.Unseal.Ok(it) },
+    /** What the same account left unsent under an earlier sign-in ([Outboxes.signedInAgain]), until it is taken over. */
+    private var earlier: OutboxStore? = null,
 ) {
     private val _items = MutableStateFlow<List<Unsent>>(emptyList())
 
@@ -132,7 +137,23 @@ class OutboxStore internal constructor(
     }
 
     private fun openNow() {
-        if (opened || closed) return
+        if (closed) return
+        if (!opened) readNow()
+        if (opened) takeEarlier()
+    }
+
+    /** What waited in [earlier] goes on from here, before what was written since. Its file goes once this one has it. */
+    private fun takeEarlier() {
+        val e = earlier ?: return
+        val left = synchronized(e.disk) { e.openNow(); if (e.opened) e._items.value else null } ?: return
+        earlier = null
+        _items.update { now -> left.filter { l -> now.none { it.id == l.id } } + now }
+        keepNow()
+        e.forget()
+        e.deleteFile()
+    }
+
+    private fun readNow() {
         val f = file ?: return
         if (!f.isFile) { opened = true; ready(); return }
         val raw = runCatching { f.readBytes() }.getOrNull() ?: return
@@ -222,6 +243,16 @@ class Outboxes(
     private fun fileOf(serverId: String): File? = ceo.villa.matty.AppContainer.chatFolder(serverId)?.let { File(dir, "$it$SUFFIX") }
 
     fun of(serverId: String): OutboxStore = stores.getOrPut(serverId) { OutboxStore(fileOf(serverId), serverId, enabled, seal, unlock) }
+
+    /**
+     * The account of the saved server [from] was signed in to again, which saved it anew as [to]:
+     * nobody signed out, so what waits to be sent goes on from there. Before [to]'s store is used.
+     */
+    fun signedInAgain(from: String, to: String) {
+        val earlier = of(from)
+        stores.remove(from)
+        stores[to] = OutboxStore(fileOf(to), to, enabled, seal, unlock, earlier)
+    }
 
     /**
      * What belongs to no server in [saved] goes: from memory at once, and from the disk by the

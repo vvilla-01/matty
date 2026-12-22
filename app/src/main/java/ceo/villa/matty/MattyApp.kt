@@ -198,8 +198,7 @@ class AppContainer(val app: Application) {
             android.webkit.CookieManager.getInstance().apply { removeAllCookies(null); flush() }
             android.webkit.WebStorage.getInstance().deleteAllData()
         }
-        ceo.villa.matty.ui.chat.Drafts.map.clear()
-        ceo.villa.matty.ui.chat.Drafts.forgetUploads()
+        ceo.villa.matty.ui.chat.Drafts.clear()
         ceo.villa.matty.ui.ShareInbox.clear()
         ceo.villa.matty.ui.chat.TappedPictures.clear()
         wipeServersGone()
@@ -659,6 +658,7 @@ class SessionManager(private val c: AppContainer) {
         repo.screenShown = screenShown
         c.sessionStore.setActive(server.id)
         ended.value = null
+        ceo.villa.matty.ui.chat.Drafts.of(server.userId)
         _current.value = repo
         repo.start()
         c.plugins.attach(repo)
@@ -677,7 +677,8 @@ class SessionManager(private val c: AppContainer) {
         val clean = url.trimEnd('/')
         // Signing in again to the same account: end the old session on the server first, or
         // every re-login would leave another valid token behind.
-        c.sessionStore.servers.value.filter { it.userId == user.id && it.url.equals(clean, ignoreCase = true) }.forEach { old ->
+        val before = c.sessionStore.servers.value.filter { it.userId == user.id && it.url.equals(clean, ignoreCase = true) }
+        before.forEach { old ->
             revokeLater(old.url, old.sealedToken)
         }
         val server = SavedServer(
@@ -687,6 +688,8 @@ class SessionManager(private val c: AppContainer) {
             label = c.sessionStore.servers.value.firstOrNull { it.userId == user.id && it.url.equals(clean, ignoreCase = true) }?.label.orEmpty(),
         )
         c.sessionStore.upsert(server)
+        // What the account had not sent yet goes on from the new session.
+        before.lastOrNull { old -> c.sessionStore.servers.value.none { it.id == old.id } }?.let { c.outboxes.signedInAgain(it.id, server.id) }
         // The old session's notifications go with it: their taps and actions would lead nowhere.
         c.notifier.clearDropped(c.sessionStore.servers.value.mapTo(HashSet()) { it.id })
         // So does any "Signed out" notice for this address.

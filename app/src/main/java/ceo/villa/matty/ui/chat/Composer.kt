@@ -169,24 +169,52 @@ class PendingUpload(val uri: Uri, name: String, mime: String, size: Long) {
 fun uploadSize(picked: Long, out: ceo.villa.matty.data.media.OutgoingMedia.Outcome): Long =
     (out as? ceo.villa.matty.data.media.OutgoingMedia.Outcome.Ready)?.size ?: picked
 
-/** In-memory drafts per channel/thread for this session. */
+/** In-memory drafts per channel/thread, of each account since the app started. */
 object Drafts {
-    val map = HashMap<String, String>()
+    /**
+     * What one account is writing. Two accounts on one server have the same conversations: the words
+     * of one would stand in the other's box, and the server drops a file that somebody else uploaded.
+     */
+    private class Book {
+        val map = HashMap<String, String>()
+        val uploads = HashMap<String, SnapshotStateList<PendingUpload>>()
+    }
+
+    private val books = HashMap<String, Book>()
+    private var account = ""
+    private val book: Book get() = books.getOrPut(account) { Book() }
+
+    /** The account [userId] is the one on screen now. */
+    fun of(userId: String) {
+        if (userId == account) return
+        // What no box has taken yet waits in the draft it was for.
+        added?.let { if (!it.saved) save(it.key, it.text, it.block) }
+        account = userId
+        added = null
+    }
+
+    val map: HashMap<String, String> get() = book.map
 
     /**
      * The files picked for each draft, kept with its text: the box going away (the server's lock
      * coming up, leaving the conversation) loses neither, and their uploads carry on in the
      * session meanwhile. Emptied when the message is sent, and at sign-out.
      */
-    private val uploads = HashMap<String, SnapshotStateList<PendingUpload>>()
+    private val uploads get() = book.uploads
 
     fun uploads(key: String): SnapshotStateList<PendingUpload> = uploads.getOrPut(key) { mutableStateListOf() }
 
     /** Every picked file goes, and the uploads still running stop. */
     fun forgetUploads() {
-        uploads.values.forEach { list -> list.forEach { it.job?.cancel() } }
-        uploads.clear()
+        books.values.forEach { b -> b.uploads.values.forEach { list -> list.forEach { it.job?.cancel() } }; b.uploads.clear() }
         PastedPictures.forget()
+    }
+
+    /** Everything goes, of every account: words and files. */
+    fun clear() {
+        forgetUploads()
+        books.clear()
+        added = null
     }
 
     /** What was being written in [channelId], and in its threads, goes with it (the channel left or archived). */
@@ -198,7 +226,7 @@ object Drafts {
     }
 
     /** Whether a chip of any draft shows the file at [uri]. */
-    internal fun holds(uri: Uri): Boolean = uploads.values.any { list -> list.any { it.uri == uri } }
+    internal fun holds(uri: Uri): Boolean = books.values.any { b -> b.uploads.values.any { list -> list.any { it.uri == uri } } }
 
     /** Drafts whose message box exists right now: those boxes add text to what's in them. */
     internal val live = HashSet<String>()
@@ -206,8 +234,10 @@ object Drafts {
     /**
      * Text to add to a draft from outside its message box (Mention on a profile, Quote on a
      * message). A [block] (a quote) goes on lines of its own; anything else joins with a space.
+     * [saved]: it is in the saved draft already, which the box starts from. [own]: a message by
+     * itself (one that wasn't sent), which is no part of an older one being edited in the box.
      */
-    class Added(val key: String, val text: String, val block: Boolean = false)
+    class Added(val key: String, val text: String, val block: Boolean = false, val own: Boolean = false, val saved: Boolean = false)
 
     /** Picked up straight away by the box that owns its key, once that box is on screen. */
     var added by mutableStateOf<Added?>(null)
@@ -218,10 +248,23 @@ object Drafts {
      * never by writing [map]: a box already showing that draft only reads [map] when it's made,
      * so a direct write showed up only after leaving the conversation and coming back.
      */
-    fun append(key: String, text: String, block: Boolean = false) {
+    fun append(key: String, text: String, block: Boolean = false, own: Boolean = false) {
         // No box for it right now: write it into the saved draft, which a box starts from.
-        if (key !in live) map[key] = join(map[key].orEmpty(), text, block)
-        added = Added(key, text, block)
+        val saved = key !in live
+        if (saved) save(key, text, block)
+        added = Added(key, text, block, own, saved)
+    }
+
+    private fun save(key: String, text: String, block: Boolean) { map[key] = join(map[key].orEmpty(), text, block) }
+
+    /**
+     * What the box that shows [now] shows once it has taken [add]; null when it stays as it is
+     * because it is [editing] an older message, and [add] waits in the draft that comes back after.
+     */
+    internal fun shownWith(now: String, add: Added, editing: Boolean): String? = when {
+        editing && (add.own || add.saved) -> { if (!add.saved) save(add.key, add.text, add.block); null }
+        add.saved -> map[add.key].orEmpty()
+        else -> join(now, add.text, add.block)
     }
 
     internal fun join(now: String, text: String, block: Boolean = false) = when {
@@ -293,7 +336,7 @@ fun Composer(
     }
     var fieldFocused by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    var blocked by remember { mutableStateOf<String?>(null) }
+    var blocked by remember(draftKey) { mutableStateOf<String?>(null) }
     // The edits on their way to the server, by post: one save each, shown while it's out.
     val savingEdits = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     val saving = editing != null && editing.first in savingEdits
@@ -356,7 +399,8 @@ fun Composer(
         val add = added ?: return@LaunchedEffect
         if (add.key != draftKey || !onScreen) return@LaunchedEffect
         Drafts.taken()
-        val text = Drafts.join(value.text, add.text, add.block)
+        val text = Drafts.shownWith(value.text, add, editingNow != null)
+        if (text == null) { repo.emitNotice("Added to your draft. It's there when you finish editing"); return@LaunchedEffect }
         value = TextFieldValue(text, TextRange(text.length))
         if (editingNow == null) Drafts.map[draftKey] = text
         // The profile sheet is a window of its own, closing as this runs: keep asking for the
@@ -559,6 +603,7 @@ fun Composer(
         val pad = if (before.isNotEmpty() && !before.endsWith(" ") && !before.endsWith("\n")) " " else ""
         val t = before + pad + text + " " + after
         value = TextFieldValue(t, TextRange((before + pad + text + " ").length))
+        if (editingNow == null) Drafts.map[draftKey] = t
     }
 
     fun send() {
@@ -668,6 +713,7 @@ fun Composer(
         if (start < 0) return
         val t = v.text.substring(0, start) + replacement + " " + v.text.substring(v.selection.start)
         value = TextFieldValue(t, TextRange(start + replacement.length + 1))
+        if (editingNow == null) Drafts.map[draftKey] = t
         suggest = null
     }
 
