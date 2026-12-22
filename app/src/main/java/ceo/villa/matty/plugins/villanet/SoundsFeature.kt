@@ -44,7 +44,10 @@ internal class SoundsFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
 
     /** Plays a sound to the reader alone. */
     val player: SoundPlayer by lazy {
-        SoundPlayer(plugin.app, inCall = { plugin.voice.active }, quiet = { plugin.clipMaking.quietStream() }, back = { plugin.clipMaking.soundBack() })
+        SoundPlayer(
+            plugin.app, inCall = { plugin.voice.active }, quiet = { plugin.clipMaking.quietStream() },
+            back = { plugin.clipMaking.soundBack() }, lost = { plugin.clipMaking.staySilent() },
+        )
     }
     private var madePlayer = false
     private var listening: Job? = null

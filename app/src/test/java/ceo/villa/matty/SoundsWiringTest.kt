@@ -50,6 +50,17 @@ class SoundsWiringTest {
         assertFalse(listOf("SoundCodec.kt", "SoundPlayer.kt", "SoundsFeature.kt", "SoundMaking.kt").any { "Log." in File(dir, it).readText() })
     }
 
+    /** A call or another app that cuts a sound off isn't talked over by the stream that went quiet for it. */
+    @Test
+    fun theStreamStaysQuietWhenASoundIsCutOff() {
+        val player = File(dir, "SoundPlayer.kt").readText()
+        assertTrue("setOnAudioFocusChangeListener({ if (it < 0) stop(lost) }" in player)
+        val refused = player.substringAfter("AUDIOFOCUS_REQUEST_GRANTED) {").substringBefore("}")
+        assertTrue("lost()" in refused && "back()" !in refused)
+        assertTrue("over by itself, or stopped by the reader", "fun stop() { stop(back) }" in player)
+        assertTrue("lost = { plugin.clipMaking.staySilent() }" in File(dir, "SoundsFeature.kt").readText())
+    }
+
     /** What a person reads has no long dashes and no exclamation marks. */
     @Test
     fun theWordsArePlain() {

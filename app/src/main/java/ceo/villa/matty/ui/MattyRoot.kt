@@ -85,6 +85,7 @@ import ceo.villa.matty.ui.lock.UpdateGate
 import ceo.villa.matty.ui.chat.SearchScreen
 import ceo.villa.matty.ui.chat.ThreadScreen
 import ceo.villa.matty.ui.components.EmptyState
+import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.components.MediaViewer
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.home.BrowseChannelsScreen
@@ -367,7 +368,10 @@ private fun RouteScreen(nav: Navigator, route: Route, onAddServer: () -> Unit) {
             val active by ctx.container.plugins.active.collectAsState()
             val panel = active.firstOrNull { it.id == route.id }?.panel
             if (panel != null) panel.content(nav, route.args) { nav.pop() }
-            else EmptyState(Icons.Outlined.Extension, "Plugin not available", "This server isn't running it right now.")
+            else Column(Modifier.fillMaxSize()) {
+                FloatingTopBar("Plugin", onBack = { nav.pop() })
+                EmptyState(Icons.Outlined.Extension, "Plugin not available", "This server isn't running it right now.")
+            }
         }
         is Route.Media -> MediaViewer(nav, route.items, route.start)
         is Route.ChannelInfo -> ChannelInfoScreen(nav, route.channelId)

@@ -33,9 +33,12 @@ internal data class HeardSound(val key: String, val ms: Long)
  * apps quiet meanwhile. One at a time, on the main thread.
  *
  * [quiet] is called before anything is heard (a stream playing here goes quiet), and [back] once
- * it is over.
+ * it is over. [lost] is called in place of [back] when another app's sound or a phone call cut it
+ * off or didn't let it begin: the stream would start up over that.
  */
-internal class SoundPlayer(private val context: Context, private val inCall: () -> Boolean, private val quiet: () -> Unit, private val back: () -> Unit) {
+internal class SoundPlayer(
+    private val context: Context, private val inCall: () -> Boolean, private val quiet: () -> Unit, private val back: () -> Unit, private val lost: () -> Unit,
+) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val _playing = MutableStateFlow<HeardSound?>(null)
     val playing: StateFlow<HeardSound?> = _playing
@@ -58,9 +61,9 @@ internal class SoundPlayer(private val context: Context, private val inCall: () 
         // The call holds the focus already; asking for it again would hold the call.
         if (!call) {
             val ask = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes)
-                .setOnAudioFocusChangeListener({ if (it < 0) stop() }, Handler(Looper.getMainLooper())).build()
+                .setOnAudioFocusChangeListener({ if (it < 0) stop(lost) }, Handler(Looper.getMainLooper())).build()
             if (audio.requestAudioFocus(ask) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                back()
+                lost()
                 return false
             }
             focus = ask
@@ -87,7 +90,9 @@ internal class SoundPlayer(private val context: Context, private val inCall: () 
         return true
     }
 
-    fun stop() {
+    fun stop() { stop(back) }
+
+    private fun stop(then: () -> Unit) {
         end?.cancel()
         end = null
         val had = track != null || focus != null
@@ -96,7 +101,7 @@ internal class SoundPlayer(private val context: Context, private val inCall: () 
         focus?.let(audio::abandonAudioFocusRequest)
         focus = null
         _playing.value = null
-        if (had) back()
+        if (had) then()
     }
 }
 

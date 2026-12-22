@@ -333,7 +333,7 @@ fun FloatingTopBar(
         modifier.fillMaxWidth().statusBarsPadding()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)
-            .height(48.dp),
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {

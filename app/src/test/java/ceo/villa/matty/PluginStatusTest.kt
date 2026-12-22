@@ -2,6 +2,7 @@ package ceo.villa.matty
 
 import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.plugins.villanet.AlertSection
+import ceo.villa.matty.plugins.villanet.ModerationTopic
 import ceo.villa.matty.plugins.villanet.StatusCard
 import ceo.villa.matty.plugins.villanet.Tone
 import ceo.villa.matty.plugins.villanet.VerdictState
@@ -91,6 +92,8 @@ class PluginStatusTest {
         assertEquals("Talking from Matty is down: the port is taken.", alerts[2].text)
         assertEquals("Recorded airtime is 3h 10m short of the backup taken when the plugin last started (version 4.8.0).", alerts[5].text)
         assertEquals(StatusCard.Airtime, alerts[5].card)
+        assertEquals("a reported clip is looked after among the people pages", ModerationTopic.Clips, alerts[6].people)
+        assertEquals(1, alerts.count { it.people != null })
         assertTrue(alerts[9].text.startsWith("The biggest-fan hours couldn't be read on ") && alerts[9].text.endsWith(", so they were started again from zero."))
         assertEquals("Put it right in System Console, Plugins, Matty, Airtime and awards.", consoleWords(AlertSection.Airtime))
         val halted = adminAlerts(VnMe(isAdmin = true, airtimeAlert = VnAirtimeAlert(halted = "the totals would not decode"))).single()
