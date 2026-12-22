@@ -182,15 +182,15 @@ private fun FactPill(text: String, label: String, icon: ImageVector? = null, fac
 
 /** Under the player, in a row that scrolls sideways: who is watching, the streamer in voice, and the same stream on Twitch. Nothing where nothing of it is known. */
 @Composable
-internal fun WatchedFacts(plugin: VillaNetPlugin, host: PluginHost, s: VnStream, modifier: Modifier = Modifier) {
+internal fun WatchedFacts(plugin: VillaNetPlugin, host: PluginHost, s: VnStream, gutter: Dp) {
     val context = LocalContext.current
     val snap by plugin.snapshot.collectAsState()
     val watchers = watchersShown(s)?.takeIf { it.isNotEmpty() }
     val voice = voiceHere(snap, s.userId)
     val twitch = alsoTwitchUrl(s)
     if (watchers == null && voice == null && twitch == null) return
-    Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (watchers != null) FactPill("${watchers.size + s.others} watching", "Who is watching", faces = { Faces(host, watchers.take(3), 20.dp) }) { plugin.watching.show(s, inPanel = true) }
+    Row(Modifier.bleed(gutter).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = gutter), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (watchers != null) FactPill(watchingWords(s).orEmpty(), "Who is watching", faces = { Faces(host, watchers.take(3), 20.dp) }) { plugin.watching.show(s, inPanel = true) }
         if (voice != null) FactPill(voiceWords(voice), "Voice channel", voiceIcon(voice.state)) {
             // Before the voice server's channels were sent there is no channel to open.
             if (voice.channel != null) openVoiceChannel(plugin, host, voice.channel) else plugin.watching.show(s, inPanel = true)

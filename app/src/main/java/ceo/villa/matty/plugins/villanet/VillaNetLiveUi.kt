@@ -161,7 +161,7 @@ internal fun LiveTab(
                 Column(Modifier.widthIn(max = 720.dp).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     InlinePlayer(plugin, host, snap, shown, ended, videoElsewhere, onFullscreen, Modifier.size(playerW, playerW * (9f / 16f)))
                     // With the scissors among the buttons, a phone has no room for the face beside the name.
-                    NowPlaying(plugin, host, shown, ended, avatar = colW >= 388.dp || !clipOffered(plugin, shown), room = room, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
+                    NowPlaying(plugin, host, shown, ended, avatar = colW >= 388.dp || !clipOffered(plugin, shown), room = room, gutter = 16.dp, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
                 }
                 StreamFeed(
                     plugin, host, snap, compact = true, exclude = shown.handle,
@@ -179,7 +179,7 @@ internal fun LiveTab(
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 InlinePlayer(plugin, host, snap, shown, ended, videoElsewhere, onFullscreen, Modifier.size(playerW, playerW * (9f / 16f)))
                 Column(Modifier.width(railW).fillMaxHeight()) {
-                    NowPlaying(plugin, host, shown, ended, avatar = railW >= if (clipOffered(plugin, shown)) 388.dp else 340.dp, room = room, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
+                    NowPlaying(plugin, host, shown, ended, avatar = railW >= if (clipOffered(plugin, shown)) 388.dp else 340.dp, room = room, gutter = 0.dp, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
                     StreamFeed(
                         plugin, host, snap, compact = true, exclude = shown.handle,
                         padding = PaddingValues(top = 4.dp, bottom = navBottom + 16.dp), gutter = 0.dp,
@@ -381,10 +381,14 @@ private fun StreamAvatar(api: VillaNetApi, host: PluginHost, s: VnStream, size: 
     }
 }
 
-/** The line under a stream's name: watchers, their note, what they're playing; [twitch]: and that it is on Twitch too, where no badge says so. */
-private fun streamMeta(s: VnStream, count: Boolean, twitch: Boolean = false): String = listOfNotNull(
+/**
+ * The line under a stream's name: watchers, their note, what they're playing. On a [small] card,
+ * whose picture has no room for them, also how long it has been live at [now], and that it is on Twitch too.
+ */
+private fun streamMeta(s: VnStream, count: Boolean, small: Boolean = false, now: Long = 0): String = listOfNotNull(
     if (count) watchingWords(s) else null,
-    if (twitch && alsoTwitchUrl(s) != null) ALSO_ON_TWITCH else null,
+    if (small) uptimeOf(s, now) else null,
+    if (small && alsoTwitchUrl(s) != null) ALSO_ON_TWITCH else null,
     s.motd.ifBlank { null },
     s.nowPlaying?.let(::onNowWords),
     s.twitchCategory.ifBlank { null },
@@ -398,7 +402,7 @@ internal fun streamDescription(s: VnStream, now: Long? = null, voice: VoiceHere?
         s.paused -> "paused"
         else -> "live"
     }
-    val count = if (s.viewers > 0) ", ${s.viewers} watching" else ""
+    val count = watchingCount(s).takeIf { it > 0 }?.let { ", $it watching" }.orEmpty()
     val meta = streamMeta(s, count = false).ifBlank { null }?.let { ". $it" }.orEmpty()
     val w = s.watchers.orEmpty().map { it.who }.filter { it.isNotBlank() }
     val by = when {
@@ -434,7 +438,7 @@ private fun StreamThumb(
                 android.util.Log.w("Matty", "VillaNET card picture for ${s.name} didn't load: ${e.result.throwable}")
                 failed = true
             },
-        ) else PosterFallback(api, host, s, small)
+        ) else PosterFallback(api, host, s, small, face = badges)
         if (badges) {
             val inset = if (small) 6.dp else 10.dp
             // One badge, saying the one thing that matters about it.
@@ -455,7 +459,7 @@ private fun StreamThumb(
 }
 
 @Composable
-private fun PosterFallback(api: VillaNetApi, host: PluginHost, s: VnStream, small: Boolean) {
+private fun PosterFallback(api: VillaNetApi, host: PluginHost, s: VnStream, small: Boolean, face: Boolean) {
     val c = Matty.colors
     Box(Modifier.fillMaxSize().background(c.card)) {
         val pic = when {
@@ -468,7 +472,13 @@ private fun PosterFallback(api: VillaNetApi, host: PluginHost, s: VnStream, smal
             AsyncImage(model = pic, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().scale(1.8f).blur(64.dp))
             Box(Modifier.fillMaxSize().background(Color(0x73000000)))
         }
-        StreamAvatar(api, host, s, if (small) 28.dp else 56.dp, Modifier.align(Alignment.Center))
+        when {
+            // Behind the player its middle is where the words go (waiting, ended, paused), and who it is stands under it.
+            !face -> {}
+            // A small picture's corner has the badge, which may reach the middle.
+            small -> StreamAvatar(api, host, s, 28.dp, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp))
+            else -> StreamAvatar(api, host, s, 56.dp, Modifier.align(Alignment.Center))
+        }
     }
 }
 
@@ -508,7 +518,7 @@ private fun StreamHero(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHos
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StreamName(s, cardAwards(s), Modifier.weight(1f, fill = false))
-                    VoiceMark(plugin, s.userId, Modifier.padding(start = 6.dp))
+                    VoiceMark(plugin, s.userId, Modifier.padding(start = 6.dp).clearAndSetSemantics {})
                 }
                 val meta = streamMeta(s, count = s.watchers.isNullOrEmpty())
                 if (meta.isNotBlank()) Text(meta, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -544,15 +554,15 @@ private fun StreamRow(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHost
             .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StreamThumb(api, host, s, livePreviews, Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RowThumbShape), small = true, twitchOutside = outside, uptime = uptimeOf(s, now))
+        StreamThumb(api, host, s, livePreviews, Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RowThumbShape), small = true, twitchOutside = outside)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StreamName(s, cardAwards(s), Modifier.weight(1f, fill = false))
-                VoiceMark(plugin, s.userId, Modifier.padding(start = 6.dp))
+                VoiceMark(plugin, s.userId, Modifier.padding(start = 6.dp).clearAndSetSemantics {})
             }
-            val meta = streamMeta(s, count = true, twitch = true)
-            if (meta.isNotBlank()) Text(meta, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val meta = streamMeta(s, count = true, small = true, now = now)
+            if (meta.isNotBlank()) Text(meta, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         OnNowCover(plugin, s, Modifier.padding(start = 8.dp))
     }
@@ -742,7 +752,7 @@ private fun InlinePlayer(
  */
 @Composable
 private fun NowPlaying(
-    plugin: VillaNetPlugin, host: PluginHost, s: VnStream, ended: Boolean, avatar: Boolean, room: Dp,
+    plugin: VillaNetPlugin, host: PluginHost, s: VnStream, ended: Boolean, avatar: Boolean, room: Dp, gutter: Dp,
     onFullscreen: () -> Unit, onCloseEnded: () -> Unit,
 ) {
     val api = plugin.api ?: return
@@ -767,7 +777,8 @@ private fun NowPlaying(
                     // The title has lines of its own, under this.
                     if (ended) "Offline" else if (waiting) "Waiting" else listOfNotNull(
                         if (s.paused) "Paused" else if (s.alwaysOn) "24/7" else "LIVE",
-                        "${s.viewers} watching".takeIf { s.viewers > 0 },
+                        // With the faces, a line lower, it stands there.
+                        watchingWords(s).takeIf { watchersShown(s).isNullOrEmpty() },
                         uptimeOf(s, now),
                     ).joinToString(" · "),
                     color = c.textSecondary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -793,7 +804,7 @@ private fun NowPlaying(
     if (!ended) Column(Modifier.fillMaxWidth().heightIn(max = room).verticalScroll(rememberScrollState())) {
         // The reader's own title is with the way to change it.
         if (!(own && access?.linked == true && s.linkSource == "manual")) FoldedTitle(host, s)
-        WatchedFacts(plugin, host, s)
+        WatchedFacts(plugin, host, s, gutter)
         if (own) {
             MyStreamControls(plugin, host, s)
             WhatsOnSection(plugin, host, s)
@@ -842,7 +853,7 @@ internal fun MiniPlayerPill(plugin: VillaNetPlugin, host: PluginHost, s: VnStrea
                         state == WhepState.Failed -> "Couldn't play"
                         else -> (if (s.paused) "Paused" else if (s.alwaysOn) "24/7" else "LIVE") + if (muted) " · Muted" else ""
                     },
-                    color = c.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                    color = c.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -937,7 +948,7 @@ internal fun FullscreenPlayer(plugin: VillaNetPlugin, host: PluginHost, snap: Vn
                             Text(
                                 if (waiting) "Waiting" else listOfNotNull(
                                     if (s.paused) "Paused" else if (s.alwaysOn) "24/7" else "LIVE",
-                                    "${s.viewers} watching".takeIf { s.viewers > 0 },
+                                    watchingWords(s),
                                     uptimeOf(s, now),
                                 ).joinToString(" · "),
                                 color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,

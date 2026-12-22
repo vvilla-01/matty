@@ -1,5 +1,6 @@
 package ceo.villa.matty.plugins.villanet
 
+import ceo.villa.matty.data.net.NetErrors
 import ceo.villa.matty.plugins.VoiceState
 import java.time.OffsetDateTime
 
@@ -61,9 +62,24 @@ internal fun alsoTwitchUrl(s: VnStream): String? = if (s.isTwitch) null else twi
 
 internal const val ALSO_ON_TWITCH = "Also on Twitch"
 
+/**
+ * How many watch [s]: the people, where the server says who they are, so that no two numbers beside
+ * the same stream differ (its own count is of players open, and somebody may have two); else that count.
+ */
+internal fun watchingCount(s: VnStream): Int =
+    if (s.viewers <= 0) 0 else watchersShown(s)?.takeIf { it.isNotEmpty() }?.let { it.size + s.others.coerceAtLeast(0) } ?: s.viewers
+
 /** "12 watching", "3 watching on Twitch"; null for nobody. */
 internal fun watchingWords(s: VnStream): String? =
-    if (s.viewers <= 0) null else "${s.viewers} watching" + if (s.isTwitch) " on Twitch" else ""
+    watchingCount(s).takeIf { it > 0 }?.let { "$it watching" + if (s.isTwitch) " on Twitch" else "" }
+
+/** Why a stream didn't start, for the person: the server's sentence or the app's own, never an exception's internals. */
+internal fun playTroubleWords(t: Throwable): String = when {
+    t is VillaNetException -> t.message
+    NetErrors.isUntrustedCert(t) -> NetErrors.UNTRUSTED_CERT
+    NetErrors.isUnreachable(t) -> "Couldn't reach the server. Check your connection, then try again."
+    else -> null
+} ?: "Couldn't play this stream."
 
 /**
  * Who is watching [s], for the list of them: null when the server doesn't say who (its admin has it

@@ -301,6 +301,8 @@ class WhepPlayer(
         if (!muted) audioManager.requestAudioFocus(focus)
         listenForNoisy(true)
         scope.launch {
+            // Stopped, or another stream chosen, before this had its turn: a connection made now would be nobody's to close.
+            if (gen != generation) return@launch
             try {
                 val factory = Rtc.factory(context)
                 val config = PeerConnection.RTCConfiguration(emptyList()).apply {
@@ -323,7 +325,7 @@ class WhepPlayer(
             } catch (t: Throwable) {
                 if (gen != generation) return@launch
                 Log.w("Matty", "WHEP failed", t)
-                _error.value = t.message ?: "Could not start the stream."
+                _error.value = playTroubleWords(t)
                 _state.value = WhepState.Failed
                 closePeer()
                 audioManager.abandonAudioFocusRequest(focus)

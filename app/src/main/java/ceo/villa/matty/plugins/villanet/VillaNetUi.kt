@@ -512,7 +512,7 @@ private fun LockScreen(plugin: VillaNetPlugin, clip: Boolean, top: Dp, bottom: D
     ) {
         MattyCard(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
             Box(Modifier.size(64.dp).background(c.pill, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Lock, null, tint = VillaNetRedOnBlack, modifier = Modifier.size(30.dp))
+                Icon(Icons.Outlined.Lock, null, tint = c.accent, modifier = Modifier.size(30.dp))
             }
             Spacer(Modifier.height(14.dp))
             Text("Unlock $name", style = MaterialTheme.typography.titleLarge, color = c.title)
