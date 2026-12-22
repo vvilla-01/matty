@@ -122,7 +122,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     internal val myStream = MyStreamFeature(this)
     internal val sounds = SoundsFeature(this)
     internal val watching = WatchFeature(this)
-    private val features: List<VillaNetFeature> = listOf(awards, clipMaking, plans, myStream, sounds, watching)
+    internal val settings = SettingsFeature(this)
+    internal val attention = AdminNewsFeature(this)
+    private val features: List<VillaNetFeature> = listOf(awards, clipMaking, plans, myStream, sounds, watching, settings, attention)
 
     /**
      * What every avatar, member row and status line asks about a person, by user id: see
@@ -1696,6 +1698,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         else if (SignInService.of(args[CONNECT_ARG]) != null) VillaNetColors { SignInService.of(args[CONNECT_ARG])?.let { ConnectScreen(this, host, it, onClose) } }
         // And the reader's own page: their stream, accounts, awards and sounds.
         else if (args[YOU_ARG] != null) VillaNetColors { YouScreen(this, host, onClose) }
+        // And a system admin's: the plugin's settings, how it stands, and the history cleanup.
+        else if (args[PLUGIN_ADMIN_ARG] != null) PluginAdminScreen(this, host, args, onClose)
         else VillaNetPanel(this, host, args, onClose)
     }
 
@@ -1729,7 +1733,14 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     }
 
     @Composable
-    override fun AdminCard(host: PluginHost) = AdminUpdateCard(this, host)
+    override fun AdminCard(host: PluginHost) = PluginAdminCards(this, host)
+
+    @Composable
+    override fun adminNews(): ceo.villa.matty.plugins.AdminNews? {
+        val a by access.collectAsState()
+        // Only a system admin is told of either.
+        return adminNewsOf(adminAlertsNow(this), pluginUpdateOf(a?.update, a?.version.orEmpty(), admin = true) != null)
+    }
 
     /**
      * A system admin's install of a newer release, for this server ([repo]): kept while the

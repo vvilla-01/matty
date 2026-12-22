@@ -491,7 +491,8 @@ fun YouScreen(nav: Navigator) {
                     ActionRow(Icons.Outlined.Bookmark, "Saved messages") { nav.tab = HomeTab.Activity }
                     ActionRow(Icons.Outlined.Settings, "Settings", "Appearance, chat, notifications, GIFs") { nav.push(Route.Settings) }
                     ActionRow(Icons.Outlined.Extension, "Plugins", "What your server runs, and how Matty supports it") { nav.push(Route.Plugins) }
-                    if (u.isSystemAdmin) ActionRow(Icons.Outlined.AdminPanelSettings, "Server admin", "People, their sessions and passwords, and the Matty Plugin") { nav.push(Route.Admin) }
+                    if (u.isSystemAdmin) ActionRow(Icons.Outlined.AdminPanelSettings, "Server admin", "People, their sessions and passwords, and the Matty Plugin",
+                        trailing = { ceo.villa.matty.ui.admin.AdminNewsMarks(plugins) }) { nav.push(Route.Admin) }
                 }
                 SectionLabel("Servers")
                 ServersCard(nav)

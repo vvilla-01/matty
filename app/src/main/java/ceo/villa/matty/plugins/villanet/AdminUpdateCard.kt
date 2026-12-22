@@ -171,6 +171,10 @@ internal fun AdminUpdateCard(plugin: VillaNetPlugin, host: PluginHost) {
         }
         checkSaid?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.dnd, modifier = Modifier.padding(top = 6.dp)) }
         val install = line?.install
+        // Looking for updates is turned on in the plugin's settings, which this server has here.
+        if (v?.enabled == false && settingsOffered(running)) PillButton("Updates settings", Modifier.padding(top = 12.dp), height = 40.dp) {
+            host.openAdmin(ADMIN_SETTINGS, "updates")
+        }
         if (install != null || v?.enabled == true) {
             FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (v?.enabled == true) PillButton("Check now", loading = checking, height = 40.dp) {

@@ -38,6 +38,9 @@ class PluginPanel(
     val content: @Composable (host: PluginHost, args: Map<String, String>, onClose: () -> Unit) -> Unit,
 )
 
+/** What [MattyPlugin.adminNews] has for a system admin: [says], what the mark stands for, and whether it is [trouble] or only news. */
+data class AdminNews(val says: String, val trouble: Boolean)
+
 /** One line of [MattyPlugin.checks]; [warning] when it says something is not as it should be. */
 data class PluginCheck(val text: String, val warning: Boolean)
 
@@ -130,6 +133,14 @@ interface MattyPlugin {
      */
     @Composable
     fun AdminCard(host: PluginHost) {}
+
+    /**
+     * Whether something waits for a system admin on the Admin page (the Matty plugin: something on
+     * the server needs attention, or a newer version is out), for the quiet mark beside the way
+     * there. Null when nothing does, and for anybody who is no system admin.
+     */
+    @Composable
+    fun adminNews(): AdminNews? = null
 
     /**
      * Cards on the Admin page's page for one person, which only system admins reach (the Matty
