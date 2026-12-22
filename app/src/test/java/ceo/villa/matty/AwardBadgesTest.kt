@@ -142,6 +142,8 @@ class AwardBadgesTest {
         val profile = source("ui/profile/Profile.kt")
         assertTrue(body(profile, "fun ProfileSheet(").contains("AwardBadges(facts.awards, 20.sp"))
         assertTrue(body(profile, "fun YouScreen(").contains("AwardBadges(ceo.villa.matty.plugins.personOf(u.id).awards, 20.sp"))
+        // A channel's members, and the people to add to it.
+        assertTrue(body(source("ui/home/ChannelPeopleScreens.kt"), "private fun PersonRow(").contains("AwardBadges(ceo.villa.matty.plugins.personOf(u.id).awards, 15.sp"))
         // The cards: the server's own list for each, which a stream nobody is linked to has too.
         val live = source("plugins/villanet/VillaNetLiveUi.kt")
         listOf("private fun StreamHero(", "private fun StreamRow(", "private fun ChannelTile(", "private fun NowPlaying(").forEach {
