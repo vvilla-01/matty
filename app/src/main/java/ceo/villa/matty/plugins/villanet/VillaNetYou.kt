@@ -22,8 +22,8 @@ import ceo.villa.matty.ui.theme.Matty
 internal const val YOU_ARG = "you"
 
 /**
- * The reader's own page of the plugin, as the web panel's You tab: their stream, the accounts
- * they connected, the awards they show, and the sounds they added. Each section is in its own
+ * The reader's own page of the plugin, as the web panel's You tab: their stream and what is on it, the
+ * accounts they connected, the awards they show, and the sounds they added. Each section is in its own
  * feature's file and draws nothing when it has nothing for this reader.
  */
 @Composable
@@ -37,6 +37,7 @@ internal fun YouScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> 
     PageColumn(Modifier.fillMaxSize().background(Matty.colors.background).semantics { paneTitle = YOU_TITLE }) {
         item(key = "top") { FloatingTopBar(YOU_TITLE, subtitle = plugin.displayName(), onBack = onClose) }
         item(key = "stream") { YouSection { YouStreamSection(plugin, host) } }
+        item(key = "whatson") { YouSection { YouWhatsOnSection(plugin, host) } }
         item(key = "accounts") { YouSection { YouAccountsSection(plugin, host) } }
         item(key = "awards") { YouSection { YouAwardsSection(plugin, host) } }
         item(key = "sounds") { YouSection { YouSoundsSection(plugin, host) } }

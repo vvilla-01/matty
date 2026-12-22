@@ -107,8 +107,9 @@ fun VillaNetProfileExtras(plugin: VillaNetPlugin, userId: String, host: PluginHo
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("Live on ${plugin.displayName()}", color = c.title, style = MaterialTheme.typography.titleSmall)
-                Text(s.motd.ifBlank { s.title }, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                Text(listOf(s.nowPlaying?.let(::onNowWords).orEmpty(), s.motd.ifBlank { s.title }).filter { it.isNotBlank() }.joinToString(" · "), color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
+            OnNowCover(plugin, s, Modifier.padding(end = 4.dp))
             Text("Watch", color = VillaNetRedOnBlack, style = MaterialTheme.typography.labelLarge)
         }
         ProfilePlans(plugin, userId, host)

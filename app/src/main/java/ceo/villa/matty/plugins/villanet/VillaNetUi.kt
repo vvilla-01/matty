@@ -198,6 +198,8 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
     }
     var tab by rememberSaveable { mutableStateOf(if (args.containsKey("clip")) 1 else if (args.containsKey("plan")) 2 else 0) }
     var openClip by remember { mutableStateOf(args["clip"]) }
+    // A stream started from a plan plays on the Live tab.
+    LaunchedEffect(plugin) { plugin.plans.toLive.collect { tab = 0 } }
     val c = Matty.colors
 
     // The window, not the device: a phone on its side has a short window, a tablet a wide one.
@@ -309,7 +311,7 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
                         onCloseEnded = { ended = null },
                     )
                     1 -> ClipsTab(plugin, host, top = headerH, bottom = bottom) { openClip = it }
-                    2 -> PlansTab(plugin, snap, snapError, highlight = args["plan"], top = headerH, bottom = bottom)
+                    2 -> PlansTab(plugin, host, snap, snapError, highlight = args["plan"], top = headerH, bottom = bottom)
                     3 -> BoardsTab(plugin, host, snap, snapError, top = headerH, bottom = bottom) { openClip = it }
                 }
             }

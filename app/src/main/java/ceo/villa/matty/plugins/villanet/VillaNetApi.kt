@@ -1036,7 +1036,7 @@ class VillaNetApi(
      * calling coroutine is cancelled while it is out: for the request that is given up while it
      * waits. What was already written may still reach the server.
      */
-    private suspend fun <T> exchangeAborting(r: Request, ser: KSerializer<T>?): Pair<Int, T?> = coroutineScope {
+    internal suspend fun <T> exchangeAborting(r: Request, ser: KSerializer<T>?): Pair<Int, T?> = coroutineScope {
         val call = mm.newCall(r)
         val over = AtomicBoolean(false)
         val abort = launch(start = CoroutineStart.UNDISPATCHED) {

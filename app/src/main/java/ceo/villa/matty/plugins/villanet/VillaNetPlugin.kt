@@ -1801,6 +1801,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         voiceSheet.value = null
         // For later: the draft stays, and so does what was chosen of it.
         clipMaking.maker.value?.close()
+        plans.closeOverlays()
     }
 
     @Composable

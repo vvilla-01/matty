@@ -166,7 +166,7 @@ class VoiceWiringTest {
     @Test
     fun onlyTheStateRequestAndTheLeaveAreCancelledOnTheWire() {
         val api = File(main, "plugins/villanet/VillaNetApi.kt").readText()
-        val aborting = code(api).filter { "exchangeAborting" in it && !it.startsWith("private suspend fun") }
+        val aborting = code(api).filter { "exchangeAborting" in it && !it.startsWith("internal suspend fun <T> exchangeAborting(") }
         assertEquals(2, aborting.size)
         assertTrue(aborting[0].contains("req(\"/voice/state\")"))
         assertTrue(aborting[1].contains("req(\"/voice/leave\")"))
