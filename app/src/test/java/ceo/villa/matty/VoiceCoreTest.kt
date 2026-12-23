@@ -83,6 +83,9 @@ class VoiceCoreTest {
         val refusals = mutableListOf<Boolean>()
         override fun rememberRefusal(forGood: Boolean) { refusals += forGood }
         override fun serverName() = "Example Chat"
+        /** Why the voice port isn't reached, when it isn't only the network. */
+        var reason: String? = null
+        override fun unreachableWords() = reason ?: super.unreachableWords()
 
         /** Moves the clock on by [ms], running every timer that falls due, in order. */
         fun advance(ms: Long) {
@@ -486,6 +489,83 @@ class VoiceCoreTest {
         assertEquals("the server is told the phone left", "end+leave", port.calls.last())
         assertNull(core.waitWords.value)
         assertTrue(port.clock <= VoiceCore.UNREACHABLE_MS)
+    }
+
+    /** Allowed the local network while its sentence shows, a join waiting for its turn goes at once, and the count starts again. */
+    @Test
+    fun onceThePortMayBeReachedTheNextTryGoesAtOnceAndTheCountStartsAgain() {
+        val port = FakePort()
+        val core = VoiceCore(port)
+        port.core = core
+        port.reason = "Allow it."
+        core.micChecked(true)
+        core.join(1, false, "u-dave")
+        fun neverUp() { core.answered(port.lastAttempt, joined); port.advance(VoiceCore.CONNECT_MS) }
+        fun nextJoin() { val n = port.joins.size; port.advanceUntil("the next join") { port.joins.size != n } }
+        neverUp(); nextJoin(); neverUp(); nextJoin(); neverUp(); nextJoin(); neverUp()
+        assertEquals("Allow it.", core.waitWords.value)
+        val before = port.joins.size
+        port.reason = null
+        core.mayReach()
+        assertNull("what was said is over, whatever the reason would be now", core.waitWords.value)
+        assertEquals("tried at once", before + 1, port.joins.size)
+        // Close to two minutes since the first try, and voice doesn't fail: these tries count from here.
+        neverUp()
+        assertEquals(VoiceStatus.Reconnecting, core.status.value)
+        nextJoin()
+        core.answered(port.lastAttempt, joined)
+        core.link(port.lastAttempt, VoiceLink.Connected)
+        assertEquals(VoiceStatus.Connected, core.status.value)
+        val joins = port.joins.size
+        core.mayReach()
+        assertEquals("connected: nothing to do", joins, port.joins.size)
+    }
+
+    /** A wait the server asked for is kept, whatever this phone may reach by then. */
+    @Test
+    fun aWaitTheServerAskedForIsNotCutShort() {
+        val port = FakePort()
+        val core = VoiceCore(port)
+        port.core = core
+        core.micChecked(true)
+        core.join(1, false, "u-dave")
+        fun neverUp() { core.answered(port.lastAttempt, joined); port.advance(VoiceCore.CONNECT_MS) }
+        fun nextJoin() { val n = port.joins.size; port.advanceUntil("the next join") { port.joins.size != n } }
+        neverUp(); nextJoin(); neverUp(); nextJoin()
+        core.refused(port.lastAttempt, voiceRefusalOf(503, "The voice server did not answer.", 20_000, "Matty"))
+        val before = port.joins.size
+        core.mayReach()
+        assertEquals("The voice server did not answer.", core.waitWords.value)
+        assertEquals(before, port.joins.size)
+        // Nor one it gave no sentence with, while the app's own shows.
+        nextJoin(); neverUp(); nextJoin(); neverUp(); nextJoin()
+        core.refused(port.lastAttempt, voiceRefusalOf(429, null, 30_000, "Matty"))
+        assertEquals(unreachableSentence("Example Chat"), core.waitWords.value)
+        val then = port.joins.size
+        core.mayReach()
+        port.advance(29_000)
+        assertEquals(then, port.joins.size)
+        port.advance(1_000)
+        assertEquals(then + 1, port.joins.size)
+    }
+
+    /** Why the port isn't reached can change with the network: what was said goes all the same. */
+    @Test
+    fun anotherNetworkTakesTheSentenceBackThoughItsReasonIsAnotherOne() {
+        val port = FakePort()
+        val core = VoiceCore(port)
+        port.core = core
+        port.reason = "Allow it."
+        core.micChecked(true)
+        core.join(1, false, "u-dave")
+        core.network(true, 100)
+        core.answered(port.lastAttempt, joined); port.advance(VoiceCore.CONNECT_MS)
+        val n = port.joins.size; port.advanceUntil("the next join") { port.joins.size != n }
+        core.answered(port.lastAttempt, joined); port.advance(VoiceCore.CONNECT_MS)
+        assertEquals("Allow it.", core.waitWords.value)
+        port.reason = null
+        core.network(true, 101)
+        assertNull(core.waitWords.value)
     }
 
     /**

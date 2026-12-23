@@ -18,6 +18,7 @@ import android.webkit.WebStorage
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.autofill.ContentType
@@ -26,6 +27,7 @@ import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import ceo.villa.matty.BuildConfig
+import ceo.villa.matty.data.net.LocalNetwork
 import ceo.villa.matty.data.net.NetErrors
 import ceo.villa.matty.data.net.TransportPolicy
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -95,6 +97,7 @@ import ceo.villa.matty.container
 import ceo.villa.matty.data.api.ApiException
 import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.components.PillButton
+import ceo.villa.matty.ui.localNetworkWords
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
@@ -256,15 +259,23 @@ private fun ServerStep(onCancel: (() -> Unit)?, onFound: (String, Map<String, St
     var url by rememberSaveable { mutableStateOf(ended?.url?.removePrefix("https://").orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val network = ctx.container.localNetwork
+    val allowed by network.allowed.collectAsState()
+    /** The server wasn't reached because Android keeps Matty from the local network. */
+    var blocked by remember { mutableStateOf(false) }
+    val needs = localNetworkWords(LocalNetwork.SERVER_NEEDS)
     fun connect() {
         if (url.isBlank() || busy) return
         error = null
+        blocked = false
         val base = when (val a = parseServerAddress(url)) {
             is ServerAddress.Rejected -> { error = a.reason; return }
             is ServerAddress.Ok -> a.url
         }
         busy = true
         scope.launch {
+            // Asked for before the first try, which would only time out without it and not say why.
+            if (network.inTheWay(base)) network.askAndWait()
             // HTTPS only. There is deliberately no fallback to plain http: an attacker who
             // blocks port 443 must not be able to talk Matty into sending a password in the clear.
             runCatching {
@@ -274,7 +285,10 @@ private fun ServerStep(onCancel: (() -> Unit)?, onFound: (String, Map<String, St
             }.onSuccess { (u, cfg) -> onFound(u, cfg) }
                 .onFailure {
                     android.util.Log.w("Matty", "server probe failed for $base", it)
+                    // A certificate that was refused came from the server: it was reached.
+                    blocked = NetErrors.isUnreachable(it) && !NetErrors.isTls(it) && network.inTheWay(base)
                     error = when {
+                        blocked -> needs
                         NetErrors.isTls(it) || NetErrors.isCleartextRefused(it) -> NetErrors.describe(it, base)
                         else -> "Couldn't reach a Mattermost server there. Check the address and that it's online."
                     }
@@ -282,6 +296,7 @@ private fun ServerStep(onCancel: (() -> Unit)?, onFound: (String, Map<String, St
             busy = false
         }
     }
+    LaunchedEffect(allowed) { if (allowed && blocked) connect() }
     val c = Matty.colors
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
         if (onCancel != null) FloatingTopBar("", onBack = onCancel)
@@ -294,7 +309,7 @@ private fun ServerStep(onCancel: (() -> Unit)?, onFound: (String, Map<String, St
             Spacer(Modifier.height(40.dp))
             SessionNotice()
             PillField(
-                value = url, onChange = { url = it; error = null }, label = "Server address",
+                value = url, onChange = { url = it; error = null; blocked = false }, label = "Server address",
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
                 actions = KeyboardActions(onGo = { connect() }),
                 trailing = {
@@ -310,6 +325,9 @@ private fun ServerStep(onCancel: (() -> Unit)?, onFound: (String, Map<String, St
                 },
             )
             ErrorLine(error)
+            AnimatedVisibility(blocked, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                PillButton("Allow", primary = true, modifier = Modifier.padding(top = 16.dp), onClick = network::ask)
+            }
         }
         }
     }

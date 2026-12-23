@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -92,7 +93,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import ceo.villa.matty.container
 import ceo.villa.matty.data.api.User
+import ceo.villa.matty.data.net.LocalNetwork
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.LocalActions
@@ -407,7 +410,11 @@ internal fun VoiceScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -
     val held by voice.held.collectAsState()
     val serverMuted by voice.serverMuted.collectAsState()
     val suppressed by voice.suppressed.collectAsState()
-    val waitWords by voice.waitWords.collectAsState()
+    val network = ctx.container.localNetwork
+    val localAllowed by network.allowed.collectAsState()
+    val waiting by voice.waitWords.collectAsState()
+    // The local network allowed meanwhile, the next try connects: nothing left to ask.
+    val waitWords = waiting.takeUnless { it == LocalNetwork.VOICE_NEEDS && localAllowed }
     val talking by voice.talking.collectAsState()
     val mic by voice.mic.collectAsState()
     // The channel of a session that failed, for its name and for joining again.
@@ -442,15 +449,17 @@ internal fun VoiceScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             val failed = status as? VoiceStatus.Failed
             if (failed != null) {
+                val forNetwork = failed.sentence == LocalNetwork.VOICE_NEEDS
                 EmptyState(
-                    Icons.Filled.CallEnd, "Voice disconnected", failed.sentence,
+                    Icons.Filled.CallEnd, "Voice disconnected", if (forNetwork && localAllowed) null else failed.sentence,
                     Modifier.verticalScroll(rememberScrollState()).padding(top = headerHeight + 4.dp),
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         val again = lastChannel
+                        if (forNetwork && !localAllowed) PillButton("Allow", primary = true, onClick = network::ask)
                         if (voiceMayJoin(access) && again != null) {
                             CompositionLocalProvider(LocalMattyColors provides c.copy(accent = c.join, onAccent = c.onStatus)) {
-                                PillButton("Join again", primary = true) { voice.join(again, selfMuted) }
+                                PillButton("Join again", primary = !(forNetwork && !localAllowed)) { voice.join(again, selfMuted) }
                             }
                         }
                         PillButton("Close") { voice.leave() }
@@ -479,9 +488,13 @@ internal fun VoiceScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -
                         voiceNoticeOf(held, serverMuted, suppressed, mic, waitWords)?.let { n ->
                             Text(
                                 n.text, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
-                                color = if (n.toSettings) c.link else c.textSecondary,
+                                color = if (n.toSettings || n.allows) c.link else c.textSecondary,
                                 modifier = Modifier.widthIn(max = 480.dp).clip(Matty.RowShape)
-                                    .then(if (n.toSettings) Modifier.clickable(onClickLabel = "Open settings") { voice.micSettings(ctx) } else Modifier)
+                                    .then(when {
+                                        n.toSettings -> Modifier.clickable(onClickLabel = "Open settings") { voice.micSettings(ctx) }
+                                        n.allows -> Modifier.clickable(onClickLabel = "Allow", onClick = network::ask)
+                                        else -> Modifier
+                                    })
                                     .background(c.pill).padding(horizontal = 14.dp, vertical = 8.dp),
                             )
                             Spacer(Modifier.height(10.dp))
@@ -627,6 +640,9 @@ internal fun VoiceBarPill(plugin: VillaNetPlugin, host: PluginHost, modifier: Mo
     val last = remember { arrayOfNulls<VoiceBar>(1) }
     if (now != null) last[0] = now
     val bar = now ?: last[0] ?: return
+    // It ended for want of the local network, allowed since: only that is left to say.
+    val localAllowed by LocalContext.current.container.localNetwork.allowed.collectAsState()
+    val place = if (bar.place == LocalNetwork.VOICE_NEEDS && localAllowed) "Tap to join again" else bar.place
     Row(
         modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(c.pill)
             .clickable(onClickLabel = "Open voice") { openVoiceScreen(host) }.padding(start = 12.dp, end = 4.dp),
@@ -644,7 +660,7 @@ internal fun VoiceBarPill(plugin: VillaNetPlugin, host: PluginHost, modifier: Mo
                 bar.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (bar.connected) c.online else c.title,
             )
-            Text(bar.place, style = MaterialTheme.typography.labelSmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(place, style = MaterialTheme.typography.labelSmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (bar.controls) {
             PillIconButton(if (seen) Icons.Filled.MicOff else Icons.Filled.Mic, if (muted) "Unmute" else "Mute", tint = if (seen) c.dnd else c.icon) { voice.setMuted(!muted) }

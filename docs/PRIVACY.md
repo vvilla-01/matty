@@ -240,6 +240,13 @@ your phone's. Muting, deafening and moving are told to your server. While
 you are in voice a notification says so, with Mute and Leave, and swiping Matty away from the recent
 apps leaves the channel.
 
+**The local network.** Android 17 keeps apps from the devices on the network the phone is on until
+you allow it (under **Nearby devices** in its settings). Matty asks only when it is needed to reach
+your own server: at sign-in to a server at a local address, and by an **Allow** you tap where such a
+server, a stream or a voice channel wasn't reached. A server on the internet never needs it. Allowed,
+Matty still talks only to the addresses it talked to anyway: it doesn't look for devices on your
+network.
+
 **Connecting Twitch, Steam or Hytale.** Only when you tap **Connect** and then **Continue**, on a
 server whose admins offer it. Matty opens that service's own sign-in page in a window inside the app:
 `id.twitch.tv`, `steamcommunity.com` or `connect.accounts.hytale.com`, and the pages those lead to

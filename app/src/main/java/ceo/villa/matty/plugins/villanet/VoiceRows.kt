@@ -1,5 +1,7 @@
 package ceo.villa.matty.plugins.villanet
 
+import ceo.villa.matty.data.net.LocalNetwork
+
 /*
  * What the voice screens show, worked out apart from drawing it: the channel list's rows, the
  * join sheet's button, the bar, the voice screen's tiles and its notice. Pure, so the tests run
@@ -176,14 +178,18 @@ internal fun voiceTilesOf(rooms: List<VoiceRoom>, channel: Int?, me: VoiceMember
     return people.sortedByDescending { it.me }.distinctBy { it.session }
 }
 
-/** A line over the controls: why the microphone is not heard, or why voice waits to join, and whether a tap opens Android's settings. */
-internal data class VoiceNotice(val text: String, val toSettings: Boolean)
+/**
+ * A line over the controls: why the microphone is not heard, or why voice waits to join, and
+ * whether a tap opens Android's settings, or asks for the local network ([allows]).
+ */
+internal data class VoiceNotice(val text: String, val toSettings: Boolean, val allows: Boolean = false)
 
 /**
  * What the voice screen says over its controls, if anything: the server's sentence while a join
  * it refused is waited out ([waiting]), a phone call, the voice server's doing, or the permission.
  */
 internal fun voiceNoticeOf(held: Boolean, serverMuted: Boolean, suppressed: Boolean, mic: MicPermission, waiting: String? = null): VoiceNotice? = when {
+    waiting == LocalNetwork.VOICE_NEEDS -> VoiceNotice("$waiting Tap to allow it.", false, allows = true)
     waiting != null -> VoiceNotice(waiting, false)
     held -> VoiceNotice("On hold while a phone call has the audio.", false)
     serverMuted -> VoiceNotice("The voice server has muted you.", false)
