@@ -9,8 +9,11 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import ceo.villa.matty.data.api.ApiException
 import ceo.villa.matty.data.api.MattermostClient
+import ceo.villa.matty.data.net.ConnectionLost
 import ceo.villa.matty.data.net.Downloader
 import ceo.villa.matty.data.net.TransportPolicy
+import ceo.villa.matty.data.net.connectionLost
+import ceo.villa.matty.data.net.phoneOnline
 import ceo.villa.matty.data.api.MattermostSocket
 import ceo.villa.matty.data.api.SocketState
 import ceo.villa.matty.data.api.User
@@ -40,13 +43,18 @@ import ceo.villa.matty.data.runCatchingCancellable
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import okhttp3.Cache
 import okhttp3.Interceptor
@@ -410,6 +418,22 @@ class SessionManager(private val c: AppContainer) {
 
     /** [foreground], for the socket to follow ([watchSocket]). */
     private val front = MutableStateFlow(false)
+
+    /**
+     * What the chat and the channel list say when the live server's connection has been away for a
+     * while with Matty in front ([ConnectionLost]); null while there is nothing to say. Each session
+     * counts for itself, from when it is ready.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val connectionLost: StateFlow<ConnectionLost?> = _current.flatMapLatest { repo ->
+        if (repo == null) flowOf(null) else connectionLost(
+            combine(front, repo.ready, repo.socket.state) { fore, ready, state -> fore && ready && state != SocketState.Connected },
+            phoneOnline(c.app),
+            // Not left to the wait after the last attempt, which has grown to half a minute by then.
+            networkBack = { repo.socket.kick() },
+        )
+    // Forgotten once nobody looks: a new screen never starts with what the last one said.
+    }.stateIn(c.appScope, SharingStarted.WhileSubscribed(5_000, 0), null)
 
     /** The close a [BackgroundSocket.Plan.CloseAfter] has coming, and the session it is for. */
     private var closeJob: Job? = null

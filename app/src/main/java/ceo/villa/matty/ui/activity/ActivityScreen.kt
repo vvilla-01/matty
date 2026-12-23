@@ -133,7 +133,7 @@ private fun PostFeed(nav: Navigator, key: String, icon: ImageVector, failure: St
         shown.isEmpty() && next.ended -> empty()
         else -> {
             MoreAtEnd(scroll, l.size, next, loadMore)
-            LazyColumn(state = scroll, contentPadding = PaddingValues(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.barSpace)) {
+            LazyColumn(state = scroll, contentPadding = PaddingValues(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.listSpace)) {
                 items(shown, key = { it.id }) { SearchResult(nav, it, users) }
                 item(key = "more") { MoreFooter(next, loadMore) }
             }
@@ -154,7 +154,7 @@ internal fun ThreadsFeed(nav: Navigator) {
         threads.isEmpty() && why != null -> LoadFailed(Icons.Outlined.Forum, why) { tries++ }
         threads.isEmpty() && list.items == null -> CenteredLoading()
         threads.isEmpty() -> EmptyState(Icons.Outlined.Forum, "No followed threads", "Threads you start, reply to or are mentioned in land here.")
-        else -> LazyColumn(contentPadding = PaddingValues(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.barSpace)) { items(threads, key = { it.id }) { ThreadRow(nav, it) } }
+        else -> LazyColumn(contentPadding = PaddingValues(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.listSpace)) { items(threads, key = { it.id }) { ThreadRow(nav, it) } }
     }
 }
 

@@ -133,7 +133,7 @@ fun ServerRail(nav: Navigator, modifier: Modifier = Modifier) {
         state = list,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp + ceo.villa.matty.ui.BottomChrome.barSpace),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp + ceo.villa.matty.ui.BottomChrome.listSpace),
     ) {
         item(key = RailDirect) {
             RailItem(selected = selected == RailDirect, unread = false, mentions = dmMentions.toInt(), onClick = { nav.selectSpace(null) }) { sel ->
@@ -317,7 +317,7 @@ private fun TeamSidebar(nav: Navigator, teamId: String) {
     // What the server's modules add after the categories (VillaNET: its voice channels), each asked under its own key.
     val plugins by LocalContext.current.container.plugins.active.collectAsState()
     val sections = plugins.mapNotNull { p -> androidx.compose.runtime.key(p.id) { p.sidebarSection(nav, teamId) } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + ceo.villa.matty.ui.BottomChrome.barSpace)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + ceo.villa.matty.ui.BottomChrome.listSpace)) {
         item {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp)) {
                 Text(team?.displayName.orEmpty(), style = MaterialTheme.typography.titleLarge, color = c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -493,7 +493,7 @@ fun DmSidebar(nav: Navigator) {
         channels.values.filter { it.isDmOrGm }.sortedByDescending { it.lastPostAt }.partition { isFavorite(cats, it) }
     }
     var held by remember { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + ceo.villa.matty.ui.BottomChrome.barSpace)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + ceo.villa.matty.ui.BottomChrome.listSpace)) {
         item {
             Text("Direct messages", style = MaterialTheme.typography.titleLarge, color = c.title,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp))

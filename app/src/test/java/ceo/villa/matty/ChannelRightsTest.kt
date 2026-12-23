@@ -14,6 +14,7 @@ import ceo.villa.matty.data.repo.channelRights
 import ceo.villa.matty.data.repo.memberChoices
 import ceo.villa.matty.data.repo.membersLine
 import ceo.villa.matty.data.repo.roleNames
+import ceo.villa.matty.ui.chat.deleteQuestion
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -191,6 +192,42 @@ class ChannelRightsTest {
     @Test fun nothingIsAskedAboutADirectMessage() = runBlocking {
         assertFalse(keeper.of(open.copy(type = "G", teamId = "")).any)
         assertTrue(server.asked.isEmpty())
+    }
+
+    @Test fun othersMessagesAreDeletedOnlyByThoseWhoMay() = runBlocking {
+        val repo = server.repo
+        val dm = Channel(id = "d", type = "D", name = "u-bob__u-me")
+        repo.channels.value = mapOf("c" to open, "d" to dm)
+        repo.members.value = listOf("c", "d").associateWith { ChannelMember(channelId = it, roles = "channel_user") }
+        assertFalse("an ordinary member", keeper.mayDeleteOthers("c"))
+        permissions["team_admin"] = """["delete_others_posts"]"""
+        keeper.forget()
+        assertTrue("a team's admin", keeper.mayDeleteOthers("c"))
+        assertTrue("a menu opens with the last answer", keeper.deletedOthers("c"))
+        assertFalse("not in a direct message, which is in no team", keeper.mayDeleteOthers("d"))
+        assertFalse(server.asked.any { it.path == "/teams//members/me" })
+        repo.me.value = User(id = "u-me", roles = "system_user system_admin")
+        permissions["system_admin"] = """["manage_system"]"""
+        assertTrue("a system admin everywhere", keeper.mayDeleteOthers("d"))
+        assertFalse("nowhere Matty doesn't have", keeper.mayDeleteOthers("gone"))
+        repo.channels.value = mapOf("c" to open.copy(deleteAt = 5))
+        assertFalse("nothing goes from an archived channel", keeper.mayDeleteOthers("c"))
+        keeper.forget()
+        assertFalse("changed roles are asked about first", keeper.deletedOthers("d"))
+    }
+
+    @Test fun withoutTheServersWordDeletingOthersIsNotOffered() = runBlocking {
+        server.repo.channels.value = mapOf("c" to open)
+        permissions["team_admin"] = """["delete_others_posts"]"""
+        rolesFail = true
+        assertFalse(keeper.mayDeleteOthers("c"))
+        rolesFail = false
+        assertTrue(keeper.mayDeleteOthers("c"))
+    }
+
+    @Test fun theQuestionNamesWhoseMessageItIs() {
+        assertEquals("Delete message?", deleteQuestion(null))
+        assertEquals("Delete the message by Alice?", deleteQuestion("Alice"))
     }
 
     @Test fun roleListsAreReadWordByWord() = assertEquals(listOf("a", "b", "c"), roleNames("a b", "", " b  c "))

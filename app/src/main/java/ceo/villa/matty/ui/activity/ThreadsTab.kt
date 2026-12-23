@@ -69,7 +69,7 @@ private fun UnreadThreadsFeed(nav: Navigator) {
         list.isNullOrEmpty() && why != null -> LoadFailed(Icons.Outlined.Forum, why) { tries++ }
         list == null -> CenteredLoading()
         list.isEmpty() -> EmptyState(Icons.Outlined.DoneAll, "Nothing unread", "Threads with new replies show up here.")
-        else -> LazyColumn(contentPadding = PaddingValues(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.barSpace)) {
+        else -> LazyColumn(contentPadding = PaddingValues(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.listSpace)) {
             items(list, key = { it.id }) { ThreadRow(nav, it) }
         }
     }

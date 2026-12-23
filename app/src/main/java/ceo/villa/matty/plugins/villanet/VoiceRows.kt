@@ -66,9 +66,9 @@ internal fun voiceChannelName(voice: VnVoice?, id: Int?): String? =
 internal fun voiceStatusWords(status: VoiceStatus): String = when (status) {
     VoiceStatus.Idle -> ""
     VoiceStatus.Connecting -> "Connecting…"
-    VoiceStatus.Connected -> "Voice Connected"
+    VoiceStatus.Connected -> "Voice connected"
     VoiceStatus.Reconnecting -> "Reconnecting…"
-    is VoiceStatus.Failed -> "Voice Disconnected"
+    is VoiceStatus.Failed -> "Voice disconnected"
 }
 
 /**
@@ -106,11 +106,11 @@ internal fun voiceJoinActionOf(talkOn: Boolean, status: VoiceStatus, inChannel: 
 /** What the join sheet's button says; null when there is none. */
 internal fun voiceJoinLabel(a: VoiceJoinAction): String? = when (a) {
     VoiceJoinAction.None -> null
-    VoiceJoinAction.Join -> "Join Voice"
-    VoiceJoinAction.Move -> "Move Here"
-    VoiceJoinAction.Open -> "Open Voice"
+    VoiceJoinAction.Join -> "Join voice"
+    VoiceJoinAction.Move -> "Move here"
+    VoiceJoinAction.Open -> "Open voice"
     VoiceJoinAction.Moving -> "Moving…"
-    VoiceJoinAction.Full -> "Channel Full"
+    VoiceJoinAction.Full -> "Channel full"
 }
 
 /**
@@ -142,7 +142,7 @@ internal fun voiceJoinMicWords(mic: MicPermission): VoiceNotice? = when (mic) {
 // ---- the bar -----------------------------------------------------------------------------------
 
 /**
- * The bar while in voice: [title] ("Voice Connected", "Connecting…", or that the session ended),
+ * The bar while in voice: [title] ("Voice connected", "Connecting…", or that the session ended),
  * [place] (the channel and the server, or the sentence saying why it ended), whether to draw it
  * as connected, and whether it has the microphone and Leave ([controls]) or only a way to put
  * the ended session away.

@@ -438,7 +438,7 @@ fun YouScreen(nav: Navigator) {
     // The page scrolls whole; its column is no wider than the profile sheet, and centred, so the
     // band is never wider than the sheet's.
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.barSpace),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.listSpace),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = BottomSheetDefaults.SheetMaxWidth).fillMaxWidth()) {
@@ -544,7 +544,7 @@ private fun CustomStatusDialog(u: User, onDismiss: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(52.dp).clip(CircleShape).background(c.selected).clickable { pickEmoji = true }, contentAlignment = Alignment.Center) { EmojiGlyph(emoji, 26.dp) }
             Spacer(Modifier.width(10.dp))
-            OutlinedTextField(text, { text = it.take(100) }, placeholder = { Text("What's happening?") }, singleLine = true, shape = Matty.FieldShape,
+            OutlinedTextField(text, { text = it.take(100) }, label = { Text("What's happening?") }, singleLine = true, shape = Matty.FieldShape,
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim), modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(12.dp))
@@ -615,7 +615,7 @@ fun EditProfileScreen(nav: Navigator) {
             }
             Spacer(Modifier.height(12.dp))
             SectionLabel("About me")
-            OutlinedTextField(position, { position = it.take(128) }, placeholder = { Text("A line about you") }, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(position, { position = it.take(128) }, label = { Text("A line about you") }, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(16.dp))
             PillButton("Save", primary = true, loading = busy, modifier = Modifier.fillMaxWidth(), height = 56.dp) {
                 busy = true

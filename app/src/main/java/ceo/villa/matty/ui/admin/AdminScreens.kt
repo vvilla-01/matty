@@ -79,6 +79,7 @@ import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.EmptyState
+import ceo.villa.matty.ui.components.FieldHint
 import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.MattyDialog
@@ -161,9 +162,14 @@ fun AdminScreen(nav: Navigator) {
                 Icon(Icons.Outlined.Search, null, tint = c.textSecondary)
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
-                    if (term.isEmpty()) Text(AdminWords.SEARCH_HINT, color = c.textTertiary, style = MaterialTheme.typography.bodyLarge)
                     BasicTextField(term, { term = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
-                        cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth())
+                        cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth()) { field ->
+                        // Inside the field, so a screen reader says what it is for.
+                        Box {
+                            FieldHint(AdminWords.SEARCH_HINT, term.isEmpty(), lines = 2)
+                            field()
+                        }
+                    }
                 }
             }
         }
@@ -495,7 +501,7 @@ private fun PasswordDialog(name: String, adminNote: String?, userId: String, onD
         adminNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.title, modifier = Modifier.padding(bottom = 8.dp)) }
         TextField(
             value = text, onValueChange = { text = it; error = null }, singleLine = true, enabled = !sending,
-            placeholder = { Text("New password", color = c.textTertiary) },
+            label = { Text("New password") },
             shape = RoundedCornerShape(28.dp),
             visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
@@ -508,6 +514,7 @@ private fun PasswordDialog(name: String, adminNote: String?, userId: String, onD
                 focusedContainerColor = c.card, unfocusedContainerColor = c.card, disabledContainerColor = c.card,
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
                 cursorColor = c.accent, focusedTextColor = c.title, unfocusedTextColor = c.title,
+                focusedLabelColor = c.textSecondary, unfocusedLabelColor = c.textSecondary,
             ),
             // Somebody else's password, not the admin's own: no password manager fills or saves it.
             modifier = Modifier.semantics { contentDataType = ContentDataType.None }.fillMaxWidth().heightIn(min = 56.dp),

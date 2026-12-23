@@ -73,6 +73,13 @@ object BottomChrome {
     var barSpace by mutableStateOf(0.dp)
         internal set
 
+    /** Room for the line about the connection above the tab pill, while it shows there ([ConnectionLine]). */
+    var lineSpace by mutableStateOf(0.dp)
+        internal set
+
+    /** What a list behind the tab pill adds to its bottom padding, for all that floats above the pill. */
+    val listSpace: Dp get() = barSpace + lineSpace
+
     /** The bar sits in the channel column (beside a wide chat), so the chat itself needs no room for it. */
     var barInStartColumn by mutableStateOf(false)
         internal set

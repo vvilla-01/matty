@@ -144,7 +144,7 @@ class ChatRepository(
     private val measureVideos: suspend (videos: List<ceo.villa.matty.data.net.VideoStill>, budget: PictureBudget, wanted: () -> Boolean) -> Unit = { _, _, _ -> },
     /** Milliseconds, only ever compared with itself. */
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
-    /** Waits this many milliseconds between tries of the start ([startUntilReady]). */
+    /** Waits this many milliseconds between tries of the start ([startUntilReady]), and of what a fresh connection reads again ([resync]). */
     private val startWait: suspend (Long) -> Unit = { delay(it) },
     /** Milliseconds for the start's tries ([startUntilReady]), sleep included; only ever compared with itself. */
     private val startClock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
@@ -519,24 +519,42 @@ class ChatRepository(
     }
 
     internal suspend fun resync() {
-        // Where the open channel stood before any post arrived on the new connection: catching
+        // Where each conversation stood before any post arrived on the new connection: catching
         // up from a newer post would skip whatever was missed while disconnected.
-        val active = activeChannelId.value
-        val since = active?.let { newestPostAt(it) }
+        val stood = timelines.value.keys.associateWith { newestPostAt(it) }
         // A plugin may have been updated or switched off while the connection was away.
         refreshPlugins()
         // So may the config (and what it requires of the app): its config_changed is not replayed.
         launchSafe { readConfig() }
-        runCatchingCancellable {
+        // What was saved, hidden or set elsewhere meanwhile: its events are not replayed either.
+        val prefs = scope.async { runCatchingCancellable { rereadPreferences() } }
+        // The first requests on a network that has only just come back may still fail. Left at that, a
+        // channel archived or left meanwhile would stay in the list with its message box.
+        for (wait in listOf(0L, 2_000L, 10_000L)) {
+            startWait(wait)
             // The teams too: one the reader was taken out of meanwhile answers nothing, and would end this here.
-            loadTeams()
+            val failure = runCatchingCancellable { loadTeams() }.exceptionOrNull() ?: break
+            if (!startTriedAgain(failure)) break
+        }
+        runCatchingCancellable {
             refreshTeamUnreads()
-            active?.let { refreshChannel(it, since) }
+            prefs.await()
+            activeChannelId.value?.let { refreshChannel(it, stood[it]) }
             timelines.value.keys.filter { it != activeChannelId.value }.forEach { id ->
                 dropTimeline(id) // stale; reload lazily on next open
             }
         }
         loadAhead()
+    }
+
+    /** The reader's preferences as the server has them now. */
+    private suspend fun rereadPreferences() {
+        repeat(3) {
+            val before = preferences.value
+            val now = client.preferences()
+            // One changed here, or told by the server, while the answer was on its way is newer than it: asked again.
+            if (preferences.value === before) return threadModeMayChange { preferences.value = now }
+        }
     }
 
     fun selectTeam(teamId: String?) {
@@ -781,9 +799,12 @@ class ChatRepository(
         return ch
     }
 
-    suspend fun joinChannel(channelId: String, teamId: String?) {
-        client.joinChannel(channelId, myId)
-        teamId?.let { loadTeam(it) }
+    /** Joins [ch], an open channel of [teamId]: joined whatever comes of reading the team after it. */
+    suspend fun joinChannel(ch: Channel, teamId: String?) {
+        client.joinChannel(ch.id, myId)
+        val read = teamId != null && runCatchingCancellable { loadTeam(teamId) }.isSuccess
+        // As the list it was picked from has it, so that it opens now; the event the server sends brings the rest.
+        if (!read) channels.update { if (ch.id in it) it else it + (ch.id to ch) }
     }
 
     suspend fun leaveChannel(channelId: String) {

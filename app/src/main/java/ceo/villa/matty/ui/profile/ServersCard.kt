@@ -129,7 +129,7 @@ private fun RenameServerDialog(s: SavedServer, onDismiss: () -> Unit, onSave: (S
         TextButton(onClick = { onSave(text) }) { Text("Save") }
     }) {
         OutlinedTextField(
-            text, { text = it.take(SessionStore.MAX_LABEL) }, singleLine = true, placeholder = { Text(s.name) }, shape = Matty.FieldShape, modifier = Modifier.fillMaxWidth(),
+            text, { text = it.take(SessionStore.MAX_LABEL) }, singleLine = true, label = { Text("Name") }, placeholder = { Text(s.name) }, shape = Matty.FieldShape, modifier = Modifier.fillMaxWidth(),
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim),
         )
         Spacer(Modifier.padding(top = 6.dp))

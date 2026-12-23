@@ -114,7 +114,7 @@ import kotlinx.coroutines.launch
 
 /*
  * Voice channels on screen, Discord's mobile voice in Matty's own pieces: the channel list's
- * "Voice Channels" category, the sheet a channel opens, the voice screen (a page of the panel's
+ * "Voice channels" category, the sheet a channel opens, the voice screen (a page of the panel's
  * route) with its controls, and the bar while browsing elsewhere. What they show is worked out
  * in VoiceRows.kt; the session itself is [VoiceSession].
  */
@@ -170,7 +170,7 @@ private fun rememberVoiceRooms(plugin: VillaNetPlugin, repo: ChatRepository, tal
 // ---- the channel list --------------------------------------------------------------------------
 
 /**
- * The channel list's "Voice Channels" category ([ceo.villa.matty.plugins.MattyPlugin.sidebarSection]):
+ * The channel list's "Voice channels" category ([ceo.villa.matty.plugins.MattyPlugin.sidebarSection]):
  * every voice channel in tree order with the people in it, while the server's plugin has a voice
  * server with channels; null otherwise. Folded, it shows only the channel this phone is in.
  */
@@ -187,7 +187,7 @@ internal fun voiceSidebarSection(plugin: VillaNetPlugin, host: PluginHost): (Laz
     if (rooms.isEmpty()) return null
     return {
         item(key = "$VILLANET_ID:voice", contentType = "voice:header") {
-            SidebarCategoryHeader("Voice Channels", folded) { plugin.voiceFolded.value = !folded }
+            SidebarCategoryHeader("Voice channels", folded) { plugin.voiceFolded.value = !folded }
         }
         items(rows, key = { "$VILLANET_ID:${it.key}" }, contentType = { if (it is VoiceListRow.Channel) "voice:channel" else "voice:person" }) { row ->
             when (row) {
@@ -371,7 +371,7 @@ private fun VoiceJoinSheet(plugin: VillaNetPlugin, host: PluginHost, channelId: 
                     Text(
                         micWords.text, style = MaterialTheme.typography.bodySmall, color = if (micWords.toSettings) c.link else c.textSecondary,
                         modifier = if (micWords.toSettings) {
-                            Modifier.clip(Matty.RowShape).clickable(onClickLabel = "Open Settings") { voice.micSettings(ctx) }.padding(vertical = 4.dp)
+                            Modifier.clip(Matty.RowShape).clickable(onClickLabel = "Open settings") { voice.micSettings(ctx) }.padding(vertical = 4.dp)
                         } else Modifier.padding(vertical = 4.dp),
                     )
                 }
@@ -443,14 +443,14 @@ internal fun VoiceScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -
             val failed = status as? VoiceStatus.Failed
             if (failed != null) {
                 EmptyState(
-                    Icons.Filled.CallEnd, "Voice Disconnected", failed.sentence,
+                    Icons.Filled.CallEnd, "Voice disconnected", failed.sentence,
                     Modifier.verticalScroll(rememberScrollState()).padding(top = headerHeight + 4.dp),
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         val again = lastChannel
                         if (voiceMayJoin(access) && again != null) {
                             CompositionLocalProvider(LocalMattyColors provides c.copy(accent = c.join, onAccent = c.onStatus)) {
-                                PillButton("Join Again", primary = true) { voice.join(again, selfMuted) }
+                                PillButton("Join again", primary = true) { voice.join(again, selfMuted) }
                             }
                         }
                         PillButton("Close") { voice.leave() }
@@ -481,7 +481,7 @@ internal fun VoiceScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -
                                 n.text, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
                                 color = if (n.toSettings) c.link else c.textSecondary,
                                 modifier = Modifier.widthIn(max = 480.dp).clip(Matty.RowShape)
-                                    .then(if (n.toSettings) Modifier.clickable(onClickLabel = "Open Settings") { voice.micSettings(ctx) } else Modifier)
+                                    .then(if (n.toSettings) Modifier.clickable(onClickLabel = "Open settings") { voice.micSettings(ctx) } else Modifier)
                                     .background(c.pill).padding(horizontal = 14.dp, vertical = 8.dp),
                             )
                             Spacer(Modifier.height(10.dp))
@@ -609,7 +609,7 @@ private fun outputIcon(kind: VoiceOutputKind?): ImageVector = when (kind) {
 // ---- the bar -----------------------------------------------------------------------------------
 
 /**
- * The floating bar while in voice and browsing elsewhere: "Voice Connected" (or how it is going),
+ * The floating bar while in voice and browsing elsewhere: "Voice connected" (or how it is going),
  * the channel and the server, the microphone and Leave; a tap opens the voice screen. Ended by
  * the server, it says why until it is put away. Keeps drawing the last state while it slides away.
  */

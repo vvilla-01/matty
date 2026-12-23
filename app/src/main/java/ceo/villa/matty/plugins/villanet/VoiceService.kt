@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Keeps a voice call going with Matty minimised or the screen off: a foreground service with the
- * notification "Voice Connected", the channel, since when, Mute or Unmute and Leave, up while a
+ * notification "Voice connected", the channel, since when, Mute or Unmute and Leave, up while a
  * voice session is and gone when it ends. The session itself is [VillaNetPlugin.voice]; this
  * holds the process awake (a wake lock and a Wi-Fi lock, as [StreamService] does).
  *
@@ -140,7 +140,7 @@ class VoiceService : Service() {
     /** What the notification says, or null when there is no session any more. */
     private fun describe(v: VoiceSession): Calling? {
         val title = when (voiceShownStatus(v.state.value, v.linkDown.value)) {
-            VoiceStatus.Connected -> "Voice Connected"
+            VoiceStatus.Connected -> "Voice connected"
             VoiceStatus.Connecting -> "Connecting…"
             VoiceStatus.Reconnecting -> "Reconnecting…"
             else -> return null
@@ -167,7 +167,7 @@ class VoiceService : Service() {
         ).build()
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_matty)
-            .setContentTitle(d?.title ?: "Voice Connected")
+            .setContentTitle(d?.title ?: "Voice connected")
             .setContentText(d?.let { if (it.seen) "${it.channel} · Muted" else it.channel } ?: "Voice")
             .setContentIntent(open)
             .setOngoing(true)
@@ -182,7 +182,7 @@ class VoiceService : Service() {
             .setPublicVersion(
                 Notification.Builder(this, CHANNEL)
                     .setSmallIcon(R.drawable.ic_stat_matty)
-                    .setContentTitle("Voice Connected")
+                    .setContentTitle("Voice connected")
                     .setContentText("In voice on ${d?.name ?: PRODUCT_NAME}")
                     .setOngoing(true)
                     .setCategory(Notification.CATEGORY_CALL)

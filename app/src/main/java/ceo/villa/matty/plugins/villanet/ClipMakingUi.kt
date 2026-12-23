@@ -537,7 +537,7 @@ private fun ClipEditor(plugin: VillaNetPlugin, host: PluginHost, maker: ClipMake
                     when (e.trouble?.offer) {
                         ClipOffer.Again, ClipOffer.Drafts -> PillButton("Try again", primary = true) { maker.cutAgain(e) }
                         ClipOffer.YourClips -> PillButton("Your clips", primary = true) { maker.close(); plugin.clipMaking.showClips(host, ClipsAsked.Yours) }
-                        ClipOffer.Clips -> PillButton("Open Clips", primary = true) { maker.close(); plugin.clipMaking.showClips(host, ClipsAsked.All) }
+                        ClipOffer.Clips -> PillButton("Open clips", primary = true) { maker.close(); plugin.clipMaking.showClips(host, ClipsAsked.All) }
                         else -> {}
                     }
                 }
@@ -739,7 +739,7 @@ private fun TroubleCard(plugin: VillaNetPlugin, host: PluginHost, maker: ClipMak
     ) {
         Text(t.words, color = c.error, style = MaterialTheme.typography.bodyMedium)
         val which = when (t.offer) { ClipOffer.YourClips -> ClipsAsked.Yours; ClipOffer.Clips -> ClipsAsked.All; else -> null }
-        if (which != null) PillButton(if (which == ClipsAsked.Yours) "Your clips" else "Open Clips", height = 40.dp, modifier = Modifier.minimumInteractiveComponentSize()) {
+        if (which != null) PillButton(if (which == ClipsAsked.Yours) "Your clips" else "Open clips", height = 40.dp, modifier = Modifier.minimumInteractiveComponentSize()) {
             // The draft waits in the list the reader is sent to.
             maker.close()
             plugin.clipMaking.showClips(host, which)

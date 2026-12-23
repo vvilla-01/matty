@@ -131,10 +131,10 @@ class VoiceScreensTest {
 
     @Test
     fun theSheetsWords() {
-        assertEquals("Join Voice", voiceJoinLabel(VoiceJoinAction.Join))
-        assertEquals("Move Here", voiceJoinLabel(VoiceJoinAction.Move))
-        assertEquals("Open Voice", voiceJoinLabel(VoiceJoinAction.Open))
-        assertEquals("Channel Full", voiceJoinLabel(VoiceJoinAction.Full))
+        assertEquals("Join voice", voiceJoinLabel(VoiceJoinAction.Join))
+        assertEquals("Move here", voiceJoinLabel(VoiceJoinAction.Move))
+        assertEquals("Open voice", voiceJoinLabel(VoiceJoinAction.Open))
+        assertEquals("Channel full", voiceJoinLabel(VoiceJoinAction.Full))
         assertNull(voiceJoinLabel(VoiceJoinAction.None))
         val off = VnAccess(version = "4.3.0", voice = VnVoiceWord("off", "Talking from Matty is switched off on this server."))
         assertEquals("Talking from Matty is switched off on this server.", voiceNoTalkWords(off))
@@ -147,19 +147,19 @@ class VoiceScreensTest {
     @Test
     fun theBarSaysHowTheCallIsGoing() {
         assertNull(voiceBarOf(VoiceStatus.Idle, "Lobby", "Villa"))
-        assertEquals(VoiceBar("Voice Connected", "Lobby · Villa", connected = true, controls = true), voiceBarOf(connected, "Lobby", "Villa"))
+        assertEquals(VoiceBar("Voice connected", "Lobby · Villa", connected = true, controls = true), voiceBarOf(connected, "Lobby", "Villa"))
         assertEquals(VoiceBar("Connecting…", "Voice · Villa", connected = false, controls = true), voiceBarOf(VoiceStatus.Connecting, null, "Villa"))
         assertEquals(VoiceBar("Reconnecting…", "Lobby", connected = false, controls = true), voiceBarOf(VoiceStatus.Reconnecting, "Lobby", " "))
         assertEquals(
             "ended by the server: why, and only a way to put it away",
-            VoiceBar("Voice Disconnected", "You were removed from the voice channel.", connected = false, controls = false),
+            VoiceBar("Voice disconnected", "You were removed from the voice channel.", connected = false, controls = false),
             voiceBarOf(VoiceStatus.Failed("You were removed from the voice channel."), "Lobby", "Villa"),
         )
     }
 
     @Test
     fun theStatusWords() {
-        assertEquals("Voice Connected", voiceStatusWords(connected))
+        assertEquals("Voice connected", voiceStatusWords(connected))
         assertEquals("Connecting…", voiceStatusWords(VoiceStatus.Connecting))
         assertEquals("Reconnecting…", voiceStatusWords(VoiceStatus.Reconnecting))
         assertEquals("", voiceStatusWords(VoiceStatus.Idle))
@@ -172,7 +172,7 @@ class VoiceScreensTest {
     fun aConnectedSessionWhoseLinkIsDownShowsReconnecting() {
         assertEquals("Reconnecting…", voiceStatusWords(voiceShownStatus(connected, linkDown = true)))
         assertEquals(VoiceBar("Reconnecting…", "Lobby · Villa", connected = false, controls = true), voiceBarOf(voiceShownStatus(connected, linkDown = true), "Lobby", "Villa"))
-        assertEquals("back: connected again", "Voice Connected", voiceStatusWords(voiceShownStatus(connected, linkDown = false)))
+        assertEquals("back: connected again", "Voice connected", voiceStatusWords(voiceShownStatus(connected, linkDown = false)))
         assertEquals(VoiceStatus.Connecting, voiceShownStatus(VoiceStatus.Connecting, linkDown = true))
         assertEquals(VoiceStatus.Reconnecting, voiceShownStatus(VoiceStatus.Reconnecting, linkDown = false))
         assertEquals(VoiceStatus.Idle, voiceShownStatus(VoiceStatus.Idle, linkDown = true))

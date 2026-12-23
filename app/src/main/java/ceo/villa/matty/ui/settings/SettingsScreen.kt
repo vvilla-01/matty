@@ -301,7 +301,7 @@ fun SettingsScreen(nav: Navigator) {
                 Spacer(Modifier.padding(top = 10.dp))
                 OutlinedTextField(
                     s.giphyKeyOverride, { v -> upd { it.copy(giphyKeyOverride = v.trim()) } }, singleLine = true,
-                    placeholder = { Text("Your own Giphy API key (optional)") }, shape = Matty.FieldShape, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Your own Giphy API key (optional)") }, shape = Matty.FieldShape, modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim),
                 )
             }
