@@ -575,7 +575,7 @@ class AdminTest {
         // One per signed-in session, told of every push before the route goes on the stack.
         val navigator = code("ui/Navigator.kt")
         assertTrue(navigator.contains("    val peopleSearch = PeopleSearchTerm()\n"))
-        assertTrue(navigator.contains("    fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); stack.add(r) } }\n"))
+        assertTrue(navigator.contains("    fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); pagesKept.keepOnly(stack); stack.add(r) } }\n"))
         assertEquals(1, Regex("stack\\.add\\(").findAll(navigator).count())
     }
 

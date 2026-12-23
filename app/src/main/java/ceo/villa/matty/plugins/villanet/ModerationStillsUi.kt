@@ -43,7 +43,7 @@ private const val STILLS_EVERY_MS = 30_000L
 @Composable
 internal fun StillsPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> Unit) {
     val work = rememberWork(plugin, host)
-    val read = rememberRead<VnStillsAdmin>(plugin)
+    val read = rememberRead<VnStillsAdmin>(plugin, "stills")
     val refreshes = remember { Refreshes() }
     KeepRead(plugin, host.repo, read, work, refreshes, "Couldn't read the preview pictures", everyMs = STILLS_EVERY_MS) { it.stillsAdmin() }
     val now = rememberNow()

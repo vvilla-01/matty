@@ -57,6 +57,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import ceo.villa.matty.data.api.Channel
 import ceo.villa.matty.ui.HomeTab
 import ceo.villa.matty.ui.RailPage
@@ -238,13 +239,14 @@ val PageMaxWidth = 720.dp
 /**
  * A page's list (Discover, Plugins), centred at [PageMaxWidth] when there is more room, and kept
  * clear at the bottom of the player bar when that floats over it (in the main area on a phone).
+ * On the route stack it is where it was left when the page over it closes.
  */
 @Composable
-fun PageColumn(modifier: Modifier, content: LazyListScope.() -> Unit) {
+fun PageColumn(modifier: Modifier, state: LazyListState = ceo.villa.matty.ui.rememberListOnPage(), content: LazyListScope.() -> Unit) {
     BoxWithConstraints(modifier) {
         val side = ((maxWidth - PageMaxWidth) / 2).coerceAtLeast(0.dp)
         val bar = if (ceo.villa.matty.ui.BottomChrome.barInStartColumn) 0.dp else ceo.villa.matty.ui.BottomChrome.barSpace
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = side, end = side, bottom = 48.dp + bar), content = content)
+        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(start = side, end = side, bottom = 48.dp + bar), content = content)
     }
 }
 

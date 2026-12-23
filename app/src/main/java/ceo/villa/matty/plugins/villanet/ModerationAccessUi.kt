@@ -46,14 +46,14 @@ internal fun AccessPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () ->
     val repo = host.repo
     val access by plugin.access.collectAsState()
     val work = rememberWork(plugin, host)
-    val list = rememberRead<VnLetInList>(plugin)
-    val everybody = rememberRead<LetEverybodyRead>(plugin)
+    val list = rememberRead<VnLetInList>(plugin, "let in")
+    val everybody = rememberRead<LetEverybodyRead>(plugin, "everybody")
     val refreshes = remember { Refreshes() }
     KeepRead(plugin, repo, list, work, refreshes, "Couldn't read who is let in") { it.letInList() }
     val changesSettings = access?.version?.let { it.isNotBlank() && !olderThan(it, SETTINGS_FORM_SINCE) } == true
     if (changesSettings) KeepRead(plugin, repo, everybody, work, refreshes, "Couldn't read the setting") { LetEverybodyRead(it.letEverybodyIn()) }
 
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberQuery()
     var letting by rememberSaveable { mutableStateOf(false) }
     var unlinking by rememberSaveable { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<VnLetInPerson?>(null) }

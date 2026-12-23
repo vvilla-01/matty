@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Campaign
@@ -32,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -67,6 +69,8 @@ import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.Pill
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.home.PageColumn
+import ceo.villa.matty.ui.rememberListOnPage
+import ceo.villa.matty.ui.rememberOnPage
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -84,7 +88,7 @@ internal enum class ModerationTopic(val id: String, val title: String, val hint:
     Stills("stills", "Preview pictures", "What shows on the live cards, and who may share", Icons.Outlined.Image),
     Sounds("sounds", "Sounds", "Everybody's sounds, and who may not use the soundboard", Icons.Outlined.MusicNote),
     Accounts("accounts", "Connected accounts", "Twitch, Steam and Hytale", Icons.Outlined.Link),
-    Levels("levels", "Chat levels", "Change or take away somebody's points", Icons.Outlined.MilitaryTech, LEVELS_SINCE),
+    Levels("levels", "Chat levels", "Change or take away somebody's XP", Icons.Outlined.MilitaryTech, LEVELS_SINCE),
     Announcements("announcements", "Announcements", "Write, schedule and post them", Icons.Outlined.Campaign, ANNOUNCE_SINCE);
 
     /** Whether the plugin that answered with [version] has it. */
@@ -105,7 +109,7 @@ internal fun openModeration(plugin: VillaNetPlugin, host: PluginHost, topic: Mod
     if (topic == ModerationTopic.Sounds) plugin.sounds.adminSheet.value = true
     else host.openPanel(VILLANET_ID, listOfNotNull(MODERATION_ARG to topic?.id.orEmpty(), service?.let { MODERATION_SERVICE to it.id }).toMap())
 
-/** The page [args] name. It closes as soon as the reader is no longer a system admin; the server refuses anybody else in any case. */
+/** The page [args] name, unless something stands in the way of them all. It closes as soon as the reader is no longer a system admin; the server refuses anybody else in any case. */
 @Composable
 internal fun ModerationScreen(plugin: VillaNetPlugin, host: PluginHost, args: Map<String, String>, onClose: () -> Unit) {
     val me by host.repo.me.collectAsState()
@@ -113,11 +117,13 @@ internal fun ModerationScreen(plugin: VillaNetPlugin, host: PluginHost, args: Ma
     LaunchedEffect(admin) { if (admin == false) onClose() }
     Column(Modifier.fillMaxSize().background(Matty.colors.background)) {
         if (admin != true) {
-            FloatingTopBar(MODERATION_TITLE, onBack = onClose)
+            FloatingTopBar(MODERATION_TITLE, onBack = onClose, titleLines = 2)
             if (admin == null) CenteredLoading()
             return@Column
         }
-        when (ModerationTopic.of(args[MODERATION_ARG])) {
+        val topic = ModerationTopic.of(args[MODERATION_ARG])
+        if (adminHeldBack(plugin, topic?.title ?: MODERATION_TITLE, onClose)) return@Column
+        when (topic) {
             null, ModerationTopic.Sounds -> TopicList(plugin, host, onClose)
             ModerationTopic.Access -> AccessPage(plugin, host, onClose)
             ModerationTopic.Clips -> ClipsPage(plugin, host, onClose)
@@ -136,7 +142,7 @@ private fun TopicList(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> U
     // How many clips are reported is in the reader's own document.
     LaunchedEffect(plugin) { plugin.refreshMe() }
     PageColumn(Modifier.fillMaxSize().semantics { paneTitle = MODERATION_TITLE }) {
-        item(key = "top") { FloatingTopBar(MODERATION_TITLE, subtitle = plugin.displayName(), onBack = onClose) }
+        item(key = "top") { FloatingTopBar(MODERATION_TITLE, subtitle = plugin.displayName(), onBack = onClose, titleLines = 2) }
         item(key = "topics") {
             MattyCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), padding = PaddingValues(8.dp)) {
                 ModerationTopic.entries.forEach { t ->
@@ -241,8 +247,13 @@ internal fun refusalOf(repo: ChatRepository, failure: String, e: Throwable): Str
 @Composable
 internal fun rememberWork(plugin: VillaNetPlugin, host: PluginHost): PageWork = remember(plugin, host.repo) { PageWork(plugin, host.repo) }
 
+/** What a page reads. It stays under [name] while another page lies over it ([rememberOnPage]). */
 @Composable
-internal fun <T : Any> rememberRead(plugin: VillaNetPlugin): PageRead<T> = remember(plugin.api) { PageRead() }
+internal fun <T : Any> rememberRead(plugin: VillaNetPlugin, name: String): PageRead<T> = rememberOnPage(name, plugin.api) { PageRead() }
+
+/** What is searched for on a page. It stays, as the list does, while somebody's account is open over the page. */
+@Composable
+internal fun rememberQuery(name: String = "query"): MutableState<String> = rememberOnPage(name) { mutableStateOf("") }
 
 /** A page's own turn of its Refresh button, and whether the pull's circle shows. */
 @Stable
@@ -283,12 +294,13 @@ internal fun <T : Any> ModerationPage(
     title: String, subtitle: String, icon: ImageVector, read: PageRead<T>, refreshes: Refreshes, onClose: () -> Unit,
     /** Under the bar whatever the server said: the page's own choices. */
     above: (@Composable () -> Unit)? = null,
+    list: LazyListState = rememberListOnPage(),
     content: LazyListScope.(T) -> Unit,
 ) {
     PullToRefreshBox(isRefreshing = refreshes.showing && read.value != null, onRefresh = { refreshes.ask() }, modifier = Modifier.fillMaxSize()) {
-        PageColumn(Modifier.fillMaxSize().semantics { paneTitle = title }) {
+        PageColumn(Modifier.fillMaxSize().semantics { paneTitle = title }, list) {
             item(key = "top") {
-                FloatingTopBar(title, subtitle = subtitle, onBack = onClose) {
+                FloatingTopBar(title, subtitle = subtitle, onBack = onClose, titleLines = 2) {
                     Spacer(Modifier.width(8.dp))
                     Pill { PillIconButton(Icons.Outlined.Refresh, "Refresh") { refreshes.ask() } }
                 }

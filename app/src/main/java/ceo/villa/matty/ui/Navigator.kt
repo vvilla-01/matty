@@ -164,7 +164,11 @@ class Navigator(
     /** The Admin page's People search, kept while that page is on [stack]. */
     val peopleSearch = PeopleSearchTerm()
     /** What each Search page on [stack] found, kept while it is there. */
-    val searchKept = ceo.villa.matty.ui.chat.SearchKept()
+    var searchKept = ceo.villa.matty.ui.chat.SearchKept()
+        private set
+    /** What the pages on [stack] hold while another page lies over them. */
+    var pagesKept = PagesKept()
+        private set
     var tab by mutableStateOf(HomeTab.Home)
     /** The page of Activity that was asked for with [openActivity]; Activity takes it (back to null). */
     var activityAsked by mutableStateOf<Int?>(null)
@@ -181,6 +185,24 @@ class Navigator(
     private var sharePlace: SharePlace? = null
     /** The conversation in the main area, marked as open in the channel list: none under a rail page. */
     val openChannelId: String? get() = channelInMain(channelId, railPages.current)
+
+    // An activity made again under the running app opens where the last one was.
+    init { PlaceKept.take(repo)?.let(::goOnFrom) }
+
+    /** Where the person is, for [PlaceKept]. */
+    fun kept() = KeptPlace(repo, SharePlace(tab, stack.toList(), railPages.pages, panelShown, profileUserId), channelId, peopleSearch.text, searchKept, pagesKept)
+
+    private fun goOnFrom(k: KeptPlace) {
+        channelId = k.channelId
+        tab = k.place.tab
+        stack.addAll(k.place.stack)
+        railPages.restore(k.place.railPages)
+        profileUserId = k.place.profileUserId
+        panelAsked = k.place.panel
+        peopleSearch.text = k.peopleSearched
+        searchKept = k.search
+        pagesKept = k.pages
+    }
 
     /** A team (null: direct messages) picked in the rail: its list, and the chat back in the main area. */
     fun selectSpace(teamId: String?) {
@@ -220,8 +242,8 @@ class Navigator(
     val top: Route? get() = stack.lastOrNull()
 
     /** A second tap while a screen is opening doesn't stack another copy of it. */
-    fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); stack.add(r) } }
-    fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); searchKept.keepOnly(stack); true } else false
+    fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); pagesKept.keepOnly(stack); stack.add(r) } }
+    fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); searchKept.keepOnly(stack); pagesKept.keepOnly(stack); true } else false
 
     /** Closes [page] if it is the one on top. What closes a page by itself, or once the server answered, may be late: the reader has gone back already, and the page under it would close too. */
     fun close(page: Route): Boolean = if (top == page) pop() else false

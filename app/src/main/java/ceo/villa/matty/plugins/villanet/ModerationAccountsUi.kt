@@ -20,7 +20,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -31,6 +30,8 @@ import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.RowsSheet
 import ceo.villa.matty.ui.components.SearchBox
 import ceo.villa.matty.ui.components.SectionLabel
+import ceo.villa.matty.ui.rememberListOnPage
+import ceo.villa.matty.ui.rememberOnPage
 import ceo.villa.matty.ui.theme.Matty
 
 /**
@@ -40,7 +41,7 @@ import ceo.villa.matty.ui.theme.Matty
  */
 @Composable
 internal fun AccountsPage(plugin: VillaNetPlugin, host: PluginHost, first: SignInService, onClose: () -> Unit) {
-    var shown by rememberSaveable { mutableStateOf(first.id) }
+    var shown by rememberOnPage("service") { mutableStateOf(first.id) }
     val service = SignInService.of(shown) ?: SignInService.Twitch
     key(service) { ServicePage(plugin, host, service, onService = { shown = it.id }, onClose = onClose) }
 }
@@ -48,11 +49,11 @@ internal fun AccountsPage(plugin: VillaNetPlugin, host: PluginHost, first: SignI
 @Composable
 private fun ServicePage(plugin: VillaNetPlugin, host: PluginHost, service: SignInService, onService: (SignInService) -> Unit, onClose: () -> Unit) {
     val work = rememberWork(plugin, host)
-    val read = rememberRead<VnConnections>(plugin)
+    val read = rememberRead<VnConnections>(plugin, "accounts ${service.id}")
     val refreshes = remember { Refreshes() }
     KeepRead(plugin, host.repo, read, work, refreshes, "Couldn't read the ${service.title} accounts") { it.connections(service) }
 
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberQuery("query ${service.id}")
     var chosen by remember { mutableStateOf<VnConnectedPerson?>(null) }
     var blocked by remember { mutableStateOf<VnConnectBlocked?>(null) }
     var asking by remember { mutableStateOf<Asking?>(null) }
@@ -64,6 +65,7 @@ private fun ServicePage(plugin: VillaNetPlugin, host: PluginHost, service: SignI
                 SignInService.entries.forEach { s -> ChipPill(s.title, selected = s == service, role = Role.Tab) { onService(s) } }
             }
         },
+        list = rememberListOnPage("list ${service.id}"),
     ) { d ->
         if (d.problem.isNotBlank()) item(key = "problem") { PageLine(d.problem, error = true) }
         item(key = "head") { SectionLabel(connectionsHead(service, d), Modifier.padding(start = 16.dp, top = 8.dp)) }
