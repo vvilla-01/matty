@@ -447,6 +447,23 @@ class PluginSettingsTest {
         assertNull(e.state.read)
     }
 
+    /** A page that slides away for longer than it is waited for takes itself for opened again: nothing of that shows on the next one. */
+    @Test
+    fun theWholeListIsNotOpenedAtTheSectionOfThePageBefore() = runBlocking {
+        val e = SettingsEditing(Port { small("a", number(10)) })
+        val slow = Any()
+        e.opened("s", slow)
+        e.left()
+        assertFalse("free for a page that comes back", e.shown)
+        e.opened("s", slow)
+        e.covered(slow)
+        e.opened(null, Any())
+        assertNull(e.state.section)
+        assertTrue("and taken for any other", e.shown)
+        val main = File("src/main/java/ceo/villa/matty").takeIf { it.isDirectory } ?: File("app/src/main/java/ceo/villa/matty")
+        assertTrue("it comes back only while no other page is open", "do delay(SLIDES_AWAY_MS) while (editing.shown); gone = null; editing.opened(of, page)" in File(main, "plugins/villanet/PluginSettingsUi.kt").readText())
+    }
+
     @Test
     fun thePageIsFoundWhereItWas() = runBlocking {
         val e = SettingsEditing(Port { form("""{"revision":"a","sections":[{"key":"s","title":"S","settings":[${number(10)}]},{"key":"t","title":"T","settings":[${text("x")}]}]}""") })

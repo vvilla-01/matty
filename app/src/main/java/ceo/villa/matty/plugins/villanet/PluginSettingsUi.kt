@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -105,7 +106,8 @@ internal fun PluginSettingsScreen(plugin: VillaNetPlugin, host: PluginHost, of: 
     val page = remember { Any() }
     LaunchedEffect(editing) { editing.opened(of, page) }
     // Opened again before it had slid away, it is this very page that comes back: it starts over.
-    LaunchedEffect(gone) { if (gone != null) { delay(SLIDES_AWAY_MS); gone = null; editing.opened(of, page) } }
+    // Never while another has taken its place, which a slow slide would otherwise hand it back.
+    LaunchedEffect(gone) { if (gone != null) { do delay(SLIDES_AWAY_MS) while (editing.shown); gone = null; editing.opened(of, page) } }
     // A password typed here belongs to the server's setup, never to a password manager's list.
     DisposableEffect(editing) { onDispose { autofill?.cancel(); editing.covered(page) } }
 
@@ -272,7 +274,8 @@ private fun SettingCard(
         if (moved) Small(movedWords(field))
         if (field.help.isNotBlank()) Help(field.help)
         val takeAway = field.secret && field.saved && !removing
-        if (edited || takeAway) Row(verticalAlignment = Alignment.CenterVertically) {
+        // On a second line where one is too narrow: large text would press the last of them to a letter's width.
+        if (edited || takeAway) FlowRow(horizontalArrangement = Arrangement.End, itemVerticalAlignment = Alignment.CenterVertically) {
             if (edited) EditedMark()
             Spacer(Modifier.weight(1f))
             if (takeAway) TextButton(onClick = onRemove, enabled = enabled) { Text("Remove the saved one", color = c.destructive) }

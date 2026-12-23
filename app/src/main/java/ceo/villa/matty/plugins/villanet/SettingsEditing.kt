@@ -77,7 +77,8 @@ internal class SettingsEditing(private val port: SettingsPort) {
 
     /** The page on screen, by the mark it opened with; null while none is. */
     private var page: Any? = null
-    private val shown get() = page != null
+    /** Whether there is one. */
+    val shown get() = page != null
     /** What it was opened for. */
     private var place: String? = null
     /** Counts what was dropped: an answer to a question from before is dropped too. */
@@ -87,7 +88,8 @@ internal class SettingsEditing(private val port: SettingsPort) {
     suspend fun opened(section: String?, by: Any = this) {
         page = by
         // The same page shown again (a turned phone, the page over it closed) is found where it was.
-        if (section != null && (section != place || state.section == null)) state = state.copy(section = section)
+        // Opened for something else, the whole list too, it is there, whatever was looked at before.
+        if (section != place || state.section == null) state = state.copy(section = section)
         place = section
         if (!state.saving) load()
     }
