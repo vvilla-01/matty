@@ -104,7 +104,7 @@ fun MemberRow(u: User, status: String) {
     val colors = memberRowColors(look, settings.colorfulNames, nameColor(u.id, c.isDark), c.title, c.textSecondary, c.card)
     val offline = status == "offline"
     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(Matty.RowShape)) {
-        // Their background colour, and over it their picture, blurred under its scrim.
+        // Their background colour, and over it their picture, softened under its scrim.
         look?.background?.let { Box(Modifier.matchParentSize().background(it)) }
         if (look?.picture == true) ceo.villa.matty.plugins.NameBackdrops(u.id, Modifier.matchParentSize())
         Row(

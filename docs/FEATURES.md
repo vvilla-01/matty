@@ -262,9 +262,11 @@ ready).
   background behind your name in the member list, an accent for your profile's band and its
   Message button, and, where the admins allow pictures, a picture or GIF behind your name, cut
   six wide by one high on the same crop screen as a banner with your row shown in both themes as
-  it will look, blurred under a scrim so the words read; the server makes every color readable or
-  says why it can't, and the editor shows which before you save; a GIF there moves only while its
-  row is on screen and Matty is in front, and **Hold member list pictures still** in Settings, Appearance stops them), profile banners across the top
+  it will look, slightly softened under a scrim so the words read and the picture can still be
+  made out; every color is taken, and a background no text could be read on is drawn darker or
+  lighter, whichever is nearer, which the editor shows before you save; a GIF there moves only
+  while its row is on screen and Matty is in front, and **Hold member list pictures still** in
+  Settings, Appearance stops them), profile banners across the top
   of a profile and of your You page, three wide by one high (changed from either one: you drag
   and pinch to choose the part that shows: a still
   picture is cut to it on the phone, and a GIF keeps playing with that part, kept by the

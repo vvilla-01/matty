@@ -1319,12 +1319,13 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     }
 
     /**
-     * Save in the editor: the colours chosen go to the server, which makes them readable or
-     * refuses them with its sentence (said in the editor, which stays open). Taken, the look shows
-     * at once and the editor closes.
+     * Save in the editor: the colours chosen go to the server, which makes them readable. Taken,
+     * the look shows at once and the editor closes; what goes wrong is said in the editor, which
+     * stays open.
      */
     internal fun saveLook(draft: LookDraft) = lookAction(LOOK_SAVE_FAILED) { a, r ->
-        val saved = a.setLook(lookBody(draft))
+        val picture = _looks.value?.people?.get(r.myId)?.picture != null
+        val saved = savedReadably(draft.background, picture) { a.setLook(lookBody(draft.copy(background = it))) }
         if (api !== a) return@lookAction
         lookShelf?.took { held -> lookTaken(held, r.myId, saved) }
         if (lookEditing.value == draft) lookEditing.value = null
@@ -1357,7 +1358,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
                 if (size != null && gifCropPossible(size.first, size.second, ROW_SHAPE)) {
                     if (api === a) bannerCropping.value = BannerCropSession(r.myId, null, null, gif.bytes, size.first, size.second, shape = ROW_SHAPE)
                 } else {
-                    a.setLookPicture(gif.bytes, gif.type)
+                    sendLookPicture(a, r, gif.bytes, gif.type)
                     if (api === a) lookShelf?.behind()
                 }
             }
@@ -1381,6 +1382,12 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         )
     }
 
+    /** Sends the picture behind the reader's name, past an older plugin's refusal of the background they have saved ([sentOverReadable]). */
+    private suspend fun sendLookPicture(a: VillaNetApi, r: ChatRepository, bytes: ByteArray, type: String, crop: WireCrop? = null) = sentOverReadable(
+        saved = { a.looks()?.value?.people?.get(r.myId)?.background },
+        save = { a.setLook(lookBackgroundBody(it)) },
+    ) { a.setLookPicture(bytes, type, crop) }
+
     /** Use on the crop screen for the picture behind the reader's name: as [useBannerCrop] does for a banner. */
     private fun useLookCrop(s: BannerCropSession) {
         val chosen = s.rect
@@ -1394,7 +1401,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
                 s.trouble = text
             }
         }
-        lookAction(LOOK_PICTURE_FAILED, onFailure = failed) { a, _ ->
+        lookAction(LOOK_PICTURE_FAILED, onFailure = failed) { a, r ->
             s.trouble = null
             val crop = chosen?.let { wireCrop(it) }
             if (s.gif != null && crop != null && !cropAccepted(crop, s.width, s.height, ROW_SHAPE)) {
@@ -1404,10 +1411,10 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
             when {
                 s.gif == null -> when (val picture = withContext(Dispatchers.IO) { prepareBanner(cr, s.uri!!, chosen, ROW_SHAPE) }) {
                     is PreparedBanner.Refused -> { s.trouble = picture.text; return@lookAction }
-                    is PreparedBanner.Ready -> a.setLookPicture(picture.bytes, picture.type)
+                    is PreparedBanner.Ready -> sendLookPicture(a, r, picture.bytes, picture.type)
                 }
                 s.adjusting -> a.setLookPictureCrop(crop, s.v)
-                else -> a.setLookPicture(s.gif, "image/gif", crop)
+                else -> sendLookPicture(a, r, s.gif, "image/gif", crop)
             }
             cancelBannerCrop(s)
             if (api === a) lookShelf?.behind()

@@ -31,6 +31,9 @@ import ceo.villa.matty.plugins.villanet.accessLine
 import ceo.villa.matty.plugins.villanet.bannerCropOf
 import ceo.villa.matty.plugins.villanet.chatBoardFoot
 import ceo.villa.matty.plugins.villanet.linkOffered
+import ceo.villa.matty.plugins.villanet.LookDraft
+import ceo.villa.matty.plugins.villanet.draftOf
+import ceo.villa.matty.plugins.villanet.previewLook
 import ceo.villa.matty.plugins.villanet.lookColor
 import ceo.villa.matty.plugins.villanet.lookPicturesOffered
 import ceo.villa.matty.plugins.villanet.mayDo
@@ -908,9 +911,13 @@ class VillaNetContractTest {
         assertEquals(CropRect(0.0, 0.4167, 1.0, 0.1667), bannerCropOf(raw.crop))
         val saved = personLookOf(decoded("look-saved.json", VnLook.serializer()))!!
         assertEquals(bob, saved)
-        val refused = decoded("refusal-bad-look.json", VnError.serializer())
-        assertEquals("bad_look", refused.code)
-        assertTrue(refused.error.isNotEmpty())
+        // A background no text reads on over a picture: drawn in the shade the server moved it to,
+        // which is the one the editor's preview works out for the choice, and chosen again as it was.
+        val moved = decoded("look-moved.json", VnLook.serializer())
+        assertEquals("#1b4a92", moved.chosenBackground)
+        assertEquals(LookDraft(name = "#7a3fb0", background = "#1b4a92"), draftOf(moved))
+        assertEquals(personLookOf(moved), previewLook(draftOf(moved), null, picture = true))
+        assertEquals(lookColor("#163d79"), personLookOf(moved)!!.background)
     }
 
     // ---- decoding with no surprises -----------------------------------------------------------
