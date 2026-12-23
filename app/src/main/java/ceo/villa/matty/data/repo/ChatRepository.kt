@@ -1222,10 +1222,14 @@ class ChatRepository(
         waitMs: Long = JUMP_WAIT_MS,
     ): PagedTo {
         var sawLoading = false
+        val was = timelines.value[channelId]
+        val start = starts[channelId]
         kotlinx.coroutines.withTimeoutOrNull(waitMs) {
             timelines.first { m ->
                 val t = m[channelId]
-                if (t?.loading == true) sawLoading = true
+                // A load that fails at once may be over before its "loading" is seen here, as a state
+                // flow gives only the latest: it left another timeline, and was counted.
+                if (t?.loading == true || t != null && t !== was && starts[channelId] != start) sawLoading = true
                 t?.loaded == true || (sawLoading && t?.loading != true)
             }
         }
