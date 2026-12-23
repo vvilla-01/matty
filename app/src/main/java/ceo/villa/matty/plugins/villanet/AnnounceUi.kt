@@ -64,12 +64,13 @@ internal fun AnnouncementsPage(plugin: VillaNetPlugin, host: PluginHost, onClose
 @Composable
 private fun AnnouncementList(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> Unit) {
     val work = rememberWork(plugin, host)
-    val read = rememberRead<AnnounceList>(plugin, "announcements")
+    // Kept with the page only until one is saved: the list from before would open it as it was, to be saved over the new one.
+    val read = rememberRead<AnnounceList>(plugin, "announcements ${plugin.announcing.saves}")
     val refreshes = remember { Refreshes() }
     KeepRead(plugin, host.repo, read, work, refreshes, "Couldn't read the announcements", everyMs = ANNOUNCEMENTS_EVERY_MS) { it.announcements() }
     val now = rememberNow()
 
-    var chosen by remember { mutableStateOf<Announcement?>(null) }
+    var chosen by remember(read) { mutableStateOf<Announcement?>(null) }
     var history by remember { mutableStateOf<VnAnnouncement?>(null) }
     var asking by remember { mutableStateOf<Asking?>(null) }
 

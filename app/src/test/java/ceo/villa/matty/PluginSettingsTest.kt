@@ -126,6 +126,8 @@ class PluginSettingsTest {
         // An emptied password leaves the saved one alone.
         val p = field("BasicAuthPassword")
         assertEquals(emptyMap<String, String>(), drafted(drafted(emptyMap(), p, "new"), p, ""))
+        assertEquals("nor do spaces alone replace it", emptyMap<String, String>(), drafted(emptyMap(), p, "  "))
+        assertEquals(mapOf(p.key to " new"), drafted(emptyMap(), p, " new"))
     }
 
     @Test

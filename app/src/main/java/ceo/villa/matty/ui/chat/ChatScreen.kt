@@ -454,7 +454,7 @@ internal fun arrivedNewest(newest: Post, before: List<Post>): Boolean {
  */
 @Composable
 internal fun typingHere(draftKey: String): Boolean =
-    WindowInsets.isImeVisible || ceo.villa.matty.ui.BottomChrome.popups.isNotEmpty() || Drafts.added?.key == draftKey
+    WindowInsets.isImeVisible || ceo.villa.matty.ui.BottomChrome.popups.isNotEmpty() || Drafts.added(draftKey) != null
 
 /** Roughly the pill and its margins, until the real height is measured on the first frame. */
 private val DockGuess = 120.dp

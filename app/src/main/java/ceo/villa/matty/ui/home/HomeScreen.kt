@@ -104,9 +104,11 @@ fun HomeScreen(nav: Navigator) {
 
         // The channel counts as "being read" only while the chat is actually on screen.
         val chatVisible = chatOnScreen(nav.tab, wide, panels.target, page)
-        LaunchedEffect(chatVisible, nav.channelId) {
+        // A notification can open one this phone hasn't heard of yet: it is opened once the server has named it.
+        val known = nav.channelId?.let { it in channels } == true
+        LaunchedEffect(chatVisible, nav.channelId, known) {
             val id = nav.channelId
-            if (chatVisible && id != null && channels.containsKey(id)) repo.openChannel(id) else repo.leaveActiveChannel()
+            if (chatVisible && id != null && known) repo.openChannel(id) else repo.leaveActiveChannel()
         }
         val current = nav.channelId?.let { channels[it] }
         val start: @Composable () -> Unit = {

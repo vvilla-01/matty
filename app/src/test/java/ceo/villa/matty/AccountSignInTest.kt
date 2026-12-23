@@ -139,6 +139,7 @@ class AccountSignInTest {
             assertEquals(s, SignInService.of(s.id))
         }
         assertTrue(disconnectWarning(SignInService.Twitch, "Alice", "VillaNET").contains("your Twitch hours"))
+        assertEquals("the server has no name for it yet", "Your Steam account is connected to VillaNET. Disconnecting removes it.", disconnectWarning(SignInService.Steam, "", "VillaNET"))
         assertNull(SignInService.of("github"))
         assertNull(SignInService.of(null))
     }

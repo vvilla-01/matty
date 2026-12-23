@@ -5,8 +5,10 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import ceo.villa.matty.container
 import ceo.villa.matty.data.media.OutgoingMedia
 import ceo.villa.matty.data.repo.ChatRepository
 import kotlinx.coroutines.CancellationException
@@ -66,8 +68,8 @@ internal class AnnounceDraft(private val opened: VnAnnouncement, val was: Announ
 
 /**
  * The announcement being written, kept here so that what was typed outlives its page: a message
- * opened from a notification, a picture being chosen. What is asked of the server for it runs on
- * the session's scope.
+ * opened from a notification (on another server too), a picture being chosen. Like a message's
+ * draft it is in memory only. What is asked of the server for it runs on the session's scope.
  */
 internal class AnnounceDesk(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
     private val _draft = MutableStateFlow<AnnounceDraft?>(null)
@@ -76,11 +78,36 @@ internal class AnnounceDesk(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
     /** The largest picture the server keeps for a card. */
     private val pictureMost = 2 * 1024 * 1024
 
-    override fun forget() { _draft.value = null }
+    /** What is being written on each server, by its id. */
+    private val held = HashMap<String, AnnounceDraft>()
 
-    fun write(a: VnAnnouncement, was: Announcement? = null, like: JsonObject? = was?.raw) { _draft.value = AnnounceDraft(a, was, like) }
+    /** Moves when one was saved: a list read before is out of date. */
+    var saves by mutableIntStateOf(0)
+        private set
 
-    fun close() { _draft.value = null }
+    override fun attached(repo: ChatRepository, api: VillaNetApi) {
+        tidy()
+        _draft.value = held[repo.server.id]
+    }
+
+    override fun forget() {
+        // The server was left before it answered a save: brought back, a new one could be saved twice.
+        _draft.value?.let { if (it.busy == AnnounceDraft.SAVING) held.values.remove(it) }
+        _draft.value = null
+        tidy()
+    }
+
+    /** What was being written on a server signed out of goes. */
+    private fun tidy() { held.keys.retainAll(plugin.app.container.sessionStore.servers.value.mapTo(HashSet()) { it.id }) }
+
+    private fun put(d: AnnounceDraft?) {
+        repo?.server?.id?.let { if (d == null) held.remove(it) else held[it] = d }
+        _draft.value = d
+    }
+
+    fun write(a: VnAnnouncement, was: Announcement? = null, like: JsonObject? = was?.raw) = put(AnnounceDraft(a, was, like))
+
+    fun close() = put(null)
 
     fun origin(): String = repo?.client?.baseUrl?.trimEnd('/').orEmpty()
 
@@ -90,7 +117,8 @@ internal class AnnounceDesk(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
         working(d, AnnounceDraft.SAVING, "Couldn't save it") { api, repo ->
             val copies = d.editLast && d.hasCopy
             val saved = api.saveAnnouncement(tidied(d.now), d.like, copies)
-            if (_draft.value === d) _draft.value = null
+            saves++
+            if (_draft.value === d) put(null)
             repo.emitNotice(savedWords(saved, copies))
         }
     }
