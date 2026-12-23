@@ -132,6 +132,7 @@ fun MediaViewer(nav: Navigator, items: List<MediaItem>, start: Int) {
             FloatingTopBar(
                 viewerTitle(pager.currentPage, items.size),
                 onBack = { nav.pop() },
+                overPicture = true,
             ) {
                 Pill {
                     val hold = playerHold
@@ -163,7 +164,7 @@ internal fun viewerTitle(page: Int, count: Int): String = if (count > 1) "${page
 @Composable
 private fun PageDots(count: Int, current: Int) {
     Row(
-        Modifier.navigationBarsPadding().padding(bottom = 18.dp).background(Color(0x99000000), RoundedCornerShape(12.dp))
+        Modifier.navigationBarsPadding().padding(bottom = 18.dp).background(OverPicture, RoundedCornerShape(12.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .semantics { contentDescription = "${current + 1} of $count" },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
