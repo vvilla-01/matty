@@ -221,8 +221,8 @@ interface MattyPlugin {
 
     /**
      * Drawn behind somebody's row in the member list, filling [modifier]'s bounds, when their
-     * [PersonLook.picture] says they have a picture there (VillaNET: it blurred, under a scrim of
-     * their background colour, or black). Nothing by default.
+     * [PersonLook.picture] says they have a picture there (VillaNET: it slightly softened, under a
+     * scrim of their background colour, or black). Nothing by default.
      */
     @Composable
     fun NameBackdrop(userId: String, modifier: Modifier) {}
@@ -352,11 +352,15 @@ data class PersonLook(
     val surfaced: Boolean get() = background != null || picture
 }
 
-/** The scrim over a picture behind a name: the person's background colour (black with none) at this opacity, over the picture blurred by [NAME_PICTURE_BLUR_DP]. */
+/** The scrim over a picture behind a name: the person's background colour (black with none) at this opacity, over the picture softened by [NAME_PICTURE_BLUR_DP]. */
 const val NAME_SCRIM_OPACITY = 0.7f
 
-/** How far the picture behind a name is blurred, in dp. */
-const val NAME_PICTURE_BLUR_DP = 12
+/**
+ * How far the picture behind a name is softened: the standard deviation of a Gaussian blur, in dp.
+ * Enough that a busy picture stays quiet behind the words, and so little that it can still be made
+ * out. The words' contrast does not rest on it: the scrim alone holds it, whatever the picture.
+ */
+const val NAME_PICTURE_BLUR_DP = 1
 
 /**
  * Whether a surface of [color] is dark by the looks' one rule: its relative luminance (WCAG) is

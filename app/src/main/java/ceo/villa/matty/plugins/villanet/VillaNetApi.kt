@@ -179,6 +179,8 @@ data class VnLooks(
  * chosen. [nameOnDark] is drawn on a surface whose relative luminance is under 0.18, [nameOnLight]
  * on any other; the accents the same way. [text] comes with a [background] or a [picture]: every
  * word on such a row is drawn in it (and the name too, for a reader with colorful names off).
+ * [chosenBackground] (from 4.11.1) is the background as it was chosen, only when the server had to
+ * move it for the words to be read: [background] is then the shade it moved it to.
  */
 @Serializable
 data class VnLook(
@@ -191,6 +193,7 @@ data class VnLook(
     val accentOnLight: String? = null,
     val text: String? = null,
     val picture: VnLookPicture? = null,
+    val chosenBackground: String? = null,
 )
 
 /** The picture behind somebody's name: [v] a fingerprint of it, [type] "jpeg" or "gif", and for a GIF the part that shows. */

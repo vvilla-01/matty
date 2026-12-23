@@ -183,14 +183,14 @@ private fun RankCard(plugin: VillaNetPlugin, userId: String, listed: Int, versio
 // ---- the picture behind a name -------------------------------------------------------------------
 
 /**
- * The picture behind [userId]'s name in the member list, filling [modifier]: blurred by
- * [NAME_PICTURE_BLUR_DP], under a scrim of their background colour (black with none) at
- * [NAME_SCRIM_OPACITY]; in the look editor, of the background of the look being edited ([draft]).
+ * The picture behind [userId]'s name in the member list, filling [modifier]: [softened], under a
+ * scrim of their background colour (black with none) at [NAME_SCRIM_OPACITY]; in the look editor,
+ * of the background its preview is drawn with ([scrim]).
  * A GIF moves as [namePicturePlays] says; with Hold member list pictures still, only its first
  * frame is ever decoded.
  */
 @Composable
-internal fun VillaNetNameBackdrop(plugin: VillaNetPlugin, userId: String, modifier: Modifier, draft: LookDraft? = null) {
+internal fun VillaNetNameBackdrop(plugin: VillaNetPlugin, userId: String, modifier: Modifier, scrim: Color? = null) {
     val looks by plugin.looks.collectAsState()
     val look = looks?.people?.get(userId) ?: return
     val picture = look.picture?.takeIf { it.v.isNotEmpty() } ?: return
@@ -201,11 +201,22 @@ internal fun VillaNetNameBackdrop(plugin: VillaNetPlugin, userId: String, modifi
     val plays = namePicturePlays(onScreen = true, inFront = lifecycle.isAtLeast(Lifecycle.State.STARTED), holdStill = settings.holdNamePictures)
     Box(modifier) {
         NamePicture(url, picture.type == "gif", bannerCropOf(picture.crop), plays, still = settings.holdNamePictures, modifier = Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(nameScrimColor(look, draft).copy(alpha = NAME_SCRIM_OPACITY)))
+        Box(Modifier.fillMaxSize().background((scrim ?: lookColor(look.background) ?: Color.Black).copy(alpha = NAME_SCRIM_OPACITY)))
     }
 }
 
-/** The picture at [url], the part [crop] (or its middle) covering the box, blurred; a GIF started and stopped as [plays] says, or decoded as a [still]. */
+/**
+ * Softened by [NAME_PICTURE_BLUR_DP], its edges kept full. Android makes a blur's standard
+ * deviation out of its radius, 0.57735 of it and half a pixel more, so the radius is worked back
+ * from the one wanted.
+ */
+@Composable
+private fun Modifier.softened(): Modifier {
+    val radius = with(LocalDensity.current) { ((NAME_PICTURE_BLUR_DP.dp.toPx() - 0.5f) / 0.57735f).coerceAtLeast(0f).toDp() }
+    return blur(radius, BlurredEdgeTreatment.Rectangle)
+}
+
+/** The picture at [url], the part [crop] (or its middle) covering the box, softened; a GIF started and stopped as [plays] says, or decoded as a [still]. */
 @Composable
 private fun NamePicture(url: String, gif: Boolean, crop: CropRect?, plays: Boolean, still: Boolean, modifier: Modifier) {
     val res = LocalContext.current.resources
@@ -218,14 +229,13 @@ private fun NamePicture(url: String, gif: Boolean, crop: CropRect?, plays: Boole
         val h = constraints.maxHeight.coerceAtLeast(1)
         val part = crop ?: CropRect(0.0, 0.0, 1.0, 1.0)
         val request = remember(url, crop, w, h, still) {
-            // Blurred, so half the row's pixels are plenty.
-            namePictureRequest(ctx, url, gif, still, maxOf(1, kotlin.math.ceil(w / part.w / 2).toInt()), maxOf(1, kotlin.math.ceil(h / part.h / 2).toInt()))
+            namePictureRequest(ctx, url, gif, still, maxOf(1, kotlin.math.ceil(w / part.w).toInt()), maxOf(1, kotlin.math.ceil(h / part.h).toInt()))
         }
         val scale = remember(crop) { CropFill(part) }
         val align = remember(crop) { CropAlign(part) }
         AsyncImage(
             model = request, contentDescription = null, contentScale = scale, alignment = align,
-            modifier = Modifier.fillMaxSize().blur(NAME_PICTURE_BLUR_DP.dp, BlurredEdgeTreatment.Rectangle), onSuccess = onShown,
+            modifier = Modifier.fillMaxSize().softened(), onSuccess = onShown,
         )
     }
 }
@@ -245,11 +255,11 @@ internal fun namePictureRequest(ctx: coil3.PlatformContext, url: String, gif: Bo
     return b.build()
 }
 
-/** [painter] (a picture [width] by [height]) with [crop] covering the box, blurred and under the scrim of [scrim]: the crop screen's preview. */
+/** [painter] (a picture [width] by [height]) with [crop] covering the box, softened and under the scrim of [scrim]: the crop screen's preview. */
 @Composable
 private fun PainterBackdrop(painter: Painter, width: Int, height: Int, crop: CropRect, scrim: Color, modifier: Modifier) {
     Box(modifier) {
-        Canvas(Modifier.fillMaxSize().blur(NAME_PICTURE_BLUR_DP.dp, BlurredEdgeTreatment.Rectangle)) {
+        Canvas(Modifier.fillMaxSize().softened()) {
             val s = cropScale(width.toDouble(), height.toDouble(), size.width.toDouble(), size.height.toDouble(), crop)
             val dw = width * s
             val dh = height * s
@@ -316,7 +326,7 @@ internal val ROW_CROP_PREVIEW_HEIGHT = 216.dp
 
 /**
  * The crop screen's preview for the picture behind the reader's name: their row in both themes,
- * the part showing now blurred under the scrim, as the member list draws it with this picture: the
+ * the part showing now softened under the scrim, as the member list draws it with this picture: the
  * look being edited while the editor is open (once it is saved), or else the saved one
  * ([rowCropLook]).
  */
@@ -339,7 +349,7 @@ internal fun RowCropPreview(plugin: VillaNetPlugin, session: BannerCropSession, 
  * The look editor, for the reader's own look: a live preview of their row and a post header in
  * both themes, the three colours (swatches, and any colour by hue and lightness), the picture
  * behind their name (chosen and cut on the crop screen, in the row's shape), and Save. The server
- * makes the colours readable, or refuses them with its sentence, which shows here.
+ * makes the colours readable, as the preview shows them before they are saved.
  */
 @Composable
 internal fun LookEditor(plugin: VillaNetPlugin, draft: LookDraft) {
@@ -370,10 +380,7 @@ internal fun LookEditor(plugin: VillaNetPlugin, draft: LookDraft) {
     }) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val shown = remember(draft, saved, picture != null) { previewLook(draft, saved, picture != null) }
-            val refusal = remember(draft, saved, picture != null) { previewRefusal(draft, saved, picture != null) }
-            LookPreviews(plugin, shown) { m -> VillaNetNameBackdrop(plugin, repo.myId, m, draft) }
-            // What the server would answer on Save, said before it; Save stays, and the server decides.
-            refusal?.let { Text(it, color = c.destructive, style = MaterialTheme.typography.bodySmall) }
+            LookPreviews(plugin, shown) { m -> VillaNetNameBackdrop(plugin, repo.myId, m, shown?.background ?: Color.Black) }
             FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 LookPart.entries.forEach { p ->
                     ChipPill(p.label, selected = part == p, role = Role.RadioButton, leading = {
@@ -382,12 +389,12 @@ internal fun LookEditor(plugin: VillaNetPlugin, draft: LookDraft) {
                     }) { part = p }
                 }
             }
-            ColorChoice(draft.get(part), lookSwatches(part, picture != null), onPick = { hex -> edit(draft.with(part, hex)) })
+            ColorChoice(draft.get(part), onPick = { hex -> edit(draft.with(part, hex)) })
             // Only while the server has pictures behind names on: otherwise nothing about them shows.
             if (picturesOn) {
                 Text("Picture behind your name", color = c.text, style = MaterialTheme.typography.bodyLarge)
                 Column {
-                    ActionRow(Icons.Outlined.Image, "Choose a picture", "Blurred behind your name. A GIF moves while your name is on screen.", enabled = !busy) {
+                    ActionRow(Icons.Outlined.Image, "Choose a picture", "Behind your name in the member list. A GIF moves while your name is on screen.", enabled = !busy) {
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }
                     if (picture?.type == "gif") ActionRow(Icons.Outlined.Crop, "Adjust", "Choose the part that shows", enabled = !busy) { plugin.adjustLookPicture() }
@@ -400,20 +407,20 @@ internal fun LookEditor(plugin: VillaNetPlugin, draft: LookDraft) {
 }
 
 /**
- * One colour of the look: None, one of [swatches], or any colour by hue and lightness. [value] is
+ * One colour of the look: None, one of [LOOK_SWATCHES], or any colour by hue and lightness. [value] is
  * the colour now (`#rrggbb`, or null for none); [onPick] gets the next.
  */
 @Composable
-private fun ColorChoice(value: String?, swatches: List<Color>, onPick: (String?) -> Unit) {
+private fun ColorChoice(value: String?, onPick: (String?) -> Unit) {
     val c = Matty.colors
     val now = lookColor(value)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Each swatch is a 28 dp dot in a 48 dp touch target, so the targets themselves leave the gaps.
         FlowRow(Modifier.selectableGroup(), itemVerticalAlignment = Alignment.CenterVertically) {
             ChipPill("None", selected = now == null, role = Role.RadioButton) { onPick(null) }
-            swatches.forEachIndexed { i, swatch ->
+            LOOK_SWATCHES.forEachIndexed { i, swatch ->
                 val hex = lookHex(swatch)
-                val name = swatchName(swatch, i + 1, swatches.size)
+                val name = swatchName(swatch, i + 1, LOOK_SWATCHES.size)
                 Box(
                     Modifier.minimumInteractiveComponentSize().size(28.dp).clip(CircleShape).background(swatch)
                         .border(if (hex == value) 3.dp else 1.dp, if (hex == value) c.title else c.rim, CircleShape)
