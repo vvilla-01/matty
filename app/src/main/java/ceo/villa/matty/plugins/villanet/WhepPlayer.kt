@@ -173,10 +173,18 @@ class WhepPlayer(
         }
         .build()
 
-    private fun setGain(g: Double) {
+    private fun setGain(g: Double) = synchronized(volumeLock) {
         focusGain = g
         setVolume()
     }
+
+    /**
+     * Setting a track's volume waits for WebRTC, and evening out does it up to fifty times a second:
+     * so it is done here, and not on the main thread, which draws Matty. [volumeLock] keeps the track
+     * and what its volume is made of from changing meanwhile, and the track from going.
+     */
+    private val volumeWork = Dispatchers.IO.limitedParallelism(1)
+    private val volumeLock = Any()
 
     /** "Even out volume" is on. */
     private var evenOut = false
@@ -190,12 +198,16 @@ class WhepPlayer(
      * left as it is: the audio focus coming back, or being asked for again, brings it up to date ([setGain]).
      */
     private fun evenOutOrNot() {
-        val track = audioTrack ?: return
-        if (evenOut == (evenness != null)) return
-        if (evenOut) evenness = StreamEvenness { scope.launch { if (!muted && focusGain > 0) setVolume() } }.also { track.addSink(it) }
-        else letGoOfEvenness()
-        setVolume()
+        synchronized(volumeLock) {
+            val track = audioTrack ?: return
+            if (evenOut == (evenness != null)) return
+            if (evenOut) evenness = StreamEvenness { scope.launch(volumeWork) { followEvenness() } }.also { track.addSink(it) }
+            else letGoOfEvenness()
+            setVolume()
+        }
     }
+
+    private fun followEvenness() = synchronized(volumeLock) { if (!muted && focusGain > 0) setVolume() }
 
     private fun letGoOfEvenness() {
         evenness?.let { e -> audioTrack?.let { t -> runCatching { t.removeSink(e) } } }
@@ -203,7 +215,7 @@ class WhepPlayer(
     }
 
     /** What the audio focus allows, of what the evening out leaves. A muted stream stays silent whatever this says. */
-    private fun setVolume() { audioTrack?.setVolume(focusGain * (evenness?.take() ?: 1.0)) }
+    private fun setVolume() = synchronized(volumeLock) { audioTrack?.setVolume(focusGain * (evenness?.take() ?: 1.0)) }
 
     // Headphones unplugged or Bluetooth dropped: don't let the stream jump to the loudspeaker.
     private var noisyRegistered = false
@@ -454,13 +466,21 @@ class WhepPlayer(
         receiving = true
         _picture.value = true
         videoTrack = null
-        letGoOfEvenness()
-        audioTrack = null
+        synchronized(volumeLock) {
+            letGoOfEvenness()
+            audioTrack = null
+        }
         pc?.let { runCatching { it.close(); it.dispose() } }
         pc = null
     }
 
     private fun observer(gen: Int, handle: String) = object : PeerConnection.Observer {
+        /**
+         * A session that failed is closed at once, but what it said before that may only be handled now,
+         * if the main thread was busy: a late "connected" must not show a stream that is gone as playing.
+         */
+        private val closed get() = pc == null
+
         override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {}
         override fun onIceConnectionReceivingChange(receiving: Boolean) {}
@@ -474,7 +494,7 @@ class WhepPlayer(
 
         override fun onConnectionChange(newState: PeerConnection.PeerConnectionState?) {
             scope.launch {
-                if (gen != generation) return@launch
+                if (gen != generation || closed) return@launch
                 when (newState) {
                     PeerConnection.PeerConnectionState.CONNECTED -> { answered = null; _state.value = WhepState.Playing; watchForSilence(gen, handle) }
                     // 'disconnected' recovers on its own most of the time; only 'failed' is final.
@@ -493,7 +513,7 @@ class WhepPlayer(
         override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {
             val track = receiver?.track() ?: return
             scope.launch {
-                if (gen != generation) return@launch
+                if (gen != generation || closed) return@launch
                 when (track) {
                     is VideoTrack -> { videoTrack = track; sinks.forEach { track.addSink(it) } }
                     is AudioTrack -> { audioTrack = track; track.setEnabled(!muted); setVolume(); evenOutOrNot() }

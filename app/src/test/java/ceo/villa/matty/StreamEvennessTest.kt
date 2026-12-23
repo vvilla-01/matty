@@ -124,9 +124,23 @@ class StreamEvennessTest {
         assertEquals(1, player.split(".setVolume(").size - 1)
         assertTrue("audioTrack?.setVolume(focusGain * (evenness?.take() ?: 1.0))" in player)
         // Not worked out while nobody hears it, so whatever brings the sound back has to: it all goes through the audio focus.
-        assertTrue("StreamEvenness { scope.launch { if (!muted && focusGain > 0) setVolume() } }" in player)
+        assertTrue("fun followEvenness() = synchronized(volumeLock) { if (!muted && focusGain > 0) setVolume() }" in player)
         assertTrue("(audioManager.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED).also { if (it) setGain(1.0) }" in player)
-        assertEquals("setVolume()", player.substringAfter("private fun setGain(g: Double) {").substringBefore("}").trim().lines().last().trim())
+        assertEquals("setVolume()", player.substringAfter("private fun setGain(g: Double) = synchronized(volumeLock) {").substringBefore("}").trim().lines().last().trim())
+    }
+
+    /** It waits for WebRTC, up to fifty times a second: on the main thread that held up everything Matty draws. */
+    @Test fun `following the sound is not the main thread's work`() {
+        assertTrue("StreamEvenness { scope.launch(volumeWork) { followEvenness() } }" in player)
+        assertTrue("volumeWork = Dispatchers.IO.limitedParallelism(1)" in player)
+        assertTrue("fun setVolume() = synchronized(volumeLock) {" in player)
+        inOrder(player.substringAfter("private fun closePeer() {").substringBefore("\n    }"), "synchronized(volumeLock) {", "audioTrack = null", "}", "it.close(); it.dispose()")
+    }
+
+    /** "Connected", said just before the connection was lost for good and handled after, left a black picture and no sound. */
+    @Test fun `what a closed connection still had to say is not listened to`() {
+        assertEquals(2, player.substringAfter("private fun observer(").split("if (gen != generation || closed) return@launch").size - 1)
+        assertTrue("closed get() = pc == null" in player)
     }
 
     /** WebRTC calls it from its own thread: it has to be off the track before the track goes. */
