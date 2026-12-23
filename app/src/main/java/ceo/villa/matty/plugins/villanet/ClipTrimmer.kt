@@ -36,6 +36,8 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -50,8 +52,34 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.ui.theme.Matty
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+
+/**
+ * [detectHorizontalDragGestures] for a handle on a page that scrolls: while it is held, every move is the
+ * handle's. The library's own leaves one straight up or down to the page, which then takes the drag over
+ * and jumps by all the finger drifted since it went down.
+ */
+internal suspend fun PointerInputScope.detectHandleDrags(
+    onDragStart: (Offset) -> Unit, onDragEnd: () -> Unit = {}, onDragCancel: () -> Unit = {},
+    onDrag: (change: PointerInputChange, by: Float) -> Unit,
+) = coroutineScope {
+    var held = false
+    // The one that listens first hears of each move last: what gets here, the handle had no use for.
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent().let { event -> if (held) event.changes.forEach { it.consume() } }
+        }
+    }
+    detectHorizontalDragGestures(
+        onDragStart = { held = true; onDragStart(it) },
+        onDragEnd = { held = false; onDragEnd() }, onDragCancel = { held = false; onDragCancel() },
+        onHorizontalDrag = onDrag,
+    )
+}
 
 /** What of the trimmer a finger holds. */
 internal enum class TrimPart { Start, Position, End }
@@ -118,10 +146,10 @@ internal fun ClipTrimmer(
                     .then(if (!enabled) Modifier else Modifier
                         .pointerInput(duration, track) { detectTapGestures { seek(((it.x - inset) * msPerPx).roundToLong()) } }
                         .pointerInput(duration, track) {
-                            detectHorizontalDragGestures(
+                            detectHandleDrags(
                                 onDragStart = { grab(TrimPart.Position); seek(((it.x - inset) * msPerPx).roundToLong()) },
                                 onDragEnd = { letGo(TrimPart.Position) }, onDragCancel = { letGo(TrimPart.Position) },
-                            ) { change, _ -> change.consume(); seek(((change.position.x - inset) * msPerPx).roundToLong()) }
+                            ) { change, _ -> seek(((change.position.x - inset) * msPerPx).roundToLong()) }
                         })
                     .semantics {
                         contentDescription = "Where the draft is playing"
@@ -175,11 +203,10 @@ private fun TrimHandle(
                 // Counted from where the handle stood: rounding to steps never adds up.
                 var from = 0L
                 var moved = 0f
-                detectHorizontalDragGestures(
+                detectHandleDrags(
                     onDragStart = { from = current(); moved = 0f; onGrab(part) },
                     onDragEnd = { onLetGo(part) }, onDragCancel = { onLetGo(part) },
-                ) { change, by ->
-                    change.consume()
+                ) { _, by ->
                     moved += by
                     onMove(from + (moved * msPerPx).roundToLong())
                 }

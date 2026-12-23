@@ -37,7 +37,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.platform.LocalDensity
@@ -347,14 +350,6 @@ fun Composer(
     // Decided when the finger goes down, so a slow press doesn't count as a fresh one.
     var attachClosedAt by remember { mutableStateOf(0L) }
     var pressedWhileOpen by remember { mutableStateOf(false) }
-    val attachButton = remember { MutableInteractionSource() }
-    LaunchedEffect(attachButton) {
-        attachButton.interactions.collect {
-            if (it is PressInteraction.Press) {
-                pressedWhileOpen = attachMenu || android.os.SystemClock.uptimeMillis() - attachClosedAt < 300
-            }
-        }
-    }
     var fieldFocused by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var blocked by remember(draftKey) { mutableStateOf<String?>(null) }
@@ -867,7 +862,14 @@ fun Composer(
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            ComposerIcon(Icons.Outlined.Add, "Attach", interactionSource = attachButton) {
+            // The finger itself: inside a page that slides sideways, the button's own "pressed" comes
+            // only after the click when the tap is quick.
+            ComposerIcon(Icons.Outlined.Add, "Attach", Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    pressedWhileOpen = attachMenu || android.os.SystemClock.uptimeMillis() - attachClosedAt < 300
+                }
+            }) {
                 // Used up by this click: an accessibility click later comes without a press.
                 val closedByThisPress = pressedWhileOpen
                 pressedWhileOpen = false
@@ -1197,12 +1199,12 @@ private fun SendCluster(
 private fun ComposerIcon(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     desc: String,
-    interactionSource: MutableInteractionSource? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Box(
-        Modifier.padding(vertical = 2.dp).size(48.dp).clip(CircleShape)
-            .clickable(interactionSource = interactionSource, indication = androidx.compose.material3.ripple(), onClick = onClick),
+        Modifier.padding(vertical = 2.dp).size(48.dp).clip(CircleShape).then(modifier)
+            .clickable(interactionSource = null, indication = androidx.compose.material3.ripple(), onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, desc, tint = Matty.colors.icon, modifier = Modifier.size(26.dp))

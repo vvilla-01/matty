@@ -52,6 +52,7 @@ import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.TimePickerDialogDefaults
 import androidx.compose.material3.TimePickerDisplayMode
+import androidx.compose.material3.isInputValid
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -538,12 +539,20 @@ internal fun TimeOfDayPicker(time: LocalTime, onDismiss: () -> Unit, onPick: (Lo
         title = { TimePickerDialogDefaults.Title(displayMode = mode) },
         modeToggleButton = if (tall) { { TimePickerDialogDefaults.DisplayModeToggle(onDisplayModeChange = { typed = !typed }, displayMode = mode) } } else null,
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        confirmButton = { TextButton(onClick = { onPick(LocalTime.of(state.hour, state.minute)) }) { Text("OK") } },
+        // What is typed can be refused (13 with AM chosen): the time is still the one before it then. The dial shows that one.
+        confirmButton = {
+            val valid = mode == TimePickerDisplayMode.Picker || state.isInputValid
+            TextButton(onClick = { onPick(LocalTime.of(state.hour, state.minute)) }, enabled = valid) { Text("OK") }
+        },
     ) {
         if (mode == TimePickerDisplayMode.Picker) {
             TimePicker(state, colors = TimePickerDefaults.colors(periodSelectorSelectedContainerColor = c.selected, periodSelectorSelectedContentColor = c.title))
         } else {
-            TimeInput(state, colors = TimeInputDefaults.colors(periodSelectorSelectedContainerColor = c.selected, periodSelectorSelectedContentColor = c.title))
+            TimeInput(state, colors = TimeInputDefaults.colors(
+                periodSelectorSelectedContainerColor = c.selected, periodSelectorSelectedContentColor = c.title,
+                // Hour and minute share one ground, so only its edge tells which is being typed. The dialog's own colour, as its buttons have.
+                timeTextFieldColors = TimeInputDefaults.colors().timeTextFieldColors.copy(focusedIndicatorColor = MaterialTheme.colorScheme.primary),
+            ))
         }
     }
 }

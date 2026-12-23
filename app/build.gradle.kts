@@ -74,6 +74,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.browser:browser:1.10.0")
+    // Where an emoji starts and ends, for the text boxes. Compose brings it; MattyApp sets it up.
+    implementation("androidx.emoji2:emoji2:1.7.0")
     // M3 Expressive (LoadingIndicator, MaterialShapes, split buttons), as MarkOut uses.
     implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")

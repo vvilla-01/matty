@@ -4,6 +4,12 @@ import android.app.Application
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
+import androidx.compose.material3.ComposeMaterial3Flags
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.ComposeUiFlags
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.emoji2.text.DefaultEmojiCompatConfig
+import androidx.emoji2.text.EmojiCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -72,11 +78,18 @@ class MattyApp : Application(), SingletonImageLoader.Factory {
      * must not connect it. The app itself starts with [SessionManager.ensureActive], called by
      * [MainActivity] and [ConnectionService].
      */
+    @OptIn(ExperimentalComposeUiApi::class, ExperimentalMaterial3Api::class)
     override fun onCreate() {
         super.onCreate()
         // The text menu that asks LocalTextToolbar: Paste takes a copied picture there (see
         // PicturePasteMenu). The newer one asks nobody, and offers no Paste for a picture.
         androidx.compose.foundation.ComposeFoundationFlags.isNewContextMenuEnabled = false
+        // A finger that rests is no movement. Told of it, a list being rearranged, or the page behind a
+        // pinch, takes the drag over and jumps by all of it.
+        ComposeUiFlags.isTriggerMoveEventsWhenLocationHasNotChangedEnabled = false
+        // AM and PM as one outlined pair with the chosen half filled. As two loose buttons, the one not
+        // chosen stands out in Light.
+        ComposeMaterial3Flags.isUpdatedTimepickerToggleEnabled = false
         container = AppContainer(this)
         container.migrate()
         // A plugin bundle left by an app that was stopped in the middle of an install: no install runs yet.
@@ -94,6 +107,22 @@ class MattyApp : Application(), SingletonImageLoader.Factory {
             override fun onStop(owner: LifecycleOwner) = container.sessions.onForeground(false)
         })
         container.appScope.launch { EmojiStore.load(this@MattyApp) }
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onResume(owner: LifecycleOwner) {
+                owner.lifecycle.removeObserver(this)
+                container.appScope.launch(Dispatchers.IO) { delay(500); knowEmoji() }
+            }
+        })
+    }
+
+    /**
+     * The library that tells every text box where an emoji starts and ends, so a long press selects it
+     * and Backspace on a keyboard takes all of it. On Android 15 and later it does nothing unless asked
+     * to, and its own start (left out in the manifest) doesn't ask. Its list comes from the phone's font
+     * provider, after the first screen; a phone without one goes without.
+     */
+    private fun knowEmoji() {
+        DefaultEmojiCompatConfig.create(this)?.let { EmojiCompat.init(it.setUseAfterUpdatableSystemFonts(true)) }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = container.imageLoader
