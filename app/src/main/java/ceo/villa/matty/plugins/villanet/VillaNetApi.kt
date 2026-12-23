@@ -958,7 +958,19 @@ class VillaNetException(
     /** As [VnError.setting] and [VnError.warnings]. */
     val setting: String = "",
     val warnings: List<String> = emptyList(),
-) : IOException(message), ceo.villa.matty.data.api.ServerError
+) : IOException(message), ceo.villa.matty.data.api.ServerError {
+    /** Whether Mattermost, or something before it, answered because the plugin isn't running ([pluginAway]). */
+    val notRunning: Boolean get() = code.isEmpty() && serverMessage == null && pluginAway(status)
+    override val appWords: String? get() = message.takeIf { notRunning }
+}
+
+/**
+ * Whether an answer of [status] without the plugin's own words means that it isn't running: a
+ * plugin that is off or starting again is Mattermost's bare 404, one that broke down over the
+ * request a bare 500, and with all plugins off it is a 501. The plugin's own refusals, a route it
+ * doesn't have among them, always say why.
+ */
+internal fun pluginAway(status: Int): Boolean = status == 404 || status == 500 || status == 501 || status == 503
 
 /** The routes a server that requires the app check still answers a Matty that has not passed it. */
 private val APP_CHECK_EXEMPT = setOf("/access", "/me", "/release", "/app/challenge", "/app/attest")
@@ -1095,7 +1107,7 @@ class VillaNetApi(
      * Every refusal is one body ([VnError]). [fallback] is what to say when the answer isn't one
      * of VillaNET's at all.
      */
-    private fun refusal(status: Int, body: String, fallback: String = "${name()} returned $status"): VillaNetException {
+    private fun refusal(status: Int, body: String, fallback: String = if (pluginAway(status)) notRunning(name()) else "${name()} returned $status"): VillaNetException {
         val err = runCatching { MattermostJson.decodeFromString(VnError.serializer(), body) }.getOrNull()
         val reason = err?.error?.trim()?.ifBlank { null }
         if (err?.code == "locked" || err?.code == "watch_only") onLocked()
@@ -1528,6 +1540,9 @@ class VillaNetApi(
 
         /** The app's own words, for when the plugin (called [name] on this server) said nothing at all. */
         fun notAnswering(name: String) = "$name is not answering. Try again in a moment."
+
+        /** And for when the server is there, but its plugin (called [name]) isn't running on it ([pluginAway]). */
+        fun notRunning(name: String) = "The $name plugin isn't running on this server right now."
 
         /**
          * What to say for a link or an unlink that failed: the server's own sentence. It words

@@ -373,11 +373,16 @@ class PluginSettingsTest {
 
     @Test
     fun anOlderPluginAndAnOddAnswerAreSaid() = runBlocking {
-        val port = Port { throw VillaNetException("", "Matty returned 404", 404) }
+        // As every older plugin answers for a route it doesn't have.
+        val port = Port { throw VillaNetException("not_found", "Unknown endpoint.", 404, "Unknown endpoint.") }
         val e = SettingsEditing(port)
         e.opened(null)
         assertEquals(SETTINGS_NEEDED, e.state.trouble)
-        assertEquals("These settings need Matty Plugin 4.10 or newer.", SETTINGS_NEEDED)
+        assertEquals("These settings need Matty Plugin 4.10.0 or newer.", SETTINGS_NEEDED)
+        // Mattermost's own bare 404: the plugin isn't running, which says nothing about how old it is.
+        port.form = { throw VillaNetException("", "The Matty plugin isn't running on this server right now.", 404) }
+        e.load()
+        assertTrue(e.state.trouble != SETTINGS_NEEDED)
         port.form = { form("""{"hello":1}""") }
         e.load()
         assertEquals(SETTINGS_UNREADABLE, e.state.trouble)

@@ -2191,7 +2191,7 @@ class ChatRepository(
 
     /** [failure], with the server's own reason when it gave one; never an exception's internals. */
     fun failureText(failure: String, e: Throwable): String = when {
-        e is ceo.villa.matty.data.api.ServerError -> e.serverMessage?.let { "$failure: $it" } ?: failure
+        e is ceo.villa.matty.data.api.ServerError -> e.serverMessage?.let { "$failure: $it" } ?: e.appWords?.let { "$failure. $it" } ?: failure
         ceo.villa.matty.data.net.NetErrors.isUntrustedCert(e) -> ceo.villa.matty.data.net.NetErrors.UNTRUSTED_CERT
         ceo.villa.matty.data.net.NetErrors.isUnreachable(e) -> "$failure. Couldn't reach $siteName."
         else -> failure

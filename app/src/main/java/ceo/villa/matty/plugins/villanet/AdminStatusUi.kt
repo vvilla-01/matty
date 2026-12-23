@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Restore
@@ -27,11 +28,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +56,7 @@ import ceo.villa.matty.data.runCatchingCancellable
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.components.ConfirmDialog
 import ceo.villa.matty.ui.components.EmptyState
+import ceo.villa.matty.ui.components.LoadFailed
 import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.Pill
 import ceo.villa.matty.ui.components.PillButton
@@ -77,6 +81,9 @@ internal class CardState<T>(private val repo: ChatRepository, private val api: (
     /** Why the last read failed. What was held stays, except from a server that has no such answer. */
     var failed by mutableStateOf<String?>(null)
         private set
+    /** It failed because the plugin isn't running at all, which the page says once for all its cards. */
+    var away by mutableStateOf(false)
+        private set
     /** The server's plugin has nothing of the kind (404). */
     var missing by mutableStateOf(false)
         private set
@@ -94,10 +101,11 @@ internal class CardState<T>(private val repo: ChatRepository, private val api: (
         reading = failure to ask
         val mine = ++asked
         runCatchingCancellable { reached().ask() }
-            .onSuccess { if (mine == asked) { held = it; failed = null; missing = false } }
+            .onSuccess { if (mine == asked) { held = it; failed = null; missing = false; away = false } }
             .onFailure { e ->
                 if (mine != asked) return@onFailure
-                if (e is VillaNetException && e.status == 404) { missing = true; held = null; failed = null }
+                away = e is VillaNetException && e.notRunning
+                if (e is VillaNetException && e.status == 404 && !e.notRunning) { missing = true; held = null; failed = null }
                 else {
                     failed = repo.saidOr(failure, e)
                     // Nothing an admin was shown stays for somebody who no longer is one.
@@ -125,7 +133,7 @@ internal class CardState<T>(private val repo: ChatRepository, private val api: (
                     refused = repo.saidOr(failure, e)
                     null
                 }
-                if (now != null) { asked++; held = now; failed = null }
+                if (now != null) { asked++; held = now; failed = null; away = false }
                 else reading?.let { (words, ask) -> read(words, ask) }
             } finally {
                 busy = null
@@ -160,7 +168,12 @@ internal fun PluginStatusScreen(plugin: VillaNetPlugin, host: PluginHost, of: St
         if (of == STATUS_UPDATES) { key(reads) { AdminUpdateCard(plugin, host, settings = false) }; return@AdminFrame }
         // Opened from the settings, the way back is the way to them.
         val settings: ((StatusCard) -> Unit)? = if (of == null && settingsOffered(version)) { { host.openAdmin(ADMIN_SETTINGS, it.section) } } else null
-        val at = CardsAt(reads, alone = of != null, settings)
+        val away = remember(plugin.api) { mutableStateMapOf<StatusCard, Boolean>() }
+        val at = CardsAt(reads, alone = of != null, away, settings)
+        if (away.isNotEmpty()) {
+            val words = VillaNetApi.notRunning(plugin.shownName)
+            if (away.values.any { it }) AdminText(AdminLine(words, Tone.Error)) else LoadFailed(Icons.Outlined.MonitorHeart, words) { reads++ }
+        }
         cards.forEach { card ->
             key(card) {
                 when (card) {
@@ -176,8 +189,12 @@ internal fun PluginStatusScreen(plugin: VillaNetPlugin, host: PluginHost, of: St
     }
 }
 
-/** What the cards of the page share: how often it was asked to read again, whether one card is all there is, and the way to a card's settings. */
-private class CardsAt(val reads: Int, val alone: Boolean, val settings: ((StatusCard) -> Unit)?)
+/**
+ * What the cards of the page share: how often it was asked to read again, whether one card is all
+ * there is, the cards that found the plugin not running (true: with an older answer still to show),
+ * and the way to a card's settings.
+ */
+private class CardsAt(val reads: Int, val alone: Boolean, val away: MutableMap<StatusCard, Boolean>, val settings: ((StatusCard) -> Unit)?)
 
 /**
  * One card: its name, and [content] over the answer in hand, or that it is on its way, or why there
@@ -188,7 +205,8 @@ private fun <T> StatusCardView(
     card: StatusCard, state: CardState<T>, at: CardsAt, loading: String = "Loading…",
     actions: (@Composable (T) -> Unit)? = null, content: @Composable ColumnScope.(T) -> Unit,
 ) {
-    if (state.missing && !at.alone) return
+    SideEffect { if (state.away) at.away[card] = state.held != null else at.away.remove(card) }
+    if (state.missing && !at.alone || state.away && state.held == null) return
     val settings = at.settings
     MattyCard(Modifier.fillMaxWidth()) {
         CardHead(card.icon, card.title)
@@ -198,7 +216,7 @@ private fun <T> StatusCardView(
             state.missing -> AdminText(AdminLine("This server's plugin does not say.", Tone.Quiet))
             state.failed == null -> AdminText(AdminLine(loading, Tone.Quiet))
         }
-        state.failed?.let { AdminText(AdminLine(it, Tone.Error)) }
+        state.failed?.takeIf { !state.away }?.let { AdminText(AdminLine(it, Tone.Error)) }
         state.refused?.let { AdminText(AdminLine(it, Tone.Error)) }
         if (settings != null || held != null && actions != null) FlowRow(
             Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),

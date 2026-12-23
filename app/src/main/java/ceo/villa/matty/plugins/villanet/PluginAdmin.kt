@@ -81,9 +81,23 @@ internal fun PluginAdminScreen(plugin: VillaNetPlugin, host: PluginHost, args: M
         if (notAdmin) onClose()
     }
     if (notAdmin) return
-    val title = when (page) { ADMIN_SETTINGS -> SETTINGS_TITLE; ADMIN_HISTORY -> HISTORY_TITLE; else -> STATUS_TITLE }
-    val old = theirs
-    val why = refused
+    if (adminHeldBack(plugin, when (page) { ADMIN_SETTINGS -> SETTINGS_TITLE; ADMIN_HISTORY -> HISTORY_TITLE; else -> STATUS_TITLE }, onClose)) return
+    when {
+        page == ADMIN_SETTINGS -> PluginSettingsScreen(plugin, host, args[PLUGIN_ADMIN_OF], onClose)
+        page == ADMIN_HISTORY -> HistoryCleanupScreen(plugin, host, fromSettings = args[PLUGIN_ADMIN_OF] == ADMIN_SETTINGS, onClose)
+        else -> PluginStatusScreen(plugin, host, args[PLUGIN_ADMIN_OF], onClose)
+    }
+}
+
+/**
+ * What stands in the way of every admin page of the plugin, drawn under [title] in place of the
+ * page: plugin and app are out of step, or the server refuses this Matty. False when nothing
+ * does, and nothing is drawn.
+ */
+@Composable
+internal fun adminHeldBack(plugin: VillaNetPlugin, title: String, onClose: () -> Unit): Boolean {
+    val old = plugin.outdated.collectAsState().value
+    val why = plugin.appRefused.collectAsState().value
     when {
         old != null -> AdminFrame(title, onClose) { EmptyState(Icons.Outlined.SystemUpdate, "Matty Plugin needs an update", outOfStepWords(old)) }
         why != null -> AdminFrame(title, onClose) {
@@ -91,10 +105,8 @@ internal fun PluginAdminScreen(plugin: VillaNetPlugin, host: PluginHost, args: M
                 PillButton("Try again", icon = Icons.Outlined.Refresh) { plugin.askAgain() }
             }
         }
-        page == ADMIN_SETTINGS -> PluginSettingsScreen(plugin, host, args[PLUGIN_ADMIN_OF], onClose)
-        page == ADMIN_HISTORY -> HistoryCleanupScreen(plugin, host, fromSettings = args[PLUGIN_ADMIN_OF] == ADMIN_SETTINGS, onClose)
-        else -> PluginStatusScreen(plugin, host, args[PLUGIN_ADMIN_OF], onClose)
     }
+    return old != null || why != null
 }
 
 /**
@@ -114,7 +126,7 @@ internal fun AdminFrame(
         Modifier.fillMaxSize().background(Matty.colors.background).semantics { paneTitle = title }.imePadding().navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        FloatingTopBar(title, subtitle = subtitle, onBack = onBack, actions = actions)
+        FloatingTopBar(title, subtitle = subtitle, onBack = onBack, modifier = Modifier.widthIn(max = PageMaxWidth), titleLines = 2, actions = actions)
         Column(Modifier.widthIn(max = PageMaxWidth).weight(1f).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             header?.invoke()
             Column(
