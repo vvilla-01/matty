@@ -170,6 +170,13 @@ class VillaNetLookColorsTest {
         assertEquals("saved", savedReadably("#1d2b4f", picture = true, ::save))
         assertEquals("saved", savedReadably(null, picture = true, ::save))
         assertEquals("asked once", listOf<String?>("#1d2b4f", null), sent)
+        // A picture the app doesn't know of, or not yet: the plugin's refusal says there is one.
+        sent.clear()
+        assertEquals("saved", savedReadably("#01566c", picture = false, ::save))
+        assertEquals(listOf<String?>("#01566c", "#014657"), sent)
+        sent.clear()
+        assertEquals("saved", savedReadably("#7a7a7a", picture = false, ::save))
+        assertEquals(listOf<String?>("#7a7a7a", "#7d7d7d", "#b1b1b1"), sent)
         // A refusal that is not about the background, or that another shade can't help, is passed on.
         for ((hex, e) in listOf("#01566c" to VillaNetException("rate_limited", "Too many", 429), "#1d2b4f" to refused, null to refused)) {
             var asked = 0
@@ -191,6 +198,14 @@ class VillaNetLookColorsTest {
         done.clear()
         sentOverReadable({ throw AssertionError("not read again") }, { throw AssertionError("nor saved") }) { send() }
         assertEquals(listOf("sent"), done)
+        // Taken over the shade and then refused for itself: the background is again as it was.
+        done.clear()
+        background = "#808080"
+        val large = VillaNetException("bad_image", "A GIF of at most 640 by 640 pixels", 400)
+        assertEquals(large, assertThrows(VillaNetException::class.java) {
+            runBlocking { sentOverReadable({ background }, { done += "saved $it"; background = it }) { send(); throw large } }
+        })
+        assertEquals(listOf("refused", "saved #b2b2b2", "sent", "saved #808080"), done)
         // Nothing to move, or another trouble: the server's own answer stands.
         for ((saved, e) in listOf<Pair<String?, VillaNetException>>(null to refused, "#1d2b4f" to refused, "#808080" to VillaNetException("too_large", "Too big", 413))) {
             assertEquals(e, assertThrows(VillaNetException::class.java) { runBlocking { sentOverReadable({ saved }, { throw AssertionError("saved") }) { throw e } } })

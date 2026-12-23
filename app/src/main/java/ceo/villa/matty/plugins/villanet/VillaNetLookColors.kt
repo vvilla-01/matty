@@ -1,5 +1,8 @@
 package ceo.villa.matty.plugins.villanet
 
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+
 // The colours of a look, worked out as Matty Plugin's server works them out (its
 // server/looks_color.go, deriveLook), so that the look editor can show a choice before it is
 // saved as readers will see it once it is. The server still decides: what it saves is what every
@@ -272,31 +275,44 @@ internal fun lookLuminance(hex: String): Double? = parseLookColor(hex)?.luminanc
  * Saves a look through [save], given the background to send: the one [chosen], for a row with a
  * picture behind the name ([picture]) or without. A plugin before 4.11.1 refuses one that no text
  * can be read on ([BAD_LOOK]), and is then sent the shade it is drawn in here, which is the one a
- * newer plugin draws. Any other refusal is passed on.
+ * newer plugin draws. It may hold a picture that the app's copy of the looks doesn't show, so the
+ * last one sent is the shade for a row with a picture, which reads without one too. Any other
+ * refusal is passed on.
  */
-internal suspend fun <T> savedReadably(chosen: String?, picture: Boolean, save: suspend (String?) -> T): T = try {
-    save(chosen)
-} catch (e: VillaNetException) {
-    val drawn = chosen?.let { drawnBackground(it, picture) }
-    if (e.code != BAD_LOOK || drawn == chosen) throw e
-    save(drawn)
+internal suspend fun <T> savedReadably(chosen: String?, picture: Boolean, save: suspend (String?) -> T): T {
+    val tries = if (chosen == null) listOf(null) else listOf(chosen, drawnBackground(chosen, picture), drawnBackground(chosen, picture = true)).distinct()
+    for (background in tries.dropLast(1)) {
+        try {
+            return save(background)
+        } catch (e: VillaNetException) {
+            if (e.code != BAD_LOOK) throw e
+        }
+    }
+    return save(tries.last())
 }
 
 /**
  * Sends the picture behind the reader's name through [send]. A plugin before 4.11.1 refuses it
  * ([BAD_LOOK]) when the background it has saved for them ([saved]) carries no text over every
  * picture: then that background is saved in the shade it is drawn in here ([save]), as a newer
- * plugin draws it, and the picture goes again.
+ * plugin draws it, and the picture goes again. Should that fail for another reason, there is no
+ * picture, and the background is saved again as it was.
  */
 internal suspend fun sentOverReadable(saved: suspend () -> String?, save: suspend (String) -> Unit, send: suspend () -> Unit) {
     try {
-        send()
+        return send()
     } catch (e: VillaNetException) {
         if (e.code != BAD_LOOK) throw e
-        val background = saved()
-        val drawn = background?.let { drawnBackground(it, picture = true) }
-        if (drawn == null || drawn == background) throw e
+        val background = saved() ?: throw e
+        val drawn = drawnBackground(background, picture = true)
+        if (drawn == background) throw e
         save(drawn)
-        send()
+        try {
+            send()
+        } catch (again: Exception) {
+            // Refused by the plugin if the picture did arrive, which is right: it needs the shade.
+            withContext(NonCancellable) { runCatching { save(background) } }
+            throw again
+        }
     }
 }
