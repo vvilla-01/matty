@@ -4,7 +4,7 @@ The parts below are other people's work and keep their own licences.
 APACHE LICENSE 2.0
 https://www.apache.org/licenses/LICENSE-2.0
 
-- AndroidX (Core, Activity, Browser, Lifecycle, Compose, Material 3, Material icons, Media3). The Android Open Source Project.
+- AndroidX (Core, Activity, Browser, Lifecycle, Compose, Emoji2 and its emoji list, Material 3, Material icons, Media3). The Android Open Source Project.
 - Kotlin, kotlinx.coroutines, kotlinx.serialization. JetBrains s.r.o. and contributors.
 - OkHttp and Okio. Square, Inc. (The public suffix list in OkHttp is under MPL 2.0.)
 - Coil. Coil Contributors.

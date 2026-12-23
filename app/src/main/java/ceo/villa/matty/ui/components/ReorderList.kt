@@ -248,7 +248,9 @@ fun <T : Any> ReorderList(
     val edge = with(LocalDensity.current) { 24.dp.toPx() }
     LaunchedEffect(state.held) { if (state.held != null) state.followEdges(edge) }
     val shown = ordered(keys, state.order)
-    LazyColumn(modifier, state = list, contentPadding = contentPadding) {
+    // Still while a row is held, or a second finger makes the list jump by all the row was moved. It
+    // scrolls at its edges by itself.
+    LazyColumn(modifier, state = list, contentPadding = contentPadding, userScrollEnabled = state.held == null) {
         before()
         itemsIndexed(shown, key = { _, k -> k }) { i, k ->
             val item = byKey[k] ?: return@itemsIndexed

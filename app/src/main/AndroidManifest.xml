@@ -129,7 +129,7 @@
             </intent-filter>
         </service>
 
-        <!-- Started by MattyApp instead, which asks it to work on Android 15 and later too. -->
+        <!-- Started by MattyApp instead, with a list of its own, and to work on Android 15 and later too. -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"

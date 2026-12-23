@@ -2,14 +2,15 @@ package ceo.villa.matty
 
 import android.app.Application
 import android.content.Context
+import android.graphics.Typeface
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.material3.ComposeMaterial3Flags
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.ComposeUiFlags
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.emoji2.text.DefaultEmojiCompatConfig
 import androidx.emoji2.text.EmojiCompat
+import androidx.emoji2.text.MetadataRepo
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -66,6 +67,7 @@ import okhttp3.Cache
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -107,22 +109,24 @@ class MattyApp : Application(), SingletonImageLoader.Factory {
             override fun onStop(owner: LifecycleOwner) = container.sessions.onForeground(false)
         })
         container.appScope.launch { EmojiStore.load(this@MattyApp) }
-        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onResume(owner: LifecycleOwner) {
-                owner.lifecycle.removeObserver(this)
-                container.appScope.launch(Dispatchers.IO) { delay(500); knowEmoji() }
-            }
-        })
+        knowEmoji()
     }
 
     /**
      * The library that tells every text box where an emoji starts and ends, so a long press selects it
      * and Backspace on a keyboard takes all of it. On Android 15 and later it does nothing unless asked
-     * to, and its own start (left out in the manifest) doesn't ask. Its list comes from the phone's font
-     * provider, after the first screen; a phone without one goes without.
+     * to, and its own start (left out in the manifest) doesn't ask. It would also want its list from
+     * Google's font provider, which not every phone has: Matty brings the list (tools/emoji). Drawing
+     * stays with the phone: told that it has every emoji, the library replaces none.
      */
     private fun knowEmoji() {
-        DefaultEmojiCompatConfig.create(this)?.let { EmojiCompat.init(it.setUseAfterUpdatableSystemFonts(true)) }
+        val list = object : EmojiCompat.Config({ done ->
+            container.appScope.launch(Dispatchers.IO) {
+                runCatching { MetadataRepo.create(Typeface.DEFAULT, ByteBuffer.wrap(assets.open("emoji.list").use { it.readBytes() })) }
+                    .onSuccess(done::onLoaded).onFailure(done::onFailed)
+            }
+        }) {}
+        EmojiCompat.init(list.setUseAfterUpdatableSystemFonts(true).setGlyphChecker { _, _, _, _ -> true })
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = container.imageLoader

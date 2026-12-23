@@ -5,12 +5,14 @@ import androidx.compose.material3.ComposeMaterial3Flags
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.ComposeUiFlags
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.emoji2.text.flatbuffer.MetadataList
 import ceo.villa.matty.ui.chat.emojiBefore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.nio.ByteBuffer
 
 /** What Matty does itself because a library's own way is not what it wants. */
 class LibraryDefaultsTest {
@@ -63,7 +65,40 @@ class LibraryDefaultsTest {
     fun theEmojiLibraryIsStartedByMatty() {
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertTrue(Regex("""android:name="androidx\.emoji2\.text\.EmojiCompatInitializer"\s+tools:node="remove"""").containsMatchIn(manifest))
-        assertTrue("setUseAfterUpdatableSystemFonts(true)" in File("src/main/java/ceo/villa/matty/MattyApp.kt").readText())
+        val start = File("src/main/java/ceo/villa/matty/MattyApp.kt").readText().substringAfter("private fun knowEmoji() {")
+        assertTrue("setUseAfterUpdatableSystemFonts(true)" in start)
+        // The phone draws every emoji: with no font behind the list, one the library replaced would be an empty box.
+        assertTrue("setGlyphChecker { _, _, _, _ -> true }" in start)
+    }
+
+    /** The list Matty brings for it (tools/emoji) can be read, and has every emoji of Matty's picker. */
+    @Test
+    fun theEmojiLibraryKnowsEveryEmoji() {
+        val file = ByteBuffer.wrap(File("src/main/assets/emoji.list").readBytes())
+        val table = 12 + 16
+        assertEquals("one table", 1, file.getShort(4).toInt())
+        assertEquals("meta", String(ByteArray(4) { file.get(12 + it) }))
+        assertEquals(table, file.getInt(12 + 8))
+        assertEquals(file.limit() - table, file.getInt(12 + 12))
+        assertEquals("one map in it", 1, file.getInt(table + 12))
+        assertEquals("Emji", String(ByteArray(4) { file.get(table + 16 + it) }))
+        val list = MetadataList.getRootAsMetadataList(file.duplicate().apply { position(table + file.getInt(table + 20)) })
+
+        // Without the mark that asks for the coloured form, which the library leaves out of some.
+        val known = (0 until list.listLength()).mapTo(HashSet()) { i ->
+            val item = list.list(i)
+            (if (item.codepointsLength() == 0) listOf(item.id()) else (0 until item.codepointsLength()).map { item.codepoints(it) }).filter { it != 0xFE0F }
+        }
+        assertTrue(known.size > 3000)
+        val missing = File("src/main/assets/emoji.tsv").readLines().map { it.substringBefore('\t') }
+            .filter { line -> line.split('-').map { it.toInt(16) }.filter { it != 0xFE0F } !in known }
+        assertEquals(emptyList<String>(), missing)
+    }
+
+    /** A list that scrolls while one of its rows is held jumps when a second finger moves on it. */
+    @Test
+    fun aListBeingRearrangedKeepsStill() {
+        assertTrue("userScrollEnabled = state.held == null" in File("src/main/java/ceo/villa/matty/ui/components/ReorderList.kt").readText())
     }
 
     /** A handle on a page that scrolls holds on to moves the library's own detector lets go of: see detectHandleDrags. */
