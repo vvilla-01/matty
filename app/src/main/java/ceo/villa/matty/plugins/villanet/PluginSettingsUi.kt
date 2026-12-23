@@ -105,7 +105,8 @@ internal fun PluginSettingsScreen(plugin: VillaNetPlugin, host: PluginHost, of: 
     val page = remember { Any() }
     LaunchedEffect(editing) { editing.opened(of, page) }
     // Opened again before it had slid away, it is this very page that comes back: it starts over.
-    LaunchedEffect(gone) { if (gone != null) { delay(SLIDES_AWAY_MS); gone = null; editing.opened(of, page) } }
+    // Never while another has taken its place, which a slow slide would otherwise hand it back.
+    LaunchedEffect(gone) { if (gone != null) { do delay(SLIDES_AWAY_MS) while (editing.shown); gone = null; editing.opened(of, page) } }
     // A password typed here belongs to the server's setup, never to a password manager's list.
     DisposableEffect(editing) { onDispose { autofill?.cancel(); editing.covered(page) } }
 
