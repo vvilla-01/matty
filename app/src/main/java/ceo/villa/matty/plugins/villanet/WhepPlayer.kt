@@ -185,10 +185,14 @@ class WhepPlayer(
 
     init { scope.launch { evenVolume.collect { evenOut = it; evenOutOrNot() } } }
 
+    /**
+     * Begins or ends the evening out, as [evenOut] says. While nobody hears the stream its volume is
+     * left as it is: the audio focus coming back, or being asked for again, brings it up to date ([setGain]).
+     */
     private fun evenOutOrNot() {
         val track = audioTrack ?: return
         if (evenOut == (evenness != null)) return
-        if (evenOut) evenness = StreamEvenness { scope.launch { setVolume() } }.also { track.addSink(it) }
+        if (evenOut) evenness = StreamEvenness { scope.launch { if (!muted && focusGain > 0) setVolume() } }.also { track.addSink(it) }
         else letGoOfEvenness()
         setVolume()
     }

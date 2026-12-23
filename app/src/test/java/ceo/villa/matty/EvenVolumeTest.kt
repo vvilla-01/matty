@@ -1,6 +1,7 @@
 package ceo.villa.matty
 
 import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessingPipeline
 import androidx.media3.common.audio.AudioProcessor
 import ceo.villa.matty.ui.components.EvenVolumeProcessor
 import ceo.villa.matty.ui.components.PlaybackGain
@@ -120,18 +121,45 @@ class EvenVolumeTest {
         assertTrue("on again starts from how loud it was made", rms(play().sliceArray(0 until 200)) > 0.3)
     }
 
-    @Test fun `a jump in a loud video doesn't start loud again, and a player that is let go starts afresh`() {
+    /** How the player really drives it: asked for sound before it was given any. */
+    @Test fun `a player gets through its start, a jump and its end, switched on or off`() {
+        for (on in listOf(true, false)) {
+            val line = AudioProcessingPipeline(com.google.common.collect.ImmutableList.of(EvenVolumeProcessor { on }))
+            repeat(2) {
+                line.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
+                repeat(2) {
+                    line.flush(AudioProcessor.StreamMetadata.DEFAULT)
+                    assertTrue(line.isOperational)
+                    assertEquals(0, line.output.remaining())
+                    val b = tone(0.9, 0.5, 48_000, 2, floats = false)
+                    var heard = 0
+                    while (b.hasRemaining()) {
+                        line.queueInput(b)
+                        val out = line.output
+                        heard += out.remaining()
+                        out.position(out.limit())
+                    }
+                    assertEquals("on: $on", 96_000, heard)
+                }
+                line.queueEndOfStream()
+                while (!line.isEnded) line.output.let { it.position(it.limit()) }
+                line.reset()
+            }
+        }
+    }
+
+    @Test fun `a jump in a loud video doesn't start loud again, nor one dragged about in the clip editor`() {
         val p = processor { true }
         p.heard(tone(0.9, 1.0, 48_000, 2, floats = false))
         p.flush()
         assertTrue(rms(p.heard(tone(0.9, 0.02, 48_000, 2, floats = false))) < 0.15)
+        // While a handle is held the editor's player lets go of the sound, and flushes what it has let go of.
         p.flush()
         p.reset()
-        // The player flushes a part it has reset, too.
         p.flush()
         p.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
         p.flush()
-        assertTrue(rms(p.heard(tone(0.9, 0.02, 48_000, 2, floats = false))) > 0.25)
+        assertTrue(rms(p.heard(tone(0.9, 0.02, 48_000, 2, floats = false))) < 0.15)
     }
 
     @Test fun `the level is that of the last 80 ms, by the louder side`() {

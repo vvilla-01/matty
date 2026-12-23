@@ -138,7 +138,7 @@ ready).
   server wait for a tap, and GIF search is turned off
 - **Even out volume** (Settings › Chat, on from the start): loud passages in live streams, clips and
   chat videos are turned down, never up, to the level Matty on the computer turns them down to. Voice
-  keeps its own volume. A video in chat can go on in a small player while you read on, and pauses when you leave Matty
+  and Twitch keep their own volume. A video in chat can go on in a small player while you read on, and pauses when you leave Matty
 - A channel's purpose keeps its Markdown on the chat's header pill
 - The message box is a floating pill, the same as the tab bar: messages scroll on behind it, and
   it rises into view with the chat as the tab pill sinks away (and back). The header pills do the

@@ -253,7 +253,7 @@ class ServerUnreadsTest {
         } finally { scope.cancel() }
     }
 
-    @Test fun `the new switches are kept, and start as they did before them`() {
+    @Test fun `the new switches are kept, and start as they should`() {
         val kept = Prefs()
         val first = kept.settings().state.value
         assertEquals(PhotoQuality.Smaller, first.photoQuality)
@@ -265,8 +265,7 @@ class ServerUnreadsTest {
         val again = kept.settings().state.value
         assertEquals(PhotoQuality.Original, again.photoQuality)
         assertTrue(!again.messagePreviews && again.confirmLinks && !again.remotePictures && !again.evenVolume)
-        // 0.1.42 had it off, and wrote that down with every other setting: nobody's choice.
-        assertTrue(Prefs().apply { values["even_volume"] = false }.settings().state.value.evenVolume)
+        assertTrue("0.1.42 had it off, and wrote that down with any other setting: nobody's choice", Prefs().apply { values["even_volume"] = false }.settings().state.value.evenVolume)
     }
 
     // ---- a name of one's own --------------------------------------------------------------

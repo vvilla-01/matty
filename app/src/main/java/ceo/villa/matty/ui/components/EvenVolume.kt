@@ -79,6 +79,10 @@ internal class SoundLevel(private val channels: Int, rate: Int) {
  * [PlaybackGain] over the sound a player decoded, before it reaches the speaker: measured and
  * turned down in short steps, each step easing into the next so the change is not heard as a click.
  * While it isn't [on], the sound passes as it is; switched meanwhile, that is heard at once.
+ *
+ * One for each player, and so for each video. Whatever the player starts over meanwhile (a jump to
+ * another place, a handle dragged in the clip editor) keeps the gain, or a loud video would start
+ * loud again each time.
  */
 @OptIn(UnstableApi::class)
 internal class EvenVolumeProcessor(private val on: () -> Boolean) : BaseAudioProcessor() {
@@ -93,8 +97,8 @@ internal class EvenVolumeProcessor(private val on: () -> Boolean) : BaseAudioPro
         return inputAudioFormat
     }
 
-    /** The start, or a jump to another place: what was heard before it doesn't count any more. */
-    override fun onFlush() = measureAfresh()
+    /** The start, or a jump to another place: what was measured before it doesn't count any more. */
+    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) = measureAfresh()
 
     private fun measureAfresh() {
         // The player also flushes one it has reset, which has no format: there is no sound to measure then.
@@ -104,6 +108,8 @@ internal class EvenVolumeProcessor(private val on: () -> Boolean) : BaseAudioPro
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+        // The player asks for sound before it has any to give.
+        if (!inputBuffer.hasRemaining()) return
         val channels = inputAudioFormat.channelCount
         val rate = inputAudioFormat.sampleRate
         val floats = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
@@ -142,9 +148,6 @@ internal class EvenVolumeProcessor(private val on: () -> Boolean) : BaseAudioPro
         inputBuffer.position(inputBuffer.limit())
         out.flip()
     }
-
-    /** The player is done. A jump to another place keeps the level, or a loud video would start loud again each time. */
-    override fun onReset() = gain.reset()
 }
 
 /** A player's parts, with [EvenVolumeProcessor] in its sound's way: [even] says whether to even it out, asked all along. */

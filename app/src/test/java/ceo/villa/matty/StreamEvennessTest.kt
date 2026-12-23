@@ -81,6 +81,14 @@ class StreamEvennessTest {
         }
     }
 
+    @Test fun `it is left in peace over changes nobody hears`() {
+        val t = listening().hear(0.5, 0.4)
+        t.times = 0
+        t.hear(0.05, 60.0)
+        assertTrue("a minute of coming back in ${t.times} steps", t.times in 100..500)
+        assertTrue(t.volume > 0.994)
+    }
+
     @Test fun `it is told once until the volume was taken, and then takes the newest`() {
         val t = listening(takes = false).hear(0.5, 1.0)
         assertEquals("a busy moment leaves no queue", 1, t.times)
@@ -91,13 +99,15 @@ class StreamEvennessTest {
 
     @Test fun `what it can't read is passed over, and a change of format is measured afresh`() {
         val t = listening()
-        t.of.onData(ten(0.5), 8, 48_000, 2, 480, 0L)
-        t.of.onData(ten(0.5), 16, 0, 2, 480, 0L)
-        t.of.onData(ten(0.5), 16, 48_000, 0, 480, 0L)
-        t.of.onData(ten(0.5), 16, 48_000, 2, 4800, 0L)
+        repeat(10) {
+            t.of.onData(ten(0.5), 8, 48_000, 2, 480, 0L)
+            t.of.onData(ten(0.5), 16, -1, 2, 480, 0L)
+            t.of.onData(ten(0.5), 16, 48_000, -1, 480, 0L)
+            t.of.onData(ten(0.5), 16, 48_000, 2, 4800, 0L)
+        }
         assertEquals(0, t.times)
-        t.hear(0.5, 0.41).hear(0.5, 0.4, channels = 1).hear(0.5, 0.4, rate = 16_000)
-        assertEquals(0.25, t.volume, 0.01)
+        assertEquals("one side, then two", 0.25, listening().hear(0.5, 0.4, channels = 1).hear(0.5, 0.4).volume, 0.01)
+        assertTrue("the old rate's loud sound isn't counted any more", listening().hear(0.5, 0.4).hear(0.05, 0.2, rate = 8_000).volume > 0.3)
     }
 
     // ---- wiring ----
@@ -113,6 +123,10 @@ class StreamEvennessTest {
     @Test fun `the stream's volume is set in one place`() {
         assertEquals(1, player.split(".setVolume(").size - 1)
         assertTrue("audioTrack?.setVolume(focusGain * (evenness?.take() ?: 1.0))" in player)
+        // Not worked out while nobody hears it, so whatever brings the sound back has to: it all goes through the audio focus.
+        assertTrue("StreamEvenness { scope.launch { if (!muted && focusGain > 0) setVolume() } }" in player)
+        assertTrue("(audioManager.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED).also { if (it) setGain(1.0) }" in player)
+        assertEquals("setVolume()", player.substringAfter("private fun setGain(g: Double) {").substringBefore("}").trim().lines().last().trim())
     }
 
     /** WebRTC calls it from its own thread: it has to be off the track before the track goes. */

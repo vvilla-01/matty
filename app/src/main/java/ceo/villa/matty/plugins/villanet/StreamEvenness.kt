@@ -6,6 +6,7 @@ import org.webrtc.AudioTrackSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 /**
  * "Even out volume" for a live stream. WebRTC plays the sound itself and lets nobody change it on
@@ -24,6 +25,7 @@ internal class StreamEvenness(private val turn: () -> Unit) : AudioTrackSink {
     /** Measured since the last step. */
     private var frames = 0
 
+    /** What [turn] was last told of. */
     @Volatile private var gain = 1.0
     private val told = AtomicBoolean(false)
 
@@ -56,7 +58,8 @@ internal class StreamEvenness(private val turn: () -> Unit) : AudioTrackSink {
         val now = loudness.update(level.after(squares, frames), frames.toDouble() / sampleRate)
         squares.fill(0.0)
         frames = 0
-        if (now == gain) return
+        // Less than a twentieth of a decibel: nobody hears it, and it adds up until it is more.
+        if (abs(now - gain) < 0.005 * gain) return
         gain = now
         // Told once until it has been taken: a busy moment doesn't leave a queue of old volumes behind.
         if (told.compareAndSet(false, true)) turn()
