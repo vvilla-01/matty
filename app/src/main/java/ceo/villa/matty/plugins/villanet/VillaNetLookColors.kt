@@ -14,8 +14,8 @@ import kotlinx.coroutines.withContext
 // least 4.5:1 on the row: its background, or with a picture the scrim over pure black and over
 // pure white, per channel 0.7 B + 0.3 x {0, 255}, B the background (black with none). A row is
 // dark when that colour's relative luminance is under 0.18. A background in the middle, where
-// neither white nor near black reads, is moved toward black or white until one does
-// ([readableBackground]). A plugin before 4.11.1 refuses such a background instead
+// neither white nor near black reads, is moved toward black or white, whichever is nearer, until
+// one does ([readableBackground]). A plugin before 4.11.1 refuses such a background instead
 // ([savedReadably], [sentOverReadable]).
 //
 // The arithmetic is StrictMath's, the same on every phone, and in the server's order.
@@ -204,26 +204,28 @@ private fun readableLightness(chosen: Rgb, chosenHex: String, up: Boolean, targe
 private fun rowSurfaces(background: Rgb, picture: Boolean): List<Rgb> =
     if (picture) listOf(scrimOver(background, 0.0), scrimOver(background, 255.0)) else listOf(background)
 
+/** One way to carry words on a row: near black on a light surface or white on a dark one, and the colour a background is moved toward for it. */
+private enum class RowSide(val text: String, val toward: Rgb) { LIGHT(LOOK_TEXT_DARK, WHITE), DARK(LOOK_TEXT_LIGHT, BLACK) }
+
 /**
  * The background a row is drawn with for the one [chosen], and the text on it, as the server works
  * them out: the one chosen when white or near black reads there (the row's own side first), or the
- * nearest shade where one does, every channel by the same whole number of hundredths of the way to
- * black for a dark one and to white for a light one. Black and white always read.
+ * nearest shade where one does: toward black until white reads on a dark surface, or toward white
+ * until near black reads on a light one, whichever is fewer whole hundredths of the way, the same
+ * for every channel (the row's own side when they are as many). Black and white always read.
  */
 private fun readableBackground(chosen: Rgb, picture: Boolean): Pair<Rgb, String> {
-    val dark = chosen.luminance() < LOOK_DARK_BELOW
-    val own = if (dark) LOOK_TEXT_LIGHT else LOOK_TEXT_DARK
-    val other = if (dark) LOOK_TEXT_DARK else LOOK_TEXT_LIGHT
+    val sides = if (chosen.luminance() < LOOK_DARK_BELOW) listOf(RowSide.DARK, RowSide.LIGHT) else listOf(RowSide.LIGHT, RowSide.DARK)
     fun reads(text: String, on: Rgb) = readsOn(parseLookColor(text)!!, LOOK_ON_ROW, rowSurfaces(on, picture))
-    for (text in listOf(own, other)) if (reads(text, chosen)) return chosen to text
-    val toward = if (dark) BLACK else WHITE
-    var background = chosen
-    for (step in 1..100) {
-        fun moved(i: Int) = StrictMath.floor((chosen[i] * (100 - step) + toward[i] * step + 50) / 100)
-        background = Rgb(moved(0), moved(1), moved(2))
-        if (reads(own, background)) break
+    for (side in sides) if (reads(side.text, chosen)) return chosen to side.text
+    for (step in 1 until 100) {
+        for (side in sides) {
+            fun moved(i: Int) = StrictMath.floor((chosen[i] * (100 - step) + side.toward[i] * step + 50) / 100)
+            val background = Rgb(moved(0), moved(1), moved(2))
+            if ((background.luminance() < LOOK_DARK_BELOW) == (side == RowSide.DARK) && reads(side.text, background)) return background to side.text
+        }
     }
-    return background to own
+    return sides[0].toward to sides[0].text
 }
 
 /**

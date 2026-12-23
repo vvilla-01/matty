@@ -54,7 +54,7 @@ class VillaNetLookColorsTest {
         Row(null, "#000000", null, false, LookColors(null, null, null, "#000000", null, null, null, "#ffffff")),
         Row(null, "#ffffff", null, false, LookColors(null, null, null, "#ffffff", null, null, null, "#111114")),
         Row(null, "#767676", null, false, LookColors(null, null, null, "#767676", null, null, null, "#ffffff")),
-        Row(null, "#777777", null, false, LookColors(null, null, null, "#7c7c7c", null, null, null, "#111114", "#777777")),
+        Row(null, "#777777", null, false, LookColors(null, null, null, "#757575", null, null, null, "#ffffff", "#777777")),
         Row(null, "#f2d640", null, false, LookColors(null, null, null, "#f2d640", null, null, null, "#111114")),
         Row(null, "#3b3b3b", null, true, LookColors(null, null, null, "#3b3b3b", null, null, null, "#ffffff")),
         Row(null, "#ffffff", null, true, LookColors(null, null, null, "#ffffff", null, null, null, "#111114")),
@@ -85,6 +85,11 @@ class VillaNetLookColorsTest {
         Row("#4e90ff", "#808080", null, true, LookColors("#4e90ff", "#4e90ff", "#001036", "#b2b2b2", null, null, null, "#111114", "#808080")),
         Row("#4e90ff", "#01566c", null, true, LookColors("#4e90ff", "#feffff", "#2565d1", "#014657", null, null, null, "#ffffff", "#01566c")),
         Row("#4e90ff", "#7a7a7a", null, false, LookColors("#4e90ff", "#4e90ff", "#001136", "#7d7d7d", null, null, null, "#111114", "#7a7a7a")),
+        Row(null, "#ff0000", null, true, LookColors(null, null, null, "#b30000", null, null, null, "#ffffff", "#ff0000")),
+        Row(null, "#ff0000", null, false, LookColors(null, null, null, "#ff0000", null, null, null, "#111114")),
+        Row(null, "#f00000", null, false, LookColors(null, null, null, "#eb0000", null, null, null, "#ffffff", "#f00000")),
+        Row(null, "#e91e63", null, true, LookColors(null, null, null, "#93133e", null, null, null, "#ffffff", "#e91e63")),
+        Row(null, "#757575", null, true, LookColors(null, null, null, "#b2b2b2", null, null, null, "#111114", "#757575")),
         Row("#a181ef", "#1d2b4f", "#c68c01", true, LookColors("#a181ef", "#ede9ff", "#7856bf", "#1d2b4f", "#c68c01", "#c68c01", "#8d6200", "#ffffff")),
     )
 

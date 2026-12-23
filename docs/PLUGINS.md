@@ -430,11 +430,11 @@ and accounts need 4.11.0. It covers:
   profile sends `PUT /api/v1/me/look` (`DELETE` clears it). Before Save, the preview shows a
   choice in the colours the server will save, worked out as the plugin's `deriveLook` works them
   out (`VillaNetLookColors.kt`): a background no text could be read on, with a picture over it or
-  not, is drawn in the nearest shade where one can (`background`), and the editor opens on it as
-  it was chosen (`chosenBackground`). With a picture behind the name, the preview's scrim is the
-  background as it will be drawn. A plugin before 4.11.1 refuses such a background (`bad_look`),
-  on Save and when a picture is sent over a saved one: the app then sends it the shade, and the
-  picture again.
+  not, is drawn in the nearest shade where one can (`background`, darker or lighter), and the
+  editor opens on it as it was chosen (`chosenBackground`). With a picture behind the name, the
+  preview's scrim is the background as it will be drawn. A plugin before 4.11.1 refuses such a
+  background (`bad_look`), on Save and when a picture is sent over a saved one: the app then sends
+  it the shade, and the picture again.
   The picture behind a name is offered only while the snapshot's `looks.pictures` is
   true, and goes up as a banner does (`POST /api/v1/me/look/picture`: a still JPEG of at most 600
   by 100 cut on the phone, or a GIF of at most 1 MB with `?crop=`; `PUT
