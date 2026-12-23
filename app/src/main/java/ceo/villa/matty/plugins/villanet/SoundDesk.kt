@@ -242,7 +242,8 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
         work {
             try {
                 val n = port.removeAll()
-                _shown.update { s -> s.copy(sounds = s.sounds.filter { !it.mine }, board = s.board?.copy(sounds = s.board.sounds?.filter { !it.mine })) }
+                // With the room they took: a board with no sounds and no room reads as one that the server can't read.
+                _shown.update { s -> s.copy(sounds = s.sounds.filter { !it.mine }, board = s.board?.copy(sounds = s.board.sounds?.filter { !it.mine }, limits = s.board.limits?.let { it.copy(left = it.left + n) })) }
                 tell(if (n == 0) "You have no sounds on the board." else if (n == 1) "Deleted your sound." else "Deleted your $n sounds.")
                 read()
                 done()

@@ -258,6 +258,19 @@ class SoundDeskTest {
         assertEquals("told only when they are gone", 2, told)
     }
 
+    /** Until the board is read again, or when it can't be: with room on it, or it would say that the server can't read its sounds. */
+    @Test
+    fun aBoardEmptiedByTheReaderHasRoomAgain() {
+        port.onBoard = { boardOf(sounds = List(16) { VnSound("$it", "Mine", mine = true) }).let { b -> b.copy(limits = b.limits?.copy(left = 0)) } }
+        desk.opened()
+        assertEquals("You have 16 sounds, the most. Delete one to add another.", addTrouble(s.board, "Matty"))
+        port.onBoard = { throw IOException() }
+        desk.removeAll()
+        assertEquals(emptyList<VnSound>(), s.sounds)
+        assertFalse(unreadable(s.board!!))
+        assertNull(addTrouble(s.board, "Matty"))
+    }
+
     @Test
     fun nothingOfAServerIsKeptOnceItIsLeft() {
         desk.opened()
