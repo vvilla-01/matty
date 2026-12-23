@@ -129,4 +129,16 @@ class BoardRulesTest {
         // Steps taken away meanwhile: whoever stood past the last there is now stands on it.
         assertTrue(ladder(hours.copy(tiers = listOf(10, 50)), holders).first().people.map { it.userId } == listOf("u-b"))
     }
+
+    /** Cut off just after a tab nothing would say that there are more boards: the start of the next one shows, and the row runs to the window's edge. */
+    @Test
+    fun theBoardsTabsShowThatThereAreMore() {
+        val ui = panelSource()
+        val at = ui.indexOf("private fun BoardTabRow(").also { assertTrue(it >= 0) }
+        val row = ui.substring(at, ui.indexOf("\n}\n", at))
+        assertTrue(row.contains("Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).selectableGroup().padding(start = 16.dp, end = 16.dp,"))
+        assertTrue(row.contains("if (chosen == t && width > 0) view.bringIntoView(Rect(-peek, 0f, width + peek, 1f))"))
+        // More than the 8dp between two tabs, or it would be the gap alone.
+        assertTrue(ui.contains("private val TAB_PEEK = 32.dp"))
+    }
 }
