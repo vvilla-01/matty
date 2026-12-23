@@ -144,9 +144,10 @@ class ClipViewerTest {
     /** The brighter red is for black: on the light theme's white a thumbs up in it, or a field's edge, is faint. */
     @Test
     fun aGivenThumbsUpIsTheThemesOwnRed() {
-        assertTrue(body("private fun ClipTile(").contains("tint = if (clip.voted) c.accent else c.textTertiary"))
-        // In a chat, which has Matty's own colours: the red of the theme by hand.
-        assertTrue(body("fun ClipPostCard(").contains("tint = if (card.voted) { if (c.isDark) VillaNetRedOnBlack else VillaNetRed } else c.textSecondary"))
+        assertTrue(body("private fun ClipTile(").contains("tint = if (clip.voted) votedTint(c.isDark) else c.textTertiary"))
+        // In a chat too, which has Matty's own colours.
+        assertTrue(body("fun ClipPostCard(").contains("tint = if (card.voted) votedTint(c.isDark) else c.textSecondary"))
+        assertTrue(File(main, "plugins/villanet/VillaNetClipsUi.kt").readText().contains("private fun votedTint(dark: Boolean): Color = if (dark) VillaNetRedOnBlack else VillaNetRed\n"))
         val mine = File(main, "plugins/villanet/MyStreamUi.kt").readText()
         assertEquals("the title's field and the token's", 2, mine.split("focusedBorderColor = c.accent").size - 1)
         assertFalse(mine.contains("VillaNetRedOnBlack"))
