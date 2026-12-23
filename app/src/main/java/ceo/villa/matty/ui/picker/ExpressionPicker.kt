@@ -86,6 +86,7 @@ import ceo.villa.matty.data.giphy.GifFeed
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.CenteredLoading
+import ceo.villa.matty.ui.components.FieldHint
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.theme.Matty
 import coil3.compose.AsyncImage
@@ -173,11 +174,16 @@ private fun SearchField(
         Icon(Icons.Outlined.Search, null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(placeholder, color = c.textTertiary, style = MaterialTheme.typography.bodyLarge)
             BasicTextField(value, onChange, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
                 cursorBrush = SolidColor(c.accent), modifier = if (focus != null) Modifier.fillMaxWidth().focusRequester(focus) else Modifier.fillMaxWidth(),
                 keyboardOptions = if (onSearch != null) KeyboardOptions(imeAction = ImeAction.Search) else KeyboardOptions.Default,
-                keyboardActions = if (onSearch != null) KeyboardActions(onSearch = { onSearch() }) else KeyboardActions.Default)
+                keyboardActions = if (onSearch != null) KeyboardActions(onSearch = { onSearch() }) else KeyboardActions.Default) { field ->
+                // Inside the field, so a screen reader says what it is for.
+                Box {
+                    FieldHint(placeholder, value.isEmpty())
+                    field()
+                }
+            }
         }
     }
 }

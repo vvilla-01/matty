@@ -39,9 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.data.api.Channel
@@ -97,11 +94,14 @@ fun ChannelPickerSheet(repo: ChatRepository, title: String, onDismiss: () -> Uni
                 Icon(Icons.Outlined.Search, null, tint = c.textSecondary)
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("Search conversations", color = c.textTertiary, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.clearAndSetSemantics {})
                     BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
-                        cursorBrush = SolidColor(c.accent),
-                        // While it's empty a screen reader has only this to say of it; then the words in it.
-                        modifier = Modifier.fillMaxWidth().semantics { if (query.isEmpty()) contentDescription = "Search conversations" })
+                        cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth()) { field ->
+                        // Inside the field, so a screen reader says what it is for.
+                        Box {
+                            FieldHint("Search conversations", query.isEmpty())
+                            field()
+                        }
+                    }
                 }
             }
             if (shown.isEmpty()) Text("No conversation matches.", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))

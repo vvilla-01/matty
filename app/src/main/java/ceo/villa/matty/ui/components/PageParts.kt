@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -60,6 +61,16 @@ import androidx.compose.ui.unit.dp
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.launch
 
+/**
+ * What a bare text field is for, inside it: seen while the field is [empty], and there for a screen
+ * reader all the time, so that a filled field still has a name beside the words in it.
+ */
+@Composable
+fun FieldHint(hint: String, empty: Boolean, lines: Int = 1) {
+    Text(hint, color = Matty.colors.textTertiary, style = MaterialTheme.typography.bodyLarge, maxLines = if (empty) lines else 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.drawWithContent { if (empty) drawContent() })
+}
+
 /** The search field above a page's list, with a cross that empties it. */
 @Composable
 fun SearchBox(query: String, hint: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
@@ -77,9 +88,9 @@ fun SearchBox(query: String, hint: String, modifier: Modifier = Modifier, onChan
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
             modifier = Modifier.weight(1f),
         ) { field ->
-            // Inside the field, so a screen reader says what it is for while it is empty.
+            // Inside the field, so a screen reader says what it is for.
             Box {
-                if (query.isEmpty()) Text(hint, color = c.textTertiary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                FieldHint(hint, query.isEmpty())
                 field()
             }
         }

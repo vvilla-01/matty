@@ -555,7 +555,7 @@ class AdminTest {
     fun thePeopleHintIsSaidOnceAsThePlaceholder() {
         val page = body(code("ui/admin/AdminScreens.kt"), "fun AdminScreen(")
         assertEquals(1, Regex("AdminWords\\.SEARCH_HINT").findAll(page).count())
-        assertTrue(page.contains("if (term.isEmpty()) Text(AdminWords.SEARCH_HINT, "))
+        assertTrue(page.contains("FieldHint(AdminWords.SEARCH_HINT, term.isEmpty(), "))
         // Until a term is typed the list under the field is empty.
         assertTrue(page.contains("            term.isBlank() -> {}\n"))
     }

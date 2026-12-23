@@ -385,7 +385,7 @@ internal fun TokenField(token: String, sending: Boolean, onSend: () -> Unit, onC
     }
     OutlinedTextField(
         value = token, onValueChange = onChange,
-        placeholder = { Text("Bearer token") }, singleLine = true,
+        label = { Text("Bearer token") }, singleLine = true,
         visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),
         keyboardActions = KeyboardActions(onDone = { onSend() }),

@@ -296,7 +296,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
      * sheet, whose window Material builds afresh when the screen's density changes.
      */
     val voiceJoinMuted = MutableStateFlow(false)
-    /** The channel list's "Voice Channels" category, folded. */
+    /** The channel list's "Voice channels" category, folded. */
     val voiceFolded = MutableStateFlow(false)
 
     // Everything below is touched on the main thread only (the repository's scope, the UI).

@@ -153,7 +153,7 @@ private fun Brand() {
 private fun PillField(
     value: String,
     onChange: (String) -> Unit,
-    placeholder: String,
+    label: String,
     modifier: Modifier = Modifier,
     keyboard: KeyboardOptions = KeyboardOptions.Default,
     actions: KeyboardActions = KeyboardActions.Default,
@@ -163,7 +163,8 @@ private fun PillField(
     val c = Matty.colors
     TextField(
         value = value, onValueChange = onChange, singleLine = true,
-        placeholder = { Text(placeholder, color = c.textTertiary) },
+        // A label, not a placeholder: it stays, smaller, over what was typed, and names the field for a screen reader.
+        label = { Text(label) },
         shape = RoundedCornerShape(28.dp),
         visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = keyboard, keyboardActions = actions, trailingIcon = trailing,
@@ -171,6 +172,7 @@ private fun PillField(
             focusedContainerColor = c.pill, unfocusedContainerColor = c.pill, disabledContainerColor = c.pill,
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
             cursorColor = c.accent, focusedTextColor = c.title, unfocusedTextColor = c.title,
+            focusedLabelColor = c.textSecondary, unfocusedLabelColor = c.textSecondary,
         ),
         modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
     )
@@ -292,7 +294,7 @@ private fun ServerStep(onCancel: (() -> Unit)?, onFound: (String, Map<String, St
             Spacer(Modifier.height(40.dp))
             SessionNotice()
             PillField(
-                value = url, onChange = { url = it; error = null }, placeholder = "Server address",
+                value = url, onChange = { url = it; error = null }, label = "Server address",
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
                 actions = KeyboardActions(onGo = { connect() }),
                 trailing = {

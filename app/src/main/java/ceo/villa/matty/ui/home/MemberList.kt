@@ -78,12 +78,12 @@ fun MemberList(
         ).filter { it.second.isNotEmpty() }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 12.dp, bottom = 110.dp + ceo.villa.matty.ui.BottomChrome.barSpace)) {
             item {
-                Text("Members — ${fresh.size}", style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                Text("Members · ${fresh.size}", style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             }
             if (nav != null) item(key = "manage") { MemberPanelActions(nav, channelId) }
             groups.forEach { (label, people) ->
                 item(key = "h:$label") {
-                    Text("${label.uppercase()} — ${people.size}", style = MaterialTheme.typography.labelMedium, color = c.textSecondary,
+                    Text("${label.uppercase()} · ${people.size}", style = MaterialTheme.typography.labelMedium, color = c.textSecondary,
                         fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
                 }
                 items(people.sortedBy { repo.nameOf(it).lowercase() }, key = { "$label:${it.id}" }) { u -> MemberRow(u, statuses[u.id] ?: "offline") }
