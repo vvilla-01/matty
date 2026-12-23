@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -273,7 +274,8 @@ private fun SettingCard(
         if (moved) Small(movedWords(field))
         if (field.help.isNotBlank()) Help(field.help)
         val takeAway = field.secret && field.saved && !removing
-        if (edited || takeAway) Row(verticalAlignment = Alignment.CenterVertically) {
+        // On a second line where one is too narrow: large text would press the last of them to a letter's width.
+        if (edited || takeAway) FlowRow(horizontalArrangement = Arrangement.End, itemVerticalAlignment = Alignment.CenterVertically) {
             if (edited) EditedMark()
             Spacer(Modifier.weight(1f))
             if (takeAway) TextButton(onClick = onRemove, enabled = enabled) { Text("Remove the saved one", color = c.destructive) }
