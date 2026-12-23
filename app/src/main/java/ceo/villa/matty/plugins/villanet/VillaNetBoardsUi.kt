@@ -43,6 +43,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -52,8 +53,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -141,20 +144,29 @@ internal fun BoardsTab(
     }
 }
 
-/** The boards' own tabs, which scroll sideways when they are wider than the phone; the chosen one is always in view. */
+/**
+ * The boards' own tabs, which scroll sideways when they are wider than the phone, to the window's
+ * edge. The chosen one is always in view, and the start of the next one with it: cut off just
+ * after a tab, nothing would say that there are more.
+ */
 @Composable
 private fun BoardTabRow(tabs: List<BoardTab>, chosen: BoardTab, onChoose: (BoardTab) -> Unit) {
+    val peek = with(LocalDensity.current) { TAB_PEEK.toPx() }
     Row(
-        Modifier.horizontalScroll(rememberScrollState()).selectableGroup().padding(top = 6.dp, bottom = 8.dp),
+        Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).selectableGroup().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         tabs.forEach { t ->
             val view = remember { BringIntoViewRequester() }
-            LaunchedEffect(chosen == t) { if (chosen == t) view.bringIntoView() }
-            Box(Modifier.bringIntoViewRequester(view)) { ChipPill(t.label, selected = chosen == t, role = Role.Tab) { onChoose(t) } }
+            var width by remember { mutableIntStateOf(0) }
+            LaunchedEffect(chosen == t, width) { if (chosen == t && width > 0) view.bringIntoView(Rect(-peek, 0f, width + peek, 1f)) }
+            Box(Modifier.bringIntoViewRequester(view).onSizeChanged { width = it.width }) { ChipPill(t.label, selected = chosen == t, role = Role.Tab) { onChoose(t) } }
         }
     }
 }
+
+/** How much of the tabs beside the chosen one is in view with it. */
+private val TAB_PEEK = 32.dp
 
 /** A board's name, and what it comes to in a line. */
 @Composable

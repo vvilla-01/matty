@@ -403,7 +403,8 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
     val title = clip?.title?.ifBlank { "Untitled clip" } ?: "Clip"
     val header: @Composable () -> Unit = {
         val cl = clip
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // At the top: beside the middle of a long name in large text they would be out of sight.
+        Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 // The one place that has a long name in full; what is under the video scrolls.
                 Text(title, color = c.title, style = MaterialTheme.typography.titleMedium)
@@ -432,7 +433,7 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
     }
     val downloads by plugin.clipDownloads.collectAsState()
     // The thumbs up, and Download beside it for a linked reader of a clip that may be downloaded, centred.
-    val thumbs: @Composable () -> Unit = {
+    val thumbs: @Composable (short: Boolean) -> Unit = { short ->
         clip?.let { cl ->
             // Under each other when large text leaves no room for both, so that neither is cut off.
             FlowRow(
@@ -441,7 +442,7 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ThumbsUpButton(cl.voted, cl.upvotes, enabled = cl.canVote && mayDo(access, CAN_VOTE), busy = voting) { vote(cl) }
-                if (clipDownloadShown(cl, access)) ClipDownloadButton(downloads[cl.id]) {
+                if (clipDownloadShown(cl, access)) ClipDownloadButton(downloads[cl.id], short) {
                     if (downloads[cl.id] == null) plugin.downloadClip(cl) else plugin.cancelDownload(cl.id)
                 }
             }
@@ -464,15 +465,17 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
             val panel = 300.dp
             if (maxWidth > maxHeight && maxWidth >= 600.dp) {
                 val videoWidth = minOf(maxWidth - panel, maxHeight * (16f / 9f))
+                val tall = videoWidth * (9f / 16f)
                 Row(card) {
                     video(Modifier.width(videoWidth))
                     Column(
-                        Modifier.width(panel).height(videoWidth * (9f / 16f)).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 16.dp),
+                        Modifier.width(panel).height(tall).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
                         // Scrolls when large text makes it taller than its room; the buttons stay.
                         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { header() }
-                        Box(Modifier.padding(end = 8.dp, top = 8.dp)) { thumbs() }
+                        // On a small phone the two buttons under each other would take all of it, name and Share included.
+                        Box(Modifier.padding(end = 8.dp, top = 8.dp)) { thumbs(tall < 240.dp) }
                     }
                 }
             } else {
@@ -484,7 +487,7 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
                         header()
                         if (clip != null) {
                             Spacer(Modifier.height(14.dp))
-                            Box(Modifier.padding(end = 8.dp)) { thumbs() }
+                            Box(Modifier.padding(end = 8.dp)) { thumbs(false) }
                         }
                     }
                 }
@@ -564,27 +567,31 @@ private fun ThumbsUpButton(voted: Boolean, count: Int, enabled: Boolean, busy: B
     }
 }
 
-/** Beside the thumbs up: Download, and while the clip comes down, how far it has got; a tap then stops it. */
+/**
+ * Beside the thumbs up: Download, and while the clip comes down, how far it has got; a tap then
+ * stops it. [short] of room it is its icon alone until then, so that both stay on one line.
+ */
 @Composable
-private fun ClipDownloadButton(percent: Int?, onClick: () -> Unit) {
+private fun ClipDownloadButton(percent: Int?, short: Boolean, onClick: () -> Unit) {
     val c = Matty.colors
     Row(
         Modifier.height(64.dp).clip(RoundedCornerShape(32.dp)).background(c.selected)
             .clickable(onClickLabel = downloadTapWords(percent), onClick = onClick)
-            .then(if (percent == null) Modifier else Modifier.semantics(mergeDescendants = true) {
+            .then(if (percent == null && !short) Modifier else Modifier.semantics(mergeDescendants = true) {
                 contentDescription = downloadTapWords(percent)
-                stateDescription = downloadWords(percent)
+                if (percent != null) stateDescription = downloadWords(percent)
             })
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(if (percent == null) Icons.Outlined.Download else Icons.Outlined.Close, null, tint = c.title, modifier = Modifier.size(24.dp))
+        if (short && percent == null) return@Row
         Spacer(Modifier.width(8.dp))
         // Figures of one width, and room for the widest words laid out unseen: the pill keeps its
         // width while the percentage counts, so the thumbs up beside it stays where it is.
         val words = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
         Box(contentAlignment = Alignment.Center) {
-            for (widest in DOWNLOAD_RESERVED) Text(widest, style = words, maxLines = 1, modifier = Modifier.alpha(0f).clearAndSetSemantics {})
+            for (widest in if (short) DOWNLOAD_RESERVED.takeLast(1) else DOWNLOAD_RESERVED) Text(widest, style = words, maxLines = 1, modifier = Modifier.alpha(0f).clearAndSetSemantics {})
             Text(downloadWords(percent), color = c.title, style = words, maxLines = 1)
         }
     }
