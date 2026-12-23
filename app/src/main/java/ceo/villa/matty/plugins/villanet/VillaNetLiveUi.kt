@@ -107,6 +107,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -746,6 +751,25 @@ private fun InlinePlayer(
 }
 
 /**
+ * [parts] on one line with dots between, as many of them as fit whole ([partsThatFit]): beside four
+ * buttons on a narrow phone with large text, "LIVE" says more than "LIVE ·…". TalkBack reads them all.
+ */
+@Composable
+private fun WholeParts(parts: List<String>, color: Color, style: TextStyle) {
+    Layout(
+        content = { parts.forEachIndexed { i, p -> Text(if (i == 0) p else " · $p", color = color, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(parts.joinToString(" · ")) },
+    ) { all, room ->
+        val fit = partsThatFit(all.map { it.maxIntrinsicWidth(Constraints.Infinity) }, room.maxWidth)
+        val shown = all.take(fit).map { it.measure(Constraints(maxWidth = room.maxWidth)) }
+        layout(shown.sumOf { it.width }.coerceIn(room.minWidth, room.maxWidth), (shown.maxOfOrNull { it.height } ?: 0).coerceAtLeast(room.minHeight)) {
+            var x = 0
+            shown.forEach { it.placeRelative(x, 0); x += it.width }
+        }
+    }
+}
+
+/**
  * Under (or beside) the picture: who it is and how it's going, then sound, full screen, stop. Under
  * that, what else there is to say of the stream, which scrolls by itself where it needs more than
  * [room]: what is left for it in this window with the start of the list still showing.
@@ -773,15 +797,15 @@ private fun NowPlaying(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).background(if (!ended && !waiting && !s.paused) c.accent else c.textTertiary, CircleShape))
                 Spacer(Modifier.width(6.dp))
-                Text(
+                WholeParts(
                     // The title has lines of its own, under this.
-                    if (ended) "Offline" else if (waiting) "Waiting" else listOfNotNull(
+                    if (ended) listOf("Offline") else if (waiting) listOf("Waiting") else listOfNotNull(
                         if (s.paused) "Paused" else if (s.alwaysOn) "24/7" else "LIVE",
                         // With the faces, a line lower, it stands there.
                         watchingWords(s).takeIf { watchersShown(s).isNullOrEmpty() },
                         uptimeOf(s, now),
-                    ).joinToString(" · "),
-                    color = c.textSecondary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    ),
+                    color = c.textSecondary, style = MaterialTheme.typography.labelMedium,
                 )
             }
         }

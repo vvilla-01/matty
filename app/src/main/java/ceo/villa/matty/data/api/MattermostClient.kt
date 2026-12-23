@@ -52,6 +52,8 @@ val MattermostJson = Json {
 /** A refusal that came with the server's own, human-readable reason. */
 interface ServerError {
     val serverMessage: String?
+    /** Without such a sentence, what the app makes of the answer itself, as a sentence of its own; null when that is nothing. */
+    val appWords: String? get() = null
 }
 
 class ApiException(val status: Int, val error: ApiError?, message: String) : IOException(message), ServerError {

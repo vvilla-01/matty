@@ -64,7 +64,7 @@ internal fun AnnouncementsPage(plugin: VillaNetPlugin, host: PluginHost, onClose
 @Composable
 private fun AnnouncementList(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> Unit) {
     val work = rememberWork(plugin, host)
-    val read = rememberRead<AnnounceList>(plugin)
+    val read = rememberRead<AnnounceList>(plugin, "announcements")
     val refreshes = remember { Refreshes() }
     KeepRead(plugin, host.repo, read, work, refreshes, "Couldn't read the announcements", everyMs = ANNOUNCEMENTS_EVERY_MS) { it.announcements() }
     val now = rememberNow()
@@ -125,7 +125,8 @@ private fun AnnouncementList(plugin: VillaNetPlugin, host: PluginHost, onClose: 
 @Composable
 private fun HistorySheet(plugin: VillaNetPlugin, host: PluginHost, a: VnAnnouncement, now: Long, onDismiss: () -> Unit) {
     val c = Matty.colors
-    val read = rememberRead<AnnounceHistory>(plugin)
+    // Not kept with the page: the next sheet is about another announcement.
+    val read = remember(plugin.api) { PageRead<AnnounceHistory>() }
     var tries by remember { mutableIntStateOf(0) }
     LaunchedEffect(read, a.id, tries) {
         read.read({ refusalOf(host.repo, "Couldn't read the history", it) }) { (plugin.asking ?: throw java.io.IOException("Not attached")).announceHistory(a.id) }

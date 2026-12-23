@@ -236,10 +236,10 @@ fun activityLabel(a: ceo.villa.matty.plugins.UserActivity): String = when {
 @Composable
 fun BotTag(words: androidx.compose.ui.graphics.Color? = null) {
     if (words != null) {
-        Text("BOT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = words,
+        Text("BOT", fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = words,
             modifier = Modifier.padding(start = 6.dp).border(1.dp, words, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
         return
     }
-    Text("BOT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Matty.colors.onAccent,
+    Text("BOT", fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = Matty.colors.onAccent,
         modifier = Modifier.padding(start = 6.dp).background(Matty.colors.accent, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
 }

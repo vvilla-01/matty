@@ -77,7 +77,6 @@ import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.components.SwitchRow
 import ceo.villa.matty.ui.lock.SecureWindow
 import ceo.villa.matty.ui.theme.Matty
-import ceo.villa.matty.ui.theme.VillaNetRedOnBlack
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -239,7 +238,7 @@ internal fun StreamTitleDialog(plugin: VillaNetPlugin, now: String, onDismiss: (
                 trailingIcon = if (text.isEmpty()) null else { { IconButton(onClick = { text = ""; trouble = null }) { Icon(Icons.Outlined.Close, "Clear the title", tint = c.icon) } } },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 shape = Matty.FieldShape, modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = VillaNetRedOnBlack, unfocusedBorderColor = c.rim),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim),
             )
             Text(
                 when {
@@ -395,7 +394,7 @@ internal fun TokenField(token: String, sending: Boolean, onSend: () -> Unit, onC
             }
         },
         shape = Matty.FieldShape, modifier = Modifier.fillMaxWidth(),
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = VillaNetRedOnBlack, unfocusedBorderColor = c.rim),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim),
     )
 }
 

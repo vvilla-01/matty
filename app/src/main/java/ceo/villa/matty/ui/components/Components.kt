@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -336,6 +337,7 @@ fun FloatingTopBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val c = Matty.colors
+    val titleStyle = MaterialTheme.typography.titleLarge
     Row(
         modifier.fillMaxWidth().statusBarsPadding()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -350,7 +352,8 @@ fun FloatingTopBar(
         }
         leading?.invoke()
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = c.title, maxLines = titleLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+            // One long word, too, goes on to the next line, with a hyphen.
+            Text(title, style = if (titleLines > 1) titleStyle.copy(hyphens = Hyphens.Auto) else titleStyle, color = c.title, maxLines = titleLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

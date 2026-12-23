@@ -147,7 +147,7 @@ internal class SettingsEditing(private val port: SettingsPort) {
             if (mine != era) return
             refusedAll(e)?.let { return forget(it) }
             // An older plugin has no such route. (What is in hand came from one that has.)
-            val old = e is VillaNetException && e.status == 404
+            val old = e is VillaNetException && e.status == 404 && !e.notRunning
             state = state.copy(loading = false, trouble = if (old) SETTINGS_NEEDED else port.words("Couldn't load the settings", e))
             return
         }

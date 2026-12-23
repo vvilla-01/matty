@@ -126,6 +126,13 @@ class PeopleSearchTerm {
     }
 }
 
+/** The people the search found, and the [term] they were found for. Held while a person's page covers the list ([ceo.villa.matty.ui.PagesKept]). */
+@Stable
+class PeopleFound {
+    var people by mutableStateOf<List<User>?>(null)
+    var term = ""
+}
+
 /** [stack] without the admin pages: what is left when you stop being a system admin. */
 fun withoutAdminPages(stack: List<Route>): List<Route> = stack.filterNot { it is Route.Admin || it is Route.ManageUser }
 

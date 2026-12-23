@@ -37,7 +37,7 @@ private data class PointsOf(val userId: String, val name: String, val xp: Long?)
 internal fun LevelsPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> Unit) {
     val repo = host.repo
     val work = rememberWork(plugin, host)
-    val read = rememberRead<VnLevelsAdmin>(plugin)
+    val read = rememberRead<VnLevelsAdmin>(plugin, "levels")
     val refreshes = remember { Refreshes() }
     KeepRead(plugin, repo, read, work, refreshes, "Couldn't read the levels") { it.levelsAdmin() }
 
@@ -60,7 +60,7 @@ internal fun LevelsPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () ->
         if (d.top.isNotEmpty()) item(key = "all") { PageLine("Taking everybody's XP away at once is done in the System Console, where a copy can be saved first.") }
     }
 
-    if (finding) MenuPickSheet(repo, MenuSource.People, null, "Whose points?", onDismiss = { finding = false }) { id, name ->
+    if (finding) MenuPickSheet(repo, MenuSource.People, null, "Whose XP?", onDismiss = { finding = false }) { id, name ->
         finding = false
         chosen = PointsOf(id, name, read.value?.top?.firstOrNull { it.userId == id }?.xp)
     }

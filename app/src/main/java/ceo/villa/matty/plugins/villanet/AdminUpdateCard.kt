@@ -68,7 +68,7 @@ internal fun missingWords(missing: String, version: String, platform: String): S
 internal fun updateCardLines(view: VnUpdateStatus, ago: (Long) -> String): List<UpdateCardLine> {
     val lines = mutableListOf(UpdateCardLine("This server runs $UPDATE_PRODUCT ${view.running}."))
     if (!view.enabled) {
-        lines += UpdateCardLine(if (settingsOffered(view.running)) AdminWords.UPDATES_OFF_HERE else AdminWords.UPDATES_OFF)
+        lines += UpdateCardLine(updatesOff(view.running))
         return lines
     }
     lines += when {
@@ -96,13 +96,16 @@ internal fun updateCardLines(view: VnUpdateStatus, ago: (Long) -> String): List<
     return lines
 }
 
+/** What says that updates are off, on a server whose plugin is [running]: where the switch is depends on it. */
+private fun updatesOff(running: String): String = if (settingsOffered(running)) AdminWords.UPDATES_OFF_HERE else AdminWords.UPDATES_OFF
+
 /**
  * What the card says when Check now was refused: with updates turned off meanwhile (409), the
  * card's own sentence, as the server's speaks of a page Matty does not have; otherwise the
  * server's sentence (a look less than a minute ago: 429), or null when it gave none.
  */
-internal fun checkNowRefusal(e: Throwable): String? = when {
-    e is VillaNetException && e.status == 409 -> AdminWords.UPDATES_OFF
+internal fun checkNowRefusal(e: Throwable, running: String): String? = when {
+    e is VillaNetException && e.status == 409 -> updatesOff(running)
     e is ceo.villa.matty.data.api.ServerError -> oneParagraph(e.serverMessage)
     else -> null
 }
@@ -190,7 +193,9 @@ internal fun AdminUpdateCard(plugin: VillaNetPlugin, host: PluginHost, settings:
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            checkSaid = checkNowRefusal(e) ?: host.repo.failureText("Couldn't check for updates", e)
+                            // Turned off meanwhile: the card says so itself, with the way to the switch.
+                            if (e is VillaNetException && e.status == 409 && view != null) view = view?.copy(enabled = false)
+                            else checkSaid = checkNowRefusal(e, running) ?: host.repo.failureText("Couldn't check for updates", e)
                         } finally {
                             checking = false
                         }

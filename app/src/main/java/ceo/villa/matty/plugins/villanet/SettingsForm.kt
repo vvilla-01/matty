@@ -20,7 +20,7 @@ internal const val SETTINGS_SINCE = "4.10.0"
 internal fun settingsOffered(version: String): Boolean = version.isNotBlank() && !olderThan(version, SETTINGS_SINCE)
 
 /** What to say on a server whose plugin is older. */
-internal const val SETTINGS_NEEDED = "These settings need Matty Plugin 4.10 or newer."
+internal const val SETTINGS_NEEDED = "These settings need Matty Plugin $SETTINGS_SINCE or newer."
 
 /** `GET /admin/settings/form`. [revision] names the values: a save carries it back, and is refused when they changed meanwhile. */
 @Serializable

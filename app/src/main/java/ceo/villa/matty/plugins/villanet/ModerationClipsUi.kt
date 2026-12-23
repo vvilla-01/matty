@@ -79,12 +79,12 @@ private const val CLIPS_EVERY_MS = 30_000L
 @Composable
 internal fun ClipsPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> Unit) {
     val work = rememberWork(plugin, host)
-    val read = rememberRead<VnClipsAdmin>(plugin)
+    val read = rememberRead<VnClipsAdmin>(plugin, "clips")
     val refreshes = remember { Refreshes() }
     KeepRead(plugin, host.repo, read, work, refreshes, "Couldn't read the clips", everyMs = CLIPS_EVERY_MS) { it.clipsAdmin() }
     val now = rememberNow()
 
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberQuery()
     var watching by rememberSaveable { mutableStateOf<String?>(null) }
     var person by remember { mutableStateOf<VnClipPerson?>(null) }
     var asking by remember { mutableStateOf<Asking?>(null) }

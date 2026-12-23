@@ -420,7 +420,8 @@ internal fun SegmentedPill(
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelLarge
     val density = LocalDensity.current
-    val natural = remember(labels, style, density.density, density.fontScale) {
+    // The measurer is a new one when the text size, or how bold Android draws text, changes.
+    val natural = remember(labels, style, density, measurer) {
         labels.map { l -> with(density) { measurer.measure(l, style, maxLines = 1).size.width.toDp() } }
     }
     BoxWithConstraints(modifier.height(48.dp)) {
@@ -668,7 +669,7 @@ private fun OutOfStep(host: PluginHost, theirs: String, top: Dp) {
 internal fun SnapshotPending(plugin: VillaNetPlugin, error: String?, icon: ImageVector, top: Dp) {
     val refused by plugin.appRefused.collectAsState()
     val proving = plugin.proving()
-    val words = if (error != null || refused != null) pendingWords(plugin.displayName(), refused, proving) else null
+    val words = if (error != null || refused != null) pendingWords(plugin.displayName(), refused, proving, notRunning = error == VillaNetApi.notRunning(plugin.shownName)) else null
     if (words != null) {
         val (title, body) = words
         // Refused for the app check: the person's tap proves this Matty once more.
@@ -680,10 +681,12 @@ internal fun SnapshotPending(plugin: VillaNetPlugin, error: String?, icon: Image
  * The title and the sentence of [SnapshotPending] for the plugin called [name]: [refused] is the
  * server's sentence while it refuses this Matty for not having passed its app check, null when it
  * simply didn't answer. Null while a refusal for the app check is in hand and this Matty's proof
- * is still on its way ([proving]): the answer is waited for.
+ * is still on its way ([proving]): the answer is waited for. [notRunning]: the server did answer,
+ * and the plugin isn't running on it.
  */
-internal fun pendingWords(name: String, refused: String?, proving: Boolean = false): Pair<String, String>? = when {
+internal fun pendingWords(name: String, refused: String?, proving: Boolean = false, notRunning: Boolean = false): Pair<String, String>? = when {
     refused != null && proving -> null
     refused != null -> "$name is for the official Matty app" to refused
+    notRunning -> "Can't reach $name" to VillaNetApi.notRunning(name)
     else -> "Can't reach $name" to "Check your connection, then try again."
 }

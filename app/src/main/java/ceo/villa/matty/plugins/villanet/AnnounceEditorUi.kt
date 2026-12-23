@@ -61,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -126,7 +127,7 @@ internal fun AnnounceEditor(plugin: VillaNetPlugin, host: PluginHost, draft: Ann
     BackHandler { leave() }
     Column(Modifier.fillMaxSize().imePadding().semantics { paneTitle = title }, horizontalAlignment = Alignment.CenterHorizontally) {
         // The long title doesn't fit beside Save on a narrow phone.
-        FloatingTopBar("Announcement", subtitle = draft.was?.view?.name?.ifBlank { null } ?: "New", onBack = leave) {
+        FloatingTopBar("Announcement", subtitle = draft.was?.view?.name?.ifBlank { null } ?: "New", onBack = leave, titleLines = 2) {
             Spacer(Modifier.width(8.dp))
             PillButton("Save", primary = true, height = 44.dp, loading = draft.busy == AnnounceDraft.SAVING, enabled = draft.busy == null) { desk.save(draft) }
         }
@@ -211,12 +212,16 @@ private fun ChannelsPart(plugin: VillaNetPlugin, repo: ChatRepository, draft: An
     val a = draft.now
     val free = draft.busy != AnnounceDraft.SAVING
     var choosing by rememberSaveable { mutableStateOf(false) }
+    val known by repo.channels.collectAsState()
     a.channels.forEach { id ->
         val name = a.channelNames[id].orEmpty().ifBlank { "A channel that is gone" }
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Tag, null, tint = Matty.colors.icon, modifier = Modifier.size(20.dp))
+            // A channel the admin isn't in, of an announcement saved before, is only a name here: it shows as a public one.
+            val private = id in draft.privatePicked || known[id]?.isPrivate == true
+            Icon(if (private) Icons.Outlined.Lock else Icons.Outlined.Tag, null, tint = Matty.colors.icon, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
-            Text(name, style = MaterialTheme.typography.bodyLarge, color = Matty.colors.text, modifier = Modifier.weight(1f))
+            Text(name, style = MaterialTheme.typography.bodyLarge, color = Matty.colors.text,
+                modifier = Modifier.weight(1f).then(if (private) Modifier.semantics { contentDescription = "$name, private" } else Modifier))
             IconButton(onClick = { draft.change { it.copy(channels = it.channels - id, channelNames = it.channelNames - id) } }, enabled = free) { Icon(Icons.Outlined.Close, "Remove $name", tint = Matty.colors.icon) }
         }
     }
@@ -225,6 +230,7 @@ private fun ChannelsPart(plugin: VillaNetPlugin, repo: ChatRepository, draft: An
     if (full) Hint(AnnounceWords.MANY_CHANNELS)
     if (choosing) ChannelSheet(plugin, repo, a.channels, onDismiss = { choosing = false }) { ch ->
         choosing = false
+        if (ch.private) draft.privatePicked += ch.id
         draft.change { if (ch.id in it.channels) it else it.copy(channels = it.channels + ch.id, channelNames = it.channelNames + (ch.id to ch.name)) }
     }
 }

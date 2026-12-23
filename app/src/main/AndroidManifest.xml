@@ -52,12 +52,14 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.Matty">
 
+        <!-- All of these Compose takes over by itself, so the activity isn't made again for them: a text
+             size changed in Android's settings, or a keyboard connected, leaves the open page as it is. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density">
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|fontWeightAdjustment">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

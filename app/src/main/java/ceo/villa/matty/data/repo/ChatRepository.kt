@@ -1243,10 +1243,14 @@ class ChatRepository(
         waitMs: Long = JUMP_WAIT_MS,
     ): PagedTo {
         var sawLoading = false
+        val was = timelines.value[channelId]
+        val start = starts[channelId]
         kotlinx.coroutines.withTimeoutOrNull(waitMs) {
             timelines.first { m ->
                 val t = m[channelId]
-                if (t?.loading == true) sawLoading = true
+                // A load that fails at once may be over before its "loading" is seen here, as a state
+                // flow gives only the latest: it left another timeline, and was counted.
+                if (t?.loading == true || t != null && t !== was && starts[channelId] != start) sawLoading = true
                 t?.loaded == true || (sawLoading && t?.loading != true)
             }
         }
@@ -2212,7 +2216,7 @@ class ChatRepository(
 
     /** [failure], with the server's own reason when it gave one; never an exception's internals. */
     fun failureText(failure: String, e: Throwable): String = when {
-        e is ceo.villa.matty.data.api.ServerError -> e.serverMessage?.let { "$failure: $it" } ?: failure
+        e is ceo.villa.matty.data.api.ServerError -> e.serverMessage?.let { "$failure: $it" } ?: e.appWords?.let { "$failure. $it" } ?: failure
         ceo.villa.matty.data.net.NetErrors.isUntrustedCert(e) -> ceo.villa.matty.data.net.NetErrors.UNTRUSTED_CERT
         ceo.villa.matty.data.net.NetErrors.isUnreachable(e) -> "$failure. Couldn't reach $siteName."
         else -> failure

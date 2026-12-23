@@ -49,6 +49,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -136,6 +137,8 @@ fun MattyRoot(activity: MainActivity) {
             val nav = remember(r) { Navigator(activity, c, r, r.scope, railPages) }
             // The lock first, then the update page of a server that takes no Matty this old.
             ServerGate(activity, r) { UpdateGate(activity, r, nav) { Session(activity, r, nav) } }
+            // Made again under the running app, the activity goes with where the person is: the next one starts there.
+            DisposableEffect(nav) { onDispose { if (activity.isChangingConfigurations) PlaceKept.leave(nav.kept()) } }
         }
         StatusBarScrimView()
     }
@@ -268,7 +271,9 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
                     transitionSpec = { (fadeIn() + slideInHorizontally { it / 3 }) togetherWith (fadeOut() + slideOutHorizontally { it / 3 }) },
                     label = "route",
                 ) { route ->
-                    if (route != null) Box(Modifier.fillMaxSize().background(Matty.colors.background)) { RouteScreen(nav, route) { addingServer = true } }
+                    if (route != null) Box(Modifier.fillMaxSize().background(Matty.colors.background)) {
+                        CompositionLocalProvider(LocalPageKept provides remember(route) { nav.pagesKept.of(route) }) { RouteScreen(nav, route) { addingServer = true } }
+                    }
                 }
             }
             BackHandler(enabled = nav.stack.isNotEmpty()) { nav.pop() }

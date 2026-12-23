@@ -89,6 +89,7 @@ import ceo.villa.matty.ui.components.SwitchRow
 import ceo.villa.matty.ui.home.PageColumn
 import ceo.villa.matty.ui.lock.SecureWindow
 import ceo.villa.matty.ui.profile.lastOnlineWords
+import ceo.villa.matty.ui.rememberOnPage
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -119,8 +120,8 @@ private fun DeactivatedTag() {
 /**
  * The Admin page, for system admins: what plugins put there (the Matty Plugin card), and People,
  * a search over every account, deactivated ones too, each opening its ManageUser page. The term
- * is the Navigator's [PeopleSearchTerm], so it is still there when a person's page is closed, and
- * the search runs again for it.
+ * is the Navigator's [PeopleSearchTerm], so it is still there when a person's page is closed. So
+ * are the people found and the list's place, while the search runs again for them.
  */
 @Composable
 fun AdminScreen(nav: Navigator) {
@@ -129,21 +130,25 @@ fun AdminScreen(nav: Navigator) {
     val plugins by LocalContext.current.container.plugins.active.collectAsState()
     LeaveWhenNotAdmin(nav)
     var term by nav.peopleSearch::text
-    var found by remember { mutableStateOf<List<User>?>(null) }
+    val kept = rememberOnPage("found") { PeopleFound() }
+    var found by kept::people
     var failed by remember { mutableStateOf<String?>(null) }
     // A moment after the last keystroke, and only the latest search counts (a new term cancels the last).
     LaunchedEffect(term) {
-        found = null
-        failed = null
         val t = term.trim()
+        // Back from a person's page they stay up while they are read again: something may have been done there.
+        val again = found != null && kept.term == t
+        if (!again) found = null
+        failed = null
         if (t.isEmpty()) return@LaunchedEffect
-        delay(PEOPLE_SEARCH_DELAY_MS)
+        if (!again) delay(PEOPLE_SEARCH_DELAY_MS)
         try {
             found = peopleShown(repo.client.searchAllUsers(t, PEOPLE_SEARCH_LIMIT))
+            kept.term = t
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            failed = refusalWords(e) ?: repo.failureText("Couldn't search", e)
+            if (!again) failed = refusalWords(e) ?: repo.failureText("Couldn't search", e)
         }
     }
     PageColumn(Modifier.fillMaxSize().background(c.background)) {

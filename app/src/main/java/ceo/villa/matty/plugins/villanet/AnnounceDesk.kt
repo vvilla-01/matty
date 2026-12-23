@@ -42,6 +42,9 @@ internal class AnnounceDraft(private val opened: VnAnnouncement, val was: Announ
     var trouble by mutableStateOf<String?>(null)
     var said by mutableStateOf<String?>(null)
 
+    /** The private ones among the channels picked here: the announcement itself only has their names. */
+    var privatePicked by mutableStateOf(emptySet<String>())
+
     val changed: Boolean get() = tidied(now) != tidied(opened)
     /** Whether it has a history. The newest line may be of a channel it couldn't be posted in while its copies stand in the others, so any will do: the server changes those that stand. */
     val hasCopy: Boolean get() = was?.view?.last != null
