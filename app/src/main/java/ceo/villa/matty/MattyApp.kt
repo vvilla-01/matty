@@ -174,7 +174,7 @@ class AppContainer(val app: Application) {
         val imageHttp = mediaHttp.newBuilder().cache(imageHttpCache).build()
         ImageLoader.Builder(app)
             .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
+                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }, cacheStrategy = { ceo.villa.matty.data.net.PicturesOnly }))
                 add(videoStills.FetcherFactory())
                 add(ceo.villa.matty.data.net.VideoStills.StillKeyer())
                 add(AnimatedImageDecoder.Factory())
