@@ -475,8 +475,8 @@ private fun PosterFallback(api: VillaNetApi, host: PluginHost, s: VnStream, smal
         when {
             // Behind the player its middle is where the words go (waiting, ended, paused), and who it is stands under it.
             !face -> {}
-            // A small picture's corner has the badge, which may reach the middle.
-            small -> StreamAvatar(api, host, s, 28.dp, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp))
+            // In the corner across from the badge, which in large text reaches past the middle ("Twitch" has the lower one).
+            small -> StreamAvatar(api, host, s, 28.dp, Modifier.align(if (s.isTwitch) Alignment.TopEnd else Alignment.BottomEnd).padding(6.dp))
             else -> StreamAvatar(api, host, s, 56.dp, Modifier.align(Alignment.Center))
         }
     }
