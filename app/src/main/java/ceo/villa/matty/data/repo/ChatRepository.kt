@@ -196,6 +196,8 @@ class ChatRepository(
     val unreadThreads = MutableStateFlow<UnreadThreads?>(null)
     val ready = MutableStateFlow(false)
     val fatalError = MutableStateFlow<String?>(null)
+    /** Whether that is because the server isn't reached, and not for what it answered. */
+    val unreached = MutableStateFlow(false)
 
     /** The channel the user is looking at right now (null when backgrounded or on a list). */
     val activeChannelId = MutableStateFlow<String?>(null)
@@ -446,6 +448,7 @@ class ChatRepository(
             // Off a phone (the unit tests) Log is a stub that throws: a log line never ends the tries.
             runCatching { Log.e("Matty", "bootstrap failed", t) }
             // A 401 here is handled by the session manager (sign in again), not shown as an outage.
+            unreached.value = !TwoFactor.isRequired(t) && t !is ceo.villa.matty.data.api.ApiException && !ceo.villa.matty.data.net.NetErrors.isUntrustedCert(t)
             // This server was reached over TLS at sign-in, so "no HTTPS here" never applies:
             // only a rejected certificate is worth calling out.
             fatalError.value = when {

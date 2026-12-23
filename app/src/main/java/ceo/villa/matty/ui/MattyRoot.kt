@@ -238,7 +238,8 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
 
     CompositionLocalProvider(LocalRepo provides repo, LocalActions provides nav, LocalNotices provides notices) {
         if (!ready) {
-            Splash(repo.server.url, fatal, onRetry = { container.sessions.activate(repo.server) }, onSignOut = { container.sessions.signOut() })
+            val unreached by repo.unreached.collectAsState()
+            Splash(repo.server.url, fatal, unreached, onRetry = { container.sessions.activate(repo.server) }, onSignOut = { container.sessions.signOut() })
             return@CompositionLocalProvider
         }
         if (addingServer) {
@@ -446,12 +447,12 @@ private fun handleIntent(intent: Intent, nav: Navigator, repo: ChatRepository, o
 }
 
 @Composable
-private fun Splash(url: String, error: String?, onRetry: () -> Unit, onSignOut: () -> Unit) {
+private fun Splash(url: String, error: String?, unreached: Boolean, onRetry: () -> Unit, onSignOut: () -> Unit) {
     val c = Matty.colors
     val network = LocalContext.current.container.localNetwork
     // Not reached because Android keeps Matty from the local network: that is said, and asked for.
     val kept by remember(url) { network.keptFrom(url) }.collectAsState(false)
-    val blocked = error != null && kept
+    val blocked = error != null && unreached && kept
     // Allowed, or on another network: tried again at once.
     var waits by remember { mutableStateOf(false) }
     LaunchedEffect(blocked) { if (blocked) waits = true else if (waits) { waits = false; if (error != null) onRetry() } }

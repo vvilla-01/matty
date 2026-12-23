@@ -326,7 +326,8 @@ and accounts need 4.11.0. It covers:
   while the tries go on (a connection, another default network, or leaving and joining again
   start that count again; a refusal, no answer and a lost network neither count nor end it), or,
   where Android keeps Matty from a local network the answer's addresses are on, that Matty needs
-  the permission, which a tap asks for; and
+  the permission, which a tap asks for (once it is given the count starts again and the next try
+  goes at once, unless the server asked for a wait), and
   after about two minutes of such attempts voice fails with that sentence and tells the server it
   left (`POST /voice/leave`, tried again as a leave is), so the person does not stay in the
   channel.

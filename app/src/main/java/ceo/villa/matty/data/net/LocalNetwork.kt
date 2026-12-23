@@ -8,6 +8,7 @@ import android.net.IpPrefix
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.RouteInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +17,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +27,8 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -77,37 +81,60 @@ class LocalNetwork(private val app: Context) {
      * Whether the missing permission keeps Matty from the server at [url]: it isn't allowed, and the
      * address is on the local network, or leads there. False where that can't be found out.
      */
-    suspend fun inTheWay(url: String): Boolean {
+    suspend fun inTheWay(url: String): Boolean = looked(url) ?: false
+
+    /** [inTheWay], or null when the server's name isn't found right now, which says nothing either way. */
+    private suspend fun looked(url: String): Boolean? {
         if (check()) return false
         val host = url.toHttpUrlOrNull()?.host ?: return false
         val here = here() ?: return false
         if (isLocalName(host)) return here.lan
         // A lookup can't be stopped and may hang for long: whoever gives up on this doesn't wait for it.
-        return lookups.async { addressesOf(host) }.await().any(here::local)
+        return lookups.async { addressesOf(host) }.await().ifEmpty { return null }.any(here::local)
     }
 
     private val lookups = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * [inTheWay] as it changes: with the permission, and with the network the phone is on. False
-     * until it is known; what was said last stands while the next answer is looked for.
+     * until it is known; what was said last stands while the next answer is looked for, and while
+     * the phone has no network at all.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun keptFrom(url: String): Flow<Boolean> = combine(allowed, places()) { can, _ -> can }
-        .transformLatest { can -> emit(!can && inTheWay(url)) }
-        .onStart { emit(false) }.distinctUntilChanged()
-
-    /** The network the phone's traffic goes by, and the ways out of it: something new each time either changes. */
-    private fun places(): Flow<Any?> = callbackFlow<Any?> {
-        val cm = app.getSystemService(ConnectivityManager::class.java)
-        trySend(null)
-        val heard = object : ConnectivityManager.NetworkCallback() {
-            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) { trySend(network to properties) }
-            override fun onLost(network: Network) { trySend(null) }
+    fun keptFrom(url: String): Flow<Boolean> = combine(allowed, places(), ::Pair).transformLatest { (can, place) ->
+        if (can) return@transformLatest emit(false)
+        if (place.on == null) return@transformLatest
+        var again = FIRST_LOOK_AGAIN_MS
+        while (true) {
+            looked(url)?.let { return@transformLatest emit(it) }
+            delay(again)
+            again = (again * 2).coerceAtMost(LAST_LOOK_AGAIN_MS)
         }
-        val listening = cm != null && runCatching { cm.registerDefaultNetworkCallback(heard) }.isSuccess
-        awaitClose { if (listening) runCatching { cm?.unregisterNetworkCallback(heard) } }
-    }.conflate().distinctUntilChanged()
+    }.onStart { emit(false) }.distinctUntilChanged()
+
+    /** The network the phone's traffic goes by, and what [here] reads of it and of those under a VPN: something new each time any of it changes. */
+    private data class Place(val on: Network?, val way: LinkProperties? = null, val beside: Map<Network, LinkProperties> = emptyMap())
+
+    private fun places(): Flow<Place> = callbackFlow {
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        val place = MutableStateFlow(Place(cm?.activeNetwork))
+        val main = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = place.update { it.copy(on = network, way = null) }
+            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = place.update { it.copy(on = network, way = properties) }
+            override fun onLost(network: Network) = place.update { it.copy(on = null, way = null) }
+        }
+        // Under a VPN these come and go with the network that carries the traffic staying the same.
+        val others = object : ConnectivityManager.NetworkCallback() {
+            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = place.update { it.copy(beside = it.beside + (network to properties)) }
+            override fun onLost(network: Network) = place.update { it.copy(beside = it.beside - network) }
+        }
+        val listening = if (cm == null) emptyList() else listOf(
+            main to { cm.registerDefaultNetworkCallback(main) },
+            others to { cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).build(), others) },
+        ).filter { (_, listen) -> runCatching(listen).isSuccess }.map { it.first }
+        launch { place.collect { send(it) } }
+        awaitClose { listening.forEach { heard -> runCatching { cm?.unregisterNetworkCallback(heard) } } }
+    }.conflate()
 
     /**
      * [inTheWay] for a stream or a voice channel that never connected, from the [sdp] the server
@@ -115,7 +142,8 @@ class LocalNetwork(private val app: Context) {
      * A server on the internet may well name an address of its own network beside its public one.
      */
     fun inTheWayOfMedia(sdp: String): Boolean {
-        if (check()) return false
+        // Only read, not told on ([allowed]): voice asks this in the middle of its own work.
+        if (granted()) return false
         val here = here() ?: return false
         return mediaIsLocal(candidateAddresses(sdp), here::local, here::beside)
     }
@@ -151,6 +179,10 @@ class LocalNetwork(private val app: Context) {
         /** And of a stream, and of a voice channel. */
         const val STREAM_NEEDS = "This stream comes over your local network, and Matty needs your permission to reach it."
         const val VOICE_NEEDS = "Voice here goes over your local network, and Matty needs your permission to reach it."
+
+        /** How long before a name that wasn't found is looked for again, the first time and at most. */
+        private const val FIRST_LOOK_AGAIN_MS = 2_000L
+        private const val LAST_LOOK_AGAIN_MS = 30_000L
     }
 }
 
@@ -167,7 +199,8 @@ internal class Here(private val roads: List<Road>, val lan: Boolean = true, priv
 
     /**
      * Whether Android counts [a] as local. What goes through a VPN isn't, whatever its address, but
-     * for the VPN's own network, which Android treats as any other the phone is on.
+     * for the VPN's own network: Android's code treats that as any other the phone is on, though its
+     * guide leaves VPNs out. Asked for when it isn't needed, the permission does no harm.
      */
     fun local(a: InetAddress): Boolean = beside(a) || (lan && !throughVpn(a) && isLocalAddress(a))
 

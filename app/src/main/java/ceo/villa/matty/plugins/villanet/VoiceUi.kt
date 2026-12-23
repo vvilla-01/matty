@@ -640,6 +640,9 @@ internal fun VoiceBarPill(plugin: VillaNetPlugin, host: PluginHost, modifier: Mo
     val last = remember { arrayOfNulls<VoiceBar>(1) }
     if (now != null) last[0] = now
     val bar = now ?: last[0] ?: return
+    // It ended for want of the local network, allowed since: only that is left to say.
+    val localAllowed by LocalContext.current.container.localNetwork.allowed.collectAsState()
+    val place = if (bar.place == LocalNetwork.VOICE_NEEDS && localAllowed) "Tap to join again" else bar.place
     Row(
         modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(c.pill)
             .clickable(onClickLabel = "Open voice") { openVoiceScreen(host) }.padding(start = 12.dp, end = 4.dp),
@@ -657,7 +660,7 @@ internal fun VoiceBarPill(plugin: VillaNetPlugin, host: PluginHost, modifier: Mo
                 bar.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (bar.connected) c.online else c.title,
             )
-            Text(bar.place, style = MaterialTheme.typography.labelSmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(place, style = MaterialTheme.typography.labelSmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (bar.controls) {
             PillIconButton(if (seen) Icons.Filled.MicOff else Icons.Filled.Mic, if (muted) "Unmute" else "Mute", tint = if (seen) c.dnd else c.icon) { voice.setMuted(!muted) }

@@ -285,7 +285,8 @@ private fun ServerStep(onCancel: (() -> Unit)?, onFound: (String, Map<String, St
             }.onSuccess { (u, cfg) -> onFound(u, cfg) }
                 .onFailure {
                     android.util.Log.w("Matty", "server probe failed for $base", it)
-                    blocked = NetErrors.isUnreachable(it) && network.inTheWay(base)
+                    // A certificate that was refused came from the server: it was reached.
+                    blocked = NetErrors.isUnreachable(it) && !NetErrors.isTls(it) && network.inTheWay(base)
                     error = when {
                         blocked -> needs
                         NetErrors.isTls(it) || NetErrors.isCleartextRefused(it) -> NetErrors.describe(it, base)

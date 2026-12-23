@@ -537,6 +537,16 @@ class VoiceCoreTest {
         core.mayReach()
         assertEquals("The voice server did not answer.", core.waitWords.value)
         assertEquals(before, port.joins.size)
+        // Nor one it gave no sentence with, while the app's own shows.
+        nextJoin(); neverUp(); nextJoin(); neverUp(); nextJoin()
+        core.refused(port.lastAttempt, voiceRefusalOf(429, null, 30_000, "Matty"))
+        assertEquals(unreachableSentence("Example Chat"), core.waitWords.value)
+        val then = port.joins.size
+        core.mayReach()
+        port.advance(29_000)
+        assertEquals(then, port.joins.size)
+        port.advance(1_000)
+        assertEquals(then + 1, port.joins.size)
     }
 
     /** Why the port isn't reached can change with the network: what was said goes all the same. */

@@ -98,8 +98,8 @@ internal interface VoicePort {
  * A port that can't be reached: two attempts in a row whose join was answered and whose link never
  * connected put [VoicePort.unreachableWords] in [waitWords] (save while a refusal's own sentence is
  * waited out), and the tries go on; after about two minutes of them voice fails with that
- * sentence instead (see [unreachedOver]). A connection, a join, a leave and another
- * default network start the count again; a refusal, no answer and a loss of every network
+ * sentence instead (see [unreachedOver]). A connection, a join, a leave, another
+ * default network and the local network allowed ([mayReach]) start the count again; a refusal, no answer and a loss of every network
  * neither count nor end it.
  *
  * The network: with none at all the connection is lost at once, and another default network in
@@ -216,6 +216,8 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
     /** What the server was last told (or the join carried). */
     private var told: Pair<Boolean, Boolean>? = null
     private var retryTimer: (() -> Unit)? = null
+    /** The wait [retryTimer] runs for is one the server asked for. */
+    private var serverWait = false
     /** A state the server didn't take, sent again on the retry steps. */
     private var stateTimer: (() -> Unit)? = null
     private var stateRetries = 0
@@ -554,8 +556,8 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
      */
     fun mayReach() {
         if (!active || unreached == 0) return
-        // Not when it waits because the server asked for that: the sentence is the server's then.
-        val waits = retryTimer != null && !waitingForNetwork && unreachedWords != null && _waitWords.value == unreachedWords
+        // Not when it waits because the server asked for that.
+        val waits = retryTimer != null && !waitingForNetwork && !serverWait && unreachedWords != null && _waitWords.value == unreachedWords
         startCountAgain()
         if (waits && _status.value == VoiceStatus.Reconnecting) connectNow()
     }
@@ -620,6 +622,7 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         port.disconnect()
         _status.value = VoiceStatus.Reconnecting
         sayUnreached()
+        serverWait = waitMs > 0
         val wait = maxOf(voiceRetryDelay(retries), waitMs)
         retries++
         val a = attempt
