@@ -74,6 +74,7 @@ import ceo.villa.matty.MainActivity
 import ceo.villa.matty.R
 import ceo.villa.matty.container
 import ceo.villa.matty.data.api.OpenDialogRequest
+import ceo.villa.matty.data.net.LocalNetwork
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.data.session.TwoFactor
 import ceo.villa.matty.ui.lock.AppLock
@@ -140,6 +141,7 @@ fun MattyRoot(activity: MainActivity) {
             // Made again under the running app, the activity goes with where the person is: the next one starts there.
             DisposableEffect(nav) { onDispose { if (activity.isChangingConfigurations) PlaceKept.leave(nav.kept()) } }
         }
+        LocalNetworkAsk()
         StatusBarScrimView()
     }
 }
@@ -236,7 +238,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
 
     CompositionLocalProvider(LocalRepo provides repo, LocalActions provides nav, LocalNotices provides notices) {
         if (!ready) {
-            Splash(fatal, onRetry = { container.sessions.activate(repo.server) }, onSignOut = { container.sessions.signOut() })
+            Splash(repo.server.url, fatal, onRetry = { container.sessions.activate(repo.server) }, onSignOut = { container.sessions.signOut() })
             return@CompositionLocalProvider
         }
         if (addingServer) {
@@ -444,8 +446,15 @@ private fun handleIntent(intent: Intent, nav: Navigator, repo: ChatRepository, o
 }
 
 @Composable
-private fun Splash(error: String?, onRetry: () -> Unit, onSignOut: () -> Unit) {
+private fun Splash(url: String, error: String?, onRetry: () -> Unit, onSignOut: () -> Unit) {
     val c = Matty.colors
+    val network = LocalContext.current.container.localNetwork
+    // Not reached because Android keeps Matty from the local network: that is said, and asked for.
+    val kept by remember(url) { network.keptFrom(url) }.collectAsState(false)
+    val blocked = error != null && kept
+    // Allowed, or on another network: tried again at once.
+    var waits by remember { mutableStateOf(false) }
+    LaunchedEffect(blocked) { if (blocked) waits = true else if (waits) { waits = false; if (error != null) onRetry() } }
     Column(Modifier.fillMaxSize().background(c.background).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Box(Modifier.size(112.dp).background(c.pill, CircleShape), contentAlignment = Alignment.Center) {
             Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(112.dp), colorFilter = ColorFilter.tint(c.icon))
@@ -456,9 +465,13 @@ private fun Splash(error: String?, onRetry: () -> Unit, onSignOut: () -> Unit) {
         } else {
             Text(if (error == TwoFactor.SET_UP_ON_WEB) "Two-factor authentication needed" else "Couldn't connect", style = MaterialTheme.typography.titleMedium, color = c.title)
             Spacer(Modifier.height(6.dp))
-            Text(error, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, textAlign = TextAlign.Center)
+            Text(if (blocked) localNetworkWords(LocalNetwork.SERVER_NEEDS) else error, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, textAlign = TextAlign.Center)
             Spacer(Modifier.height(20.dp))
-            PillButton("Try again", primary = true, modifier = Modifier.fillMaxWidth(), height = 56.dp, onClick = onRetry)
+            if (blocked) {
+                PillButton("Allow", primary = true, modifier = Modifier.fillMaxWidth(), height = 56.dp, onClick = network::ask)
+                Spacer(Modifier.height(10.dp))
+            }
+            PillButton("Try again", primary = !blocked, modifier = Modifier.fillMaxWidth(), height = if (blocked) 48.dp else 56.dp, onClick = onRetry)
             Spacer(Modifier.height(10.dp))
             PillButton("Sign out", modifier = Modifier.fillMaxWidth(), onClick = onSignOut)
         }

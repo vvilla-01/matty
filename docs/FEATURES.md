@@ -371,6 +371,10 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
 - When the live connection has been gone for five seconds with Matty open, a quiet line says
   "Reconnecting…" with **Try again**, or "No connection" while the phone is offline. Once it is back,
   Matty catches up on what changed meanwhile, your saved messages and preferences included
+- A server on your home network, by its address there: Android 17 keeps apps from the local network
+  until you allow it, so Matty asks when you sign in to such a server, and says so with **Allow**
+  where it, a stream or a voice channel can't be reached for want of it. A server on the internet
+  needs none of this
 - Matty stays on the page you are on when you change the text size, bold text or the phone's language
 - When Matty opens while its server can't be reached, it shows "Couldn't connect" with **Try again** and **Sign out**, keeps trying by itself, and opens the chat as soon as the server answers.
 - A server whose Matty Plugin (4.4.0 or newer) has a **Minimum Matty version** newer than this

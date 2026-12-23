@@ -270,7 +270,9 @@ and accounts need 4.11.0. It covers:
   with stereo Opus, POSTed to `/api/v1/whep` with `X-Stream-Handle`. Always both, even for a
   stream that is only being listened to: with Matty minimised the picture is switched off on the
   app's side (`VideoTrack.setShouldReceive`, so nothing is decoded; `StreamWatch` decides when),
-  never by offering the sound alone
+  never by offering the sound alone. A stream that never connected, on a phone that keeps Matty from
+  the local network, whose answer names only local addresses, or one on the network the phone is on,
+  says so with **Allow** (`LocalNetwork.inTheWayOfMedia`)
 - In voice, Up next (join plans), boards, 24/7 channels, watcher faces
 - Voice channels, from plugin 4.3.0 (`VoiceSession`, one for the app; what it does is decided by
   the pure `VoiceCore`): the roster is the snapshot's `voice` object (`channels` in tree order,
@@ -322,7 +324,9 @@ and accounts need 4.11.0. It covers:
   person leaves. After two attempts in a row whose join was answered and whose connection never
   came up, it shows "Can't reach the voice port of <server>. The network may block it." there
   while the tries go on (a connection, another default network, or leaving and joining again
-  start that count again; a refusal, no answer and a lost network neither count nor end it), and
+  start that count again; a refusal, no answer and a lost network neither count nor end it), or,
+  where Android keeps Matty from a local network the answer's addresses are on, that Matty needs
+  the permission, which a tap asks for; and
   after about two minutes of such attempts voice fails with that sentence and tells the server it
   left (`POST /voice/leave`, tried again as a leave is), so the person does not stay in the
   channel.

@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import ceo.villa.matty.AppContainer
 import ceo.villa.matty.NeverCrash
+import ceo.villa.matty.data.net.LocalNetwork
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.webrtc.DataChannel
 import org.webrtc.IceCandidate
@@ -264,6 +266,11 @@ class VoiceSession internal constructor(private val c: AppContainer, private val
     // ---- the world, for the core -------------------------------------------------------------
 
     private inner class Port : VoicePort {
+        /** The last answer to a join: where the voice port is. */
+        private var answerSdp = ""
+        /** Hears that the person allowed the local network, while a session is under way. */
+        private var localWatch: Job? = null
+
         override fun now(): Long = SystemClock.elapsedRealtime()
         override fun wall(): Long = System.currentTimeMillis()
 
@@ -286,6 +293,8 @@ class VoiceSession internal constructor(private val c: AppContainer, private val
             // Started while Matty is on screen (the person just tapped Join): Android allows it then.
             if (!VoiceService.start(c.app)) Log.w("Matty", "voice: the service could not start")
             watchNetwork(true)
+            localWatch?.cancel()
+            localWatch = scope.launch { c.localNetwork.allowed.drop(1).collect { if (it) core.mayReach() } }
         }
 
         override fun connect(attempt: Int, join: VoiceJoin) {
@@ -322,6 +331,7 @@ class VoiceSession internal constructor(private val c: AppContainer, private val
                     if (!core.current(attempt) || peer !== p) return@launch
                     // Mute may have changed while the join was on its way: as it is now, before the answer is set.
                     p.pc.setAudioRecording(core.recordingNow)
+                    answerSdp = answer.sdp
                     p.pc.awaitSetRemote(SessionDescription(SessionDescription.Type.ANSWER, answer.sdp))
                     if (!core.current(attempt) || peer !== p) return@launch
                     core.answered(attempt, answer)
@@ -364,6 +374,8 @@ class VoiceSession internal constructor(private val c: AppContainer, private val
             else releaseAudio()
             VoiceService.stop()
             watchNetwork(false)
+            localWatch?.cancel()
+            localWatch = null
             api = null
         }
 
@@ -413,6 +425,10 @@ class VoiceSession internal constructor(private val c: AppContainer, private val
         override fun notice(text: String) { plugin.repo?.emitNotice(text) }
 
         override fun serverName(): String = plugin.repo?.siteName ?: plugin.shownName
+
+        /** Maybe the port is on the local network, which Android keeps Matty from until the person allows it. */
+        override fun unreachableWords(): String =
+            if (c.localNetwork.inTheWayOfMedia(answerSdp)) LocalNetwork.VOICE_NEEDS else super.unreachableWords()
     }
 
     /** POST /voice/leave once: null when taken, else the refusal ([voiceLeaveTries] decides on another try). */

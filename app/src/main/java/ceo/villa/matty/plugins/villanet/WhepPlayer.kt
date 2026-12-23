@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.os.SystemClock
 import android.util.Log
 import ceo.villa.matty.BuildConfig
+import ceo.villa.matty.data.net.LocalNetwork
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -111,6 +112,8 @@ class WhepPlayer(
     private val api: VillaNetApi,
     /** Told when the stream had to be muted, because Android didn't give it the phone's sound: see [StreamSound]. */
     private val soundRefused: () -> Unit = {},
+    /** Whether the server's answer names addresses Android keeps Matty from: see [LocalNetwork.inTheWayOfMedia]. */
+    private val blocked: (sdp: String) -> Boolean = { false },
     /**
      * What VillaNET says of the stream [handle] right now, asked afresh of the server (on the
      * main thread) once nothing has arrived from it for a while: still listed, paused ("Back
@@ -196,6 +199,8 @@ class WhepPlayer(
     private var videoTrack: VideoTrack? = null
     private var audioTrack: AudioTrack? = null
     private var generation = 0
+    /** The answer to this session's offer, until the stream has played: only one that never did may be blocked. */
+    private var answered: String? = null
 
     /** When the picture stopped being wanted; null while it is wanted. */
     private var unwantedSince: Long? = null
@@ -310,6 +315,7 @@ class WhepPlayer(
         stop()
         _session.value++
         val gen = ++generation
+        answered = null
         _state.value = WhepState.Connecting
         _error.value = null
         focusGain = 1.0
@@ -338,6 +344,7 @@ class WhepPlayer(
                 if (gen != generation) return@launch
                 val answer = api.whep(handle, munged.description)
                 if (gen != generation) return@launch
+                answered = answer
                 peer.awaitSetRemote(SessionDescription(SessionDescription.Type.ANSWER, answer))
             } catch (t: Throwable) {
                 if (gen != generation) return@launch
@@ -438,10 +445,10 @@ class WhepPlayer(
             scope.launch {
                 if (gen != generation) return@launch
                 when (newState) {
-                    PeerConnection.PeerConnectionState.CONNECTED -> { _state.value = WhepState.Playing; watchForSilence(gen, handle) }
+                    PeerConnection.PeerConnectionState.CONNECTED -> { answered = null; _state.value = WhepState.Playing; watchForSilence(gen, handle) }
                     // 'disconnected' recovers on its own most of the time; only 'failed' is final.
                     PeerConnection.PeerConnectionState.FAILED -> {
-                        _error.value = "Lost the connection to this stream."
+                        _error.value = if (answered?.let(blocked) == true) LocalNetwork.STREAM_NEEDS else "Lost the connection to this stream."
                         _state.value = WhepState.Failed
                         closePeer()
                         sound.end()

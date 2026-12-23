@@ -103,7 +103,7 @@ class ConnectionLostTest {
         val app = source("MattyApp.kt")
         assertTrue("combine(front, repo.ready, repo.socket.state) { fore, ready, state -> fore && ready && state != SocketState.Connected }," in app)
         assertTrue("each session for itself", "connectionLost: StateFlow<ConnectionLost?> = _current.flatMapLatest { repo ->" in app)
-        assertTrue("onClick = { repo.socket.kick() }" in source("ui/ConnectionLine.kt"))
+        assertTrue("onClick = { if (now == ConnectionLost.NotAllowed) network.ask() else repo.socket.kick() }" in source("ui/ConnectionLine.kt"))
         assertTrue("ConnectionLine(inView && nav.stack.isEmpty(), " in source("ui/chat/ChatScreen.kt"))
         assertTrue("ConnectionLine(nav.top == Route.Thread(rootId), " in source("ui/chat/ThreadScreen.kt"))
         assertTrue("val lineHere = showBar && !chatVisible" in source("ui/home/HomeScreen.kt"))

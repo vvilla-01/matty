@@ -65,6 +65,8 @@ internal interface VoicePort {
     fun notice(text: String)
     /** What the person calls the server voice is on, for a sentence about it. */
     fun serverName(): String
+    /** Why the voice port isn't reached, as far as this phone knows. */
+    fun unreachableWords(): String = unreachableSentence(serverName())
 }
 
 /**
@@ -94,7 +96,7 @@ internal interface VoicePort {
  * the time until that answer, should nothing else end it.
  *
  * A port that can't be reached: two attempts in a row whose join was answered and whose link never
- * connected put [unreachableSentence] in [waitWords] (save while a refusal's own sentence is
+ * connected put [VoicePort.unreachableWords] in [waitWords] (save while a refusal's own sentence is
  * waited out), and the tries go on; after about two minutes of them voice fails with that
  * sentence instead (see [unreachedOver]). A connection, a join, a leave and another
  * default network start the count again; a refusal, no answer and a loss of every network
@@ -168,7 +170,7 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
 
     /**
      * The server's own sentence while a join it refused (429, or 503 with a sentence) is waited
-     * out; otherwise [unreachableSentence] while the voice port can't be reached (see above), or
+     * out; otherwise [VoicePort.unreachableWords] while the voice port can't be reached (see above), or
      * null. The server's goes when the join is tried again; both go when voice connects and on leaving.
      */
     private val _waitWords = MutableStateFlow<String?>(null)
@@ -537,10 +539,7 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         val before = networkId
         if (id != null) networkId = id
         // Another network may well reach the voice port: the count starts again, and its sentence goes.
-        if (id != null && before != null && id != before && unreached > 0) {
-            if (unreached >= UNREACHED_SHOWN && _waitWords.value == unreachedWords()) _waitWords.value = null
-            unreached = 0
-        }
+        if (id != null && before != null && id != before && unreached > 0) startCountAgain()
         if (waitingForNetwork && s == VoiceStatus.Reconnecting) {
             waitingForNetwork = false
             connectNow()
@@ -549,13 +548,25 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         }
     }
 
+    /**
+     * What kept this phone from the voice port is gone (the person allowed the local network): the
+     * tries before say nothing any more, and the next one, if it only waits for its turn, goes now.
+     */
+    fun mayReach() {
+        if (!active || unreached == 0) return
+        // Not when it waits because the server asked for that: the sentence is the server's then.
+        val waits = retryTimer != null && !waitingForNetwork && unreachedWords != null && _waitWords.value == unreachedWords
+        startCountAgain()
+        if (waits && _status.value == VoiceStatus.Reconnecting) connectNow()
+    }
+
     // ---- inside ----------------------------------------------------------------------------------
 
     private fun connectNow() {
         retryTimer?.invoke(); retryTimer = null
         connectTimer?.invoke(); connectTimer = null
         stopDrop()
-        _waitWords.value = unreachedWords()
+        sayUnreached()
         attempt++
         answered = false
         linked = false
@@ -608,22 +619,34 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         _moving.value = null
         port.disconnect()
         _status.value = VoiceStatus.Reconnecting
-        _waitWords.value = unreachedWords()
+        sayUnreached()
         val wait = maxOf(voiceRetryDelay(retries), waitMs)
         retries++
         val a = attempt
         retryTimer = port.later(wait) {
             retryTimer = null
-            if (a == attempt) _waitWords.value = unreachedWords()
+            if (a == attempt) sayUnreached()
             if (a != attempt || _status.value != VoiceStatus.Reconnecting) return@later
             // The server may still hold this phone's session in the channel: it is told it left.
-            if (unreachedOver()) return@later fail(unreachableSentence(port.serverName()), tell = true)
+            if (unreachedOver()) return@later fail(port.unreachableWords(), tell = true)
             if (!port.online()) waitingForNetwork = true else connectNow()
         }
     }
 
     /** What [waitWords] says between refusals: the port can't be reached, once two attempts in a row say so. */
-    private fun unreachedWords(): String? = if (unreached >= UNREACHED_SHOWN) unreachableSentence(port.serverName()) else null
+    private fun sayUnreached() {
+        unreachedWords = if (unreached >= UNREACHED_SHOWN) port.unreachableWords() else null
+        _waitWords.value = unreachedWords
+    }
+
+    /** What [sayUnreached] said last: why the port isn't reached may be another reason by the time it is taken back. */
+    private var unreachedWords: String? = null
+
+    /** The attempts so far say nothing of the next: their count goes, and what was said of them. */
+    private fun startCountAgain() {
+        if (unreached >= UNREACHED_SHOWN && _waitWords.value == unreachedWords) _waitWords.value = null
+        unreached = 0
+    }
 
     /**
      * A try now, answered at once, would still have its [CONNECT_MS] running [UNREACHABLE_MS] after

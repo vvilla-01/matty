@@ -62,7 +62,8 @@ fun connectionLineRoom(shown: Boolean): Dp {
  * A quiet line that says the live connection has been away for a while, floating like the typing
  * line: under a conversation's top pills, where the list runs on behind it, or above the tab pill
  * where that shows. It lies at the end of the list the reader is not at, so nothing moves when it
- * comes or goes. Not on other pages: a stream or a picture in full has the whole screen.
+ * comes or goes. Not on other pages: a stream or a picture in full has the whole screen. Where
+ * the server is on a local network Matty may not reach yet, it says so, and a tap asks for that.
  *
  * [shown]: whether this place is the one in view. A tap tries again at once, unless the phone has no
  * network. A screen reader hears it once, whichever places show it meanwhile ([SaidOnce]).
@@ -71,6 +72,7 @@ fun connectionLineRoom(shown: Boolean): Dp {
 fun ConnectionLine(shown: Boolean, modifier: Modifier = Modifier) {
     val repo = LocalRepo.current
     val c = Matty.colors
+    val network = LocalContext.current.container.localNetwork
     val lost = connectionLostNow()
     val me = remember { Any() }
     val aloud = remember(lost, shown) { lineSaid.by(lost, me, shown) }
@@ -79,18 +81,22 @@ fun ConnectionLine(shown: Boolean, modifier: Modifier = Modifier) {
     SideEffect { if (lost != null) last = lost }
     AnimatedVisibility(shown && lost != null, modifier, enter = fadeIn(), exit = fadeOut()) {
         val now = lost ?: last ?: return@AnimatedVisibility
-        val again = now != ConnectionLost.Offline
+        val tap = when (now) {
+            ConnectionLost.Offline -> null
+            ConnectionLost.Reconnecting -> "Try again"
+            ConnectionLost.NotAllowed -> "Allow"
+        }
         FlowRow(
             Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(18.dp)).background(c.pill)
                 // Solid, so a tap on it never reaches what lies behind.
                 .pointerInput(Unit) {}
                 .semantics(mergeDescendants = true) { if (aloud) liveRegion = LiveRegionMode.Polite }
-                .then(if (again) Modifier.clickable(role = Role.Button, onClick = { repo.socket.kick() }) else Modifier)
+                .then(if (tap != null) Modifier.clickable(role = Role.Button, onClick = { if (now == ConnectionLost.NotAllowed) network.ask() else repo.socket.kick() }) else Modifier)
                 .heightIn(min = 36.dp).padding(horizontal = 14.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         ) {
             Text(now.words, style = MaterialTheme.typography.labelLarge, color = c.textSecondary, maxLines = 1)
-            if (again) Text("Try again", style = MaterialTheme.typography.labelLarge, color = c.link, maxLines = 1)
+            if (tap != null) Text(tap, style = MaterialTheme.typography.labelLarge, color = c.link, maxLines = 1)
         }
     }
 }

@@ -129,6 +129,8 @@ class AppContainer(val app: Application) {
         })
         .build()
 
+    /** Whether Android lets Matty reach a server on the local network, and the asking for it. */
+    val localNetwork = ceo.villa.matty.data.net.LocalNetwork(app)
     val sessions = SessionManager(this)
     /** What is unread on the other saved servers, for the lists that show it. */
     val serverUnreads = ceo.villa.matty.data.repo.ServerUnreads(this)
@@ -429,6 +431,7 @@ class SessionManager(private val c: AppContainer) {
         if (repo == null) flowOf(null) else connectionLost(
             combine(front, repo.ready, repo.socket.state) { fore, ready, state -> fore && ready && state != SocketState.Connected },
             phoneOnline(c.app),
+            c.localNetwork.keptFrom(repo.client.baseUrl),
             // Not left to the wait after the last attempt, which has grown to half a minute by then.
             networkBack = { repo.socket.kick() },
         )
@@ -833,6 +836,8 @@ class SessionManager(private val c: AppContainer) {
 
     fun onForeground(fg: Boolean) {
         foreground = fg
+        // It may have been allowed in Android's settings meanwhile: whoever waits for it hears it.
+        if (fg) c.localNetwork.check()
         front.value = fg
         if (fg) retryRevocations()
         // What push owes a server is paid every time the app comes back, not only at its start.

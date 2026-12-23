@@ -48,6 +48,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -118,6 +119,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import ceo.villa.matty.container
+import ceo.villa.matty.data.net.LocalNetwork
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.EmptyState
@@ -703,18 +706,28 @@ private const val ABOUT_STREAM = "About this stream"
 @Composable
 private fun FailedOverlay(error: String?, onRetry: () -> Unit) {
     val resume = error == WhepPlayer.PAUSED_FOR_AUDIO
+    val network = LocalContext.current.container.localNetwork
+    val allowed by network.allowed.collectAsState()
+    // Android keeps Matty from the network the stream comes over: asked for here, and played once it is allowed.
+    val blocked = error == LocalNetwork.STREAM_NEEDS && !allowed
+    var waits by remember { mutableStateOf(false) }
+    LaunchedEffect(blocked) { if (blocked) waits = true else if (waits) { waits = false; onRetry() } }
     Box(Modifier.fillMaxSize().background(Color(0xB3000000)), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 280.dp).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max = if (blocked) 344.dp else 280.dp).padding(horizontal = 16.dp, vertical = if (blocked) 8.dp else 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                error ?: "Couldn't play this stream.", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodyMedium,
+                error?.takeUnless { it == LocalNetwork.STREAM_NEEDS && allowed } ?: "Couldn't play this stream.", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                // With large text it is the words that give way, never the buttons under them.
+                modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
             )
             Spacer(Modifier.height(12.dp))
-            PillButton(
-                if (resume) "Resume" else "Try again", icon = if (resume) Icons.Outlined.PlayArrow else Icons.Outlined.Refresh,
-                height = 40.dp, modifier = Modifier.minimumInteractiveComponentSize(), onClick = onRetry,
-            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                if (blocked) PillButton("Allow", primary = true, height = 40.dp, modifier = Modifier.minimumInteractiveComponentSize(), onClick = network::ask)
+                PillButton(
+                    if (resume) "Resume" else "Try again", icon = if (resume) Icons.Outlined.PlayArrow else Icons.Outlined.Refresh.takeUnless { blocked },
+                    height = 40.dp, modifier = Modifier.minimumInteractiveComponentSize(), onClick = onRetry,
+                )
+            }
         }
     }
 }
