@@ -29,6 +29,8 @@ object AdminWords {
     const val DEACTIVATED = "Deactivated"
     const val TOKENS_STAY = "Personal access tokens keep working; they are revoked in System Console."
     const val UPDATES_OFF = "Looking for updates is off. An admin turns on Look for updates in System Console, Plugins, Matty, Updates."
+    /** The same where the plugin's settings can be changed in Matty, whose button is under it. */
+    const val UPDATES_OFF_HERE = "Looking for updates is off. Turn on Look for updates in its settings."
     const val PASSWORD_SET = "Password set."
     const val SIGNED_OUT_EVERYWHERE = "Signed out everywhere."
     const val PASSWORD_TOO_LONG = "That password is too long for Mattermost. Use a shorter one."
@@ -122,6 +124,13 @@ class PeopleSearchTerm {
     fun pushing(route: Route, stack: List<Route>) {
         if (route == Route.Admin && Route.Admin !in stack) text = ""
     }
+}
+
+/** The people the search found, and the [term] they were found for. Held while a person's page covers the list ([ceo.villa.matty.ui.PagesKept]). */
+@Stable
+class PeopleFound {
+    var people by mutableStateOf<List<User>?>(null)
+    var term = ""
 }
 
 /** [stack] without the admin pages: what is left when you stop being a system admin. */

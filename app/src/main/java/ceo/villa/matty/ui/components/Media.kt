@@ -11,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -47,14 +49,19 @@ fun VideoPlayer(
      * too. A SurfaceView, the default, is drawn apart from the window and ignores Compose clipping.
      */
     clippable: Boolean = false,
+    /** Who may take the player along when this leaves the screen ([VideoDock]); null for a player that ends with it. */
+    hold: PlayerHold? = null,
 ) {
     val context = LocalContext.current
     val container = context.container
     val player = remember(url) {
+        // One that went on in the small player comes back as it is, at its place.
+        hold?.comesBack(url)?.let { return@remember it }
         val sameOrigin = container.sessions.current.value?.client?.isSameOrigin(url) == true
         val http = OkHttpDataSource.Factory(container.baseHttp)
             .setDefaultRequestProperties(if (sameOrigin) headers else emptyMap())
-        ExoPlayer.Builder(context)
+        // The app's own context: a player taken along outlives the screen it began on.
+        ExoPlayer.Builder(context.applicationContext, renderersFor(context.applicationContext, container.settings.value.evenVolume))
             .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(http))
             // Media, not a call: speaker/headphones, with audio focus handled like any video app.
             .setAudioAttributes(
@@ -79,7 +86,8 @@ fun VideoPlayer(
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) { errorTo.value?.invoke(error) }
         }
         player.addListener(heard)
-        onDispose { player.removeListener(heard); player.release() }
+        hold?.player = player
+        onDispose { player.removeListener(heard); if (hold?.given != true) player.release() }
     }
     Box(modifier.background(Color.Black)) {
         AndroidView(
@@ -94,7 +102,11 @@ fun VideoPlayer(
                 }
             },
             modifier = Modifier.fillMaxSize(),
+            // A player that goes on elsewhere mustn't keep this view.
+            onRelease = { if (hold?.given == true) it.player = null },
         )
+        // As in the small player: nothing outside Matty could stop it, so it doesn't play on unseen.
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
         if (controls == VideoControls.PlayPause) PlayPauseOverlay(player, startMs)
     }
 }

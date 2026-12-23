@@ -109,6 +109,8 @@ enum class OnAir { Live, Paused, Gone, Unknown }
 class WhepPlayer(
     private val context: Context,
     private val api: VillaNetApi,
+    /** Told when the stream had to be muted, because Android didn't give it the phone's sound: see [StreamSound]. */
+    private val soundRefused: () -> Unit = {},
     /**
      * What VillaNET says of the stream [handle] right now, asked afresh of the server (on the
      * main thread) once nothing has arrived from it for a while: still listed, paused ("Back
@@ -138,6 +140,8 @@ class WhepPlayer(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var silenceWatch: kotlinx.coroutines.Job? = null
+    /** The connection being made. Stopped with it: a closed one is never touched again. */
+    private var setup: kotlinx.coroutines.Job? = null
     private val audioManager = context.getSystemService(AudioManager::class.java)
     /** Volume the current audio focus allows (1 normally; 0 or a duck while something else talks). */
     private var focusGain = 1.0
@@ -186,7 +190,6 @@ class WhepPlayer(
         }
     }
 
-    private fun active() = _state.value == WhepState.Connecting || _state.value == WhepState.Playing
     private var pc: PeerConnection? = null
     /** Every view showing the stream (the panel's and full screen's can overlap as layouts change). */
     private val sinks = java.util.concurrent.CopyOnWriteArraySet<VideoSink>()
@@ -208,19 +211,31 @@ class WhepPlayer(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
-    private val _muted = MutableStateFlow(false)
+    private val sound = StreamSound(
+        ask = {
+            (audioManager.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED).also { if (it) setGain(1.0) }
+        },
+        letGo = { audioManager.abandonAudioFocusRequest(focus) },
+        refused = { soundRefused() },
+    )
     /** Observable, so the mute button follows changes made here (e.g. headphones unplugged). */
-    val mutedState: StateFlow<Boolean> = _muted
+    val mutedState: StateFlow<Boolean> = sound.muted
 
-    /** A muted stream doesn't hold audio focus: silent video shouldn't stop someone's music. */
+    /** Unmuting it may be refused, as during a phone call: it stays muted then, and that is said. See [StreamSound]. */
     var muted: Boolean
-        get() = _muted.value
-        set(value) {
-            _muted.value = value
-            audioTrack?.setEnabled(!value)
-            if (value) audioManager.abandonAudioFocusRequest(focus)
-            else if (active()) { focusGain = 1.0; audioManager.requestAudioFocus(focus); audioTrack?.setVolume(focusGain) }
-        }
+        get() = sound.muted.value
+        set(value) { heard { sound.mute(value) } }
+
+    /** Goes quiet for another of Matty's own sounds, and comes back after it, or doesn't: see [StreamSound]. */
+    internal fun makeRoom() = heard { sound.makeRoom() }
+    internal fun comeBack() = heard { sound.comeBack() }
+    internal fun stayQuiet() = sound.stayQuiet()
+
+    /** After [change], the stream is heard or not as [sound] now has it. */
+    private fun heard(change: () -> Unit) {
+        change()
+        audioTrack?.setEnabled(!muted)
+    }
 
     private val _picture = MutableStateFlow(true)
     /**
@@ -298,9 +313,11 @@ class WhepPlayer(
         _state.value = WhepState.Connecting
         _error.value = null
         focusGain = 1.0
-        if (!muted) audioManager.requestAudioFocus(focus)
+        sound.begin()
         listenForNoisy(true)
-        scope.launch {
+        setup = scope.launch {
+            // Stopped, or another stream chosen, before this had its turn: a connection made now would be nobody's to close.
+            if (gen != generation) return@launch
             try {
                 val factory = Rtc.factory(context)
                 val config = PeerConnection.RTCConfiguration(emptyList()).apply {
@@ -315,18 +332,20 @@ class WhepPlayer(
                     mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
                 }
                 val offer = peer.awaitOffer(constraints)
+                if (gen != generation) return@launch
                 val munged = SessionDescription(offer.type, offer.description.replace("useinbandfec=1", "useinbandfec=1;stereo=1"))
                 peer.awaitSetLocal(munged)
+                if (gen != generation) return@launch
                 val answer = api.whep(handle, munged.description)
                 if (gen != generation) return@launch
                 peer.awaitSetRemote(SessionDescription(SessionDescription.Type.ANSWER, answer))
             } catch (t: Throwable) {
                 if (gen != generation) return@launch
                 Log.w("Matty", "WHEP failed", t)
-                _error.value = t.message ?: "Could not start the stream."
+                _error.value = playTroubleWords(t)
                 _state.value = WhepState.Failed
                 closePeer()
-                audioManager.abandonAudioFocusRequest(focus)
+                sound.end()
                 listenForNoisy(false)
             }
         }
@@ -358,7 +377,7 @@ class WhepPlayer(
                 _error.value = "This stream has stopped."
                 _state.value = WhepState.Failed
                 closePeer()
-                audioManager.abandonAudioFocusRequest(focus)
+                sound.end()
                 listenForNoisy(false)
                 return@launch
             }
@@ -369,11 +388,19 @@ class WhepPlayer(
         generation++
         silenceWatch?.cancel()
         silenceWatch = null
+        setup?.cancel()
+        setup = null
         closePeer()
-        audioManager.abandonAudioFocusRequest(focus)
+        sound.end()
         listenForNoisy(false)
         _state.value = WhepState.Idle
     }
+
+    /**
+     * For a stream that is stopped or has failed and is about to be played again by itself: headphones
+     * unplugged meanwhile still mute it, so that it doesn't come back on the loudspeaker.
+     */
+    fun aboutToPlayAgain() = listenForNoisy(true)
 
     fun release() {
         stop()
@@ -417,7 +444,7 @@ class WhepPlayer(
                         _error.value = "Lost the connection to this stream."
                         _state.value = WhepState.Failed
                         closePeer()
-                        audioManager.abandonAudioFocusRequest(focus)
+                        sound.end()
                         listenForNoisy(false)
                     }
                     else -> {}

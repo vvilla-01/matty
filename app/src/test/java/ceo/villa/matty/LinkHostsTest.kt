@@ -128,6 +128,15 @@ class LinkHostsTest {
     }
 
     @Test
+    fun aTargetThatCantBeReadIsAskedAboutByWhatIsWritten() {
+        // A browser opens these, or makes something of them.
+        assertEquals("xn--zzzzzzzzz99999.evil.net", asks("chat.example.com", "https://xn--zzzzzzzzz99999.evil.net/login"))
+        assertEquals("evil.net", asks("https://chat.example.com/login", "https://ev\til.net/login"))
+        assertEquals("evil.net:99999", asks("chat.example.com", "https://chat.example.com@evil.net:99999/"))
+        assertNull("words are still words", asks("the docs", "https://xn--zzzzzzzzz99999.evil.net/"))
+    }
+
+    @Test
     fun anAttachmentsTitleThatIsAnAddressAsksToo() {
         val taps = Taps()
         taps.openShown("https://chat.example.com/login", "https://evil.net")

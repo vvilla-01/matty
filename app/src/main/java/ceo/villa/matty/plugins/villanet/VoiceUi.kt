@@ -114,7 +114,7 @@ import kotlinx.coroutines.launch
 
 /*
  * Voice channels on screen, Discord's mobile voice in Matty's own pieces: the channel list's
- * "Voice Channels" category, the sheet a channel opens, the voice screen (a page of the panel's
+ * "Voice channels" category, the sheet a channel opens, the voice screen (a page of the panel's
  * route) with its controls, and the bar while browsing elsewhere. What they show is worked out
  * in VoiceRows.kt; the session itself is [VoiceSession].
  */
@@ -170,7 +170,7 @@ private fun rememberVoiceRooms(plugin: VillaNetPlugin, repo: ChatRepository, tal
 // ---- the channel list --------------------------------------------------------------------------
 
 /**
- * The channel list's "Voice Channels" category ([ceo.villa.matty.plugins.MattyPlugin.sidebarSection]):
+ * The channel list's "Voice channels" category ([ceo.villa.matty.plugins.MattyPlugin.sidebarSection]):
  * every voice channel in tree order with the people in it, while the server's plugin has a voice
  * server with channels; null otherwise. Folded, it shows only the channel this phone is in.
  */
@@ -187,7 +187,7 @@ internal fun voiceSidebarSection(plugin: VillaNetPlugin, host: PluginHost): (Laz
     if (rooms.isEmpty()) return null
     return {
         item(key = "$VILLANET_ID:voice", contentType = "voice:header") {
-            SidebarCategoryHeader("Voice Channels", folded) { plugin.voiceFolded.value = !folded }
+            SidebarCategoryHeader("Voice channels", folded) { plugin.voiceFolded.value = !folded }
         }
         items(rows, key = { "$VILLANET_ID:${it.key}" }, contentType = { if (it is VoiceListRow.Channel) "voice:channel" else "voice:person" }) { row ->
             when (row) {
@@ -303,7 +303,8 @@ private fun VoiceJoinSheet(plugin: VillaNetPlugin, host: PluginHost, channelId: 
         onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
-        Column(Modifier.sheetVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
+        // The people scroll, and Join stays in sight below them however many there are.
+        Column(Modifier.weight(1f, fill = false).sheetVerticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).background(c.pill, CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.AutoMirrored.Filled.VolumeUp, null, tint = c.icon, modifier = Modifier.size(22.dp))
@@ -328,7 +329,8 @@ private fun VoiceJoinSheet(plugin: VillaNetPlugin, host: PluginHost, channelId: 
                     }
                 }
             }
-            Spacer(Modifier.height(20.dp))
+        }
+        Column(Modifier.navigationBarsPadding().padding(20.dp)) {
             val label = voiceJoinLabel(action)
             if (label == null) {
                 Text(voiceNoTalkWords(access), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
@@ -369,7 +371,7 @@ private fun VoiceJoinSheet(plugin: VillaNetPlugin, host: PluginHost, channelId: 
                     Text(
                         micWords.text, style = MaterialTheme.typography.bodySmall, color = if (micWords.toSettings) c.link else c.textSecondary,
                         modifier = if (micWords.toSettings) {
-                            Modifier.clip(Matty.RowShape).clickable(onClickLabel = "Open Settings") { voice.micSettings(ctx) }.padding(vertical = 4.dp)
+                            Modifier.clip(Matty.RowShape).clickable(onClickLabel = "Open settings") { voice.micSettings(ctx) }.padding(vertical = 4.dp)
                         } else Modifier.padding(vertical = 4.dp),
                     )
                 }
@@ -433,20 +435,22 @@ internal fun VoiceScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -
     // The room the controls (and the notice over them) take at the bottom, as they are measured.
     val density = LocalDensity.current
     var controlsHeight by remember { mutableStateOf(0.dp) }
+    // The same for the header, which grows with large text.
+    var headerHeight by remember { mutableStateOf(statusTop + 60.dp) }
 
     Box(Modifier.fillMaxSize().background(c.background).semantics { paneTitle = title }) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             val failed = status as? VoiceStatus.Failed
             if (failed != null) {
                 EmptyState(
-                    Icons.Filled.CallEnd, "Voice Disconnected", failed.sentence,
-                    Modifier.verticalScroll(rememberScrollState()).padding(top = statusTop + 64.dp),
+                    Icons.Filled.CallEnd, "Voice disconnected", failed.sentence,
+                    Modifier.verticalScroll(rememberScrollState()).padding(top = headerHeight + 4.dp),
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         val again = lastChannel
                         if (voiceMayJoin(access) && again != null) {
                             CompositionLocalProvider(LocalMattyColors provides c.copy(accent = c.join, onAccent = c.onStatus)) {
-                                PillButton("Join Again", primary = true) { voice.join(again, selfMuted) }
+                                PillButton("Join again", primary = true) { voice.join(again, selfMuted) }
                             }
                         }
                         PillButton("Close") { voice.leave() }
@@ -457,7 +461,7 @@ internal fun VoiceScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -
                     columns = GridCells.Adaptive(150.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = 16.dp, end = 16.dp, top = statusTop + 68.dp,
+                        start = 16.dp, end = 16.dp, top = headerHeight + 8.dp,
                         bottom = navBottom + (if (status.inCall) controlsHeight else 0.dp) + 16.dp,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -477,7 +481,7 @@ internal fun VoiceScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -
                                 n.text, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
                                 color = if (n.toSettings) c.link else c.textSecondary,
                                 modifier = Modifier.widthIn(max = 480.dp).clip(Matty.RowShape)
-                                    .then(if (n.toSettings) Modifier.clickable(onClickLabel = "Open Settings") { voice.micSettings(ctx) } else Modifier)
+                                    .then(if (n.toSettings) Modifier.clickable(onClickLabel = "Open settings") { voice.micSettings(ctx) } else Modifier)
                                     .background(c.pill).padding(horizontal = 14.dp, vertical = 8.dp),
                             )
                             Spacer(Modifier.height(10.dp))
@@ -486,19 +490,21 @@ internal fun VoiceScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -
                     }
                 }
             }
-            VoiceHeader(title, subtitle, connected = shown == VoiceStatus.Connected && moving == null, onBack = onClose)
+            Box(Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } }) {
+                VoiceHeader(title, subtitle, connected = shown == VoiceStatus.Connected && moving == null, onBack = onClose) { SoundboardIcon(plugin) }
+            }
         }
     }
 }
 
 /** The screen's top: back, and over the tiles, the channel and how the call is going (green while connected). */
 @Composable
-private fun VoiceHeader(title: String, subtitle: String, connected: Boolean, onBack: () -> Unit) {
+private fun VoiceHeader(title: String, subtitle: String, connected: Boolean, onBack: () -> Unit, end: @Composable () -> Unit = {}) {
     val c = Matty.colors
     Row(
         // A solid band, so the tiles scrolling under it never show through the words.
         Modifier.fillMaxWidth().background(c.background).statusBarsPadding()
-            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp).height(48.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Pill { PillIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onClick = onBack) }
@@ -510,6 +516,7 @@ private fun VoiceHeader(title: String, subtitle: String, connected: Boolean, onB
                 color = if (connected) c.online else c.textSecondary, fontWeight = if (connected) FontWeight.SemiBold else FontWeight.Normal,
             )
         }
+        end()
     }
 }
 
@@ -521,7 +528,7 @@ private fun VoiceTile(host: PluginHost, m: VoiceMember, modifier: Modifier) {
     val edge by animateColorAsState(if (m.speaking) c.online else c.online.copy(alpha = 0f), label = "tileEdge")
     Box(
         modifier.aspectRatio(1f).clip(TileShape).background(c.card).border(2.dp, edge, TileShape)
-            .then(if (m.userId.isNotEmpty()) Modifier.clickable(onClickLabel = "Profile") { actions.openUser(m.userId) } else Modifier)
+            .then(if (m.userId.isNotEmpty()) Modifier.clickable(onClickLabel = "Open profile") { actions.openUser(m.userId) } else Modifier)
             .semantics(mergeDescendants = true) { contentDescription = voiceMemberWords(m, m.speaking) },
     ) {
         Avatar(
@@ -602,7 +609,7 @@ private fun outputIcon(kind: VoiceOutputKind?): ImageVector = when (kind) {
 // ---- the bar -----------------------------------------------------------------------------------
 
 /**
- * The floating bar while in voice and browsing elsewhere: "Voice Connected" (or how it is going),
+ * The floating bar while in voice and browsing elsewhere: "Voice connected" (or how it is going),
  * the channel and the server, the microphone and Leave; a tap opens the voice screen. Ended by
  * the server, it says why until it is put away. Keeps drawing the last state while it slides away.
  */
@@ -632,7 +639,7 @@ internal fun VoiceBarPill(plugin: VillaNetPlugin, host: PluginHost, modifier: Mo
             )
         }
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+        Column(Modifier.weight(1f).padding(vertical = 6.dp).semantics(mergeDescendants = true) {}) {
             Text(
                 bar.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (bar.connected) c.online else c.title,

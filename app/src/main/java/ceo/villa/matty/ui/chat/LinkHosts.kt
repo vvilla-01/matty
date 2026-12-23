@@ -48,6 +48,20 @@ internal fun webAddressOf(url: String): HttpUrl? {
 }
 
 /**
+ * The site [url] goes to, as a browser names it (another alphabet's look-alike as its xn-- name);
+ * null when it leads nowhere on the web. An address this can't read is still opened, and a browser
+ * may make more of it (a label that only pretends to be another alphabet's, a tab inside a name):
+ * its site is then what stands in the site's place, as written.
+ */
+internal fun siteOf(url: String): String? {
+    webAddressOf(url)?.let { return it.host }
+    val t = url.trim()
+    if (t.isEmpty() || (t.startsWith("/") && !t.startsWith("//"))) return null
+    val written = asOpened(t).takeIf { webScheme.containsMatchIn(it) }?.replaceFirst(webScheme, "") ?: return null
+    return written.trimStart('/', '\\').takeWhile { it !in "/\\?#" }.substringAfterLast('@').filterNot { it.isISOControl() }.ifBlank { t }
+}
+
+/**
  * When a link's shown [text] is itself an address naming another host than the one [url] goes
  * to, that real host (in the form the browser will show it, so a look-alike written in other
  * letters comes out as its xn-- name); otherwise null and the link opens as it always did. The
@@ -56,7 +70,7 @@ internal fun webAddressOf(url: String): HttpUrl? {
  */
 internal fun linkTextNamesAnotherHost(text: String, url: String): String? {
     val shown = hostNamedBy(text)?.lowercase()?.trimEnd('.') ?: return null
-    val real = webAddressOf(url)?.host?.lowercase()?.trimEnd('.') ?: return null
+    val real = siteOf(url)?.lowercase()?.trimEnd('.') ?: return null
     if (shown == real) return null
     val ip = ipv4.matches(shown) || ipv4.matches(real) || shown.contains(':') || real.contains(':')
     if (!ip && (real.endsWith(".$shown") || shown.endsWith(".$real"))) return null

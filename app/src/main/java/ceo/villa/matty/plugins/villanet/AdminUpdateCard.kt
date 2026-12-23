@@ -26,6 +26,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.data.runCatchingCancellable
 import ceo.villa.matty.plugins.PluginHost
@@ -66,7 +68,7 @@ internal fun missingWords(missing: String, version: String, platform: String): S
 internal fun updateCardLines(view: VnUpdateStatus, ago: (Long) -> String): List<UpdateCardLine> {
     val lines = mutableListOf(UpdateCardLine("This server runs $UPDATE_PRODUCT ${view.running}."))
     if (!view.enabled) {
-        lines += UpdateCardLine(AdminWords.UPDATES_OFF)
+        lines += UpdateCardLine(updatesOff(view.running))
         return lines
     }
     lines += when {
@@ -94,13 +96,16 @@ internal fun updateCardLines(view: VnUpdateStatus, ago: (Long) -> String): List<
     return lines
 }
 
+/** What says that updates are off, on a server whose plugin is [running]: where the switch is depends on it. */
+private fun updatesOff(running: String): String = if (settingsOffered(running)) AdminWords.UPDATES_OFF_HERE else AdminWords.UPDATES_OFF
+
 /**
  * What the card says when Check now was refused: with updates turned off meanwhile (409), the
  * card's own sentence, as the server's speaks of a page Matty does not have; otherwise the
  * server's sentence (a look less than a minute ago: 429), or null when it gave none.
  */
-internal fun checkNowRefusal(e: Throwable): String? = when {
-    e is VillaNetException && e.status == 409 -> AdminWords.UPDATES_OFF
+internal fun checkNowRefusal(e: Throwable, running: String): String? = when {
+    e is VillaNetException && e.status == 409 -> updatesOff(running)
     e is ceo.villa.matty.data.api.ServerError -> oneParagraph(e.serverMessage)
     else -> null
 }
@@ -110,9 +115,10 @@ internal fun checkNowRefusal(e: Throwable): String? = when {
  * (`GET /admin/update`), Check now while Look for updates is on, and the Plugins screen's own
  * update line (the same install and the same question). Opening it, and every Check now that
  * answers, reads `/access` again as opening the Plugins screen does, so its offer follows.
+ * [settings]: with a way to the updates' settings; not where the way back is that way.
  */
 @Composable
-internal fun AdminUpdateCard(plugin: VillaNetPlugin, host: PluginHost) {
+internal fun AdminUpdateCard(plugin: VillaNetPlugin, host: PluginHost, settings: Boolean = true) {
     val access by plugin.access.collectAsState()
     val running = access?.version.orEmpty()
     val api = plugin.api ?: return
@@ -144,7 +150,7 @@ internal fun AdminUpdateCard(plugin: VillaNetPlugin, host: PluginHost) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.SystemUpdate, null, tint = c.icon, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(12.dp))
-            Text(UPDATE_PRODUCT, style = MaterialTheme.typography.titleSmall, color = c.title)
+            Text(UPDATE_PRODUCT, style = MaterialTheme.typography.titleSmall, color = c.title, modifier = Modifier.semantics { heading() })
         }
         Spacer(Modifier.padding(top = 6.dp))
         val v = view
@@ -171,6 +177,10 @@ internal fun AdminUpdateCard(plugin: VillaNetPlugin, host: PluginHost) {
         }
         checkSaid?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.dnd, modifier = Modifier.padding(top = 6.dp)) }
         val install = line?.install
+        // Looking for updates is turned on in the plugin's settings, which this server has here.
+        if (settings && v?.enabled == false && settingsOffered(running)) PillButton("Updates settings", Modifier.padding(top = 12.dp), height = 40.dp) {
+            host.openAdmin(ADMIN_SETTINGS, "updates")
+        }
         if (install != null || v?.enabled == true) {
             FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (v?.enabled == true) PillButton("Check now", loading = checking, height = 40.dp) {
@@ -183,7 +193,9 @@ internal fun AdminUpdateCard(plugin: VillaNetPlugin, host: PluginHost) {
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            checkSaid = checkNowRefusal(e) ?: host.repo.failureText("Couldn't check for updates", e)
+                            // Turned off meanwhile: the card says so itself, with the way to the switch.
+                            if (e is VillaNetException && e.status == 409 && view != null) view = view?.copy(enabled = false)
+                            else checkSaid = checkNowRefusal(e, running) ?: host.repo.failureText("Couldn't check for updates", e)
                         } finally {
                             checking = false
                         }

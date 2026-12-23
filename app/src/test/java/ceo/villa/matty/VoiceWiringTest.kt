@@ -105,7 +105,7 @@ class VoiceWiringTest {
         val screen = code(body(ui, "internal fun VoiceScreen("))
         assertTrue(screen.contains("val shown = voiceShownStatus(status, linkDown)"))
         assertTrue(screen.any { "voiceStatusWords(shown)" in it })
-        assertTrue(screen.contains("VoiceHeader(title, subtitle, connected = shown == VoiceStatus.Connected && moving == null, onBack = onClose)"))
+        assertTrue(screen.contains("VoiceHeader(title, subtitle, connected = shown == VoiceStatus.Connected && moving == null, onBack = onClose) { SoundboardIcon(plugin) }"))
         val bar = code(body(ui, "internal fun VoiceBarPill("))
         assertTrue(bar.contains("val now = voiceBarOf(voiceShownStatus(status, linkDown), voiceChannelName(snap?.voice, channel), host.repo.siteName)"))
         val service = File(main, "plugins/villanet/VoiceService.kt").readText()
@@ -166,7 +166,7 @@ class VoiceWiringTest {
     @Test
     fun onlyTheStateRequestAndTheLeaveAreCancelledOnTheWire() {
         val api = File(main, "plugins/villanet/VillaNetApi.kt").readText()
-        val aborting = code(api).filter { "exchangeAborting" in it && !it.startsWith("private suspend fun") }
+        val aborting = code(api).filter { "exchangeAborting" in it && !it.startsWith("internal suspend fun <T> exchangeAborting(") }
         assertEquals(2, aborting.size)
         assertTrue(aborting[0].contains("req(\"/voice/state\")"))
         assertTrue(aborting[1].contains("req(\"/voice/leave\")"))

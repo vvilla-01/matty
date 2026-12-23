@@ -1,0 +1,367 @@
+package ceo.villa.matty
+
+import android.content.ContextWrapper
+import android.content.SharedPreferences
+import ceo.villa.matty.data.api.Channel
+import ceo.villa.matty.data.api.ChannelMember
+import ceo.villa.matty.data.api.FileInfo
+import ceo.villa.matty.data.api.MattermostClient
+import ceo.villa.matty.data.api.MattermostSocket
+import ceo.villa.matty.data.api.Post
+import ceo.villa.matty.data.api.Team
+import ceo.villa.matty.data.api.User
+import ceo.villa.matty.data.api.UserThread
+import ceo.villa.matty.data.repo.ChatRepository
+import ceo.villa.matty.data.repo.OutboxStore
+import ceo.villa.matty.data.repo.SendState
+import ceo.villa.matty.data.repo.Timeline
+import ceo.villa.matty.data.repo.UnreadThreads
+import ceo.villa.matty.data.repo.threadsRead
+import ceo.villa.matty.data.repo.unreadThreadsWith
+import ceo.villa.matty.data.repo.withThreadOf
+import ceo.villa.matty.data.session.AppSettings
+import ceo.villa.matty.data.session.SavedServer
+import ceo.villa.matty.ui.chat.buildRows
+import ceo.villa.matty.ui.components.MenuSource
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Collections
+
+/** What the chat asks a server, and what it makes of the answers: sending, searching, unread marks, threads, a bot's menus. */
+class ChatServerTest {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + CoroutineExceptionHandler { _, _ -> })
+    private val asked: MutableList<String> = Collections.synchronizedList(ArrayList())
+    /** The answer to a request ("METHOD /path?query", body), or null for an empty one. */
+    @Volatile private var answer: (String, String) -> Pair<Int, String>? = { _, _ -> null }
+
+    private val http = OkHttpClient.Builder().addInterceptor { chain ->
+        val req = chain.request()
+        val body = req.body?.let { b -> Buffer().also { b.writeTo(it) }.readUtf8() }.orEmpty()
+        val line = req.method + " " + req.url.toString().removePrefix("https://chat.example.test/api/v4")
+        asked += "$line $body".trim()
+        val (code, text) = answer(line, body) ?: (200 to "{}")
+        Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code).message("x")
+            .body(text.toResponseBody("application/json".toMediaType())).build()
+    }.build()
+
+    private object NoPrefs : SharedPreferences {
+        override fun getAll(): Map<String, *> = emptyMap<String, Any>()
+        override fun getString(key: String?, defValue: String?) = defValue
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?) = defValues
+        override fun getInt(key: String?, defValue: Int) = defValue
+        override fun getLong(key: String?, defValue: Long) = defValue
+        override fun getFloat(key: String?, defValue: Float) = defValue
+        override fun getBoolean(key: String?, defValue: Boolean) = defValue
+        override fun contains(key: String?) = false
+        override fun edit(): SharedPreferences.Editor = throw UnsupportedOperationException()
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+    }
+
+    private val store = OutboxStore(null, "s")
+
+    private fun repo(): ChatRepository {
+        val client = MattermostClient("https://chat.example.test", "token", http)
+        val settings = AppSettings(object : ContextWrapper(null) {
+            override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = NoPrefs
+        })
+        val server = SavedServer(id = "s", url = "https://chat.example.test", name = "Chat", userId = "me", username = "me", sealedToken = "")
+        return ChatRepository(server, client, MattermostSocket(client, http, scope), settings, scope, unsentStore = store).apply {
+            teams.value = listOf(Team(id = "t1", name = "crew", displayName = "Crew"))
+            currentTeamId.value = "t1"
+            channels.value = listOf(
+                Channel(id = "c1", teamId = "t1", type = "O", name = "off-topic", displayName = "Off-Topic"),
+                Channel(id = "d1", teamId = "", type = "D", name = "bob__me"),
+            ).associateBy { it.id }
+            timelines.value = mapOf("c1" to Timeline(loaded = true))
+        }
+    }
+
+    @After fun stop() = scope.cancel()
+
+    private fun until(test: () -> Boolean) = runBlocking { withTimeout(10_000) { while (!test()) { yield(); Thread.sleep(2) } } }
+
+    private fun saved(id: String, body: String): String {
+        val message = Regex("\"message\":\"([^\"]*)\"").find(body)?.groupValues?.get(1)
+        val pending = Regex("\"pending_post_id\":\"([^\"]*)\"").find(body)?.groupValues?.get(1)
+        return """{"id":"$id","channel_id":"c1","user_id":"me","message":"$message","pending_post_id":"$pending","create_at":9000000000000}"""
+    }
+
+    // ---- sending ----
+
+    @Test fun aMessageThatFailedGoesAgainAsTheSameOneInItsPlace() {
+        var down = true
+        answer = { line, body -> if (line != "POST /posts") null else if (down) 502 to "<html>Bad gateway</html>" else 201 to saved("real", body) }
+        val repo = repo()
+        repo.sendMessage("c1", "", "hello", props = JsonObject(mapOf("k" to JsonPrimitive("v"))), files = listOf(FileInfo("f1", name = "a.png")))
+        val id = repo.timelines.value["c1"]!!.order.single()
+        until { repo.sendStates.value[id] == SendState.Waiting }
+        assertEquals("hello", repo.posts.value[id]!!.message)
+        assertEquals("the file shows meanwhile", listOf("a.png"), repo.posts.value[id]!!.metadata.files!!.map { it.name })
+        down = false
+        repo.retry(id)
+        until { repo.timelines.value["c1"]!!.order == listOf("real") }
+        val sent = asked.filter { it.startsWith("POST /posts ") }
+        assertEquals(2, sent.size)
+        assertEquals("the same id, props and files", sent[0], sent[1])
+        assertTrue("\"props\":{\"k\":\"v\"}" in sent[0] && "\"file_ids\":[\"f1\"]" in sent[0] && "\"pending_post_id\":\"$id\"" in sent[0])
+        assertTrue("it was looked for in between", asked.any { it.startsWith("GET /channels/c1/posts?since=") && "collapsedThreads=false" in it })
+        assertNull(repo.sendStates.value[id])
+        assertNull(repo.posts.value[id])
+        assertEquals(0, repo.unsent.value.size)
+    }
+
+    @Test fun oneThatTheServerHadAllAlongIsNotPostedAgain() {
+        var body = ""
+        answer = { line, b ->
+            when {
+                line == "POST /posts" -> { body = b; 504 to "" }
+                line.startsWith("GET /channels/c1/posts?since=") -> 200 to """{"order":["real"],"posts":{"real":${saved("real", body)}}}"""
+                else -> null
+            }
+        }
+        val repo = repo()
+        repo.sendMessage("c1", "", "hello")
+        val id = repo.unsent.value.single().id
+        until { repo.sendStates.value[id] == SendState.Waiting }
+        repo.retry(id)
+        until { repo.timelines.value["c1"]!!.order == listOf("real") }
+        assertEquals(1, asked.count { it.startsWith("POST /posts ") })
+    }
+
+    @Test fun twoMessagesOfTheSameMomentHaveTheirOwnIds() {
+        answer = { line, _ -> if (line == "POST /posts") 502 to "" else null }
+        val repo = repo()
+        repeat(5) { repo.sendMessage("c1", "", "m$it") }
+        assertEquals(5, repo.unsent.value.map { it.id }.toSet().size)
+        assertEquals("newest first in the conversation", (4 downTo 0).map { "m$it" }, repo.timelines.value["c1"]!!.order.map { repo.posts.value[it]!!.message })
+    }
+
+    @Test fun deletingOneThatWaitsTakesItOutEverywhere() {
+        answer = { line, _ -> if (line == "POST /posts") 502 to "" else null }
+        val repo = repo()
+        repo.sendMessage("c1", "", "hello")
+        val id = repo.unsent.value.single().id
+        until { repo.sendStates.value[id] == SendState.Waiting }
+        repo.removeLocal(id)
+        assertEquals(0, repo.unsent.value.size)
+        assertEquals(emptyList<String>(), repo.timelines.value["c1"]!!.order)
+        assertNull(repo.sendStates.value[id])
+    }
+
+    @Test fun whatTheServerRefusesSaysWhyAndStays() {
+        answer = { line, _ -> if (line == "POST /posts") 403 to """{"id":"api.context.permissions.app_error","message":"You do not have the appropriate permissions.","status_code":403}""" else null }
+        val repo = repo()
+        repo.sendMessage("c1", "", "hello")
+        until { repo.unsent.value.singleOrNull()?.held != null }
+        assertEquals("You do not have the appropriate permissions.", repo.unsent.value.single().words)
+        assertEquals(SendState.Failed, repo.sendStates.value[repo.unsent.value.single().id])
+    }
+
+    @Test fun aCommandThatDidNotRunGoesBackIntoItsBox() {
+        answer = { line, _ -> if (line == "POST /commands/execute") 404 to """{"id":"api.command.execute_command.not_found.app_error","message":"Command with a trigger of '/shrgu' not found.","status_code":404}""" else null }
+        val repo = repo()
+        val said = Collections.synchronizedList(ArrayList<String>())
+        scope.launch { repo.notices.collect { said += it } }
+        try {
+            repo.sendMessage("c1", "r1", "/shrgu a long thought")
+            until { said.isNotEmpty() }
+            assertEquals("/shrgu a long thought", ceo.villa.matty.ui.chat.Drafts.map["c1|r1"])
+            assertEquals(listOf("Couldn't run the command: Command with a trigger of '/shrgu' not found."), said.toList())
+            assertEquals("it is no message that waits", 0, repo.unsent.value.size)
+        } finally {
+            ceo.villa.matty.ui.chat.Drafts.clear()
+        }
+    }
+
+    @Test fun whatWaitsForAChannelGoesWithTheChannel() {
+        answer = { line, _ -> if (line == "POST /posts") 403 to """{"id":"api.context.permissions.app_error","message":"No.","status_code":403}""" else null }
+        val repo = repo()
+        repo.sendMessage("c1", "", "hello")
+        repo.sendMessage("d1", "", "to bob")
+        until { repo.unsent.value.count { it.held != null } == 2 }
+        runBlocking { repo.leaveChannel("c1") }
+        val left = repo.unsent.value.single()
+        assertEquals("nothing is counted as not sent to a channel that was left", "to bob", left.message)
+        assertEquals(setOf(left.id), repo.sendStates.value.keys)
+    }
+
+    @Test fun aMessageThatGotThereAsItsChannelWasLeftIsNotTakenBack() {
+        val onItsWay = java.util.concurrent.CountDownLatch(1)
+        val left = java.util.concurrent.CountDownLatch(1)
+        answer = { line, body -> if (line == "POST /posts") { onItsWay.countDown(); left.await(10, java.util.concurrent.TimeUnit.SECONDS); 201 to saved("real", body) } else null }
+        val repo = repo()
+        repo.sendMessage("c1", "", "bye all")
+        assertTrue(onItsWay.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        runBlocking { repo.leaveChannel("c1") }
+        left.countDown()
+        // Long enough for the answer to be read, and for what it would set off.
+        Thread.sleep(500)
+        assertFalse(asked.any { it.startsWith("DELETE /posts/") })
+    }
+
+    // ---- searching ----
+
+    private val found = """{"order":["p1","p2"],"posts":{"p1":{"id":"p1","channel_id":"d1","user_id":"bob","message":"tea"},"p2":{"id":"p2","channel_id":"c9","user_id":"bob","message":"tea"}}}"""
+
+    @Test fun aSearchInOneConversationNamesItToTheServerAndShowsOnlyIt() = runBlocking {
+        answer = { line, _ -> if (line.endsWith("/posts/search")) 200 to found else null }
+        val repo = repo()
+        val page = repo.searchPage("tea", 2, "d1")
+        assertEquals(listOf("p1"), page.posts.map { it.id })
+        assertEquals(false, page.last)
+        val request = asked.single { "/posts/search" in it }
+        assertTrue(request, request.startsWith("POST /teams/t1/posts/search ") && "\"terms\":\"in:bob__me tea\"" in request && "\"page\":2" in request)
+        assertEquals("a conversation that is gone has nothing", true, repo.searchPage("tea", 0, "c404").last)
+    }
+
+    @Test fun anEmptyPageIsTheEndOfASearchAndOfTheMentions() = runBlocking {
+        answer = { line, _ -> if (line.endsWith("/posts/search")) 200 to """{"order":[],"posts":{}}""" else null }
+        val repo = repo()
+        repo.me.value = ceo.villa.matty.data.api.User(id = "me", username = "alice")
+        assertTrue(repo.searchPage("tea", 1).last)
+        assertTrue(repo.recentMentions(3).last)
+        assertTrue(asked.last().let { "\"page\":3" in it && "\"terms\":\"@alice\"" in it })
+    }
+
+    // ---- unread ----
+
+    @Test fun markingAnOwnMessageUnreadPutsTheLineAboveIt() = runBlocking {
+        answer = { line, _ -> if (line.endsWith("/channels/c1/members/me")) 200 to """{"channel_id":"c1","user_id":"me","last_viewed_at":1999}""" else null }
+        val repo = repo()
+        val bob = Post(id = "p1", createAt = 1_000, userId = "bob", channelId = "c1")
+        val mine = Post(id = "p2", createAt = 2_000, userId = "me", channelId = "c1")
+        val later = Post(id = "p3", createAt = 3_000, userId = "bob", channelId = "c1")
+        repo.markUnread(mine)
+        val t = repo.timelines.value["c1"]!!
+        assertEquals("p2", t.unreadFrom)
+        fun line(from: String?) = buildRows(listOf(later, mine, bob), t.lastViewedAt, "me", emptyMap(), false, from).filter { it.newDivider }.map { it.post.id }
+        assertEquals(listOf("p2"), line(t.unreadFrom))
+        assertEquals("without the mark it would stand above the next one by somebody else", listOf("p3"), line(null))
+        assertEquals("a mark on a message that isn't loaded", listOf("p3"), line("p0"))
+        val before = asked.size
+        repo.markViewed("c1")
+        assertEquals("looking at it doesn't read it again", before, asked.size)
+    }
+
+    private fun thread(id: String, channel: String, unread: Int = 1, following: Boolean = true) =
+        UserThread(id = id, unreadReplies = unread, isFollowing = following, post = Post(id = id, channelId = channel))
+
+    @Test fun whatWasReadLeavesTheThreadsUnreadList() {
+        val l = listOf(thread("a", "c1", 3), thread("b", "c2", 2), thread("c", "c1", 1))
+        assertEquals(listOf(0, 2, 1), threadsRead(l, "a", "c1", 0, 0).map { it.unreadReplies })
+        assertEquals("marked unread again", listOf(5, 2, 1), threadsRead(l, "a", "c1", 5, 1).map { it.unreadReplies })
+        assertEquals("the whole channel", listOf(0, 2, 0), threadsRead(l, null, "c1", 0, 0).map { it.unreadReplies })
+        assertEquals("the whole team", listOf(0, 0, 0), threadsRead(l, null, "", 0, 0).map { it.unreadReplies })
+    }
+
+    @Test fun aNewReplyBringsItsThreadToTheTopOfTheUnreadOnes() {
+        val l = listOf(thread("a", "c1"), thread("b", "c1"))
+        assertEquals(listOf("b", "a"), unreadThreadsWith(l, thread("b", "c1", 2)).map { it.id })
+        assertEquals(listOf("c", "a", "b"), unreadThreadsWith(l, thread("c", "c1", 2)).map { it.id })
+        assertEquals(listOf("a"), unreadThreadsWith(l, thread("b", "c1", 0)).map { it.id })
+        assertEquals("no longer followed", listOf("a"), unreadThreadsWith(l, thread("b", "c1", 2, following = false)).map { it.id })
+    }
+
+    @Test fun theUnreadThreadsAreAskedForAndKeptApart() = runBlocking {
+        answer = { line, _ -> if ("/threads?" in line) 200 to """{"total":1,"threads":[{"id":"r1","unread_replies":2,"is_following":true,"post":{"id":"r1","channel_id":"c1","user_id":"bob"}}]}""" else null }
+        val repo = repo()
+        repo.refreshUnreadThreads()
+        assertTrue(asked.toString(), asked.any { "/users/me/teams/t1/threads?" in it && "unread=true" in it })
+        assertEquals(listOf("r1"), repo.unreadThreads.value!!.threads.map { it.id })
+        assertEquals("the badge's list is another", 0, repo.threads.value.size)
+        repo.teams.value = emptyList()
+        repo.currentTeamId.value = null
+        repo.refreshUnreadThreads()
+        assertEquals("in no team there are none, and that is an answer", UnreadThreads(null, emptyList()), repo.unreadThreads.value)
+    }
+
+    // ---- a bot's menus, and a page's preview ----
+
+    @Test fun aMenuOfPeopleOrChannelsIsSearchedForOnTheServer() = runBlocking {
+        assertEquals(MenuSource.People, MenuSource.of("users"))
+        assertEquals(MenuSource.Channels, MenuSource.of("channels"))
+        assertNull(MenuSource.of(""))
+        assertNull(MenuSource.of("planets"))
+        answer = { line, _ -> if ("/channels/autocomplete" in line) 200 to """[{"id":"c5","type":"O","name":"off","display_name":"Off"}]""" else null }
+        val client = repo().client
+        assertEquals(listOf("c5"), client.autocompleteChannels("t1", "off & on").map { it.id })
+        assertEquals("GET /teams/t1/channels/autocomplete?name=off+%26+on", asked.last())
+        client.doPostAction("p1", "../../x?y", "c5")
+        assertEquals("POST /posts/p1/actions/..%2F..%2Fx%3Fy {\"selected_option\":\"c5\"}", asked.last())
+    }
+
+    @Test fun aListShowsWhatAnEmbedCodeStandsFor() {
+        val code = "<iframe src=\"https://open.spotify.com/embed/album/4PTG3Z6ehGkBFwjybzWkR8\" width=\"100%\"></iframe>"
+        assertEquals("Album on Spotify", ceo.villa.matty.ui.chat.plainPreview(Post(id = "p1", message = code), repo()))
+        assertEquals("hello", ceo.villa.matty.ui.chat.plainPreview(Post(id = "p1", message = "hello"), repo()))
+    }
+
+    @Test fun aPreviewIsAskedOfTheServer() = runBlocking {
+        answer = { line, _ -> if (line == "POST /opengraph") 200 to """{"title":"Summer"}""" else null }
+        assertEquals("Summer", repo().client.openGraph("https://open.spotify.com/track/x").title)
+        assertEquals("POST /opengraph {\"url\":\"https://open.spotify.com/track/x\"}", asked.last())
+    }
+
+    @Test fun whatWasSavedElsewhereIsKnownAsSaved() {
+        answer = { line, _ -> if (line.startsWith("GET /users/me/posts/flagged")) 200 to """{"order":["p1"],"posts":{"p1":{"id":"p1","channel_id":"c1","user_id":"u","message":"keep","create_at":5}}}""" else null }
+        val repo = repo()
+        assertFalse(repo.isFlagged("p1"))
+        assertEquals(listOf("p1"), runBlocking { repo.savedPosts() }.map { it.id })
+        // Its menu then says "Remove from saved", and doing so asks for just that.
+        assertTrue(repo.isFlagged("p1"))
+        runBlocking { repo.toggleFlag("p1") }
+        assertFalse(repo.isFlagged("p1"))
+        assertTrue(asked.any { it.startsWith("POST /users/me/preferences/delete") && "p1" in it })
+    }
+
+    @Test fun aThreadKeepsItsFacesWhenItsMessageIsFoundOrEdited() = runBlocking {
+        // A search, the lists of saved and pinned messages and an edit all bring the message without who replied and when.
+        val slim = """{"id":"p1","channel_id":"c1","user_id":"u","message":"snacks","create_at":5,"update_at":9,"reply_count":3,"last_reply_at":0,"participants":null}"""
+        answer = { line, _ ->
+            when {
+                line.startsWith("POST /teams/t1/posts/search") -> 200 to """{"order":["p1"],"posts":{"p1":$slim}}"""
+                line.startsWith("PUT /posts/p1/patch") -> 200 to slim.replace("snacks", "drinks")
+                else -> null
+            }
+        }
+        val repo = repo()
+        repo.posts.value = mapOf("p1" to Post(id = "p1", channelId = "c1", userId = "u", message = "old", replyCount = 2, lastReplyAt = 8, participants = listOf(User("a"), User("b")), isFollowing = false))
+        fun held() = repo.posts.value.getValue("p1")
+        fun told(words: String) {
+            assertEquals(words, held().message)
+            assertEquals("what it does say counts", 3, held().replyCount)
+            assertEquals(listOf("a", "b"), held().participants.orEmpty().map { it.id })
+            assertEquals(8L, held().lastReplyAt)
+            assertEquals(false, held().isFollowing)
+        }
+        repo.search("snacks")
+        told("snacks")
+        repo.editPost("p1", "drinks")
+        told("drinks")
+        // The channel's own page says it all, and what it says stands.
+        assertEquals(listOf("c"), withThreadOf(held(), Post(id = "p1", participants = listOf(User("c")), lastReplyAt = 12)).participants?.map { it.id })
+        assertEquals(null, withThreadOf(null, Post(id = "p2")).participants)
+    }
+}

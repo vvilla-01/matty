@@ -246,7 +246,7 @@ class Notifier(private val app: Application, private val c: AppContainer) {
     suspend fun show(note: MessageNote, pushed: Boolean = false) {
         if (!permitted()) return
         if (shown.seen(note.serverId, note.postId)) return
-        val picture = note.avatar?.let { loadAvatar(it) }
+        val picture = note.avatar?.takeIf { c.settings.value.messagePreviews }?.let { loadAvatar(it) }
         val sender = Person.Builder().setName(note.senderName).setKey(note.senderId.ifEmpty { null }).apply {
             picture?.let { setIcon(IconCompat.createWithBitmap(it)) }
         }.build()
@@ -272,7 +272,9 @@ class Notifier(private val app: Application, private val c: AppContainer) {
             is LastLines.Recall.Here -> r.entry
             LastLines.Recall.Dismissed -> null
             LastLines.Recall.Unknown -> showing?.let { n ->
-                val style = runCatching { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) }.getOrNull() ?: return null
+                val style = runCatching { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) }.getOrNull()
+                    // One that names nobody holds no lines to read back: what it is about is known from its tap.
+                    ?: return LastLines.Entry(fallback, emptyList(), 0L)
                 val head = fallback.copy(
                     title = style.conversationTitle?.toString() ?: fallback.title,
                     group = style.isGroupConversation,
@@ -288,9 +290,10 @@ class Notifier(private val app: Application, private val c: AppContainer) {
      * never kept as a line), its tap and its actions built afresh, and remembers what it posted.
      * With more than one server saved, it says whose it is ([NoteRules.whose]). Mark as read
      * carries the time of the newest line from somebody else, which a thread is read up to.
-     * [quiet]: an update that makes no sound and no alert. [shown]: it shows a message; Matty's
-     * own posts again (a reply, "Couldn't send") keep the time one was last shown. Under the
-     * conversation's lock.
+     * With "Show who and what in notifications" off it says only that something came, everywhere
+     * it is shown ([plain]). [quiet]: an update that makes no sound and no alert. [shown]: it shows
+     * a message; Matty's own posts again (a reply, "Couldn't send") keep the time one was last
+     * shown. Under the conversation's lock.
      */
     private fun post(
         head: NoteHead, lines: List<NotificationCompat.MessagingStyle.Message>, silent: Boolean,
@@ -332,7 +335,8 @@ class Notifier(private val app: Application, private val c: AppContainer) {
         val replyIntent = PendingIntent.getBroadcast(app, id, action(ACTION_REPLY), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
         val readIntent = PendingIntent.getBroadcast(app, id, action(ACTION_READ), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-        val n = NotificationCompat.Builder(app, CH_MESSAGES)
+        val n = if (!c.settings.value.messagePreviews) plain(NoteRules.plainText(notSent = notice != null), open, readIntent, silent, quiet)
+        else NotificationCompat.Builder(app, CH_MESSAGES)
             .setSmallIcon(R.drawable.ic_stat_matty)
             .setStyle(style)
             .setSubText(NoteRules.whose(head.serverId, c.sessionStore.servers.value))
@@ -362,18 +366,50 @@ class Notifier(private val app: Application, private val c: AppContainer) {
     }
 
     /**
+     * A message notification that names no server, conversation or person, and holds none of the
+     * text: neither in what is seen nor in what another app with notification access can read.
+     * Without Reply, as it can't say who would get the answer.
+     */
+    private fun plain(text: String, open: PendingIntent, read: PendingIntent, silent: Boolean, quiet: Boolean): android.app.Notification =
+        NotificationCompat.Builder(app, CH_MESSAGES)
+            .setSmallIcon(R.drawable.ic_stat_matty)
+            .setContentTitle(NoteRules.PLAIN_TITLE)
+            .setContentText(text)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setSilent(silent || quiet)
+            .setOnlyAlertOnce(quiet)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setColor(0xFF8AB4FF.toInt())
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .addAction(NotificationCompat.Action.Builder(R.drawable.ic_stat_matty, "Mark as read", read)
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+                .setAuthenticationRequired(true).build())
+            .build()
+
+    /**
+     * "Show who and what in notifications" was switched ([on]). Off, the message notifications
+     * already showing go, since they name people and hold what they wrote; "Signed out" and the
+     * test's notice, which name a server, go too.
+     */
+    fun previewsChanged(on: Boolean) {
+        if (!on) clearWhere { true }
+    }
+
+    /**
      * Reply or Mark as read did not reach the server: the conversation's notification, if it is
      * still there, is posted again, quietly, with Matty's line "Couldn't send" after its lines
-     * (which also ends the reply's spinner). [head] names the server, the conversation and the team.
+     * (which also ends the reply's spinner), or [words] when there is more to say. [head] names the
+     * server, the conversation and the team.
      */
-    suspend fun couldNotSend(head: NoteHead, now: Long = System.currentTimeMillis()) {
+    suspend fun couldNotSend(head: NoteHead, words: String = NoteRules.COULD_NOT_SEND, now: Long = System.currentTimeMillis()) {
         val tag = NoteIdentity.tag(head.serverId)
         val id = NoteIdentity.id(head.conversation)
         lockOf(tag, id).withLock {
             val entry = current(tag, id, head) ?: return
             val matty = Person.Builder().setName(NoteRules.NOTICE_NAME).setKey(NoteRules.NOTICE_KEY).build()
             post(entry.head, entry.lines, silent = true, quiet = true,
-                notice = NotificationCompat.MessagingStyle.Message(NoteRules.COULD_NOT_SEND, now, matty))
+                notice = NotificationCompat.MessagingStyle.Message(words, now, matty))
         }
     }
 
@@ -403,7 +439,8 @@ class Notifier(private val app: Application, private val c: AppContainer) {
 
     /** "Push notifications are working", for [server]. */
     fun showTested(server: SavedServer) =
-        notice(server, "Push notifications are working", "Matty can notify you about ${server.name} without staying connected.")
+        notice(server, "Push notifications are working",
+            if (c.settings.value.messagePreviews) "Matty can notify you about ${server.shownName} without staying connected." else NoteRules.PLAIN_TESTED)
 
     /**
      * The session on [server] is over: told once, after its message notifications have gone. The
@@ -413,8 +450,9 @@ class Notifier(private val app: Application, private val c: AppContainer) {
      */
     fun showEnded(server: SavedServer) {
         clearSignedOut(server.url)
-        notice(server, NoteRules.signedOutTitle(server, c.sessionStore.servers.value),
-            "Your session on ${server.name} ended. Sign in again to get notifications.", signedOut = server.url)
+        if (c.settings.value.messagePreviews) notice(server, NoteRules.signedOutTitle(server, c.sessionStore.servers.value),
+            "Your session on ${server.shownName} ended. Sign in again to get notifications.", signedOut = server.url)
+        else notice(server, NoteRules.PLAIN_ENDED_TITLE, NoteRules.PLAIN_ENDED, signedOut = server.url)
     }
 
     /** Signed in to the server at [address]: its "Signed out" notices go. Other servers' stay. */
@@ -474,7 +512,7 @@ class Notifier(private val app: Application, private val c: AppContainer) {
     fun connectionNotification(serverName: String): android.app.Notification =
         NotificationCompat.Builder(app, CH_CONNECTION)
             .setSmallIcon(R.drawable.ic_stat_matty)
-            .setContentTitle("Connected to $serverName")
+            .setContentTitle(if (c.settings.value.messagePreviews) "Connected to $serverName" else "Connected")
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -565,6 +603,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
             else c.notifier.cancel(serverId, head.conversation)
             return false
         }
+        // The message box refuses these too: a sign-in pasted by mistake goes to nobody.
+        if (text != null && holdsSignIn(c, one, text)) {
+            c.notifier.couldNotSend(head, NoteRules.HOLDS_SIGN_IN)
+            return false
+        }
         val outcome = if (text != null) NotificationActions.reply(one.client, one.server.userId, head.channelId, head.threadRoot, text,
             NotificationActions.replyId(serverId, one.server.userId, head.conversation, shownAt, text))
         else NotificationActions.markRead(one.client, one.server.userId, head.channelId, head.threadRoot, head.team, shownAt)
@@ -573,6 +616,18 @@ class NotificationActionReceiver : BroadcastReceiver() {
             NotificationActions.Outcome.Failed -> { c.notifier.couldNotSend(head); false }
             NotificationActions.Outcome.Ended -> { c.sessions.endedAway(serverId); false }
         }
+    }
+
+    /**
+     * Whether [text] has one of this phone's own sessions in it, or is Matty Plugin's bearer token
+     * and nothing else. Only a server with the plugin has such a token, so it is asked for its
+     * plugins, and only for a text of that shape; without an answer it counts as one.
+     */
+    private suspend fun holdsSignIn(c: AppContainer, one: OneOff, text: String): Boolean {
+        if (withContext(Dispatchers.Default) { c.ownTokens.inside(text) }) return true
+        if (!ceo.villa.matty.plugins.villanet.VillaNetApi.looksLikeToken(text)) return false
+        val plugins = ceo.villa.matty.data.runCatchingCancellable { one.client.webappPlugins() }.getOrNull() ?: return true
+        return plugins.any { it.id == ceo.villa.matty.plugins.villanet.VILLANET_ID || it.id == ceo.villa.matty.plugins.villanet.PREDECESSOR_ID }
     }
 
     private companion object {

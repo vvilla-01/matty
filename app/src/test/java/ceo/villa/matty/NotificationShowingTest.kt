@@ -313,6 +313,44 @@ class NotificationShowingTest {
 
     // ---- where it is joined -----------------------------------------------------------------
 
+    // ---- with names and words left out ----------------------------------------------------
+
+    @Test fun aServerGoesByThePersonsNameForIt() {
+        val alice = saved("a", "Mattermost", "alice")
+        val carol = saved("c", "Mattermost", "carol").copy(label = "Home")
+        assertEquals("a name of its own tells them apart", "Home", NoteRules.whose("c", listOf(alice, carol)))
+        assertEquals("Mattermost", NoteRules.whose("a", listOf(alice, carol)))
+        assertEquals("Signed out of Home", NoteRules.signedOutTitle(carol, listOf(alice, carol)))
+    }
+
+    @Test fun withPreviewsOffANotificationSaysOnlyThatSomethingCame() {
+        assertEquals("New message", NoteRules.plainText(notSent = false))
+        assertEquals("Couldn't send", NoteRules.plainText(notSent = true))
+        // Built from fixed words alone: nothing of the conversation, the sender or the server reaches it.
+        val plain = notifier.substringAfter("private fun plain(").substringBefore("            .build()\n")
+        assertTrue("text: String, open: PendingIntent, read: PendingIntent, silent: Boolean, quiet: Boolean)" in plain)
+        for (hidden in listOf("head", "lines", "style", "setStyle", "setSubText", "sessionStore", "setLargeIcon", "ReplyIntent", "RemoteInput")) assertFalse(hidden, hidden in plain)
+        assertTrue(".setContentTitle(NoteRules.PLAIN_TITLE)" in plain && ".setVisibility(NotificationCompat.VISIBILITY_PRIVATE)" in plain)
+        // The one place every message notification is posted from, the live connection's, a push's
+        // and an action's alike, takes it whenever the switch is off.
+        val post = body(notifier, "private fun post(")
+        inOrder(post, "val n = if (!c.settings.value.messagePreviews) plain(NoteRules.plainText(notSent = notice != null), open, readIntent, silent, quiet)",
+            "else NotificationCompat.Builder(app, CH_MESSAGES)", "nm.notify(tag, id, n)")
+        assertEquals("the lines are shown only there", 1, notifier.split(".setStyle(style)").size - 1)
+        // Nor is the sender's picture asked for, and the notices name no server.
+        assertTrue("note.avatar?.takeIf { c.settings.value.messagePreviews }" in body(notifier, "suspend fun show(note: MessageNote, pushed: Boolean = false)"))
+        for (words in listOf(NoteRules.PLAIN_TESTED, NoteRules.PLAIN_ENDED_TITLE, NoteRules.PLAIN_ENDED)) assertFalse("$" in words)
+        assertTrue("if (c.settings.value.messagePreviews) \"Connected to \$serverName\" else \"Connected\"" in notifier)
+        // One that shows no lines still has its conversation, so a mark or a failed one ends its spinner.
+        assertTrue("?: return LastLines.Entry(fallback, emptyList(), 0L)" in body(notifier, "private fun current("))
+    }
+
+    @Test fun turningPreviewsOffTakesAwayWhatIsShown() {
+        assertTrue("if (!on) clearWhere { true }" in body(notifier, "fun previewsChanged("))
+        val settings = File(main, "ui/settings/SettingsScreen.kt").readText()
+        inOrder(after(settings, "s.messagePreviews,"), "it.copy(messagePreviews = v)", "container.notifier.previewsChanged(v)", "ConnectionService.sync(ctx, s.backgroundConnection)")
+    }
+
     private val main = generateSequence(File("").absoluteFile) { it.parentFile }
         .map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
     private val notifier = File(main, "service/Notifier.kt").readText()

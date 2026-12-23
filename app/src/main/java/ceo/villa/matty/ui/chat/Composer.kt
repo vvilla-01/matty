@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -73,6 +74,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Compress
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Gif
@@ -110,6 +112,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextGeometricTransform
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.editableText
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.round
@@ -168,24 +171,73 @@ class PendingUpload(val uri: Uri, name: String, mime: String, size: Long) {
 fun uploadSize(picked: Long, out: ceo.villa.matty.data.media.OutgoingMedia.Outcome): Long =
     (out as? ceo.villa.matty.data.media.OutgoingMedia.Outcome.Ready)?.size ?: picked
 
-/** In-memory drafts per channel/thread for this session. */
+/** In-memory drafts per channel/thread, of each account since the app started. */
 object Drafts {
-    val map = HashMap<String, String>()
+    /**
+     * What one account is writing. Two accounts on one server have the same conversations: the words
+     * of one would stand in the other's box, and the server drops a file that somebody else uploaded.
+     */
+    private class Book {
+        val map = HashMap<String, String>()
+        val uploads = HashMap<String, SnapshotStateList<PendingUpload>>()
+    }
+
+    private val books = HashMap<String, Book>()
+    private var account = ""
+    private val book: Book get() = books.getOrPut(account) { Book() }
+
+    /** The account [userId] is the one on screen now. */
+    fun of(userId: String) {
+        if (userId == account) return
+        // What no box has taken yet waits in the draft it was for.
+        added?.let { if (!it.saved) save(it.key, it.text, it.block) }
+        account = userId
+        added = null
+    }
+
+    val map: HashMap<String, String> get() = book.map
 
     /**
      * The files picked for each draft, kept with its text: the box going away (the server's lock
      * coming up, leaving the conversation) loses neither, and their uploads carry on in the
      * session meanwhile. Emptied when the message is sent, and at sign-out.
      */
-    private val uploads = HashMap<String, SnapshotStateList<PendingUpload>>()
+    private val uploads get() = book.uploads
 
     fun uploads(key: String): SnapshotStateList<PendingUpload> = uploads.getOrPut(key) { mutableStateListOf() }
 
     /** Every picked file goes, and the uploads still running stop. */
     fun forgetUploads() {
-        uploads.values.forEach { list -> list.forEach { it.job?.cancel() } }
-        uploads.clear()
+        books.values.forEach { b -> b.uploads.values.forEach { list -> list.forEach { it.job?.cancel() } }; b.uploads.clear() }
+        PastedPictures.forget()
     }
+
+    /** Everything goes, of every account: words and files. */
+    fun clear() {
+        forgetUploads()
+        books.clear()
+        added = null
+    }
+
+    /** What the accounts that are signed in nowhere any more were writing goes; [signedIn] are the ids of the others. */
+    fun keepOnly(signedIn: Set<String>) {
+        val gone = books.keys.filter { it.isNotEmpty() && it !in signedIn }
+        if (gone.isEmpty()) return
+        for (id in gone) books.remove(id)?.uploads?.values?.forEach { list -> list.forEach { it.job?.cancel() } }
+        if (account in gone) added = null
+        PastedPictures.tidy()
+    }
+
+    /** What was being written in [channelId], and in its threads, goes with it (the channel left or archived). */
+    fun forget(channelId: String) {
+        val mine = "$channelId|"
+        map.keys.removeAll { it.startsWith(mine) }
+        uploads.keys.filter { it.startsWith(mine) }.forEach { key -> uploads.remove(key)?.forEach { it.job?.cancel() } }
+        PastedPictures.tidy()
+    }
+
+    /** Whether a chip of any draft shows the file at [uri]. */
+    internal fun holds(uri: Uri): Boolean = books.values.any { b -> b.uploads.values.any { list -> list.any { it.uri == uri } } }
 
     /** Drafts whose message box exists right now: those boxes add text to what's in them. */
     internal val live = HashSet<String>()
@@ -193,8 +245,10 @@ object Drafts {
     /**
      * Text to add to a draft from outside its message box (Mention on a profile, Quote on a
      * message). A [block] (a quote) goes on lines of its own; anything else joins with a space.
+     * [saved]: it is in the saved draft already, which the box starts from. [own]: a message by
+     * itself (one that wasn't sent), which is no part of an older one being edited in the box.
      */
-    class Added(val key: String, val text: String, val block: Boolean = false)
+    class Added(val key: String, val text: String, val block: Boolean = false, val own: Boolean = false, val saved: Boolean = false)
 
     /** Picked up straight away by the box that owns its key, once that box is on screen. */
     var added by mutableStateOf<Added?>(null)
@@ -205,10 +259,23 @@ object Drafts {
      * never by writing [map]: a box already showing that draft only reads [map] when it's made,
      * so a direct write showed up only after leaving the conversation and coming back.
      */
-    fun append(key: String, text: String, block: Boolean = false) {
+    fun append(key: String, text: String, block: Boolean = false, own: Boolean = false) {
         // No box for it right now: write it into the saved draft, which a box starts from.
-        if (key !in live) map[key] = join(map[key].orEmpty(), text, block)
-        added = Added(key, text, block)
+        val saved = key !in live
+        if (saved) save(key, text, block)
+        added = Added(key, text, block, own, saved)
+    }
+
+    private fun save(key: String, text: String, block: Boolean) { map[key] = join(map[key].orEmpty(), text, block) }
+
+    /**
+     * What the box that shows [now] shows once it has taken [add]; null when it stays as it is
+     * because it is [editing] an older message, and [add] waits in the draft that comes back after.
+     */
+    internal fun shownWith(now: String, add: Added, editing: Boolean): String? = when {
+        editing && (add.own || add.saved) -> { if (!add.saved) save(add.key, add.text, add.block); null }
+        add.saved -> map[add.key].orEmpty()
+        else -> join(now, add.text, add.block)
     }
 
     internal fun join(now: String, text: String, block: Boolean = false) = when {
@@ -280,7 +347,7 @@ fun Composer(
     }
     var fieldFocused by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    var blocked by remember { mutableStateOf<String?>(null) }
+    var blocked by remember(draftKey) { mutableStateOf<String?>(null) }
     // The edits on their way to the server, by post: one save each, shown while it's out.
     val savingEdits = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     val saving = editing != null && editing.first in savingEdits
@@ -343,7 +410,8 @@ fun Composer(
         val add = added ?: return@LaunchedEffect
         if (add.key != draftKey || !onScreen) return@LaunchedEffect
         Drafts.taken()
-        val text = Drafts.join(value.text, add.text, add.block)
+        val text = Drafts.shownWith(value.text, add, editingNow != null)
+        if (text == null) { repo.emitNotice("Added to your draft. It's there when you finish editing"); return@LaunchedEffect }
         value = TextFieldValue(text, TextRange(text.length))
         if (editingNow == null) Drafts.map[draftKey] = text
         // The profile sheet is a window of its own, closing as this runs: keep asking for the
@@ -372,8 +440,9 @@ fun Composer(
         // Taken now too: the Video quality the files were picked under, and the server's file limit.
         val quality = if (ceo.villa.matty.data.media.compressesVideos(from)) container.settings.value.videoQuality else ceo.villa.matty.data.media.VideoQuality.Original
         val limit = ceo.villa.matty.data.media.maxFileSizeOf(repo.config.value)
+        val photo = if (ceo.villa.matty.data.media.compressesPhotos(from)) container.settings.value.photoQuality else ceo.villa.matty.data.media.PhotoQuality.Original
         repo.scope.launch {
-            for (uri in uris) {
+            for ((i, uri) in uris.withIndex()) {
                 // Look before showing a chip: a file that can't be opened (a recording still being
                 // saved, access the picker didn't grant) is reported, never silently skipped. Off
                 // the main thread, as a provider can take its time answering.
@@ -392,6 +461,7 @@ fun Composer(
                         cr.getType(uri)?.let { mime = it }
                     }
                 }
+                PastedPictures.of(uri)?.let { name = it.name; mime = it.mime }
                 if (readable.isFailure) {
                     repo.emitNotice("Couldn't open ${if (name == "file") "that file" else name}. If it's a recording you just made, give it a moment to finish saving, then try again.")
                     continue
@@ -400,11 +470,12 @@ fun Composer(
                     repo.emitNotice("${if (name == "file") "That file" else name} is empty, so there's nothing to send.")
                     continue
                 }
-                // Photos and videos go up under a random MarkOut-style name; documents keep theirs.
+                // Photos, videos and sound go up under a random MarkOut-style name; documents keep theirs.
                 val shownName = name
                 val claimedMime = mime
                 fun mediaName(type: String) = if (ceo.villa.matty.data.net.MediaNames.isMedia(type)) ceo.villa.matty.data.net.MediaNames.random(type, shownName) else shownName
                 val up = PendingUpload(uri, mediaName(mime), mime, size)
+                if (chips.count { !it.failed } >= FILES_PER_MESSAGE) { repo.emitNotice(tooManyFiles(uris.size - i)); break }
                 chips += up
                 // A video that may be made smaller keeps Matty working in the background from now
                 // (Matty is on screen, as Android asks) until it is sent, or turns out to need no work.
@@ -419,7 +490,7 @@ fun Composer(
                         val notSent = if (shownName == "file") "That video" else shownName
                         // Removing the chip or leaving the conversation cancels the upload: that isn't a failure.
                         ceo.villa.matty.data.runCatchingCancellable {
-                            val out = ceo.villa.matty.data.media.OutgoingMedia.prepare(appContext, uri, claimedMime, work)
+                            val out = ceo.villa.matty.data.media.OutgoingMedia.prepare(appContext, uri, claimedMime, work, photo)
                             if (!(out is ceo.villa.matty.data.media.OutgoingMedia.Outcome.Ready && out.compressed)) hold?.release()
                             when (out) {
                                 is ceo.villa.matty.data.media.OutgoingMedia.Outcome.TooBig -> {
@@ -451,6 +522,12 @@ fun Composer(
                                 }
                             }
                             val r = ready
+                            val sending = r?.size ?: size
+                            if (limit != null && sending > limit) {
+                                chips.remove(up)
+                                repo.emitNotice(tooBigHere(if (shownName == "file") "That file" else shownName, limit))
+                                return@launch
+                            }
                             // Measured now, learned under the id the upload returns: the tile is right at once.
                             val shown = withContext(Dispatchers.IO) {
                                 if (r != null) ceo.villa.matty.data.media.SentShape.of(r) else ceo.villa.matty.data.media.SentShape.of(appContext, uri, up.mime)
@@ -474,8 +551,20 @@ fun Composer(
                 // Let go however the work ends, even one cancelled before it began.
                 hold?.let { h -> up.job?.invokeOnCompletion { h.release() } }
             }
+            PastedPictures.settled(uris)
         }
     }
+
+    /** Pictures from the keyboard or the clipboard, for the conversation they were pasted in. */
+    fun pastePictures(handed: List<HandedPicture>) {
+        val limit = ceo.villa.matty.data.media.maxFileSizeOf(repo.config.value)
+        repo.scope.launch {
+            val taken = PastedPictures.take(context.applicationContext, handed, limit)
+            taken.notices.forEach(repo::emitNotice)
+            startUploads(taken.uris, ceo.villa.matty.data.media.PickedFrom.Files)
+        }
+    }
+    val clipboard = rememberPictureClipboard()
     // Contracts made once (a new one on every redraw re-registers the launcher each time), and ones
     // that tell "backed out" from "said OK but handed nothing over", which is worth saying.
     val mediaContract = remember { PickMedia() }
@@ -525,6 +614,7 @@ fun Composer(
         val pad = if (before.isNotEmpty() && !before.endsWith(" ") && !before.endsWith("\n")) " " else ""
         val t = before + pad + text + " " + after
         value = TextFieldValue(t, TextRange((before + pad + text + " ").length))
+        if (editingNow == null) Drafts.map[draftKey] = t
     }
 
     fun send() {
@@ -532,7 +622,10 @@ fun Composer(
         val ready = uploads.filter { it.info != null }
         if (uploads.any { it.info == null && !it.failed }) { repo.emitNotice("Still uploading…"); return }
         if (text.isBlank() && ready.isEmpty()) return
+        // Files put back from a message that wasn't sent come on top of what was picked since.
+        if (editing == null && ready.size > FILES_PER_MESSAGE) { repo.emitNotice("A message can have $FILES_PER_MESSAGE files. Remove ${ready.size - FILES_PER_MESSAGE} of them to send it."); return }
         container.plugins.checkOutgoing(text)?.let { blocked = it; return }
+        if (container.ownTokens.inside(text)) { blocked = ceo.villa.matty.data.session.HOLDS_SIGN_IN; return }
         if (editing != null) {
             // The edit stays in the box until the server has it: if it's refused (too old to edit
             // here, no connection…) the words are still there, under a notice saying why.
@@ -556,9 +649,11 @@ fun Composer(
             return
         }
         if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        repo.sendMessage(channelId, rootId, text, ready.mapNotNull { it.info?.id })
+        repo.sendMessage(channelId, rootId, text, ready.mapNotNull { it.info?.id }, files = ready.mapNotNull { it.info })
         value = TextFieldValue("")
+        blocked = null
         uploads.clear()
+        PastedPictures.tidy()
         Drafts.map.remove(draftKey)
         suggest = null
         closeEmoji(showKeyboard = false)
@@ -612,7 +707,11 @@ fun Composer(
             word.startsWith(":") && word.length >= 3 && !word.drop(1).contains(':') -> {
                 val term = word.drop(1)
                 val customs = repo.customEmojis.value.values.filter { it.name.contains(term.lowercase()) }.take(8)
-                val list = EmojiStore.search(term, 16)
+                val tone = container.reactions.value.tone
+                val list = EmojiStore.search(term, 16).map { e ->
+                    val toned = tone.of(e.name)
+                    if (toned == e.name) e else e.copy(unicode = EmojiStore.unicode(toned) ?: e.unicode, names = listOf(toned))
+                }
                 if (list.isEmpty() && customs.isEmpty()) null else Suggest.Emojis(word, list, customs)
             }
             else -> null
@@ -625,6 +724,7 @@ fun Composer(
         if (start < 0) return
         val t = v.text.substring(0, start) + replacement + " " + v.text.substring(v.selection.start)
         value = TextFieldValue(t, TextRange(start + replacement.length + 1))
+        if (editingNow == null) Drafts.map[draftKey] = t
         suggest = null
     }
 
@@ -722,27 +822,27 @@ fun Composer(
         AnimatedVisibility(editing != null) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).clip(RoundedCornerShape(20.dp)).background(c.pill)
-                    .pointerInput(Unit) {}.padding(horizontal = 14.dp, vertical = 10.dp),
+                    .pointerInput(Unit) {}.padding(start = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Outlined.Edit, null, tint = c.accent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(if (saving) "Saving…" else "Editing message", color = c.accent, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                Icon(Icons.Outlined.Close, "Cancel edit", tint = c.textSecondary, modifier = Modifier.size(20.dp).clickable { onCancelEdit(); restoreDraft() })
+                CloseMark("Cancel edit") { onCancelEdit(); restoreDraft() }
             }
         }
         if (uploads.isNotEmpty()) {
             LazyRow(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(uploads.toList()) { up -> UploadChip(up) { up.job?.cancel(); uploads.remove(up) } }
+                items(uploads.toList()) { up -> UploadChip(up) { up.job?.cancel(); uploads.remove(up); PastedPictures.tidy() } }
             }
         }
         blocked?.let { reason ->
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).clip(RoundedCornerShape(20.dp)).background(c.pill)
-                    .background(c.error.copy(alpha = 0.14f)).pointerInput(Unit) {}.padding(14.dp),
+                    .background(c.error.copy(alpha = 0.14f)).pointerInput(Unit) {}.padding(start = 14.dp),
             ) {
-                Text(reason, color = c.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                Icon(Icons.Outlined.Close, "Dismiss", tint = c.textSecondary, modifier = Modifier.size(18.dp).clickable { blocked = null })
+                Text(reason, color = c.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).padding(vertical = 14.dp))
+                CloseMark("Dismiss") { blocked = null }
             }
         }
         // The same pill as the tab bar (60dp tall, fully round, 18dp above the navigation bar),
@@ -767,49 +867,60 @@ fun Composer(
                 onDismiss = { attachMenu = false; attachClosedAt = android.os.SystemClock.uptimeMillis() },
                 onMedia = { attachMenu = false; pickMedia.launch(Unit) },
                 onFiles = { attachMenu = false; pickFiles.launch(Unit) },
+                onPaste = if (remember { holdsPicture(clipboard.types()) }) ({ attachMenu = false; pastePictures(clipboard.pictures()) }) else null,
             )
             Box(Modifier.weight(1f).padding(vertical = 14.dp, horizontal = 4.dp)) {
-                if (value.text.isEmpty()) Text(placeholder, color = c.textTertiary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (value.text.isEmpty()) Text(placeholder, color = c.textTertiary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    // The box itself says it (below).
+                    modifier = Modifier.clearAndSetSemantics {})
                 Box(Modifier.fillMaxWidth().heightIn(max = boxMaxHeight).verticalScroll(boxScroll)) {
-                    BasicTextField(
-                        value = boxValue,
-                        onValueChange = onBoxChange,
-                        textStyle = boxStyle,
-                        cursorBrush = SolidColor(c.accent),
-                        visualTransformation = boxEmoji,
-                        onTextLayout = { boxLayout.value = it },
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = if (settings.enterToSend) ImeAction.Send else ImeAction.Default,
-                        ),
-                        keyboardActions = KeyboardActions(onSend = { send() }),
-                        interactionSource = field,
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus)
-                            .onFocusChanged { fieldFocused = it.isFocused }
-                            // A screen reader reads the text as typed, each emoji by its :name:.
-                            .semantics { editableText = AnnotatedString(value.text) }
-                            // A physical keyboard (a tablet's, say): Enter sends, Shift+Enter adds a line,
-                            // as on a desktop. The on-screen keyboard keeps its own Enter (see Settings).
-                            .onPreviewKeyEvent { e ->
-                                val enter = hardwareEnter(e.nativeKeyEvent)
-                                // Out of sight: Enter brings the box back, and sends nothing unread.
-                                if (enter != null && reveal != null) {
-                                    if (e.type == KeyEventType.KeyDown) reveal()
-                                    return@onPreviewKeyEvent true
-                                }
-                                when (enter) {
-                                    HardwareEnter.Send -> { if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) send(); true }
-                                    HardwareEnter.NewLine -> { if (e.type == KeyEventType.KeyDown) newLine(); true }
-                                    null -> false
-                                }
-                            },
-                    )
+                    PictureInput(clipboard, { pastePictures(it) }) {
+                        BasicTextField(
+                            value = boxValue,
+                            onValueChange = onBoxChange,
+                            textStyle = boxStyle,
+                            cursorBrush = SolidColor(c.accent),
+                            visualTransformation = boxEmoji,
+                            onTextLayout = { boxLayout.value = it },
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = if (settings.enterToSend) ImeAction.Send else ImeAction.Default,
+                            ),
+                            keyboardActions = KeyboardActions(onSend = { send() }),
+                            interactionSource = field,
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                                .onFocusChanged { fieldFocused = it.isFocused }
+                                // A screen reader reads the text as typed, each emoji by its :name:.
+                                .semantics { editableText = AnnotatedString(value.text) }
+                                // Empty, it says whom the message is for.
+                                .semantics { if (value.text.isEmpty()) contentDescription = placeholder }
+                                // A physical keyboard (a tablet's, say): Enter sends, Shift+Enter adds a line,
+                                // as on a desktop. The on-screen keyboard keeps its own Enter (see Settings).
+                                .onPreviewKeyEvent { e ->
+                                    val enter = hardwareEnter(e.nativeKeyEvent)
+                                    // Out of sight: Enter brings the box back, and sends nothing unread.
+                                    if (enter != null && reveal != null) {
+                                        if (e.type == KeyEventType.KeyDown) reveal()
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    when (enter) {
+                                        HardwareEnter.Send -> { if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) send(); true }
+                                        HardwareEnter.NewLine -> { if (e.type == KeyEventType.KeyDown) newLine(); true }
+                                        // Ctrl+V with a picture copied; words are pasted by the box itself.
+                                        null -> if (e.type == KeyEventType.KeyDown && isPasteKey(e.nativeKeyEvent) && pastesPicture(clipboard.types())) {
+                                            if (e.nativeKeyEvent.repeatCount == 0) pastePictures(clipboard.pictures())
+                                            true
+                                        } else false
+                                    }
+                                },
+                        )
+                    }
                     BoxPictures(shape.pictures, boxLayout, customs, boxStyle.fontSize)
                 }
             }
             SendCluster(
                 hasContent = canSend,
-                gifs = repo.gifEnabled,
+                gifs = gifsOffered(repo),
                 hasCustomEmoji = customs.isNotEmpty(),
                 emojiOpen = emojiPopup,
                 onGif = { onOpenPicker(PickerMode.Gif) { insert(it) } },
@@ -827,6 +938,14 @@ fun Composer(
                 busy = saving,
             )
         }
+    }
+}
+
+/** The cross at the end of a line above the box, with room around it for a finger. */
+@Composable
+private fun CloseMark(label: String, onClick: () -> Unit) {
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(Icons.Outlined.Close, label, tint = Matty.colors.textSecondary, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -891,7 +1010,7 @@ private class PickFiles : androidx.activity.result.contract.ActivityResultContra
  * keeps to the pill, wherever the pill is.
  */
 @Composable
-private fun AttachMenu(onDismiss: () -> Unit, onMedia: () -> Unit, onFiles: () -> Unit) {
+private fun AttachMenu(onDismiss: () -> Unit, onMedia: () -> Unit, onFiles: () -> Unit, onPaste: (() -> Unit)?) {
     val c = Matty.colors
     val density = LocalDensity.current
     val position = remember(density) {
@@ -932,6 +1051,8 @@ private fun AttachMenu(onDismiss: () -> Unit, onMedia: () -> Unit, onFiles: () -
             ) {
                 AttachRow(Icons.Outlined.Image, "Photos & videos", onMedia)
                 AttachRow(Icons.Outlined.AttachFile, "Files", onFiles)
+                // Only while something was copied that a message can take.
+                if (onPaste != null) AttachRow(Icons.Outlined.ContentPaste, "Paste picture", onPaste)
             }
         }
     }
@@ -1134,9 +1255,9 @@ private fun SuggestionCard(
                     SuggestRow(onClick = { onUser(s.token, u) }) {
                         Avatar(repo.avatarUrl(u.id), repo.nameOf(u), 32.dp, status = statuses[u.id], ringColor = c.pill)
                         Spacer(Modifier.width(10.dp))
-                        Text(repo.nameOf(u), color = c.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text(repo.nameOf(u), color = c.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(6.dp))
-                        Text("@${u.username}", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium)
+                        Text("@${u.username}", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         if (u.isBot) BotTag()
                     }
                 }
@@ -1144,9 +1265,9 @@ private fun SuggestionCard(
                     SuggestRow(onClick = { onChannel(s.token, ch) }) {
                         Icon(Icons.Outlined.Tag, null, tint = c.textSecondary)
                         Spacer(Modifier.width(10.dp))
-                        Text(ch.displayName, color = c.title, style = MaterialTheme.typography.bodyLarge)
+                        Text(ch.displayName, color = c.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(6.dp))
-                        Text("~${ch.name}", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium)
+                        Text("~${ch.name}", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     }
                 }
                 is Suggest.Emojis -> {
@@ -1207,11 +1328,12 @@ internal fun commandLabel(s: ceo.villa.matty.data.api.AutocompleteSuggestion): S
 }
 
 @Composable
-private fun SuggestRow(onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun SuggestRow(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clip(Matty.RowShape).clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-    ) { content() }
+        content = content,
+    )
 }
 
 @Suppress("unused")

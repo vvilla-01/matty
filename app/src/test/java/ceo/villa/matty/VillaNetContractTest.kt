@@ -4,9 +4,25 @@ import androidx.compose.ui.graphics.Color
 import ceo.villa.matty.plugins.villanet.CAN_JOIN
 import ceo.villa.matty.plugins.villanet.CAN_VOTE
 import ceo.villa.matty.plugins.villanet.CropRect
+import ceo.villa.matty.plugins.villanet.DRAFT_LIVE
+import ceo.villa.matty.plugins.villanet.DRAFT_PUBLISHED
+import ceo.villa.matty.plugins.villanet.DRAFT_READY
 import ceo.villa.matty.plugins.villanet.RankWords
 import ceo.villa.matty.plugins.villanet.VOICE_BYE
+import ceo.villa.matty.plugins.villanet.BoardPhase
+import ceo.villa.matty.plugins.villanet.VnSoundBoard
+import ceo.villa.matty.plugins.villanet.VnSoundEmoji
+import ceo.villa.matty.plugins.villanet.VnSoundLimits
+import ceo.villa.matty.plugins.villanet.addTrouble
+import ceo.villa.matty.plugins.villanet.boardPhase
+import ceo.villa.matty.plugins.villanet.VnAppConnect
+import ceo.villa.matty.plugins.villanet.VnAppFinish
+import ceo.villa.matty.plugins.villanet.VnAwardsMine
+import ceo.villa.matty.plugins.villanet.VnDraft
+import ceo.villa.matty.plugins.villanet.VnDrafts
 import ceo.villa.matty.plugins.villanet.VnLevelPerson
+import ceo.villa.matty.plugins.villanet.VnMe
+import ceo.villa.matty.plugins.villanet.meOffered
 import ceo.villa.matty.plugins.villanet.VnLevels
 import ceo.villa.matty.plugins.villanet.VnLook
 import ceo.villa.matty.plugins.villanet.VnLooks
@@ -35,6 +51,10 @@ import ceo.villa.matty.plugins.UserActivity
 import ceo.villa.matty.plugins.VoiceState
 import ceo.villa.matty.plugins.villanet.BADGE_BIRTHDAY
 import ceo.villa.matty.plugins.villanet.BADGE_LIVE
+import ceo.villa.matty.plugins.villanet.BoardTab
+import ceo.villa.matty.plugins.villanet.boardTabs
+import ceo.villa.matty.plugins.villanet.CAN_AWARDS
+import ceo.villa.matty.plugins.villanet.cardAwards
 import ceo.villa.matty.plugins.villanet.VOICE_MUTED
 import ceo.villa.matty.plugins.villanet.VOICE_OPEN
 import ceo.villa.matty.plugins.villanet.VillaNetApi
@@ -51,6 +71,7 @@ import ceo.villa.matty.plugins.villanet.VnCards
 import ceo.villa.matty.plugins.villanet.VnClip
 import ceo.villa.matty.plugins.villanet.VnClipCard
 import ceo.villa.matty.plugins.villanet.cardExpired
+import ceo.villa.matty.plugins.villanet.ladder
 import ceo.villa.matty.plugins.villanet.topBadgeWords
 import ceo.villa.matty.plugins.villanet.VnError
 import ceo.villa.matty.plugins.villanet.VnPersonFacts
@@ -61,6 +82,8 @@ import ceo.villa.matty.plugins.villanet.VnTwitchWatch
 import ceo.villa.matty.plugins.villanet.VnClipTicket
 import ceo.villa.matty.plugins.villanet.lastSeenAnswer
 import ceo.villa.matty.plugins.villanet.lastSeenOffered
+import ceo.villa.matty.plugins.villanet.MedalRow
+import ceo.villa.matty.plugins.villanet.medalRows
 import ceo.villa.matty.plugins.villanet.ticketValue
 import ceo.villa.matty.plugins.villanet.twitchPlayerAddress
 import kotlinx.coroutines.runBlocking
@@ -85,6 +108,7 @@ import ceo.villa.matty.plugins.villanet.nameOf
 import ceo.villa.matty.plugins.villanet.olderThan
 import ceo.villa.matty.plugins.villanet.personsOf
 import ceo.villa.matty.plugins.villanet.steamGameOf
+import ceo.villa.matty.plugins.villanet.stepName
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -111,9 +135,8 @@ import java.io.File
  * app uses, so a field renamed, retyped or dropped on either side fails a test instead of a
  * screen; and, with the plugin's checkout beside Matty's, fail while the two copies differ.
  *
- * (me-linked.json, me-locked.json and me-whip.json are the plugin's `/me`, which its web panel reads. The app
- * never does: its stream key and panel settings are none of the app's business. Of admin-*.json,
- * the System Console cards' own routes, it reads only admin-update.json, for the Admin page.)
+ * (me-linked.json, me-locked.json and me-whip.json are the plugin's `/me` as its web panel reads it. The app
+ * reads only what [VnMe] names of it, and asks for it without the stream key.)
  */
 class VillaNetContractTest {
     private fun fixture(name: String): String =
@@ -215,6 +238,92 @@ class VillaNetContractTest {
     }
 
     @Test
+    fun theReadersOwnDocumentIsReadWithoutTheirStreamKey() {
+        val linked = MattermostJson.decodeFromString(VnMe.serializer(), fixture("me-linked.json"))
+        assertEquals(false, linked.alsoLetIn)
+        assertTrue(linked.linkedLive)
+        assertEquals(true, linked.clipsStreamer?.allowed)
+        assertNull("no downloads switch while the server allows no downloads", linked.clipsStreamer?.downloads)
+        assertFalse(linked.media!!.movies)
+        // The fixture is the web panel's, key and all: nothing the app holds of it says the key.
+        assertTrue(fixture("me-linked.json").contains("videokey-dave"))
+        assertFalse(linked.toString().contains("videokey-dave"))
+        assertNull(MattermostJson.decodeFromString(VnMe.serializer(), fixture("me-locked.json")).clipsStreamer)
+        // Asked for without it, and only from a plugin that leaves it out.
+        assertFalse(meOffered(null))
+        assertFalse(meOffered(""))
+        assertFalse(meOffered("4.10.9"))
+        assertTrue(meOffered("4.11.0"))
+        assertTrue(meOffered("5.0.0"))
+    }
+
+    @Test
+    fun theDocumentWithoutTheKeySaysTheRestAllTheSame() {
+        assertFalse(fixture("me-linked-no-key.json").contains("treamKey"))
+        assertEquals(
+            MattermostJson.decodeFromString(VnMe.serializer(), fixture("me-linked.json")),
+            MattermostJson.decodeFromString(VnMe.serializer(), fixture("me-linked-no-key.json")),
+        )
+    }
+
+    @Test
+    fun connectingTwitchStartsAndEndsAsForTheOtherServices() {
+        val start = decoded("twitch-app-connect.json", VnAppConnect.serializer())
+        assertTrue(start.url.startsWith("https://id.twitch.tv/"))
+        assertTrue(start.finishAt.endsWith("/api/v1/twitch/callback"))
+        assertEquals(600, start.expiresIn)
+        val done = MattermostJson.decodeFromString(VnAppFinish.serializer(), fixture("twitch-app-finish.json"))
+        assertTrue(done.ok)
+        assertEquals("Dave_TV", done.account?.shown)
+    }
+
+    @Test
+    fun aDraftOfAClipIsReadWhole() {
+        val draft = decoded("clip-draft.json", VnDraft.serializer())
+        assertEquals(DRAFT_READY, draft.state)
+        assertEquals(DRAFT_LIVE, draft.source)
+        assertTrue(draft.expiresAt > draft.createdAt && draft.durationMs > 0)
+        val drafts = decoded("clip-drafts.json", VnDrafts.serializer()).drafts
+        assertEquals(listOf(DRAFT_READY, DRAFT_PUBLISHED), drafts.map { it.state })
+        assertEquals("the clip made of a draft keeps its id", drafts[1].id, drafts[1].clipId)
+        assertEquals("warming_up", decoded("refusal-clip-warming-up.json", VnError.serializer()).code)
+        assertEquals("recording_failed", decoded("refusal-clip-recording-failed.json", VnError.serializer()).code)
+    }
+
+    @Test
+    fun theSoundboardIsReadInVoiceAndOutOfIt() {
+        val board = decoded("sounds.json", VnSoundBoard.serializer())
+        assertEquals(listOf("Doorbell", "Sad trombone"), board.sounds?.map { it.name })
+        assertEquals(listOf(true, false), board.sounds?.map { it.mine })
+        assertEquals(VnSoundEmoji("custom", "trombone", id = "tromboneemoji0000000000000"), board.sounds?.get(1)?.emoji)
+        assertEquals(BoardPhase.Ready, boardPhase(board, null, null, 1))
+        assertNull("they may add one", addTrouble(board, "Matty"))
+        // What the app assumes until the server says is what the server says.
+        assertEquals(VnSoundLimits(total = 120, left = 15), board.limits)
+        val out = decoded("sounds-not-in-voice.json", VnSoundBoard.serializer())
+        assertNull("no list for somebody who isn't there", out.sounds)
+        assertNull(out.limits)
+        assertEquals(BoardPhase.Off("not_in_voice"), boardPhase(out, null, null, 1))
+        assertEquals("Join a voice channel to add sounds.", addTrouble(out, "Matty"))
+    }
+
+    @Test
+    fun theReadersAwardsAndTheirChoiceAreRead() {
+        val mine = decoded("awards-mine.json", VnAwardsMine.serializer())
+        assertEquals(listOf("past", "alltime"), mine.show)
+        assertTrue(mine.held.isNotEmpty() && mine.held.all { it.label.isNotBlank() && it.short.isNotBlank() })
+        assertTrue("what is shown is held", mine.held.map { it.id }.containsAll(mine.show!!))
+        assertNull("Automatic", decoded("awards-mine-automatic.json", VnAwardsMine.serializer()).show)
+    }
+
+    @Test
+    fun aRefusedSettingsChangeSaysWhatToConfirm() {
+        val refusal = decoded("refusal-settings-confirm.json", VnError.serializer())
+        assertEquals("confirm", refusal.code)
+        assertTrue(refusal.warnings.isNotEmpty() && refusal.warnings.all { it.isNotBlank() })
+    }
+
+    @Test
     fun aRefusalIsASentenceAndACode() {
         val refusal = decoded("refusal-locked.json", VnError.serializer())
         assertEquals("locked", refusal.code)
@@ -302,16 +411,25 @@ class VillaNetContractTest {
         // The index, as sent: Dave on the air, in voice on two devices (one open: open), wearing the live badge;
         // Bob muted in voice, wearing the birthday cake, and not live (the card is paused).
         val dave = s.people.getValue("u-dave")
-        assertEquals(VnPersonFacts(live = dave.live, voice = VOICE_OPEN, badge = BADGE_LIVE), dave)
+        assertEquals(VnPersonFacts(live = dave.live, voice = VOICE_OPEN, badge = BADGE_LIVE, awards = dave.awards), dave)
         assertTrue("the handle is a card in the snapshot", s.streams.any { it.handle == dave.live && it.userId == "u-dave" })
-        assertEquals(VnPersonFacts(voice = VOICE_MUTED, badge = BADGE_BIRTHDAY), s.people.getValue("u-bob"))
+        val bob = s.people.getValue("u-bob")
+        assertEquals(VnPersonFacts(voice = VOICE_MUTED, badge = BADGE_BIRTHDAY, awards = bob.awards), bob)
+        // The awards beside his name, at most four, each said in words of the server's.
+        assertEquals(listOf("alltime" to 2, "month" to 1, "snooper" to 0, "clipper" to 0), bob.awards.map { it.kind to it.rank })
+        assertTrue(bob.awards.all { it.id.isNotEmpty() && it.label.isNotBlank() })
 
         // And what the rest of the app is told about them. The cake is Bob's to show; only the
         // live badge is "not their own words".
         val persons = personsOf(s, null, canWatch = false)
-        assertEquals(PersonFacts(live = true, voice = VoiceState.Open, holdsStatus = true), persons["u-dave"])
+        assertEquals(PersonFacts(live = true, voice = VoiceState.Open, holdsStatus = true, awards = VillaNetAwardLogic.beside(dave.awards)), persons["u-dave"])
         // Bob is deafened in the voice roster: the index still says "muted", the roster says more.
-        assertEquals(PersonFacts(voice = VoiceState.Deafened), persons["u-bob"])
+        assertEquals(PersonFacts(voice = VoiceState.Deafened, awards = VillaNetAwardLogic.beside(bob.awards)), persons["u-bob"])
+        // The awards are for everybody to see (nobody may watch here): each one sent has a picture, and the server's order and words.
+        assertEquals(bob.awards.map { it.label }, persons.getValue("u-bob").awards.map { it.says })
+        assertEquals(dave.awards.map { it.label }, persons.getValue("u-dave").awards.map { it.says })
+        // And on a card, a stream nobody is linked to included.
+        assertTrue(s.streams.filter { it.awards.isNotEmpty() }.let { cards -> cards.any { it.userId.isEmpty() } && cards.all { cardAwards(it).size == it.awards.size } })
         assertEquals("everybody in the index, and nobody else", s.people.keys, persons.keys)
     }
 
@@ -560,18 +678,32 @@ class VillaNetContractTest {
     fun accessTellsASystemAdminOfANewerPluginAndWhetherItCanBeInstalled() {
         val a = decoded("access-update.json", VnAccess.serializer())
         val update = a.update!!
-        assertEquals("4.10.0", update.version)
-        assertEquals(pluginReleasePageOf("4.10.0"), update.url)
+        assertEquals("4.11.0", update.version)
+        assertEquals(pluginReleasePageOf("4.11.0"), update.url)
         assertTrue(update.install)
         // Install needs a signed release of the plugin.
         assertEquals("signed", a.release?.state)
         // The line the app draws for it: the page the app builds, and Install.
         val offer = pluginUpdateOf(update, "4.9.0", admin = true)!!
-        assertEquals("4.10.0", offer.version)
-        assertEquals(pluginReleasePageOf("4.10.0"), offer.link)
+        assertEquals("4.11.0", offer.version)
+        assertEquals(pluginReleasePageOf("4.11.0"), offer.link)
         assertTrue(offer.install)
         assertNull("nothing for a person who is not a system admin", pluginUpdateOf(update, "4.9.0", admin = false))
         assertNull("nor on an answer without it", decoded("access.json", VnAccess.serializer()).update)
+    }
+
+    /** The plugin's settings and how it stands, for system admins (from 4.10.0, 4.1.0 and 4.3.0). */
+    @Test
+    fun aSystemAdminsPagesAreReadWhole() {
+        val form = checkNotNull(ceo.villa.matty.plugins.villanet.settingsReadOf(decoded("admin-settings-form.json", ceo.villa.matty.plugins.villanet.VnSettingsForm.serializer())))
+        assertEquals("nothing the server describes is left out", 7, form.sections.sumOf { it.fields.size })
+        assertTrue(form.field("BasicAuthPassword")!!.saved)
+        val push = decoded("admin-push.json", ceo.villa.matty.plugins.villanet.VnAdminPush.serializer())
+        assertEquals("1 phone of 1 person: 1 working", ceo.villa.matty.plugins.villanet.pushHead(push))
+        val voice = decoded("admin-voice.json", ceo.villa.matty.plugins.villanet.VnAdminVoice.serializer())
+        assertTrue(voice.on && voice.open && voice.connected)
+        assertEquals("mumble.example.com", voice.certificate?.name)
+        assertEquals("Phones reach this server on UDP port 8445, at 203.0.113.7.", ceo.villa.matty.plugins.villanet.voiceLines(voice, voice.refusedAt).first().text)
     }
 
     /** `GET /admin/update`, which the Admin page's Matty Plugin card reads as the System Console's card does. */
@@ -580,14 +712,14 @@ class VillaNetContractTest {
         val v = decoded("admin-update.json", VnUpdateStatus.serializer())
         assertTrue(v.enabled)
         assertEquals("4.9.0", v.running)
-        assertEquals("4.10.0", v.latest)
+        assertEquals("4.11.0", v.latest)
         assertTrue(v.newer)
-        assertEquals(pluginReleasePageOf("4.10.0"), v.url)
+        assertEquals(pluginReleasePageOf("4.11.0"), v.url)
         assertEquals(true, v.install?.ready)
         assertEquals(2, v.inVoice)
         val lines = updateCardLines(v) { "then" }
         assertEquals("This server runs Matty Plugin 4.9.0.", lines.first().text)
-        assertEquals(pluginReleasePageOf("4.10.0"), lines[1].link)
+        assertEquals(pluginReleasePageOf("4.11.0"), lines[1].link)
         assertEquals("then: GitHub could not be reached for the bundle.", lines.last().text)
     }
 
@@ -663,15 +795,14 @@ class VillaNetContractTest {
         val member = decoded("access-everybody.json", VnAccess.serializer())
         assertEquals("still let in, so an older app keeps working", "letIn", member.access)
         assertTrue(member.everybody)
-        // "awards" is for the panel's You tab, which Matty doesn't have: read, and never a reason to fail.
-        assertEquals(listOf(CAN_VOTE, CAN_JOIN, "awards"), member.can)
-        assertTrue(mayDo(member, CAN_VOTE) && mayDo(member, CAN_JOIN))
+        assertEquals(listOf(CAN_VOTE, CAN_JOIN, CAN_AWARDS), member.can)
+        assertTrue(mayDo(member, CAN_VOTE) && mayDo(member, CAN_JOIN) && mayDo(member, CAN_AWARDS))
         assertEquals("Member", accessLine(member, null))
         assertTrue(linkOffered(member))
         val watcher = decoded("access.json", VnAccess.serializer())
         assertFalse(watcher.everybody)
         assertTrue(watcher.can.isEmpty())
-        assertFalse(mayDo(watcher, CAN_VOTE) || mayDo(watcher, CAN_JOIN))
+        assertFalse(mayDo(watcher, CAN_VOTE) || mayDo(watcher, CAN_JOIN) || mayDo(watcher, CAN_AWARDS))
         assertEquals("Watch only", accessLine(watcher, null))
     }
 
@@ -722,6 +853,33 @@ class VillaNetContractTest {
     }
 
     @Test
+    fun everyBoardTheWebPanelShowsIsRead() {
+        val b = decoded("boards.json", VnBoards.serializer())
+        assertEquals(3 to 3, b.monthTotal to b.allTimeTotal)
+        // Who won the months that are over, each place a list of months.
+        assertEquals(
+            listOf(MedalRow("u-bob", "Bob Turner", listOf(listOf("2026-06"), listOf("2026-05"), emptyList())), MedalRow("u-dave", "Dave", listOf(listOf("2026-05"), listOf("2026-06"), emptyList()))),
+            medalRows(b.monthMedals),
+        )
+        // The Snoopers' boards are the streamers' rows with hours of watching.
+        assertTrue(b.watchBoards)
+        assertEquals(listOf("Bob Turner" to 90_000L, "Dave" to 4_000L), b.watchAllTime.map { it.title to it.seconds })
+        assertEquals(1 to 2, b.watchMonthTotal to b.watchAllTimeTotal)
+        assertEquals(Triple("u-bob", 12, 3), b.bestClipper?.let { Triple(it.userId, it.upvotes, it.clips) })
+        assertEquals("a clip by its id, asked for only by those who may watch it", "00000000000000a1", b.bestClipper?.bestClip?.id)
+        // The achievements there are, with the server's name for every step, and who stands on which.
+        assertEquals(listOf("streamed" to "hours", "podium" to "months"), b.achievementKinds.map { it.id to it.unit })
+        b.achievementKinds.forEach { assertEquals("a name for every step of ${it.id}", it.tiers.size, it.names.size) }
+        assertEquals(listOf("u-bob", "u-dave"), ladder(b.achievementKinds[1], b.achievements).last().people.map { it.userId })
+        assertEquals("On the podium 1 month", stepName(b.achievementKinds[1], 1))
+        assertEquals(listOf(BoardTab.Streamers, BoardTab.Snoopers, BoardTab.Clippers, BoardTab.Achievements), boardTabs(b, clipsOn = false, chatOn = false, own = false))
+        // Switched off, a board is absent, and its tab with it.
+        val quiet = decoded("boards-quiet.json", VnBoards.serializer())
+        assertFalse(quiet.watchBoards)
+        assertEquals(listOf(BoardTab.Streamers), boardTabs(quiet, clipsOn = false, chatOn = false, own = false))
+    }
+
+    @Test
     fun theChatBoardIsTheOtherBoardsRowWithXpAndALevel() {
         val b = decoded("boards-chat.json", VnBoards.serializer())
         assertEquals(listOf(Triple(1, 600L, 3), Triple(2, 120L, 1), Triple(3, 15L, 0)), b.chat.map { Triple(it.rank, it.xp, it.level) })
@@ -760,37 +918,19 @@ class VillaNetContractTest {
     /** What the server sends that the app deliberately has no place for, and why. */
     private val NOT_READ: Map<String, Map<String, String>> = run {
         val names = "the app names people from their Mattermost account (userId), and by the row's title otherwise"
-        val badges = "the awards beside a name: not drawn in the app yet (a profile shows the whole record, from the boards)"
-        val snapshot = mapOf(
-            "people.*.awards" to badges,
-            "streams[].awards" to "the badges on a stream's card: not drawn in the app yet",
-            "streams[].linkSource" to "how a stream was matched to its person: only the web panel's footer says",
-        )
         val clip = mapOf(
             "startAt" to "when in the stream the clip begins: only the web panel's editor uses it",
             "codecs" to "the player finds out what the file holds from the file",
-            "bytes" to "the file's size: shown only where clips are downloaded and managed, on the web",
-            "ofMyStream" to "why Delete is offered: the app goes by canDelete",
         )
-        val trophies = "the web panel's Trophies card: the app shows the two airtime boards, and each person's record from their rows"
         val boards = mapOf(
             "allTime[].displayName" to names, "allTime[].username" to names,
             "month[].displayName" to names, "month[].username" to names,
-            "allTimeTotal" to "how many are on the whole board: the app shows the rows it is sent",
-            "monthTotal" to "how many are on the whole board: the app shows the rows it is sent",
-            "monthMedals" to "$trophies (the months somebody won are a row of their record)",
         )
         mapOf(
-            "snapshot-quiet.json" to snapshot,
-            "snapshot.json" to snapshot,
-            "snapshot-levels.json" to snapshot,
             "boards-quiet.json" to boards,
             "boards.json" to boards + mapOf(
-                "watchBoards" to trophies, "watchAllTime" to trophies, "watchMonth" to trophies,
-                "watchAllTimeTotal" to trophies, "watchMonthTotal" to trophies,
-                "bestClipper" to "$trophies (the Best Clipper's score is a row of their record)",
-                "achievementKinds" to "$trophies (a step's name comes with the row it is on)",
-                "achievements" to "$trophies (a person's steps are a row of their record)",
+                "watchAllTime[].displayName" to names, "watchAllTime[].username" to names,
+                "watchMonth[].displayName" to names, "watchMonth[].username" to names,
                 "fans[].fanUsername" to names,
             ),
             "access.json" to mapOf(
@@ -822,12 +962,14 @@ class VillaNetContractTest {
             ),
             "boards-chat.json" to boards,
             "unlink.json" to mapOf("streamKey" to "the reader's stream name: the app has no use for it, and a secret that isn't in memory can't leak"),
-            "accounts.json" to mapOf(
-                "hytale" to "Hytale names: not shown in the app yet",
-                "people.*.hytale" to "Hytale names: not shown in the app yet",
-            ),
             "clip.json" to clip,
             "clip-top.json" to clip,
+            "clip-draft.json" to mapOf("codecs" to "the player finds out what the file holds from the file"),
+            "clip-drafts.json" to mapOf("drafts[].codecs" to "the player finds out what the file holds from the file"),
+            "awards-mine.json" to mapOf(
+                "held[].wins" to "said in the label", "held[].months" to "said in the label",
+                "held[].streamer" to "said in the label", "held[].hours" to "the web panel's hover text",
+            ),
         )
     }
 

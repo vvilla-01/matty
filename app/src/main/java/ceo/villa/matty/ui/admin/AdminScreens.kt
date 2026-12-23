@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDataType
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -78,6 +79,7 @@ import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.EmptyState
+import ceo.villa.matty.ui.components.FieldHint
 import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.MattyDialog
@@ -87,6 +89,7 @@ import ceo.villa.matty.ui.components.SwitchRow
 import ceo.villa.matty.ui.home.PageColumn
 import ceo.villa.matty.ui.lock.SecureWindow
 import ceo.villa.matty.ui.profile.lastOnlineWords
+import ceo.villa.matty.ui.rememberOnPage
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -117,8 +120,8 @@ private fun DeactivatedTag() {
 /**
  * The Admin page, for system admins: what plugins put there (the Matty Plugin card), and People,
  * a search over every account, deactivated ones too, each opening its ManageUser page. The term
- * is the Navigator's [PeopleSearchTerm], so it is still there when a person's page is closed, and
- * the search runs again for it.
+ * is the Navigator's [PeopleSearchTerm], so it is still there when a person's page is closed. So
+ * are the people found and the list's place, while the search runs again for them.
  */
 @Composable
 fun AdminScreen(nav: Navigator) {
@@ -127,21 +130,25 @@ fun AdminScreen(nav: Navigator) {
     val plugins by LocalContext.current.container.plugins.active.collectAsState()
     LeaveWhenNotAdmin(nav)
     var term by nav.peopleSearch::text
-    var found by remember { mutableStateOf<List<User>?>(null) }
+    val kept = rememberOnPage("found") { PeopleFound() }
+    var found by kept::people
     var failed by remember { mutableStateOf<String?>(null) }
     // A moment after the last keystroke, and only the latest search counts (a new term cancels the last).
     LaunchedEffect(term) {
-        found = null
-        failed = null
         val t = term.trim()
+        // Back from a person's page they stay up while they are read again: something may have been done there.
+        val again = found != null && kept.term == t
+        if (!again) found = null
+        failed = null
         if (t.isEmpty()) return@LaunchedEffect
-        delay(PEOPLE_SEARCH_DELAY_MS)
+        if (!again) delay(PEOPLE_SEARCH_DELAY_MS)
         try {
             found = peopleShown(repo.client.searchAllUsers(t, PEOPLE_SEARCH_LIMIT))
+            kept.term = t
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            failed = refusalWords(e) ?: repo.failureText("Couldn't search", e)
+            if (!again) failed = refusalWords(e) ?: repo.failureText("Couldn't search", e)
         }
     }
     PageColumn(Modifier.fillMaxSize().background(c.background)) {
@@ -160,9 +167,14 @@ fun AdminScreen(nav: Navigator) {
                 Icon(Icons.Outlined.Search, null, tint = c.textSecondary)
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
-                    if (term.isEmpty()) Text(AdminWords.SEARCH_HINT, color = c.textTertiary, style = MaterialTheme.typography.bodyLarge)
                     BasicTextField(term, { term = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
-                        cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth())
+                        cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth()) { field ->
+                        // Inside the field, so a screen reader says what it is for.
+                        Box {
+                            FieldHint(AdminWords.SEARCH_HINT, term.isEmpty(), lines = 2)
+                            field()
+                        }
+                    }
                 }
             }
         }
@@ -209,6 +221,7 @@ private class Ask(val title: String, val body: String, val confirm: String, val 
 fun ManageUserScreen(nav: Navigator, userId: String) {
     val repo = LocalRepo.current
     val c = Matty.colors
+    val plugins by LocalContext.current.container.plugins.active.collectAsState()
     LeaveWhenNotAdmin(nav)
     val self = userId == repo.myId
     var person by remember(userId) { mutableStateOf<User?>(null) }
@@ -382,6 +395,8 @@ fun ManageUserScreen(nav: Navigator, userId: String) {
                         }
                     }
                 }
+                // ---- what plugins have to manage about them
+                item { Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { plugins.forEach { p -> key(p.id) { p.AdminUserCards(userId, nav) } } } }
                 // ---- teams
                 item { SectionLabel("Teams", Modifier.padding(start = 16.dp, top = 16.dp)) }
                 val theirs = teams
@@ -397,11 +412,12 @@ fun ManageUserScreen(nav: Navigator, userId: String) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(team, style = MaterialTheme.typography.bodyLarge, color = c.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            TextButton(enabled = !busy, onClick = {
+                            // Its words name the team only to a screen reader: a long name beside itself left no room for the team's own.
+                            TextButton(enabled = !busy, modifier = Modifier.semantics { contentDescription = "Remove from $team" }, onClick = {
                                 ask(AdminWords.removeFromTeam(name, team), "Remove", destructive = true) {
                                     act("Couldn't remove them from the team") { repo.client.removeFromTeam(t.id, userId); "$name is no longer in $team." }
                                 }
-                            }) { Text("Remove from $team", color = c.destructive, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            }) { Text("Remove", color = c.destructive) }
                         }
                     }
                 }
@@ -490,7 +506,7 @@ private fun PasswordDialog(name: String, adminNote: String?, userId: String, onD
         adminNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.title, modifier = Modifier.padding(bottom = 8.dp)) }
         TextField(
             value = text, onValueChange = { text = it; error = null }, singleLine = true, enabled = !sending,
-            placeholder = { Text("New password", color = c.textTertiary) },
+            label = { Text("New password") },
             shape = RoundedCornerShape(28.dp),
             visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
@@ -503,6 +519,7 @@ private fun PasswordDialog(name: String, adminNote: String?, userId: String, onD
                 focusedContainerColor = c.card, unfocusedContainerColor = c.card, disabledContainerColor = c.card,
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
                 cursorColor = c.accent, focusedTextColor = c.title, unfocusedTextColor = c.title,
+                focusedLabelColor = c.textSecondary, unfocusedLabelColor = c.textSecondary,
             ),
             // Somebody else's password, not the admin's own: no password manager fills or saves it.
             modifier = Modifier.semantics { contentDataType = ContentDataType.None }.fillMaxWidth().heightIn(min = 56.dp),

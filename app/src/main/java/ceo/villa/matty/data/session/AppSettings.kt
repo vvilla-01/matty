@@ -1,6 +1,7 @@
 package ceo.villa.matty.data.session
 
 import android.content.Context
+import ceo.villa.matty.data.media.PhotoQuality
 import ceo.villa.matty.data.media.VideoQuality
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,16 @@ data class Settings(
     val linkPreviews: Boolean = true,
     /** How videos from Photos & videos and shares go up: made smaller (Standard, High) or as they are. */
     val videoQuality: VideoQuality = VideoQuality.Standard,
+    /** How photos from Photos & videos and shares go up: made smaller or as they are. */
+    val photoQuality: PhotoQuality = PhotoQuality.Smaller,
+    /** Notifications say which server, who, and what; off, only that there is a new message. */
+    val messagePreviews: Boolean = true,
+    /** Ask before a link in a message opens outside Matty, with the address it really goes to. */
+    val confirmLinks: Boolean = false,
+    /** GIFs and pictures from other sites load by themselves; off, each waits for a tap and GIF search is away. */
+    val remotePictures: Boolean = true,
+    /** Loud passages in chat videos and clips are softened. */
+    val evenVolume: Boolean = false,
     /** Recent messages kept (encrypted) on the device, so conversations open at once. */
     val keepMessages: Boolean = true,
     /**
@@ -67,6 +78,11 @@ class AppSettings(context: Context) {
         enterToSend = p.getBoolean("enter_send", false),
         linkPreviews = p.getBoolean("link_previews", true),
         videoQuality = VideoQuality.saved(p.getString("video_quality", null)),
+        photoQuality = PhotoQuality.saved(p.getString("photo_quality", null)),
+        messagePreviews = p.getBoolean("message_previews", true),
+        confirmLinks = p.getBoolean("confirm_links", false),
+        remotePictures = p.getBoolean("remote_pictures", true),
+        evenVolume = p.getBoolean("even_volume", false),
         keepMessages = p.getBoolean("keep_messages", true),
         loadAhead = p.getBoolean("load_ahead", true),
         haptics = p.getBoolean("haptics", true),
@@ -96,6 +112,11 @@ class AppSettings(context: Context) {
             .putBoolean("enter_send", s.enterToSend)
             .putBoolean("link_previews", s.linkPreviews)
             .putString("video_quality", s.videoQuality.name)
+            .putString("photo_quality", s.photoQuality.name)
+            .putBoolean("message_previews", s.messagePreviews)
+            .putBoolean("confirm_links", s.confirmLinks)
+            .putBoolean("remote_pictures", s.remotePictures)
+            .putBoolean("even_volume", s.evenVolume)
             .putBoolean("keep_messages", s.keepMessages)
             .putBoolean("load_ahead", s.loadAhead)
             .putBoolean("haptics", s.haptics)

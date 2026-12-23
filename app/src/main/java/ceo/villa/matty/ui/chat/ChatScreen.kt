@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -44,6 +45,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -97,6 +99,7 @@ import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.emoji.EmojiStore
 import ceo.villa.matty.data.giphy.GiphyClient
 import ceo.villa.matty.data.repo.PagedTo
+import ceo.villa.matty.ui.ConnectionLine
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
@@ -107,6 +110,7 @@ import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.MattyDialog
 import ceo.villa.matty.ui.components.Pill
 import ceo.villa.matty.ui.components.PillIconButton
+import ceo.villa.matty.ui.components.sheetVerticalScroll
 import ceo.villa.matty.ui.picker.ExpressionPicker
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.launch
@@ -130,6 +134,7 @@ fun ChatScreen(
     if (ch == null) {
         Box(Modifier.fillMaxSize().statusBarsPadding()) {
             if (showMenu) HeaderDock(inView) { Pill(Modifier.padding(12.dp)) { ChannelsButton(null, onMenu) } }
+            ConnectionLine(inView && nav.stack.isEmpty(), Modifier.align(Alignment.TopCenter).padding(top = 62.dp))
             EmptyState(Icons.Outlined.Tag, "Pick a conversation", "Swipe right or tap the menu to see your channels and DMs.", Modifier.align(Alignment.Center))
         }
         return
@@ -146,7 +151,7 @@ fun ChatScreen(
     val timeline = timelines[ch.id]
     val rows = remember(timeline, posts, sendStates) {
         val list = timeline?.order.orEmpty().mapNotNull { posts[it] }.filter { it.deleteAt == 0L }
-        buildRows(list, timeline?.lastViewedAt ?: 0, repo.myId, sendStates, inThread = false)
+        buildRows(list, timeline?.lastViewedAt ?: 0, repo.myId, sendStates, inThread = false, unreadFrom = timeline?.unreadFrom)
     }
     val title = repo.channelTitle(ch)
     var picker by remember { mutableStateOf<Pair<PickerMode, (String) -> Unit>?>(null) }
@@ -176,6 +181,8 @@ fun ChatScreen(
         newMessages.decided(newest, followed, listState.firstVisibleKey() as? String)
     }
     val headerPad = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() } + 68.dp
+    // At its very start the conversation can be scrolled clear of the line about the connection.
+    val lineRoom = ceo.villa.matty.ui.connectionLineRoom(inView && ceo.villa.matty.ui.connectionLostNow() != null)
     // The message pill floats over the conversation; the list keeps clear of it at rest and
     // scrolls on behind it.
     // Room for the app-wide player bar too, when it shows, so the newest message is never under it.
@@ -188,7 +195,7 @@ fun ChatScreen(
                 ChannelIntro(nav, ch.id)
             }
             else -> MessageList(
-                rows = rows, state = listState, users = users, topPadding = headerPad, bottomPadding = dock + DockClearance + bar,
+                rows = rows, state = listState, users = users, topPadding = headerPad + lineRoom, bottomPadding = dock + DockClearance + bar,
                 modifier = Modifier.nestedScroll(scrollAway.connection),
                 hasMore = timeline.hasMoreOlder, loadingMore = timeline.loading,
                 onLoadMore = { repo.launchSafe { repo.loadOlder(ch.id) } },
@@ -220,12 +227,13 @@ fun ChatScreen(
         JumpToPresent(listState, newMessages, jumps, inView, dock, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = dock + 8.dp + bar)
             .offset { androidx.compose.ui.unit.IntOffset(0, drop.roundToPx()) })
         HeaderDock(inView) { ChatHeader(nav, ch.id, showMenu, onMenu, onMembers) }
+        ConnectionLine(inView && nav.stack.isEmpty(), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 62.dp))
     }
 
     picker?.let { (mode, insert) ->
         val ctx = LocalContext.current
         ExpressionPicker(
-            startOnGif = mode == PickerMode.Gif, gifsEnabled = repo.gifEnabled,
+            startOnGif = mode == PickerMode.Gif, gifsEnabled = gifsOffered(repo),
             onEmoji = { name -> insert(":$name:"); ctx.container.settings.noteEmojiUsed(name) },
             onGif = { g ->
                 val md = GiphyClient.markdownFor(g)
@@ -623,9 +631,13 @@ private fun ChatHeader(nav: Navigator, channelId: String, showMenu: Boolean, onM
         ch.isDirect -> ceo.villa.matty.ui.components.statusLabel(statuses[other] ?: "offline")
         else -> ch.purpose.ifBlank { ch.header }.lineSequence().firstOrNull()?.ifBlank { null }
     }
+    val panels = plugins.count { it.panel != null }
+    var width by remember { mutableStateOf(androidx.compose.ui.unit.Dp.Unspecified) }
+    val density = LocalDensity.current
+    val tools = headerTools(width, showMenu, panels, threads = repo.collapsedThreads, members = !ch.isDirect)
     Row(
         // Just the pills, floating over the conversation: no band or fade behind them.
-        Modifier.fillMaxWidth()
+        Modifier.fillMaxWidth().onSizeChanged { width = with(density) { it.width.toDp() } }
             .statusBarsPadding().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -634,7 +646,8 @@ private fun ChatHeader(nav: Navigator, channelId: String, showMenu: Boolean, onM
             Spacer(Modifier.width(8.dp))
         }
         Row(
-            Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp)).background(c.pill)
+            // Taller with large text, which its second line needs.
+            Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(c.pill)
                 .clickable { nav.push(Route.ChannelInfo(channelId)) }.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -665,11 +678,33 @@ private fun ChatHeader(nav: Navigator, channelId: String, showMenu: Boolean, onM
                 val title = p.panelTitle()
                 PillIconButton(panel.icon, if (count > 0) "$title, $count live" else title, badge = count) { nav.push(Route.Plugin(p.id)) }
             }
-            if (repo.collapsedThreads) PillIconButton(Icons.Outlined.Forum, "Threads") { nav.tab = ceo.villa.matty.ui.HomeTab.Activity }
+            if (tools.threads) PillIconButton(Icons.Outlined.Forum, "Threads") { nav.openActivity(ceo.villa.matty.ui.activity.ActivityPage.THREADS) }
             PillIconButton(Icons.Outlined.Search, "Search") { nav.push(Route.Search()) }
-            if (!ch.isDirect) PillIconButton(Icons.Outlined.Groups, "Members", onClick = onMembers)
+            if (tools.members) PillIconButton(Icons.Outlined.Groups, "Members", onClick = onMembers)
         }
     }
+}
+
+/** Which of the header's tools show beside the conversation's name, of those that can be reached another way too. */
+internal data class HeaderTools(val threads: Boolean, val members: Boolean)
+
+/** The least the pill with the conversation's name gets, its icon and margins included. */
+private val HeaderNameRoom = 120.dp
+
+/**
+ * The tools of a header [width] wide, beside a [menu] button, the [panels] of the server's modules
+ * and Search. On a narrow phone they left the name no room at all: Threads goes first (it is a tab of
+ * Activity), then Members (a swipe opens them, and the name opens the page that lists them).
+ */
+internal fun headerTools(width: androidx.compose.ui.unit.Dp, menu: Boolean, panels: Int, threads: Boolean, members: Boolean): HeaderTools {
+    // Not laid out yet: as on an ordinary phone.
+    if (width == androidx.compose.ui.unit.Dp.Unspecified) return HeaderTools(threads, members)
+    fun room(tools: Int) = width - 20.dp - (if (menu) 56.dp else 0.dp) - 8.dp - 48.dp * tools
+    val kept = panels + 1
+    val all = kept + (if (threads) 1 else 0) + (if (members) 1 else 0)
+    if (room(all) >= HeaderNameRoom) return HeaderTools(threads, members)
+    if (room(kept + (if (members) 1 else 0)) >= HeaderNameRoom) return HeaderTools(false, members)
+    return HeaderTools(false, false)
 }
 
 @Composable
@@ -746,6 +781,9 @@ fun TypingIndicator(channelId: String, parentId: String) {
 internal fun quoteOffered(message: String, channelKnown: Boolean): Boolean =
     message.isNotBlank() && channelKnown
 
+/** What is asked before a message is deleted: [whose] name when it is somebody else's, null for the reader's own. */
+internal fun deleteQuestion(whose: String?): String = if (whose == null) "Delete message?" else "Delete the message by $whose?"
+
 @Composable
 fun MessageActionsSheet(
     nav: Navigator, post: Post, onDismiss: () -> Unit, onMoreReactions: () -> Unit, onEdit: () -> Unit, inThread: Boolean,
@@ -754,18 +792,24 @@ fun MessageActionsSheet(
 ) {
     val repo = LocalRepo.current
     val c = Matty.colors
-    val settings by LocalContext.current.container.settings.state.collectAsState()
     val clipboard = LocalClipboardManager.current
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val mine = post.userId == repo.myId
     val pending = post.id.contains(':')
+    val quick = rememberQuickReactions(repo)
     var confirmDelete by remember { mutableStateOf(false) }
+    // Somebody else's message, where the reader's roles let them: a team's admins, unless the server says otherwise.
+    val rightsChanged by repo.channelRights.changes.collectAsState()
+    val others = !mine && !pending && post.type != "system_ephemeral"
+    var deletesOthers by remember(post.id) { mutableStateOf(others && repo.channelRights.deletedOthers(post.channelId)) }
+    LaunchedEffect(post.id, rightsChanged) { if (others) deletesOthers = repo.channelRights.mayDeleteOthers(post.channelId) }
     fun close() = onDismiss()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+        // Its rows are more than a small phone, a turned one or large text has room for.
+        Column(Modifier.sheetVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
             if (!pending) {
                 SheetLazyRow {
-                    items(settings.recentEmojis.take(7)) { name ->
+                    items(quick.map { it.name }) { name ->
                         Box(Modifier.size(48.dp).clip(CircleShape).background(c.pill).clickable { repo.toggleReaction(post.id, name); close() }, contentAlignment = Alignment.Center) {
                             EmojiGlyph(name, 26.dp)
                         }
@@ -802,7 +846,7 @@ fun MessageActionsSheet(
                 if (!pending) ActionRow(Icons.Outlined.PushPin, if (post.isPinned) "Unpin from channel" else "Pin to channel") {
                     repo.launchAction(if (post.isPinned) "Couldn't unpin it" else "Couldn't pin it") { repo.togglePin(post) }; close()
                 }
-                if (!pending && !mine) ActionRow(Icons.Outlined.MarkChatUnread, "Mark unread") {
+                if (!pending) ActionRow(Icons.Outlined.MarkChatUnread, "Mark unread") {
                     repo.launchAction("Couldn't mark it unread") { repo.markUnread(post) }; close()
                 }
                 if (canEdit && mine && !pending && !post.isSystem) {
@@ -812,12 +856,15 @@ fun MessageActionsSheet(
                         hint = "This server only allows edits for ${ceo.villa.matty.data.repo.spanWords(repo.postEditLimitSeconds ?: 0)} after posting",
                     ) {} else ActionRow(Icons.Outlined.Edit, "Edit") { close(); onEdit() }
                 }
-                if (mine && !pending) ActionRow(Icons.Outlined.Delete, "Delete", tint = c.destructive) { confirmDelete = true }
+                if ((mine && !pending) || deletesOthers) ActionRow(Icons.Outlined.Delete, "Delete", tint = c.destructive) { confirmDelete = true }
+                // Not on the server yet: it goes from here, and is not sent any more.
+                if (pending) ActionRow(Icons.Outlined.Delete, "Delete", tint = c.destructive) { repo.removeLocal(post.id); close() }
             }
         }
     }
     if (confirmDelete) {
-        MattyDialog("Delete Message", onDismiss = { confirmDelete = false }, icon = Icons.Outlined.Delete, actions = {
+        val whose = if (mine) null else post.overrideUsername(repo.postUsernameOverride) ?: repo.nameOf(post.userId)
+        MattyDialog(deleteQuestion(whose), onDismiss = { confirmDelete = false }, icon = Icons.Outlined.Delete, actions = {
             androidx.compose.material3.TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
             androidx.compose.material3.TextButton(onClick = {
                 confirmDelete = false
@@ -826,7 +873,7 @@ fun MessageActionsSheet(
                 close()
             }) { Text("Delete", color = c.destructive) }
         }) {
-            Text("This can't be undone.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+            Text(if (mine) "This can't be undone." else "It goes for everybody. This can't be undone.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
         }
     }
 }
@@ -834,6 +881,7 @@ fun MessageActionsSheet(
 @Composable
 fun ReactionsWhoSheet(post: Post, initial: String, onDismiss: () -> Unit) {
     val repo = LocalRepo.current
+    val actions = ceo.villa.matty.ui.LocalActions.current
     val c = Matty.colors
     val posts by repo.posts.collectAsState()
     val users by repo.users.collectAsState()
@@ -861,7 +909,9 @@ fun ReactionsWhoSheet(post: Post, initial: String, onDismiss: () -> Unit) {
             state = list, overscrollEffect = sheetScroll.overscroll,
         ) {
             items(grouped[selected].orEmpty()) { r ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The sheet goes first: the profile is a sheet of its own.
+                Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open their profile") { onDismiss(); actions.openUser(r.userId) }
+                    .padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(repo.avatarUrl(r.userId), repo.nameOf(users[r.userId]), 36.dp)
                     Spacer(Modifier.width(12.dp))
                     Text(repo.nameOf(users[r.userId]), color = c.title, style = MaterialTheme.typography.bodyLarge)

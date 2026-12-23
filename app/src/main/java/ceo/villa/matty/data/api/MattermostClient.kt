@@ -52,6 +52,8 @@ val MattermostJson = Json {
 /** A refusal that came with the server's own, human-readable reason. */
 interface ServerError {
     val serverMessage: String?
+    /** Without such a sentence, what the app makes of the answer itself, as a sentence of its own; null when that is nothing. */
+    val appWords: String? get() = null
 }
 
 class ApiException(val status: Int, val error: ApiError?, message: String) : IOException(message), ServerError {
@@ -63,6 +65,9 @@ private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
 /** How long a plugin upload may wait for Mattermost's answer, in minutes. */
 internal const val PLUGIN_UPLOAD_READ_MINUTES = 2L
+
+/** How many threads of a team are asked for at a time: an answer with fewer named them all. */
+internal const val THREADS_ASKED = 40
 
 /**
  * The moment by which every request a coroutine makes through [MattermostClient] must be over,
@@ -355,7 +360,6 @@ class MattermostClient(
 
     suspend fun myTeams(): List<Team> = get("/users/me/teams", ListSerializer(Team.serializer()))
     suspend fun myTeamUnreads(): List<TeamUnread> = get("/users/me/teams/unread", ListSerializer(TeamUnread.serializer()))
-    suspend fun joinableTeams(): List<Team> = get("/teams?page=0&per_page=100", ListSerializer(Team.serializer()))
     suspend fun joinTeam(teamId: String, userId: String) =
         send("POST", "/teams/$teamId/members", buildJsonObject { put("team_id", teamId); put("user_id", userId) })
 
@@ -371,14 +375,6 @@ class MattermostClient(
 
     suspend fun channel(id: String): Channel = get("/channels/$id", Channel.serializer())
     suspend fun myChannelMember(channelId: String): ChannelMember = get("/channels/$channelId/members/me", ChannelMember.serializer())
-
-    suspend fun categories(userId: String, teamId: String): SidebarCategories =
-        get("/users/$userId/teams/$teamId/channels/categories", SidebarCategories.serializer())
-
-    suspend fun updateCategory(userId: String, teamId: String, category: SidebarCategory) {
-        put("/users/$userId/teams/$teamId/channels/categories/${category.id}",
-            MattermostJson.encodeToJsonElement(SidebarCategory.serializer(), category), SidebarCategory.serializer())
-    }
 
     suspend fun viewChannel(channelId: String) = ceo.villa.matty.data.runCatchingCancellable {
         send("POST", "/channels/members/me/view", buildJsonObject { put("channel_id", channelId); put("collapsed_threads_supported", true) })
@@ -404,8 +400,9 @@ class MattermostClient(
             put("purpose", purpose); put("type", if (private) "P" else "O")
         }, Channel.serializer())
 
-    suspend fun browseChannels(teamId: String): List<Channel> =
-        get("/teams/$teamId/channels?page=0&per_page=200", ListSerializer(Channel.serializer()))
+    /** The team's public channels, and the private ones the reader is in, whose name starts with [term]. */
+    suspend fun autocompleteChannels(teamId: String, term: String): List<Channel> =
+        get("/teams/$teamId/channels/autocomplete?name=${enc(term)}", ListSerializer(Channel.serializer()))
 
     suspend fun joinChannel(channelId: String, userId: String) =
         send("POST", "/channels/$channelId/members", buildJsonObject { put("user_id", userId) })
@@ -482,8 +479,11 @@ class MattermostClient(
             put("page", page); put("per_page", 40)
         }, PostList.serializer())
 
+    /** What the page at [url] says about itself, asked for by the server; refused where link previews are off. */
+    suspend fun openGraph(url: String): OpenGraph = post("/opengraph", buildJsonObject { put("url", url) }, OpenGraph.serializer())
+
     suspend fun doPostAction(postId: String, actionId: String, selectedOption: String?): PostActionResponse =
-        post("/posts/$postId/actions/$actionId", buildJsonObject {
+        post("/posts/$postId/actions/${enc(actionId)}", buildJsonObject {
             if (selectedOption != null) put("selected_option", selectedOption)
         }, PostActionResponse.serializer())
 
@@ -498,7 +498,7 @@ class MattermostClient(
     // ---- threads (collapsed reply threads) ------------------------------------------------
 
     suspend fun userThreads(userId: String, teamId: String, unreadOnly: Boolean = false): UserThreads =
-        get("/users/$userId/teams/$teamId/threads?extended=true&deleted=false&per_page=40&unread=$unreadOnly", UserThreads.serializer())
+        get("/users/$userId/teams/$teamId/threads?extended=true&deleted=false&per_page=$THREADS_ASKED&unread=$unreadOnly", UserThreads.serializer())
 
     /** Marks the thread read up to [at] (Unix ms): its replies made then or before count as read. */
     suspend fun markThreadRead(userId: String, teamId: String, threadId: String, at: Long = System.currentTimeMillis()) = runCatching {
@@ -648,6 +648,21 @@ class MattermostClient(
             TransportPolicy.isAllowed(u) -> u
             else -> null
         }
+    }
+
+    /**
+     * Whether the picture at [url] is this server's own. One it fetches from another site for the
+     * reader ("/api/v4/image?url=…") is not, though it comes from the same address: a server with
+     * its image proxy on writes every picture in a post and in a link preview that way.
+     */
+    fun isOwnPicture(url: String): Boolean = isSameOrigin(url.trim()) && behindProxy(url) == null
+
+    /** The address the image proxy of this server is asked for by [url]; null when [url] doesn't ask it. */
+    fun behindProxy(url: String): String? {
+        val u = url.trim().toHttpUrlOrNull()?.takeIf { TransportPolicy.sameOrigin(it, origin) } ?: return null
+        // The path as the server reads it: decoded, and doubled slashes count as one.
+        if (u.pathSegments.filter { it.isNotEmpty() }.takeLast(3) != listOf("api", "v4", "image")) return null
+        return u.queryParameter("url").orEmpty()
     }
 
     @Suppress("unused")

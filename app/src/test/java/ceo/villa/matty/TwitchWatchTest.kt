@@ -406,7 +406,7 @@ class TwitchWatchTest {
         val view = body.indexOfFirst { "Intent.ACTION_VIEW" in it }
         val tab = body.indexOfFirst { "CustomTabsIntent" in it }
         assertTrue("ACTION_VIEW first, a Custom Tab only when nothing else can", view in 0 until tab)
-        val ui = File(main, "plugins/villanet/VillaNetUi.kt").readText()
+        val ui = panelSource()
         assertFalse("no Twitch tap goes through openUrl", ui.contains("host.openUrl(\"https://www.twitch.tv/"))
     }
 }

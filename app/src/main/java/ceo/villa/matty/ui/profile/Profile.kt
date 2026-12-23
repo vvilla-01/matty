@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -23,13 +24,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Bookmark
@@ -38,7 +38,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Extension
@@ -69,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
@@ -273,7 +273,9 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
                 // Who they are, in one glance: name; handle and their local time; what they say
                 // about themselves; what they're up to. No cards or labels below to dig through.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(repo.nameOf(u), style = MaterialTheme.typography.headlineSmall, color = c.title, fontWeight = FontWeight.SemiBold)
+                    Text(repo.nameOf(u), style = MaterialTheme.typography.headlineSmall, color = c.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                    // The awards they show beside their name.
+                    ceo.villa.matty.ui.home.AwardBadges(facts.awards, 20.sp, leaves = 160.dp, lead = 8.dp)
                     if (u?.isBot == true) BotTag()
                 }
                 val zone = if (mine) null else u?.zoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
@@ -424,7 +426,6 @@ fun YouScreen(nav: Navigator) {
     val container = ctx.container
     val me by repo.me.collectAsState()
     val statuses by repo.statuses.collectAsState()
-    val servers by container.sessionStore.servers.collectAsState()
     var statusDialog by remember { mutableStateOf(false) }
     val avatarVersion by repo.avatarVersion.collectAsState()
     val plugins by container.plugins.active.collectAsState()
@@ -437,7 +438,7 @@ fun YouScreen(nav: Navigator) {
     // The page scrolls whole; its column is no wider than the profile sheet, and centred, so the
     // band is never wider than the sheet's.
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.barSpace),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(bottom = 120.dp + ceo.villa.matty.ui.BottomChrome.listSpace),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = BottomSheetDefaults.SheetMaxWidth).fillMaxWidth()) {
@@ -453,7 +454,10 @@ fun YouScreen(nav: Navigator) {
                         }
                     }
                     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 8.dp)) {
-                        Text(repo.nameOf(u), style = MaterialTheme.typography.headlineSmall, color = c.title, fontWeight = FontWeight.SemiBold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(repo.nameOf(u), style = MaterialTheme.typography.headlineSmall, color = c.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                            ceo.villa.matty.ui.home.AwardBadges(ceo.villa.matty.plugins.personOf(u.id).awards, 20.sp, leaves = 160.dp, lead = 8.dp)
+                        }
                         Text("@${u.username} · ${repo.siteName}", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
                         // Why the last change to your banner failed, when it did.
                         plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileBannerNote(u.id, nav) } }
@@ -471,9 +475,9 @@ fun YouScreen(nav: Navigator) {
                             })
                         }
                         Spacer(Modifier.height(10.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("online", "away", "dnd", "offline").forEach { st ->
-                                ChipPill(if (st == "offline") "Invisible" else statusLabel(st), selected = myStatus == st,
+                                ChipPill(if (st == "offline") "Invisible" else statusLabel(st), selected = myStatus == st, role = Role.RadioButton,
                                     leading = { Box(Modifier.size(10.dp).background(statusColor(st), CircleShape)) }) {
                                     repo.launchAction("Couldn't change your status") { repo.setMyStatus(st) }
                                 }
@@ -487,22 +491,14 @@ fun YouScreen(nav: Navigator) {
                 plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileCards(u.id, nav) } }
                 MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                     ActionRow(Icons.Outlined.Edit, "Edit profile") { nav.push(Route.EditProfile) }
-                    ActionRow(Icons.Outlined.Bookmark, "Saved messages") { nav.tab = HomeTab.Activity }
+                    ActionRow(Icons.Outlined.Bookmark, "Saved messages") { nav.openActivity(ceo.villa.matty.ui.activity.ActivityPage.SAVED) }
                     ActionRow(Icons.Outlined.Settings, "Settings", "Appearance, chat, notifications, GIFs") { nav.push(Route.Settings) }
                     ActionRow(Icons.Outlined.Extension, "Plugins", "What your server runs, and how Matty supports it") { nav.push(Route.Plugins) }
-                    if (u.isSystemAdmin) ActionRow(Icons.Outlined.AdminPanelSettings, "Server admin", "People, their sessions and passwords, and the Matty Plugin") { nav.push(Route.Admin) }
+                    if (u.isSystemAdmin) ActionRow(Icons.Outlined.AdminPanelSettings, "Server admin", "People, their sessions and passwords, and the Matty Plugin",
+                        trailing = { ceo.villa.matty.ui.admin.AdminNewsMarks(plugins) }) { nav.push(Route.Admin) }
                 }
                 SectionLabel("Servers")
-                MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
-                    servers.forEach { s ->
-                        ActionRow(Icons.Outlined.Dns, s.name, "@${s.username} · ${s.url.removePrefix("https://")}",
-                            trailing = { if (s.id == repo.server.id) Icon(Icons.Outlined.Check, "Active", tint = c.accent) }) {
-                            container.sessions.switchTo(s.id)
-                        }
-                    }
-                    ActionRow(Icons.Outlined.Add, "Add a server") { nav.push(Route.AddServer) }
-                    ActionRow(Icons.AutoMirrored.Outlined.Logout, "Sign out of ${repo.siteName}", tint = c.destructive) { container.sessions.signOut() }
-                }
+                ServersCard(nav)
                 MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                     ActionRow(Icons.Outlined.Code, "Matty ${BuildConfig.VERSION_NAME}", "Connected to Mattermost ${repo.config.value["Version"].orEmpty()}") {
                         nav.openUrl(ceo.villa.matty.BuildConfig.REPO_URL)
@@ -518,6 +514,11 @@ fun YouScreen(nav: Navigator) {
     if (youPageKeepsProfileOver(u.id, nav.profileUserId)) ProfileOvers(u.id, nav, plugins)
 }
 
+/** When a custom status goes: Mattermost's own words for it, of which it refuses any others, and the ones shown. Nothing at all is never. */
+internal val STATUS_DURATIONS = listOf(
+    "thirty_minutes" to "30 min", "one_hour" to "1 hour", "four_hours" to "4 hours", "today" to "Today", "this_week" to "This week", "" to "Never",
+)
+
 @Composable
 private fun CustomStatusDialog(u: User, onDismiss: () -> Unit) {
     val repo = LocalRepo.current
@@ -525,25 +526,25 @@ private fun CustomStatusDialog(u: User, onDismiss: () -> Unit) {
     val current = u.customStatus
     var emoji by remember { mutableStateOf(current?.emoji?.ifBlank { null } ?: "speech_balloon") }
     var text by remember { mutableStateOf(current?.text.orEmpty()) }
-    var duration by remember { mutableStateOf("today") }
+    var duration by remember { mutableStateOf(current?.duration?.takeIf { now -> STATUS_DURATIONS.any { it.first == now } } ?: "today") }
     var pickEmoji by remember { mutableStateOf(false) }
     val presets = listOf(
         Triple("calendar", "In a meeting", "one_hour"), Triple("hamburger", "Out for lunch", "thirty_minutes"),
         Triple("video_game", "Gaming", "four_hours"), Triple("movie_camera", "Streaming", "four_hours"),
         Triple("palm_tree", "On vacation", "this_week"), Triple("face_with_thermometer", "Out sick", "today"),
     )
-    MattyDialog("Custom Status", onDismiss = onDismiss, icon = Icons.Outlined.EmojiEmotions, actions = {
+    MattyDialog("Custom status", onDismiss = onDismiss, icon = Icons.Outlined.EmojiEmotions, actions = {
         androidx.compose.material3.IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Cancel") }
         androidx.compose.material3.IconButton(onClick = {
             val e = emoji; val t = text.trim(); val d = duration; val expires = expiryFor(duration)
             repo.launchAction("Couldn't set your status") { repo.setCustomStatus(e, t, d, expires) }
             onDismiss()
         }) { Icon(Icons.Outlined.Check, "Save") }
-    }) {
+    }) { Column(Modifier.verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(52.dp).clip(CircleShape).background(c.selected).clickable { pickEmoji = true }, contentAlignment = Alignment.Center) { EmojiGlyph(emoji, 26.dp) }
             Spacer(Modifier.width(10.dp))
-            OutlinedTextField(text, { text = it.take(100) }, placeholder = { Text("What's happening?") }, singleLine = true, shape = Matty.FieldShape,
+            OutlinedTextField(text, { text = it.take(100) }, label = { Text("What's happening?") }, singleLine = true, shape = Matty.FieldShape,
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim), modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(12.dp))
@@ -559,15 +560,15 @@ private fun CustomStatusDialog(u: User, onDismiss: () -> Unit) {
             Text("Clear after", color = c.textSecondary, style = MaterialTheme.typography.labelLarge)
         }
         Spacer(Modifier.height(6.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("thirty_minutes" to "30 min", "one_hour" to "1 hour", "four_hours" to "4 hours", "today" to "Today", "this_week" to "This week", "dont_clear" to "Never")
-                .forEach { (k, label) -> ChipPill(label, selected = duration == k) { duration = k } }
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            STATUS_DURATIONS
+                .forEach { (k, label) -> ChipPill(label, selected = duration == k, role = Role.RadioButton) { duration = k } }
         }
-    }
+    } }
     if (pickEmoji) ExpressionPicker(false, false, { emoji = it; pickEmoji = false }, null) { pickEmoji = false }
 }
 
-private fun expiryFor(duration: String): String? {
+internal fun expiryFor(duration: String): String? {
     val now = ZonedDateTime.now()
     val t = when (duration) {
         "thirty_minutes" -> now.plusMinutes(30)
@@ -578,6 +579,13 @@ private fun expiryFor(duration: String): String? {
         else -> return null
     }
     return DateTimeFormatter.ISO_INSTANT.format(Instant.from(t))
+}
+
+/** What a nickname does here: the server decides which name stands in chat (its TeammateNameDisplay), and not all show nicknames. */
+internal fun nicknameHint(nameDisplay: String?): String = when (nameDisplay) {
+    "username" -> "This server shows usernames in chat, so a nickname isn't seen there."
+    "full_name" -> "This server shows full names in chat, so a nickname isn't seen there."
+    else -> "This is what people see in chat. Leave it empty to use your full name."
 }
 
 @Composable
@@ -593,25 +601,27 @@ fun EditProfileScreen(nav: Navigator) {
     var position by remember { mutableStateOf(u.position) }
     var busy by remember { mutableStateOf(false) }
     val fieldColors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim)
-    Column(Modifier.fillMaxSize().background(c.background).verticalScroll(rememberScrollState())) {
-        FloatingTopBar("Edit Profile", onBack = { nav.pop() })
+    val config by repo.config.collectAsState()
+    // Above the keyboard: on a short screen it covers the last field and Save, and the page is not long enough to scroll them out.
+    Column(Modifier.fillMaxSize().background(c.background).imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        FloatingTopBar("Edit profile", onBack = { nav.pop() })
         MattyCard(Modifier.padding(16.dp).fillMaxWidth()) {
             SectionLabel("Display name")
             OutlinedTextField(nick, { nick = it.take(64) }, label = { Text("Nickname") }, singleLine = true, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
-            Text("This is what people see in chat. Leave it empty to use your full name.", color = c.textTertiary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 12.dp))
+            Text(nicknameHint(config["TeammateNameDisplay"]), color = c.textTertiary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(first, { first = it.take(64) }, label = { Text("First name") }, singleLine = true, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.weight(1f))
                 OutlinedTextField(last, { last = it.take(64) }, label = { Text("Last name") }, singleLine = true, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.weight(1f))
             }
             Spacer(Modifier.height(12.dp))
             SectionLabel("About me")
-            OutlinedTextField(position, { position = it.take(128) }, placeholder = { Text("A line about you") }, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(position, { position = it.take(128) }, label = { Text("A line about you") }, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(16.dp))
             PillButton("Save", primary = true, loading = busy, modifier = Modifier.fillMaxWidth(), height = 56.dp) {
                 busy = true
                 val f = first.trim(); val l = last.trim(); val n = nick.trim(); val p = position.trim()
                 scope.launch {
-                    if (repo.runAction("Couldn't save your profile") { repo.updateProfile(f, l, n, p) } != null) nav.pop()
+                    if (repo.runAction("Couldn't save your profile") { repo.updateProfile(f, l, n, p) } != null) nav.close(Route.EditProfile)
                     busy = false
                 }
             }

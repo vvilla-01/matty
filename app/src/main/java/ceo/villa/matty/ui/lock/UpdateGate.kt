@@ -39,7 +39,9 @@ import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.data.session.minimumOf
 import ceo.villa.matty.plugins.villanet.VillaNetPlugin
 import ceo.villa.matty.ui.Navigator
+import ceo.villa.matty.ui.OutsideLink
 import ceo.villa.matty.ui.components.PillButton
+import ceo.villa.matty.ui.components.rememberServerName
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.launch
 
@@ -78,9 +80,9 @@ fun UpdateGate(activity: MainActivity, repo: ChatRepository, nav: Navigator, con
     }
     ClosedServer(activity, repo) { canSwitch, onSwitch, onSignOut ->
         UpdateScreen(
-            words = updateWords(repo.server.name, n.minimum, BuildConfig.VERSION_NAME),
+            words = updateWords(rememberServerName(repo), n.minimum, BuildConfig.VERSION_NAME),
             checking = checking, canSwitch = canSwitch,
-            onUpdate = { nav.openUrl(updatePage(BuildConfig.REPO_URL)) },
+            onUpdate = { nav.openAgreed(OutsideLink(updatePage(BuildConfig.REPO_URL))) },
             onCheck = { check() }, onSwitch = onSwitch, onSignOut = onSignOut,
         )
     }

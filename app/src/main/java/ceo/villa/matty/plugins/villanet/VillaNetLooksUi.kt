@@ -137,7 +137,7 @@ internal fun VillaNetProfileCards(plugin: VillaNetPlugin, userId: String, host: 
     }
     if (confirm) {
         val c = Matty.colors
-        MattyDialog("Remove Look", onDismiss = { confirm = false }, icon = Icons.Outlined.Delete, actions = {
+        MattyDialog("Remove look", onDismiss = { confirm = false }, icon = Icons.Outlined.Delete, actions = {
             TextButton(onClick = { confirm = false }) { Text("Cancel") }
             TextButton(onClick = {
                 confirm = false
@@ -163,8 +163,9 @@ private fun RankCard(plugin: VillaNetPlugin, userId: String, listed: Int, versio
     val words = rankWords(listed, person)
     val bar = (if (c.isDark) look?.accentOnDark else look?.accentOnLight) ?: c.accent
     MattyCard(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(words.title, color = c.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        // The standing goes under the level when large text leaves no room beside it.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(words.title, color = c.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 12.dp))
             if (words.standing.isNotEmpty()) Text(words.standing, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }
         Spacer(Modifier.height(10.dp))
@@ -359,7 +360,7 @@ internal fun LookEditor(plugin: VillaNetPlugin, draft: LookDraft) {
         if (uri != null) plugin.pickedLookPicture(cr, uri, screenPixels)
     })
     val edit = { d: LookDraft -> plugin.lookEditing.value = d }
-    MattyDialog("Your Look", onDismiss = { if (!busy) plugin.closeLookEditor() }, icon = Icons.Outlined.Palette, actions = {
+    MattyDialog("Your look", onDismiss = { if (!busy) plugin.closeLookEditor() }, icon = Icons.Outlined.Palette, actions = {
         if (saved != null && (saved.name != null || saved.background != null || saved.accent != null)) {
             TextButton(enabled = !busy, onClick = { plugin.clearMyLook() }) { Text("Remove", color = c.destructive) }
             Spacer(Modifier.weight(1f))

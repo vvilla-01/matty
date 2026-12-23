@@ -37,7 +37,12 @@ data class SavedServer(
      * session, so a cold start shows the update page before the server has been asked again.
      */
     val appNeed: AppNeed? = null,
-)
+    /** What the person calls it on this phone; empty for the server's own [name]. */
+    val label: String = "",
+) {
+    /** What it is called wherever servers are told apart: the person's name for it, else its own. */
+    val shownName: String get() = label.ifBlank { name }
+}
 
 /**
  * Persists signed-in servers. Tokens never touch disk in the clear: they are sealed with a
@@ -96,6 +101,12 @@ class SessionStore(context: Context) {
     /** What newer Matty [id]'s server now requires (see [AppNeedKeeper]), kept for the next start. */
     fun rememberAppNeed(id: String, need: AppNeed?) {
         val list = _servers.value.map { if (it.id == id) it.copy(appNeed = need) else it }
+        if (list != _servers.value) persist(list)
+    }
+
+    /** The person's own name for [id] ("": the server's own again). Kept on this phone only. */
+    fun rename(id: String, label: String) {
+        val list = _servers.value.map { if (it.id == id) it.copy(label = labelOf(label, it.name)) else it }
         if (list != _servers.value) persist(list)
     }
 
@@ -222,6 +233,13 @@ class SessionStore(context: Context) {
     }
 
     companion object {
+        /** The longest name a person can give a server. */
+        const val MAX_LABEL = 40
+
+        /** [typed] as it is kept: on one line, and empty when it says what the server's own [name] does. */
+        fun labelOf(typed: String, name: String): String =
+            typed.replace(Regex("\\s+"), " ").trim().take(MAX_LABEL).trimEnd().takeUnless { it == name }.orEmpty()
+
         private const val KEY_SERVERS = "servers"
         private const val KEY_ACTIVE = "active"
         private const val KEY_CACHE = "cache_key"

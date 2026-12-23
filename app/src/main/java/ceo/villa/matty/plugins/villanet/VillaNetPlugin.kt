@@ -26,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -54,6 +55,12 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
 
     var api: VillaNetApi? = null; private set
     var repo: ChatRepository? = null; private set
+
+    /** The plugin's client while anything may be asked of it: a server is attached, in step with this app, and not closed to its version. */
+    internal val asking: VillaNetApi? get() = api?.takeIf { _outdated.value == null && !closed() }
+
+    /** For the features, which keep small things of their own on the device. */
+    internal val app: android.content.Context get() = c.app
 
     /** The reader's access, and which plugin answered (`GET /access`). Null until it has. */
     private val _access = MutableStateFlow<VnAccess?>(null)
@@ -93,6 +100,36 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     private var accountsJob: Job? = null
 
     /**
+     * What the plugin holds of the reader themself ([VnMe], never their stream key): read in each
+     * round from a plugin that can leave the key out ([meOffered]). Null until then, and always
+     * with an older plugin.
+     */
+    private val _me = MutableStateFlow<VnMe?>(null)
+    internal val me: StateFlow<VnMe?> = _me
+
+    /** Why the last read of [me] failed; null once one succeeds. */
+    private val _meTrouble = MutableStateFlow<Throwable?>(null)
+    internal val meTrouble: StateFlow<Throwable?> = _meTrouble
+
+    /** Counts the reads of [me]: how many were asked for, and which of them is shown. */
+    private var meAsked = 0
+    private var meTaken = 0
+
+    // The features that keep something of their own, each in its own file.
+    internal val awards = AwardsFeature(this)
+    internal val clipMaking = ClipMaking(this)
+    internal val plans = PlansFeature(this)
+    internal val myStream = MyStreamFeature(this)
+    internal val sounds = SoundsFeature(this)
+    internal val watching = WatchFeature(this)
+    internal val settings = SettingsFeature(this)
+    internal val attention = AdminNewsFeature(this)
+    internal val announcing = AnnounceDesk(this)
+    internal val personDesk = PersonDesk(this)
+    private val features: List<VillaNetFeature> =
+        listOf(awards, clipMaking, plans, myStream, sounds, watching, settings, attention, announcing, personDesk)
+
+    /**
      * What every avatar, member row and status line asks about a person, by user id: see
      * [personsOf]. Worked out once per change, and only replaced when somebody's facts really
      * differ, so a push about a viewer count or a new clip redraws nobody's row.
@@ -106,6 +143,10 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     /** The cards of clips shared into chats, by clip id: null for one the server says has gone. */
     private val _cards = MutableStateFlow<Map<String, VnClipCard?>>(emptyMap())
     val cards: StateFlow<Map<String, VnClipCard?>> = _cards
+
+    /** The shared clips the server couldn't be asked about the last time. */
+    private val _cardsUnchecked = MutableStateFlow<Set<String>>(emptySet())
+    internal val cardsUnchecked: StateFlow<Set<String>> = _cardsUnchecked
 
     /** The Clips tab's list. */
     private val _clipList = MutableStateFlow(ClipList())
@@ -255,7 +296,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
      * sheet, whose window Material builds afresh when the screen's density changes.
      */
     val voiceJoinMuted = MutableStateFlow(false)
-    /** The channel list's "Voice Channels" category, folded. */
+    /** The channel list's "Voice channels" category, folded. */
     val voiceFolded = MutableStateFlow(false)
 
     // Everything below is touched on the main thread only (the repository's scope, the UI).
@@ -334,6 +375,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         bannerShelf?.follow(s?.banners?.version)
         followPeople(s)
         derive()
+        if (s != null) features.forEach { it.snapshotShown(s) }
     }
 
     private fun showAccounts(a: VnAccounts?, tag: String?) {
@@ -372,6 +414,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         accountsStale = false
         accountsRetryAsked = false
         _access.value = null
+        _me.value = null
+        _meTrouble.value = null
+        features.forEach { it.forget() }
         _cards.value = emptyMap()
         _clipList.value = ClipList()
         _error.value = null
@@ -401,7 +446,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         player?.release()
         // A stream that has gone quiet: what the server says of it now, asked afresh (minimised,
         // a push may have been missed). A paused one ("Back soon") is waited for, as on the web.
-        val p = WhepPlayer(c.app, a) { h ->
+        val p = WhepPlayer(c.app, a, soundRefused = { repo.emitNotice(STREAM_SOUND_REFUSED) }) { h ->
             val answered = refreshStreams()
             val stream = _snapshot.value?.streams?.firstOrNull { it.handle == h }
             when {
@@ -419,6 +464,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
             scope = repo.scope, clock = android.os.SystemClock::elapsedRealtime,
             fetchList = { a.clips() }, fetchCards = { ids -> a.clipCards(ids) },
             cards = _cards, list = _clipList, visible = { repo.appInForeground },
+            unchecked = _cardsUnchecked,
         )
         boardShelf?.close()
         boardShelf = BoardsShelf(
@@ -441,7 +487,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // now and shown once `/access` lets the reader read (see seedKept).
         val store = c.keptFiles(repo.server.id)
         kept = store
-        keptRead = store?.let { repo.scope.async(Dispatchers.IO) { runCatching { it.read(KEPT_VILLANET, KeptPlugin.serializer()) }.getOrNull() } }
+        keptRead = store?.let { repo.scope.async(Dispatchers.IO) { runCatching { it.read(KEPT_VILLANET, KeptPlugin.serializer())?.forThisVersion() }.getOrNull() } }
         rounds?.cancel()
         rounds = SingleFlight(repo.scope, RESYNC_GAP_MS, android.os.SystemClock::elapsedRealtime) { missed = false; round() }
         unknownAgain?.cancel()
@@ -525,7 +571,11 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
                 val playing = combine(playingHandle, p.state) { handle, state -> handle.takeIf { state == WhepState.Connecting || state == WhepState.Playing } }
                 askWhilePlaying(playing.distinctUntilChanged(), ACCESS_CHECK_MS) { api?.let { readAccess(it) } }
             },
+            // How the player does: a stream that drops is waited for. Never told in the middle of
+            // what changed the player, so always in a turn of its own.
+            repo.scope.launch(Dispatchers.Main) { watching.follow(p) },
         )
+        features.forEach { it.attached(repo, a) }
         resync()
     }
 
@@ -603,8 +653,30 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         coroutineScope {
             launch { refreshStreams() }
             launch { refreshAccounts(); accountsJob?.join() }
+            launch { refreshMe() }
         }
         loadAhead(a)
+    }
+
+    /**
+     * Reads [me] again: in each round, and after the reader changed something in it. Asked only of a
+     * plugin that leaves the stream key out of it. False when it wasn't answered.
+     */
+    internal suspend fun refreshMe(): Boolean {
+        val a = asking ?: return false
+        if (!meOffered(_access.value?.version)) { _me.value = null; return false }
+        val asked = ++meAsked
+        return runCatchingCancellable { a.me() }
+            .onSuccess { now ->
+                // One that set out before the one already shown is behind it.
+                if (api !== a || asked < meTaken) return@onSuccess
+                meTaken = asked
+                _meTrouble.value = null
+                _me.value = now
+                features.forEach { it.meShown(now) }
+            }
+            .onFailure { if (api === a) _meTrouble.value = it }
+            .isSuccess
     }
 
     /**
@@ -745,12 +817,14 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         checkRelease(next)
         proveIfDue(next)
         // Locked out (or VillaNET switched off): the stream stops, as the web panel's does.
+        watching.accessMoved(before, next)
         if (next.access == "locked" || !next.configured) stop()
         // A locked reader is shown nothing about anybody's Steam, so whatever was known goes
         // the moment access does. The clips too, which are for readers who may watch. (The
         // snapshot stays in hand, and what it said of the clips is still where they start.)
         if (!next.canWatch) { accountsJob?.cancel(); showAccounts(null, null); shelf?.clear(keepFollowing = true) } else derive()
         seedKept(next)
+        features.forEach { it.accessShown(next) }
     }
 
     /**
@@ -845,6 +919,19 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
      */
     fun askAgain() {
         if (refreshProves(_appRefused.value, _access.value?.app)) tryAppCheckAgain() else resync()
+    }
+
+    /** Settings' Check again: the release is verified afresh, and this app proved again where [askAgain] would. */
+    override fun checkAgain() {
+        api?.base?.let { b -> forgetReleases(releaseVerdicts, b); forgetReleases(releaseMissed, b) }
+        releaseJob?.cancel()
+        askAgain()
+    }
+
+    override fun ongoing(): ceo.villa.matty.plugins.Ongoing? {
+        val inVoice = voice.state.value != VoiceStatus.Idle
+        val watching = playingHandle.value != null
+        return if (inVoice || watching) ceo.villa.matty.plugins.Ongoing(inVoice, watching) else null
     }
 
     /**
@@ -1010,6 +1097,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
             // Somebody's Steam changed (their game, their connection): read everyone's again,
             // now if anybody is looking, otherwise on coming back.
             "accounts" -> if (repo?.appInForeground == false) accountsStale = true else refreshAccounts()
+            else -> features.forEach { it.event(name, event) }
         }
     }
 
@@ -1045,6 +1133,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // Minimised, a stream plays on for its sound: its picture, which nobody can see, is no
         // longer decoded after a moment, and is back when Matty is.
         player?.pictureWanted = foreground
+        features.forEach { it.foreground(foreground) }
         // Nothing is fetched ahead in the background.
         if (!foreground) thumbsAhead?.cancel()
         if (foreground) {
@@ -1393,6 +1482,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     }
 
     fun play(handle: String) {
+        watching.started(handle)
         // Beside a call, heard on the speaker: the microphone is muted (the echo canceller can't hear the stream).
         voice.streamStarting()
         player?.play(handle)
@@ -1405,6 +1495,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         val was = playingHandle.value != null
         player?.stop()
         playingHandle.value = null
+        watching.stopped()
         StreamService.stop()
         if (was) voice.streamStopped()
     }
@@ -1419,7 +1510,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
 
     suspend fun unlink(): String? {
         val a = api ?: return VillaNetApi.notAnswering(shownName)
-        return changeLink(a) { a.unlink().also { if (api === a) stop() } }
+        watching.unlinking(true)
+        // Somebody who is let in as well goes on watching: a stream only stops where the lock closes ([took]).
+        return changeLink(a) { a.unlink() }.also { if (it != null) watching.unlinking(false) }
     }
 
     /**
@@ -1487,14 +1580,35 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         if (api === a) shelf?.reported(clipId)
     }
 
+    /**
+     * Deletes a clip for everybody, by whichever route takes this reader's word for it (see
+     * [clipDeletedAsAdmin]); a refusal throws with the server's sentence. The list and the cards
+     * of it in chats say so at once.
+     */
+    internal suspend fun deleteClip(clip: VnClip) {
+        val a = asking ?: throw java.io.IOException("$shownName isn't available")
+        val admin = repo?.me?.value?.isSystemAdmin == true
+        if (clipDeletedAsAdmin(clip, _access.value, admin)) a.deleteClipAsAdmin(clip.id) else a.deleteClip(clip.id)
+        if (api === a) shelf?.gone(clip.id)
+    }
+
+    /** The newest clip the reader has seen on [serverId], kept on this phone. */
+    internal fun clipsSeen(serverId: String): ClipsSeen = c.clipsSeen(serverId)
+
+    /** Takes frames out of videos, for a clip's picture. */
+    internal val stills get() = c.videoStills
+
     /** The clips coming down now, by id, with how far each has got (0 to 100). */
     private val _clipDownloads = MutableStateFlow<Map<String, Int>>(emptyMap())
     internal val clipDownloads: StateFlow<Map<String, Int>> = _clipDownloads
 
+    /** The download of each of them, to cancel it by. */
+    private val clipDownloadJobs = HashMap<String, Job>()
+
     /**
      * Downloads [clip] to Movies/Matty, on the session's scope (closing the viewer does not stop
-     * it; signing out does), one download per clip at a time. "Saved to Movies/Matty." at the
-     * end; a refusal is said with the server's sentence.
+     * it; signing out and [cancelDownload] do), one download per clip at a time. "Saved to
+     * Movies/Matty." at the end; a refusal is said with the server's sentence.
      */
     internal fun downloadClip(clip: VnClip) {
         val r = repo ?: return
@@ -1502,16 +1616,34 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         if (!clipDownloadShown(clip, _access.value) || clip.id in _clipDownloads.value) return
         _clipDownloads.update { it + (clip.id to 0) }
         r.launchAction(CLIP_DOWNLOAD_FAILED) {
+            val job = kotlinx.coroutines.currentCoroutineContext()[Job]!!
+            clipDownloadJobs[clip.id] = job
             try {
-                val job = kotlinx.coroutines.currentCoroutineContext()[Job]
                 a.downloadClip(clip.id) { name, length, body ->
-                    c.downloader.saveClip(name, length, body, { p -> _clipDownloads.update { m -> if (clip.id in m) m + (clip.id to p) else m } }) { job?.isActive != false }
+                    val saved = c.downloader.saveClip(name, length, body, { p -> if (job.isActive) _clipDownloads.update { m -> if (clip.id in m) m + (clip.id to p) else m } }) { job.isActive }
+                    // Cancelled as the last of it was written: it goes all the same.
+                    if (!job.isActive) runCatching { c.app.contentResolver.delete(saved, null, null) }
                 }
                 if (api === a) r.emitNotice(CLIP_SAVED)
+            } catch (e: Exception) {
+                // Cancelled on the way, whatever the broken-off read made of it: no failure to tell.
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                throw e
             } finally {
-                _clipDownloads.update { it - clip.id }
+                // Cancelled and started again, the button counts the new one: it isn't this one's to clear.
+                if (clipDownloadJobs[clip.id] === job) {
+                    clipDownloadJobs -= clip.id
+                    _clipDownloads.update { it - clip.id }
+                }
             }
         }
+    }
+
+    /** Stops the download of clip [id], quietly: what had come of the file goes, and the button offers Download again. */
+    internal fun cancelDownload(id: String) {
+        val job = clipDownloadJobs.remove(id) ?: return
+        _clipDownloads.update { it - id }
+        job.cancel()
     }
 
     /** When this server's plugin last saw [userId] connected: see [lastSeenAnswer]. */
@@ -1565,6 +1697,14 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         if (args[VOICE_ARG] != null) VillaNetColors { VoiceScreen(this, host, onClose) }
         // So is the Twitch screen: a Twitch live played inside Matty.
         else if (args[TWITCH_ARG] != null) VillaNetColors { TwitchScreen(this, host, args[TWITCH_ARG].orEmpty(), args[TWITCH_NAME_ARG].orEmpty(), onClose) }
+        // And signing in to a Twitch, Steam or Hytale account to connect it.
+        else if (SignInService.of(args[CONNECT_ARG]) != null) VillaNetColors { SignInService.of(args[CONNECT_ARG])?.let { ConnectScreen(this, host, it, onClose) } }
+        // And the reader's own page: their stream, accounts, awards and sounds.
+        else if (args[YOU_ARG] != null) VillaNetColors { YouScreen(this, host, onClose) }
+        // And a system admin's: the plugin's settings, how it stands, and the history cleanup.
+        else if (args[PLUGIN_ADMIN_ARG] != null) PluginAdminScreen(this, host, args, onClose)
+        // And those about people: who may watch, clips, levels, accounts and announcements.
+        else if (args[MODERATION_ARG] != null) VillaNetColors { ModerationScreen(this, host, args, onClose) }
         else VillaNetPanel(this, host, args, onClose)
     }
 
@@ -1598,7 +1738,17 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     }
 
     @Composable
-    override fun AdminCard(host: PluginHost) = AdminUpdateCard(this, host)
+    override fun AdminCard(host: PluginHost) = PluginAdminCards(this, host)
+
+    @Composable
+    override fun adminNews(): ceo.villa.matty.plugins.AdminNews? {
+        val a by access.collectAsState()
+        // Only a system admin is told of either.
+        return adminNewsOf(adminAlertsNow(this), pluginUpdateOf(a?.update, a?.version.orEmpty(), admin = true) != null)
+    }
+
+    @Composable
+    override fun AdminUserCards(userId: String, host: PluginHost) = PersonAdminCards(this, userId, host)
 
     /**
      * A system admin's install of a newer release, for this server ([repo]): kept while the
@@ -1685,7 +1835,14 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // Voice channels: the microphone is asked for here, outside every sheet, and the voice
         // sheet is drawn after it (see VoiceSheetHost).
         VoiceMicAsk(voice)
+        if (theirs == null) VillaNetColors {
+            ClipMakingOverlay(this, host)
+            PlansOverlay(this, host)
+            StreamOverlay(this, host)
+            NewAchievementNote(this, host)
+        }
         if (theirs == null) VillaNetColors { VoiceSheetHost(this, host) }
+        if (theirs == null) VillaNetColors { SoundsOverlay(this, host) }
         // Gone with the screen it was opened over (signing in to another server, the activity
         // closing): it mustn't pop back up, playing, when the app's UI comes back.
         androidx.compose.runtime.DisposableEffect(Unit) { onDispose { poppedClip.value = null; voiceSheet.value = null } }
@@ -1694,6 +1851,11 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     override fun closeOverlays() {
         poppedClip.value = null
         voiceSheet.value = null
+        // For later: the draft stays, and so does what was chosen of it.
+        clipMaking.maker.value?.close()
+        plans.closeOverlays()
+        watching.closeAbout()
+        sounds.closeOverlays()
     }
 
     @Composable
@@ -1701,11 +1863,12 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         val playing by playingHandle.collectAsState()
         val panels by visible.collectAsState()
         val snap by snapshot.collectAsState()
+        val held by watching.held.collectAsState()
         val inVoice by voice.state.collectAsState()
         // Voice first, whatever is open (the bar never shows over the voice screen, a full-screen
         // view); else the stream, whose panel has its own controls. A Twitch live plays only on its own screen.
         return inVoice != VoiceStatus.Idle ||
-            (playing != null && panels == 0 && snap?.streams?.any { it.handle == playing && !it.isTwitch } == true)
+            (panels == 0 && watchedStream(snap, playing, held) != null)
     }
 
     @Composable
@@ -1713,7 +1876,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         val playing by playingHandle.collectAsState()
         val snap by snapshot.collectAsState()
         val inVoice by voice.state.collectAsState()
-        val now = snap?.streams?.firstOrNull { it.handle == playing }
+        val held by watching.held.collectAsState()
+        val now = watchedStream(snap, playing, held)
         // Keeps drawing the last stream, or the last voice bar, while the bar slides away.
         val last = androidx.compose.runtime.remember { arrayOfNulls<VnStream>(1) }
         val wasVoice = androidx.compose.runtime.remember { booleanArrayOf(false) }
@@ -1727,13 +1891,11 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     }
 
     /**
-     * The stream playing ended while nobody was looking at it (the panel closed, or Matty
-     * minimised): stop it. An open panel on screen shows the moment itself.
+     * The stream playing may have gone from the list, on screen or not: it is waited for a while,
+     * then stopped. See [WatchFeature.look], which an unchanged list has to be told to as well.
      */
     private fun stopIfEnded(s: VnSnapshot) {
-        val h = playingHandle.value ?: return
-        val watched = visible.value > 0 && repo?.appInForeground != false
-        if (!watched && s.streams.none { it.handle == h }) stop()
+        if (_snapshot.value === s) watching.look()
     }
 
     companion object {

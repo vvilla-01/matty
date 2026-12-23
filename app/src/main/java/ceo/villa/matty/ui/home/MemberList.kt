@@ -51,7 +51,11 @@ import ceo.villa.matty.ui.theme.Matty
 
 /** Discord's member list: grouped by presence, with custom statuses and LIVE rings. */
 @Composable
-fun MemberList(channelId: String?, modifier: Modifier = Modifier) {
+fun MemberList(
+    channelId: String?, modifier: Modifier = Modifier,
+    /** For the ways to add people and look after them, above the list of who may. */
+    nav: ceo.villa.matty.ui.Navigator? = null,
+) {
     val repo = LocalRepo.current
     val c = Matty.colors
     // The list as last read shows at once; opening the panel brings it up to date behind it.
@@ -74,11 +78,12 @@ fun MemberList(channelId: String?, modifier: Modifier = Modifier) {
         ).filter { it.second.isNotEmpty() }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 12.dp, bottom = 110.dp + ceo.villa.matty.ui.BottomChrome.barSpace)) {
             item {
-                Text("Members — ${fresh.size}", style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                Text("Members · ${fresh.size}", style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             }
+            if (nav != null) item(key = "manage") { MemberPanelActions(nav, channelId) }
             groups.forEach { (label, people) ->
                 item(key = "h:$label") {
-                    Text("${label.uppercase()} — ${people.size}", style = MaterialTheme.typography.labelMedium, color = c.textSecondary,
+                    Text("${label.uppercase()} · ${people.size}", style = MaterialTheme.typography.labelMedium, color = c.textSecondary,
                         fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
                 }
                 items(people.sortedBy { repo.nameOf(it).lowercase() }, key = { "$label:${it.id}" }) { u -> MemberRow(u, statuses[u.id] ?: "offline") }
@@ -117,6 +122,8 @@ fun MemberRow(u: User, status: String) {
                     Text(repo.nameOf(u), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = colors.name, modifier = Modifier.weight(1f, fill = false))
                     levelShown(facts.level, u)?.let { LevelChip(it, colors.words ?: c.textSecondary) }
+                    // The awards they show give way to the name in turn.
+                    AwardBadges(facts.awards, 15.sp, leaves = HEADER_NAME_LEAST)
                     if (u.isBot) BotTag(colors.words)
                 }
                 StatusLine(ownStatus(u, facts), facts.live, facts.activity, colors.second, strong = colors.words)
@@ -229,10 +236,10 @@ fun activityLabel(a: ceo.villa.matty.plugins.UserActivity): String = when {
 @Composable
 fun BotTag(words: androidx.compose.ui.graphics.Color? = null) {
     if (words != null) {
-        Text("BOT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = words,
+        Text("BOT", fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = words,
             modifier = Modifier.padding(start = 6.dp).border(1.dp, words, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
         return
     }
-    Text("BOT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Matty.colors.onAccent,
+    Text("BOT", fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = Matty.colors.onAccent,
         modifier = Modifier.padding(start = 6.dp).background(Matty.colors.accent, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
 }

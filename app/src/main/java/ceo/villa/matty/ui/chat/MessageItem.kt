@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Reply
-import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PushPin
@@ -124,10 +123,10 @@ fun sameDay(a: Long, b: Long): Boolean {
 }
 
 /** Builds row info for a newest-first list of posts (reverse layout). */
-fun buildRows(posts: List<Post>, lastViewedAt: Long, myId: String, sendStates: Map<String, SendState>, inThread: Boolean): List<MessageRowInfo> {
+fun buildRows(posts: List<Post>, lastViewedAt: Long, myId: String, sendStates: Map<String, SendState>, inThread: Boolean, unreadFrom: String? = null): List<MessageRowInfo> {
     val out = ArrayList<MessageRowInfo>(posts.size)
-    // Find the oldest unread post from someone else, for the "NEW" divider.
-    val firstNew = if (lastViewedAt > 0) posts.lastOrNull { it.createAt > lastViewedAt && it.userId != myId && !it.isSystem }?.id else null
+    // Find the oldest unread post from someone else, for the "NEW" divider: or the one it was marked unread from.
+    val firstNew = if (unreadFrom != null && posts.any { it.id == unreadFrom }) unreadFrom else if (lastViewedAt > 0) posts.lastOrNull { it.createAt > lastViewedAt && it.userId != myId && !it.isSystem }?.id else null
     for (i in posts.indices) {
         val p = posts[i]
         val older = posts.getOrNull(i + 1)
@@ -170,7 +169,9 @@ fun MessageRow(
         me != null && (Regex("(^|[^\\w])@${Regex.escape(me.username)}(\\b|$)", RegexOption.IGNORE_CASE).containsMatchIn(m) ||
             Regex("(^|\\s)@(channel|all|here)\\b").containsMatchIn(m)) && post.userId != repo.myId
     }
-    var heartPop by remember { mutableStateOf(false) }
+    // The emoji a double tap added, while it pops up over the message.
+    var popped by remember { mutableStateOf<String?>(null) }
+    val container = LocalContext.current.container
 
     Column(Modifier.fillMaxWidth()) {
         if (info.dayHeader != null) DayDivider(info.dayHeader)
@@ -192,16 +193,15 @@ fun MessageRow(
                     },
                     onDoubleClick = if (!doubleTapReacts) null else ({
                         if (!post.id.contains(':')) {
-                            repo.toggleReaction(post.id, settings.doubleTapReaction)
-                            heartPop = true
+                            container.doubleTapReact(repo, post.id)?.let { popped = it }
                         }
                     }),
                 )
                 .alpha(if (info.sendState == SendState.Sending) 0.55f else 1f)
                 .leftBar(if (mentionsMe) c.mentionBar else Color.Transparent, 3.dp),
         ) {
-            Row(Modifier.padding(start = 12.dp, end = 12.dp, top = if (info.grouped) 1.dp else 10.dp, bottom = 1.dp)) {
-                Box(Modifier.width(44.dp)) {
+            Row(Modifier.padding(start = 12.dp, end = 12.dp, top = if (info.grouped) 1.dp else if (settings.compactMessages) 5.dp else 10.dp, bottom = 1.dp)) {
+                if (!settings.compactMessages) Box(Modifier.width(44.dp)) {
                     if (!info.grouped) {
                         // Presence, the LIVE ring, and the mic while they're in voice (VillaNET's Mumble).
                         // None on a webhook or slash-command post, nor a bot posting under another name: the
@@ -213,7 +213,7 @@ fun MessageRow(
                         val all = repo.statuses.collectAsState()
                         // Only this author's status: a change to anyone else's doesn't touch this row.
                         val status by remember(post.userId, own) { derivedStateOf { if (own) all.value[post.userId] else null } }
-                        val iconUrl = post.overrideIconUrl(repo.postIconOverride)?.let { repo.client.proxiedImage(it, repo.imageProxyEnabled) }
+                        val iconUrl = rememberSidePicture(post.overrideIconUrl(repo.postIconOverride))
                         // A round ripple without clipping the avatar, so the badges on its edge aren't cut off.
                         Avatar(iconUrl ?: repo.avatarUrl(post.userId), post.overrideUsername(repo.postUsernameOverride) ?: repo.nameOf(user), 40.dp,
                             modifier = Modifier.clickable(
@@ -225,7 +225,7 @@ fun MessageRow(
                             live = live, voice = voice)
                     }
                 }
-                Spacer(Modifier.width(10.dp))
+                if (!settings.compactMessages) Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     if (!info.grouped) {
                         if (post.rootId.isNotEmpty() && !info.inThread) ReplyQuote(post.rootId)
@@ -235,21 +235,21 @@ fun MessageRow(
                         if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onLongPress(post)
                     }) { Body(post) }
-                    if (info.sendState == SendState.Failed) FailedRow(post)
+                    if (info.sendState == SendState.Failed || info.sendState == SendState.Waiting) UnsentRow(post, info.sendState, info.inThread)
                     ReactionsRow(post, onAdd = { onReact(post) }, onShowWho = { onShowReactions(post, it) })
                     if (!info.inThread && post.rootId.isEmpty() && post.replyCount > 0 && repo.collapsedThreads) ThreadSummary(post)
                 }
             }
         }
-        if (heartPop) {
+        popped?.let { emoji ->
             val pop = remember { androidx.compose.animation.core.Animatable(0.2f) }
             androidx.compose.runtime.LaunchedEffect(Unit) {
                 pop.animateTo(1f, Matty.PopSpring)
                 delay(350)
-                heartPop = false
+                popped = null
             }
             Box(Modifier.fillMaxWidth().height(0.dp)) {
-                EmojiGlyph(settings.doubleTapReaction, 40.dp, Modifier.align(Alignment.Center).offset(y = (-36).dp).scale(pop.value))
+                EmojiGlyph(emoji, 40.dp, Modifier.align(Alignment.Center).offset(y = (-36).dp).scale(pop.value))
             }
         }
     }
@@ -279,8 +279,10 @@ private fun Header(post: Post, user: User?, settings: Settings) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // The level first, right after the name.
                 ceo.villa.matty.ui.home.levelShown(facts.level, user)?.let { ceo.villa.matty.ui.home.LevelChip(it, c.textSecondary) }
-                if (user?.isBot == true || post.fromBot) BotTag()
                 val marks = headerMarks(user, facts)
+                // Then the awards they show, as many as leave the rest of the line its room.
+                ceo.villa.matty.ui.home.AwardBadges(facts.awards, 15.sp, leaves = headerRest(facts.live, sameDay(post.createAt, System.currentTimeMillis()), marks.emoji != null, post.isPinned))
+                if (user?.isBot == true || post.fromBot) BotTag()
                 marks.emoji?.let { emoji ->
                     Spacer(Modifier.width(4.dp))
                     EmojiGlyph(emoji, 16.dp)
@@ -300,6 +302,14 @@ private fun Header(post: Post, user: User?, settings: Settings) {
         },
     )
 }
+
+/**
+ * The room in a header's marks that the awards leave for what comes after them: the time, with
+ * its day when that isn't [today], the Live chip while they are [live], their status's [emoji],
+ * and the pin of a [pinned] post.
+ */
+internal fun headerRest(live: Boolean, today: Boolean, emoji: Boolean, pinned: Boolean): androidx.compose.ui.unit.Dp =
+    60.dp + (if (live) 44.dp else 0.dp) + (if (today) 0.dp else 64.dp) + (if (emoji) 20.dp else 0.dp) + (if (pinned) 17.dp else 0.dp)
 
 /** Posted by its author as themselves: not by a webhook or slash command, nor a bot under another name. */
 private fun Post.byAuthor(nameOverride: Boolean): Boolean = overrideUsername(nameOverride) == null && prop("from_webhook") != "true"
@@ -347,7 +357,10 @@ fun Body(post: Post) {
     // A YouTube or Spotify card, the text drawn beside it (the message without the addresses the card
     // stands in for), and whether the card stands for all of it.
     val card = remember(post.metadata.embeds, settings.linkPreviews) { mediaCardOf(post, settings.linkPreviews) }
-    val shown = remember(post.message, card) { card?.let { textBesideCard(post.message, it) } ?: post.message }
+    // Spotify's embed code pasted as a message: its card, or its address with previews off, never the code.
+    val snippet = remember(post.message) { spotifySnippet(post.message) }
+    val shown = if (snippet != null) (if (settings.linkPreviews) "" else snippet.canonical)
+        else remember(post.message, card) { card?.let { textBesideCard(post.message, it) } ?: post.message }
     val standsIn = card != null && post.message.isNotBlank() && shown.isBlank()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (post.type == "system_ephemeral") {
@@ -363,6 +376,7 @@ fun Body(post: Post) {
         }
         // Drawn at the size of the whole message: emoji left beside a card are not drawn large.
         if (shown.isNotBlank()) MarkdownText(shown, images = images, edited = post.editAt > 0, sizeFrom = post.message)
+        if (snippet != null && settings.linkPreviews && card == null) SpotifySnippetCard(snippet, edited = post.editAt > 0)
         val files = post.metadata.files.orEmpty()
         if (files.isNotEmpty()) FileAttachments(files)
         MessageAttachments(post)
@@ -438,21 +452,6 @@ private fun ThreadSummary(post: Post) {
             Text("Last reply " + (if (sameDay(post.lastReplyAt, System.currentTimeMillis())) timeLabel(post.lastReplyAt) else dayLabel(post.lastReplyAt)),
                 color = c.textTertiary, style = MaterialTheme.typography.labelSmall)
         }
-    }
-}
-
-@Composable
-private fun FailedRow(post: Post) {
-    val repo = LocalRepo.current
-    val c = Matty.colors
-    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.ErrorOutline, null, tint = c.error, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Not sent.", color = c.error, style = MaterialTheme.typography.labelMedium)
-        Spacer(Modifier.width(8.dp))
-        Text("Retry", color = c.link, style = MaterialTheme.typography.labelMedium, modifier = Modifier.clickable { repo.retry(post.id) })
-        Spacer(Modifier.width(12.dp))
-        Text("Delete", color = c.textSecondary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.clickable { repo.removeLocal(post.id) })
     }
 }
 

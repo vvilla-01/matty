@@ -8,8 +8,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +39,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.container
 import ceo.villa.matty.plugins.MattyPlugin
+import ceo.villa.matty.ui.components.DockEndsHere
+import ceo.villa.matty.ui.components.VideoDock
+import ceo.villa.matty.ui.components.VideoDockPill
 
 /**
  * The pills floating along the bottom of a screen (the message pill, the tab pill), reported by
@@ -67,6 +72,13 @@ object BottomChrome {
     /** Room the bar takes while it shows: lists under it add this to their bottom padding. */
     var barSpace by mutableStateOf(0.dp)
         internal set
+
+    /** Room for the line about the connection above the tab pill, while it shows there ([ConnectionLine]). */
+    var lineSpace by mutableStateOf(0.dp)
+        internal set
+
+    /** What a list behind the tab pill adds to its bottom padding, for all that floats above the pill. */
+    val listSpace: Dp get() = barSpace + lineSpace
 
     /** The bar sits in the channel column (beside a wide chat), so the chat itself needs no room for it. */
     var barInStartColumn by mutableStateOf(false)
@@ -116,14 +128,20 @@ fun BoxScope.FloatingPluginBar(nav: Navigator) {
     val plugins by LocalContext.current.container.plugins.active.collectAsState()
     var bar: MattyPlugin? = null
     plugins.forEach { p -> key(p.id) { if (p.hasMiniBar() && bar == null) bar = p } }
-    // The one on its way out still draws while it slides away.
-    val last = remember { arrayOfNulls<MattyPlugin>(1) }
-    if (bar != null) last[0] = bar
+    // A chat's video taken along from its full-screen view stands above the plugin's bar: a call's
+    // mute button is never hidden behind it.
+    DockEndsHere()
+    val video = VideoDock.playing?.takeIf { it.serverId == nav.repo.server.id }
+    val bars = (if (bar != null) 1 else 0) + if (video != null) 1 else 0
+    // What is on its way out still draws while it slides away.
+    val last = remember { arrayOfNulls<Pair<MattyPlugin?, VideoDock.Playing?>>(1) }
+    if (bars > 0) last[0] = bar to video
+    val barsHeight = if (bars > 1) BarHeight * 2 + BarGap else BarHeight
 
     val prefix = chromePrefix(nav)
     // The keyboard, or the custom-emoji popup standing in for it, has the bottom while typing.
     val typing = WindowInsets.isImeVisible || BottomChrome.popups.isNotEmpty()
-    val show = bar != null && prefix != null && !typing
+    val show = bars > 0 && prefix != null && !typing
     val pieces = BottomChrome.pieces.filterKeys { prefix != null && it.startsWith(prefix) }.values
     val anchor = pieces.firstOrNull { it.startWidth != null }
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -136,14 +154,14 @@ fun BoxScope.FloatingPluginBar(nav: Navigator) {
     val (at, anchorAt) = if (live) above to anchor else held[0] ?: (above to anchor)
     val lift by animateDpAsState(at + BarGap, spring(stiffness = Spring.StiffnessMediumLow), label = "barLift")
     // The room lists keep for it eases in and out with the bar, rather than jumping 64dp at once.
-    val space by animateDpAsState(if (show) BarHeight + BarGap else 0.dp, spring(stiffness = Spring.StiffnessMediumLow), label = "barSpace")
+    val space by animateDpAsState(if (show) barsHeight + BarGap else 0.dp, spring(stiffness = Spring.StiffnessMediumLow), label = "barSpace")
     // Read here, not inside the SideEffect: a read there isn't tracked, so the eased value would
     // stop reaching the lists after the first frame.
     val spaceNow = space
     SideEffect {
         BottomChrome.barSpace = spaceNow
         BottomChrome.barInStartColumn = anchorAt?.startWidth != null
-        BottomChrome.barTop = if (show) at + BarGap + BarHeight else 0.dp
+        BottomChrome.barTop = if (show) at + BarGap + barsHeight else 0.dp
     }
 
     // Over the very column the pill is centred in, so the two line up.
@@ -155,7 +173,11 @@ fun BoxScope.FloatingPluginBar(nav: Navigator) {
         exit = slideOutVertically(spring(stiffness = Spring.StiffnessMediumLow)) { it / 2 } + fadeOut(),
     ) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.BottomCenter) {
-            last[0]?.MiniBar(nav, Modifier.widthIn(max = 480.dp).fillMaxWidth())
+            Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BarGap)) {
+                val (plugin, played) = last[0] ?: (null to null)
+                if (played != null) VideoDockPill(played, onOpen = { nav.push(Route.Media(played.items, played.index)) }, modifier = Modifier.fillMaxWidth())
+                plugin?.MiniBar(nav, Modifier.fillMaxWidth())
+            }
         }
     }
 }

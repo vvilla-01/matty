@@ -451,12 +451,17 @@ class AdminTest {
         val off = "Looking for updates is off. An admin turns on Look for updates in System Console, Plugins, Matty, Updates."
         assertEquals(off, AdminWords.UPDATES_OFF)
         assertEquals(listOf("This server runs Matty Plugin 4.9.0.", off), updateCardLines(VnUpdateStatus(enabled = false, running = "4.9.0"), ::ago).map { it.text })
+        // From 4.10.0 the switch is in Matty too, a button away.
+        assertEquals("Looking for updates is off. Turn on Look for updates in its settings.", updateCardLines(VnUpdateStatus(enabled = false, running = "4.10.0"), ::ago).last().text)
         // Check now refused because updates went off meanwhile: the same sentence, not the server's.
-        assertEquals(off, checkNowRefusal(VillaNetException("conflict", "Updates are off. Switch on Look for updates above and save first.", 409, "Updates are off. Switch on Look for updates above and save first.")))
+        val refused = VillaNetException("conflict", "Updates are off. Switch on Look for updates above and save first.", 409, "Updates are off. Switch on Look for updates above and save first.")
+        assertEquals(off, checkNowRefusal(refused, "4.9.0"))
+        // Where the plugin has its settings in Matty, the switch there.
+        assertEquals(AdminWords.UPDATES_OFF_HERE, checkNowRefusal(refused, "4.10.0"))
         // Too soon: the server's own sentence.
         assertEquals("Somebody looked less than a minute ago. Try again in a minute.",
-            checkNowRefusal(VillaNetException("rate_limited", "x", 429, "Somebody looked less than a minute ago. Try again in a minute.")))
-        assertNull(checkNowRefusal(java.io.IOException("unreachable")))
+            checkNowRefusal(VillaNetException("rate_limited", "x", 429, "Somebody looked less than a minute ago. Try again in a minute."), "4.10.0"))
+        assertNull(checkNowRefusal(java.io.IOException("unreachable"), "4.10.0"))
     }
 
     // ---- the code, as it must stay ---------------------------------------------------------------
@@ -553,7 +558,7 @@ class AdminTest {
     fun thePeopleHintIsSaidOnceAsThePlaceholder() {
         val page = body(code("ui/admin/AdminScreens.kt"), "fun AdminScreen(")
         assertEquals(1, Regex("AdminWords\\.SEARCH_HINT").findAll(page).count())
-        assertTrue(page.contains("if (term.isEmpty()) Text(AdminWords.SEARCH_HINT, "))
+        assertTrue(page.contains("FieldHint(AdminWords.SEARCH_HINT, term.isEmpty(), "))
         // Until a term is typed the list under the field is empty.
         assertTrue(page.contains("            term.isBlank() -> {}\n"))
     }
@@ -570,7 +575,7 @@ class AdminTest {
         // One per signed-in session, told of every push before the route goes on the stack.
         val navigator = code("ui/Navigator.kt")
         assertTrue(navigator.contains("    val peopleSearch = PeopleSearchTerm()\n"))
-        assertTrue(navigator.contains("    fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); stack.add(r) } }\n"))
+        assertTrue(navigator.contains("    fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); pagesKept.keepOnly(stack); stack.add(r) } }\n"))
         assertEquals(1, Regex("stack\\.add\\(").findAll(navigator).count())
     }
 

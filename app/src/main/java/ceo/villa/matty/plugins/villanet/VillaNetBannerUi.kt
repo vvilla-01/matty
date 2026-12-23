@@ -192,7 +192,7 @@ internal fun VillaNetProfileBanner(plugin: VillaNetPlugin, userId: String, host:
     }
     if (confirm) {
         val name = repo.nameOf(userId)
-        MattyDialog("Remove Banner", onDismiss = { confirm = false }, icon = Icons.Outlined.Delete, actions = {
+        MattyDialog("Remove banner", onDismiss = { confirm = false }, icon = Icons.Outlined.Delete, actions = {
             TextButton(onClick = { confirm = false }) { Text("Cancel") }
             TextButton(onClick = {
                 confirm = false

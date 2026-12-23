@@ -9,8 +9,11 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import ceo.villa.matty.data.api.ApiException
 import ceo.villa.matty.data.api.MattermostClient
+import ceo.villa.matty.data.net.ConnectionLost
 import ceo.villa.matty.data.net.Downloader
 import ceo.villa.matty.data.net.TransportPolicy
+import ceo.villa.matty.data.net.connectionLost
+import ceo.villa.matty.data.net.phoneOnline
 import ceo.villa.matty.data.api.MattermostSocket
 import ceo.villa.matty.data.api.SocketState
 import ceo.villa.matty.data.api.User
@@ -40,13 +43,18 @@ import ceo.villa.matty.data.runCatchingCancellable
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import okhttp3.Cache
 import okhttp3.Interceptor
@@ -101,6 +109,10 @@ class AppContainer(val app: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + NeverCrash)
     val settings = AppSettings(app)
     val sessionStore = SessionStore(app)
+    /** Knows this phone's own sign-ins when a message would give one away. */
+    val ownTokens by lazy { ceo.villa.matty.data.session.OwnTokens({ sessionStore.servers.value.map { it.sealedToken } }, sessionStore::unseal) }
+    /** The reactions kept at hand, for all servers and for each. */
+    val reactions by lazy { ceo.villa.matty.data.session.ReactionPrefs(app) }
 
     private val userAgent = "Matty/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE}; Mattermost client)"
 
@@ -118,6 +130,8 @@ class AppContainer(val app: Application) {
         .build()
 
     val sessions = SessionManager(this)
+    /** What is unread on the other saved servers, for the lists that show it. */
+    val serverUnreads = ceo.villa.matty.data.repo.ServerUnreads(this)
     val giphy = GiphyClient(baseHttp) { settings.state.value.giphyKeyOverride }
     val plugins = PluginRegistry(this)
     val notifier = Notifier(app, this)
@@ -177,7 +191,7 @@ class AppContainer(val app: Application) {
     /**
      * Everything private a signed-in session leaves on the device: cached pictures and files,
      * web sign-in cookies, drafts, pending shares, message notifications and name colours. Run
-     * once the server is removed: the message notifications of the servers still signed in stay.
+     * once the server is removed: the message notifications and drafts of the servers still signed in stay.
      * It settles a wipe owed by [oweSharedWipe].
      */
     fun wipeSessionData() {
@@ -192,9 +206,12 @@ class AppContainer(val app: Application) {
             android.webkit.CookieManager.getInstance().apply { removeAllCookies(null); flush() }
             android.webkit.WebStorage.getInstance().deleteAllData()
         }
-        ceo.villa.matty.ui.chat.Drafts.map.clear()
-        ceo.villa.matty.ui.chat.Drafts.forgetUploads()
+        // Nobody signed in any more: every draft goes. Otherwise only those of the accounts that went
+        // ([wipeServersGone] below): the words waiting on another server are not this one's.
+        if (sessionStore.servers.value.isEmpty()) ceo.villa.matty.ui.chat.Drafts.clear()
         ceo.villa.matty.ui.ShareInbox.clear()
+        ceo.villa.matty.ui.chat.TappedPictures.clear()
+        ceo.villa.matty.ui.chat.SnippetPreviews.clear()
         wipeServersGone()
     }
 
@@ -209,8 +226,8 @@ class AppContainer(val app: Application) {
 
     /**
      * Only what is kept by server, of the servers no longer saved: their message notifications,
-     * name colours and kept messages. What is shared by every server (drafts, uploads, the pending
-     * share, caches, cookies) stays owed to the next start of the process ([oweSharedWipe]):
+     * name colours, kept messages and drafts. What is shared by every server (the pending share,
+     * caches, cookies) stays owed to the next start of the process ([oweSharedWipe]):
      * another server is live and using it.
      */
     fun wipeServerData() {
@@ -219,10 +236,16 @@ class AppContainer(val app: Application) {
 
     private fun wipeServersGone() {
         forgetNameColors()
+        ceo.villa.matty.plugins.villanet.ClipsSeen.keepOnly(clipsSeenPrefs, sessionStore.servers.value.mapTo(HashSet()) { it.id })
+        awardNotes.keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.id })
         notifier.clearDropped(sessionStore.servers.value.mapTo(HashSet()) { it.id })
+        reactions.keepOnly(sessionStore.servers.value.map { it.id })
+        ceo.villa.matty.ui.chat.Drafts.keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.userId })
         // Off the main thread. The folders are listed before the saved servers are read: a folder
         // is made only for a server already saved, so one signed in meanwhile keeps its own.
+        val dropUnsent = outboxes.dropAllBut { sessionStore.servers.value.map { it.id } }
         appScope.launch(Dispatchers.IO) {
+            runCatching { dropUnsent() }
             val folders = chatsDir.list()?.toList().orEmpty()
             val saved = sessionStore.servers.value.map { it.id }
             for (name in chatFoldersGone(folders, saved)) runCatching { File(chatsDir, name).deleteRecursively() }
@@ -254,6 +277,16 @@ class AppContainer(val app: Application) {
     private val nameColorPrefs get() = app.getSharedPreferences("matty_name_colors", Context.MODE_PRIVATE)
 
     fun nameColorStore(serverId: String) = ceo.villa.matty.data.repo.NameColorStore(nameColorPrefs, serverId)
+
+    /** The newest clip seen on each signed-in server, for the mark that there are new ones. */
+    private val clipsSeenPrefs get() = app.getSharedPreferences(ceo.villa.matty.plugins.villanet.ClipsSeen.PREFS, Context.MODE_PRIVATE)
+
+    internal fun clipsSeen(serverId: String) = ceo.villa.matty.plugins.villanet.ClipsSeen(clipsSeenPrefs, serverId)
+
+    /** What this device remembers of the reader's awards on each signed-in server. */
+    private val awardNotes get() = ceo.villa.matty.plugins.villanet.AwardNotes {
+        app.getSharedPreferences(ceo.villa.matty.plugins.villanet.AwardNotes.FILE, Context.MODE_PRIVATE)
+    }
 
     /** The name colours of every server no longer signed in to go (the others' stay as they were). */
     private fun forgetNameColors() {
@@ -295,6 +328,20 @@ class AppContainer(val app: Application) {
         return ceo.villa.matty.data.repo.KeptFiles(File(File(chatsDir, safe), "kept"), serverId, { settings.value.keepMessages }) { sessionStore.cacheKey() }
     }
 
+    /**
+     * Messages not sent yet, one file per signed-in server, encrypted like the session tokens and
+     * apart from the caches: they exist nowhere else. They go with their server at a sign-out, and
+     * are only in memory while "Keep recent messages" is off.
+     */
+    val outboxes by lazy {
+        ceo.villa.matty.data.repo.Outboxes(File(app.noBackupFilesDir, "unsent"), { settings.value.keepMessages }, sessionStore::seal, sessionStore::unlock)
+    }
+
+    /** "Keep recent messages" was switched: the messages not sent yet follow it. */
+    fun keepUnsentOrNot() {
+        appScope.launch { runCatching { outboxes.followSetting(sessionStore.servers.value.map { it.id }) } }
+    }
+
     /** Load ahead's pictures (see ImagePreloads). */
     val preloads by lazy { ceo.villa.matty.data.net.ImagePreloads(app, { imageLoader }) { videoStills } }
 
@@ -310,12 +357,15 @@ class AppContainer(val app: Application) {
         runCatching { imageHttpCache.evictAll() }
         runCatching { File(app.cacheDir, "shared").deleteRecursively() }
         runCatching { ceo.villa.matty.plugins.villanet.removeLeftUpdates(app.cacheDir) }
+        runCatching { ceo.villa.matty.plugins.villanet.soundDir(app.cacheDir).deleteRecursively() }
         devicePrefs.edit().remove("wipe_pending").apply()
     }
 
     /** Clean-ups for data older builds may have left behind; each runs until it succeeds once. */
     fun migrate() {
         if (devicePrefs.getBoolean("wipe_pending", false)) appScope.launch(Dispatchers.IO) { wipeDiskCaches() }
+        // Unsent messages of a server that went while the app was being ended.
+        appScope.launch(Dispatchers.IO) { runCatching { outboxes.dropAllBut { sessionStore.servers.value.map { it.id } }() } }
         // Before 0.1.1, GitLab sign-in left the session cookie in the WebView's cookie store.
         val p = app.getSharedPreferences("matty_migrations", Context.MODE_PRIVATE)
         if (!p.getBoolean("webview_wiped_v1", false)) runCatching {
@@ -355,7 +405,7 @@ class SessionManager(private val c: AppContainer) {
 
     private fun insecureNotice(names: List<String>) = addNotice(
         "Signed out of ${names.joinToString()}: it doesn't use HTTPS, which Matty now requires. Your old session there " +
-            "may still be active — end it from the web app (Profile › Security › View and log out of active sessions), " +
+            "may still be active. End it from the web app (Profile › Security › View and log out of active sessions), " +
             "then sign in again once the server has HTTPS."
     )
 
@@ -368,6 +418,22 @@ class SessionManager(private val c: AppContainer) {
 
     /** [foreground], for the socket to follow ([watchSocket]). */
     private val front = MutableStateFlow(false)
+
+    /**
+     * What the chat and the channel list say when the live server's connection has been away for a
+     * while with Matty in front ([ConnectionLost]); null while there is nothing to say. Each session
+     * counts for itself, from when it is ready.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val connectionLost: StateFlow<ConnectionLost?> = _current.flatMapLatest { repo ->
+        if (repo == null) flowOf(null) else connectionLost(
+            combine(front, repo.ready, repo.socket.state) { fore, ready, state -> fore && ready && state != SocketState.Connected },
+            phoneOnline(c.app),
+            // Not left to the wait after the last attempt, which has grown to half a minute by then.
+            networkBack = { repo.socket.kick() },
+        )
+    // Forgotten once nobody looks: a new screen never starts with what the last one said.
+    }.stateIn(c.appScope, SharingStarted.WhileSubscribed(5_000, 0), null)
 
     /** The close a [BackgroundSocket.Plan.CloseAfter] has coming, and the session it is for. */
     private var closeJob: Job? = null
@@ -477,7 +543,7 @@ class SessionManager(private val c: AppContainer) {
         insecure.forEach { c.sessionStore.remove(it.id) }
         // Dropped as a sign-out drops a server: what it left on the phone goes too.
         if (insecure.isNotEmpty()) c.wipeSessionData()
-        if (insecure.isNotEmpty()) insecureNotice(insecure.map { it.name })
+        if (insecure.isNotEmpty()) insecureNotice(insecure.map { it.shownName })
     }
 
     fun clientFor(url: String, token: String? = null) = MattermostClient(url, token, c.baseHttp)
@@ -540,7 +606,7 @@ class SessionManager(private val c: AppContainer) {
             if (all) c.wipeSessionData() else c.wipeServerData()
         }
         gone.lastOrNull()?.let { ended.value = it }
-        gone.forEach { addNotice("Your session on ${it.name} ended. Sign in again to keep chatting.") }
+        gone.forEach { addNotice("Your session on ${it.shownName} ended. Sign in again to keep chatting.") }
         synchronized(this) { endedPrefs.edit().putStringSet(KEY_ENDED, endedIds() - ids).commit() }
         if (live != null) activateOrStop(c.sessionStore.active)
     }
@@ -574,7 +640,7 @@ class SessionManager(private val c: AppContainer) {
         if (!TransportPolicy.isAllowed(server.url)) {
             c.sessionStore.remove(server.id)
             c.wipeSessionData()
-            insecureNotice(listOf(server.name))
+            insecureNotice(listOf(server.shownName))
             return false
         }
         val token = when (val u = c.sessionStore.unlock(server.sealedToken)) {
@@ -587,7 +653,7 @@ class SessionManager(private val c: AppContainer) {
                 _current.value?.takeIf { it.server.id == server.id }?.let { teardown(it); _current.value = null }
                 c.sessionStore.remove(server.id)
                 c.wipeSessionData()
-                addNotice("Please sign in to ${server.name} again.")
+                addNotice("Please sign in to ${server.shownName} again.")
                 val next = c.sessionStore.active
                 if (next != null && next.id != server.id) return activate(next)
                 ConnectionService.sync(c.app, false)
@@ -595,7 +661,7 @@ class SessionManager(private val c: AppContainer) {
             }
             SessionStore.Unseal.Retry -> {
                 // A passing Keystore hiccup: keep everything, just ask to retry.
-                addNotice("Couldn't unlock your saved sign-in for ${server.name}. Try again in a moment.")
+                addNotice("Couldn't unlock your saved sign-in for ${server.shownName}. Try again in a moment.")
                 return false
             }
         }
@@ -616,12 +682,14 @@ class SessionManager(private val c: AppContainer) {
             preloadPictures = { urls, budget, wanted -> c.preloads.load(urls, budget, wanted) },
             videoShapeKnown = c.videoStills::nothingToMeasure,
             measureVideos = { videos, budget, wanted -> c.preloads.measure(videos, budget, wanted) },
+            unsentStore = c.outboxes.of(server.id),
         )
         client.onUnauthorized = { c.appScope.launch { confirmSessionEnded(repo) } }
         repo.appInForeground = foreground
         repo.screenShown = screenShown
         c.sessionStore.setActive(server.id)
         ended.value = null
+        ceo.villa.matty.ui.chat.Drafts.of(server.userId)
         _current.value = repo
         repo.start()
         c.plugins.attach(repo)
@@ -640,14 +708,19 @@ class SessionManager(private val c: AppContainer) {
         val clean = url.trimEnd('/')
         // Signing in again to the same account: end the old session on the server first, or
         // every re-login would leave another valid token behind.
-        c.sessionStore.servers.value.filter { it.userId == user.id && it.url.equals(clean, ignoreCase = true) }.forEach { old ->
+        val before = c.sessionStore.servers.value.filter { it.userId == user.id && it.url.equals(clean, ignoreCase = true) }
+        before.forEach { old ->
             revokeLater(old.url, old.sealedToken)
         }
         val server = SavedServer(
             id = UUID.randomUUID().toString(), url = clean, name = siteName,
             userId = user.id, username = user.username, sealedToken = c.sessionStore.seal(token),
+            // The person's own name for it outlives signing in again.
+            label = c.sessionStore.servers.value.firstOrNull { it.userId == user.id && it.url.equals(clean, ignoreCase = true) }?.label.orEmpty(),
         )
         c.sessionStore.upsert(server)
+        // What the account had not sent yet goes on from the new session.
+        before.lastOrNull { old -> c.sessionStore.servers.value.none { it.id == old.id } }?.let { c.outboxes.signedInAgain(it.id, server.id) }
         // The old session's notifications go with it: their taps and actions would lead nowhere.
         c.notifier.clearDropped(c.sessionStore.servers.value.mapTo(HashSet()) { it.id })
         // So does any "Signed out" notice for this address.
@@ -668,6 +741,21 @@ class SessionManager(private val c: AppContainer) {
         c.wipeSessionData()
         revokeLater(server.url, server.sealedToken, tell = true)
         activateOrStop(c.sessionStore.active)
+    }
+
+    /**
+     * Sign out of saved server [serverId], on screen or not. One that isn't goes as [dropEnded] takes
+     * an ended one while another is live: its own data at once (its push registrations as it leaves
+     * the store: [ceo.villa.matty.push.PushCenter.watch]), and what all servers share at the next start.
+     */
+    fun signOutOf(serverId: String) {
+        if (_current.value?.server?.id == serverId) { signOut(); return }
+        val server = c.sessionStore.servers.value.firstOrNull { it.id == serverId } ?: return
+        c.oweSharedWipe()
+        c.sessionStore.remove(server.id)
+        c.wipeServerData()
+        c.serverUnreads.refresh()
+        revokeLater(server.url, server.sealedToken, tell = true)
     }
 
     /** Ends a session on its server; if the server can't be reached, keeps trying on later launches. */
@@ -724,7 +812,7 @@ class SessionManager(private val c: AppContainer) {
         c.sessionStore.remove(server.id)
         c.wipeSessionData()
         ended.value = server
-        addNotice("Your session on ${server.name} ended. Sign in again to keep chatting.")
+        addNotice("Your session on ${server.shownName} ended. Sign in again to keep chatting.")
         activateOrStop(c.sessionStore.active)
     }
 

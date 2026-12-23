@@ -24,6 +24,7 @@ import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.admin.PeopleSearchTerm
 import ceo.villa.matty.ui.home.PanelValue
+import ceo.villa.matty.ui.home.inviteInLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -40,7 +41,8 @@ data class MediaItem(
 
 sealed interface Route {
     data class Thread(val rootId: String) : Route
-    data class Search(val initial: String = "") : Route
+    /** A search, in the conversation [channelId] when one is given. */
+    data class Search(val initial: String = "", val channelId: String? = null) : Route
     data object Settings : Route
     data object Plugins : Route
     data object Licences : Route
@@ -51,6 +53,16 @@ sealed interface Route {
     data class Pinned(val channelId: String) : Route
     data object NewMessage : Route
     data object BrowseChannels : Route
+    /** Changing a channel, putting people in it, and looking after the ones there. */
+    data class ManageChannel(val channelId: String) : Route
+    data class AddPeople(val channelId: String) : Route
+    data class ChannelMembers(val channelId: String) : Route
+    /** A team's categories in the channel list, one of them put in order, and conversations picked for one. */
+    data class Categories(val teamId: String) : Route
+    data class ArrangeCategory(val teamId: String, val categoryId: String) : Route
+    data class AddToCategory(val teamId: String, val categoryId: String) : Route
+    /** Joining another team; [link] is an invitation that was tapped. */
+    data class Teams(val link: String = "") : Route
     data object EditProfile : Route
     data object AddServer : Route
     /** A system admin's page: the Matty Plugin card and People. */
@@ -152,8 +164,14 @@ class Navigator(
     /** The Admin page's People search, kept while that page is on [stack]. */
     val peopleSearch = PeopleSearchTerm()
     /** What each Search page on [stack] found, kept while it is there. */
-    val searchKept = ceo.villa.matty.ui.chat.SearchKept()
+    var searchKept = ceo.villa.matty.ui.chat.SearchKept()
+        private set
+    /** What the pages on [stack] hold while another page lies over them. */
+    var pagesKept = PagesKept()
+        private set
     var tab by mutableStateOf(HomeTab.Home)
+    /** The page of Activity that was asked for with [openActivity]; Activity takes it (back to null). */
+    var activityAsked by mutableStateOf<Int?>(null)
     /** Selected channel per team id ("" = Home / DMs). */
     var channelId by mutableStateOf<String?>(repo.server.lastChannelId.ifEmpty { null })
     var profileUserId by mutableStateOf<String?>(null)
@@ -167,6 +185,24 @@ class Navigator(
     private var sharePlace: SharePlace? = null
     /** The conversation in the main area, marked as open in the channel list: none under a rail page. */
     val openChannelId: String? get() = channelInMain(channelId, railPages.current)
+
+    // An activity made again under the running app opens where the last one was.
+    init { PlaceKept.take(repo)?.let(::goOnFrom) }
+
+    /** Where the person is, for [PlaceKept]. */
+    fun kept() = KeptPlace(repo, SharePlace(tab, stack.toList(), railPages.pages, panelShown, profileUserId), channelId, peopleSearch.text, searchKept, pagesKept)
+
+    private fun goOnFrom(k: KeptPlace) {
+        channelId = k.channelId
+        tab = k.place.tab
+        stack.addAll(k.place.stack)
+        railPages.restore(k.place.railPages)
+        profileUserId = k.place.profileUserId
+        panelAsked = k.place.panel
+        peopleSearch.text = k.peopleSearched
+        searchKept = k.search
+        pagesKept = k.pages
+    }
 
     /** A team (null: direct messages) picked in the rail: its list, and the chat back in the main area. */
     fun selectSpace(teamId: String?) {
@@ -190,6 +226,12 @@ class Navigator(
         selectSpace(null)
     }
 
+    /** Activity at one of its pages ([ceo.villa.matty.ui.activity.ActivityPage]), whichever was read there last. */
+    fun openActivity(page: Int) {
+        activityAsked = page
+        tab = HomeTab.Activity
+    }
+
     /** The Home tab: back to the first server in the rail (the home screen puts its list in view). */
     fun showHome() {
         tab = HomeTab.Home
@@ -200,8 +242,46 @@ class Navigator(
     val top: Route? get() = stack.lastOrNull()
 
     /** A second tap while a screen is opening doesn't stack another copy of it. */
-    fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); stack.add(r) } }
-    fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); searchKept.keepOnly(stack); true } else false
+    fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); pagesKept.keepOnly(stack); stack.add(r) } }
+    fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); searchKept.keepOnly(stack); pagesKept.keepOnly(stack); true } else false
+
+    /** Closes [page] if it is the one on top. What closes a page by itself, or once the server answered, may be late: the reader has gone back already, and the page under it would close too. */
+    fun close(page: Route): Boolean = if (top == page) pop() else false
+
+    /** Closes the pages about [channelId], and the threads whose messages went with it. */
+    fun closePagesOf(channelId: String) {
+        stack.removeAll { r ->
+            when (r) {
+                is Route.ChannelInfo -> r.channelId == channelId
+                is Route.Pinned -> r.channelId == channelId
+                is Route.ManageChannel -> r.channelId == channelId
+                is Route.AddPeople -> r.channelId == channelId
+                is Route.ChannelMembers -> r.channelId == channelId
+                is Route.Thread -> repo.posts.value[r.rootId].let { it == null || it.channelId == channelId }
+                else -> false
+            }
+        }
+        searchKept.keepOnly(stack)
+    }
+
+    /**
+     * The reader left [channelId], or archived it: its pages close, and when it was the open
+     * conversation the channel list comes up in its place. Anything else they went on to stays.
+     */
+    fun conversationGone(channelId: String) {
+        closePagesOf(channelId)
+        if (this.channelId != channelId) return
+        this.channelId = null
+        c.sessions.rememberLocation(repo.currentTeamId.value, null)
+        panelAsked = PanelValue.Start
+    }
+
+    /** The reader is in another team, picked in the rail already: its channel list comes up, to choose where to go. */
+    fun teamJoined() {
+        tab = HomeTab.Home
+        railPages.clear()
+        panelAsked = PanelValue.Start
+    }
 
     fun selectChannel(id: String, reveal: Boolean = true) {
         // Something shared from another app goes into the conversation picked next, even the open one.
@@ -230,9 +310,17 @@ class Navigator(
         if (keepPlace) sharePlace = SharePlace(tab, stack.toList(), railPages.pages, panelShown, profileUserId)
         tab = HomeTab.Home
         stack.clear()
+        clearTheWay()
+        panelAsked = PanelValue.Start
+    }
+
+    /**
+     * Something asked for from outside the app (a share, a tapped notification) is to be seen: the
+     * profile sheet and what plugins float over the app, which would lie over it, close.
+     */
+    fun clearTheWay() {
         profileUserId = null
         c.plugins.active.value.forEach { it.closeOverlays() }
-        panelAsked = PanelValue.Start
     }
 
     /** Cancel on the share's banner: nothing is shared, and the person is back where they were. */
@@ -311,6 +399,25 @@ class Navigator(
 
     override fun confirmUrl(url: String, host: String) { pendingLink = url to host }
 
+    /** With "Ask before opening links" on: a link that leaves Matty, waiting for the person's yes. */
+    var outsideLink by mutableStateOf<OutsideLink?>(null)
+
+    /** The link just said yes to (or shown in full with its own Open): it isn't asked about again. */
+    private var agreed: String? = null
+
+    /** Opens [link], which the person has seen where it goes and agreed to. */
+    fun openAgreed(link: OutsideLink) {
+        agreed = link.url
+        try { if (link.inApp) openInApp(link.url) else openUrl(link.url) } finally { agreed = null }
+    }
+
+    /** Whether [url] waits for a yes first; then the question is up. */
+    private fun asks(url: String, inApp: Boolean): Boolean {
+        if (agreed != null || !asksBefore(url, c.settings.value.confirmLinks, repo.client::isSameOrigin)) return false
+        outsideLink = OutsideLink(url, inApp)
+        return true
+    }
+
     override fun showLink(url: String) { heldLink = url }
 
     override fun openUrl(url: String) {
@@ -320,6 +427,8 @@ class Navigator(
         val site = repo.client.baseUrl
         if (repo.client.isSameOrigin(target)) c.plugins.resolveLink(target, site)?.let { (p, args) -> push(Route.Plugin(p.id, args)); return }
         if (repo.client.isSameOrigin(target)) {
+            // An invitation to a team of this server: joined here, once the reader has seen what it is.
+            if (inviteInLink(target, repo.client.origin) != null) { push(Route.Teams(target)); return }
             val path = target.toHttpUrlOrNull()?.encodedPath?.removePrefix(repo.client.origin.encodedPath.trimEnd('/')).orEmpty()
             Regex("^/[^/]+/pl/([a-z0-9]{26})").find(path)?.let { m ->
                 scope.launch {
@@ -330,6 +439,7 @@ class Navigator(
             Regex("^/[^/]+/channels/([a-z0-9_\\-]+)").find(path)?.let { m -> openChannelByName(m.groupValues[1]); return }
             Regex("^/[^/]+/messages/@([a-zA-Z0-9._\\-]+)").find(path)?.let { m -> openUsername(m.groupValues[1]); return }
         }
+        if (asks(target, inApp = false)) return
         // One with no scheme is https: the same reading a link's words are checked against (LinkHosts.kt).
         val uri = runCatching { Uri.parse(asOpened(target)) }.getOrNull() ?: return
         // Message text, attachments and link previews are written by other people: only web
@@ -352,7 +462,7 @@ class Navigator(
      * to their app when it is installed, so it plays there; in a Custom Tab otherwise.
      */
     override fun openInApp(url: String) {
-        if (url.toHttpUrlOrNull()?.isHttps != true) return
+        if (url.toHttpUrlOrNull()?.isHttps != true || asks(url, inApp = true)) return
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
         if (context !is android.app.Activity) view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -419,5 +529,9 @@ class Navigator(
 
     // ---- PluginHost ----------------------------------------------------------------------
 
-    override fun openPanel(pluginId: String, args: Map<String, String>) = openPlugin(pluginId, args)
+    override fun openPanel(pluginId: String, args: Map<String, String>) {
+        // From a profile over that very panel nothing opens, which is what makes the profile step aside.
+        if (top == Route.Plugin(pluginId, args)) profileUserId = null
+        openPlugin(pluginId, args)
+    }
 }

@@ -615,11 +615,9 @@ class VillaNetClipsTest {
     /** The words the clips show about the top 3, as given, and where they show: never in the viewer, whose video is the clip. */
     @Test
     fun theTopThreeIsSaidInTheTabTheTileAndTheCard() {
-        val main = generateSequence(File("").absoluteFile) { it.parentFile }
-            .map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
-        val ui = File(main, "plugins/villanet/VillaNetUi.kt").readText()
+        val ui = panelSource()
         fun body(start: String): String { val i = ui.indexOf(start); assertTrue(start, i >= 0); return ui.substring(i, ui.indexOf("\n}\n", i)) }
-        val tab = body("private fun ClipsTab(")
+        val tab = body("internal fun ClipsTab(")
         assertTrue(tab.contains("if (keepTop) item(key = \"keepTop\") {"))
         assertTrue(tab.contains("\"The 3 most upvoted clips are kept.\""))
         assertTrue(tab.contains("if (topVoted) topVotedOrder(list) else list"))
@@ -627,7 +625,7 @@ class VillaNetClipsTest {
         assertTrue(body("private fun ClipTile(").contains("TopBadge(clip.top"))
         assertTrue(body("fun ClipPostCard(").contains("TopBadge(card.top"))
         // Heard as its words: the trophy says nothing of its own.
-        val badge = body("private fun TopBadge(")
+        val badge = body("internal fun TopBadge(")
         assertTrue(badge.contains("contentDescription = words"))
     }
 
@@ -636,9 +634,7 @@ class VillaNetClipsTest {
     fun theThumbsUpIsAPillWithoutItsWordsAndIsStillHeardInFull() {
         assertEquals("Thumbs up, 0", thumbsUpDescription(0))
         assertEquals("Thumbs up, 12", thumbsUpDescription(12))
-        val main = generateSequence(File("").absoluteFile) { it.parentFile }
-            .map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
-        val ui = File(main, "plugins/villanet/VillaNetUi.kt").readText()
+        val ui = panelSource()
         val start = ui.indexOf("private fun ThumbsUpButton(")
         assertTrue(start >= 0)
         val button = ui.substring(start, ui.indexOf("\n}\n", start)).lines().map { it.trim() }

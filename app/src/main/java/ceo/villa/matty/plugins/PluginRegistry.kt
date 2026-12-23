@@ -22,6 +22,10 @@ interface PluginHost {
     fun openPanel(pluginId: String, args: Map<String, String> = emptyMap())
     fun openUrl(url: String)
     fun openChannel(channelId: String)
+    /** Somebody's profile sheet, over whatever is on screen. */
+    fun openUser(userId: String)
+    /** The search page, with [terms] searched for ("#hashtag", for one). */
+    fun search(terms: String)
 }
 
 /**
@@ -33,6 +37,9 @@ class PluginPanel(
     val icon: ImageVector,
     val content: @Composable (host: PluginHost, args: Map<String, String>, onClose: () -> Unit) -> Unit,
 )
+
+/** What [MattyPlugin.adminNews] has for a system admin: [says], what the mark stands for, and whether it is [trouble] or only news. */
+data class AdminNews(val says: String, val trouble: Boolean)
 
 /** One line of [MattyPlugin.checks]; [warning] when it says something is not as it should be. */
 data class PluginCheck(val text: String, val warning: Boolean)
@@ -126,6 +133,21 @@ interface MattyPlugin {
      */
     @Composable
     fun AdminCard(host: PluginHost) {}
+
+    /**
+     * Whether something waits for a system admin on the Admin page (the Matty plugin: something on
+     * the server needs attention, or a newer version is out), for the quiet mark beside the way
+     * there. Null when nothing does, and for anybody who is no system admin.
+     */
+    @Composable
+    fun adminNews(): AdminNews? = null
+
+    /**
+     * Cards on the Admin page's page for one person, which only system admins reach (the Matty
+     * plugin: letting them in, their XP, their connections). Nothing by default.
+     */
+    @Composable
+    fun AdminUserCards(userId: String, host: PluginHost) {}
 
     /** Called when a server with this plugin becomes active. */
     fun onAttach(repo: ChatRepository) {}
@@ -237,12 +259,24 @@ interface MattyPlugin {
     @Composable
     fun MiniBar(host: PluginHost, modifier: Modifier) {}
 
+    /**
+     * What goes on here now that switching to another server would end, asked at the moment of the
+     * switch (the Matty plugin: a voice channel, a stream). Null when nothing does.
+     */
+    fun ongoing(): Ongoing? = null
+
+    /** "Check again" under Verification in Settings: what [checks] says is found out anew, once a tap. */
+    fun checkAgain() {}
+
     /** Return a reason to stop a message from being sent (e.g. a secret pasted by mistake). */
     fun checkOutgoing(text: String): String? = null
 
     /** Handle an in-app link such as `/plug/<id>/...`; return panel args to open, or null. */
     fun panelArgsForLink(path: String): Map<String, String>? = null
 }
+
+/** What a module has going on that ends with its server's session: see [MattyPlugin.ongoing]. */
+data class Ongoing(val voice: Boolean, val watching: Boolean)
 
 /** Someone in voice chat: talking freely, with their mic muted, or deafened (hearing nothing, and muted too). */
 enum class VoiceState { Open, Muted, Deafened }
@@ -275,10 +309,13 @@ data class PersonFacts(
     val level: Int? = null,
     /** How they chose their name and row to look; null when they chose nothing, or there is nothing to choose. */
     val look: PersonLook? = null,
+    /** The awards they show beside their name (VillaNET's), in order; empty for most people. */
+    val awards: List<PersonAward> = emptyList(),
 ) {
     /** Two modules' facts about one person, as one. */
     operator fun plus(o: PersonFacts) = PersonFacts(
         live || o.live, voice ?: o.voice, activity ?: o.activity, holdsStatus || o.holdsStatus, level ?: o.level, look ?: o.look,
+        awards.ifEmpty { o.awards },
     )
 
     companion object {
@@ -286,6 +323,12 @@ data class PersonFacts(
         val None = PersonFacts()
     }
 }
+
+/**
+ * One award beside somebody's name, already worked out by the module that knows of it: its picture
+ * ([art], with [studs] gold studs along its lower rim), and [says], what a screen reader hears of it.
+ */
+data class PersonAward(@param:androidx.annotation.DrawableRes val art: Int, val studs: Int = 0, val says: String = "")
 
 /**
  * How somebody chose to look, every colour made readable by the plugin's server: [name] as chosen

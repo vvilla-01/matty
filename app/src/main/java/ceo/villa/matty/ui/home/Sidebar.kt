@@ -54,6 +54,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -66,17 +67,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,6 +94,10 @@ import ceo.villa.matty.container
 import ceo.villa.matty.data.api.Channel
 import ceo.villa.matty.data.api.Team
 import ceo.villa.matty.data.emoji.EmojiStore
+import ceo.villa.matty.data.repo.CATEGORY_DIRECT
+import ceo.villa.matty.data.repo.isFavorite
+import ceo.villa.matty.data.repo.sidebarSections
+import ceo.villa.matty.data.repo.unseenCategories
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
@@ -120,7 +133,7 @@ fun ServerRail(nav: Navigator, modifier: Modifier = Modifier) {
         state = list,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp + ceo.villa.matty.ui.BottomChrome.barSpace),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp + ceo.villa.matty.ui.BottomChrome.listSpace),
     ) {
         item(key = RailDirect) {
             RailItem(selected = selected == RailDirect, unread = false, mentions = dmMentions.toInt(), onClick = { nav.selectSpace(null) }) { sel ->
@@ -240,7 +253,7 @@ private fun RailItem(selected: Boolean, unread: Boolean, mentions: Int, onClick:
 }
 
 @Composable
-private fun TeamIcon(t: Team) {
+internal fun TeamIcon(t: Team) {
     val repo = LocalRepo.current
     val c = Matty.colors
     val initials = t.displayName.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) }.uppercase()
@@ -279,7 +292,7 @@ private fun SearchPill(text: String, onClick: () -> Unit) {
     ) {
         Icon(Icons.Outlined.Search, null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(text, color = c.textSecondary, style = MaterialTheme.typography.bodyMedium)
+        Text(text, color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -293,66 +306,79 @@ private fun TeamSidebar(nav: Navigator, teamId: String) {
     val cats by repo.categories.collectAsState()
     val threads by repo.threads.collectAsState()
     val team = teams.firstOrNull { it.id == teamId }
-    val collapsed = remember { mutableStateMapOf<String, Boolean>() }
-    val categories = cats[teamId].orEmpty().filter { it.type != "direct_messages" }
+    val users by repo.users.collectAsState()
+    val folds by repo.sidebar.folds.collectAsState()
+    val all = cats[teamId].orEmpty()
+    // People name the direct messages in it, for a category from A to Z.
+    val categories = remember(all, channels, users, teamId) { sidebarSections(all, channels, teamId, repo::channelTitle) }
+    val listed = all.any { it.type != CATEGORY_DIRECT }
+    var categoryHeld by remember { mutableStateOf<String?>(null) }
+    var conversationHeld by remember { mutableStateOf<String?>(null) }
     // What the server's modules add after the categories (VillaNET: its voice channels), each asked under its own key.
     val plugins by LocalContext.current.container.plugins.active.collectAsState()
     val sections = plugins.mapNotNull { p -> androidx.compose.runtime.key(p.id) { p.sidebarSection(nav, teamId) } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + ceo.villa.matty.ui.BottomChrome.barSpace)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + ceo.villa.matty.ui.BottomChrome.listSpace)) {
         item {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp)) {
                 Text(team?.displayName.orEmpty(), style = MaterialTheme.typography.titleLarge, color = c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(repo.siteName, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             }
             SearchPill("Search ${team?.displayName.orEmpty()}") { nav.push(Route.Search()) }
+            ceo.villa.matty.ui.chat.UnsentNote(nav)
             Spacer(Modifier.height(10.dp))
             if (repo.collapsedThreads) {
                 val unreadThreads = threads.count { it.unreadReplies > 0 }
                 SidebarRow(
                     icon = { Icon(Icons.Outlined.Forum, null, tint = if (unreadThreads > 0) c.title else c.textSecondary, modifier = Modifier.size(20.dp)) },
                     name = "Threads", unread = unreadThreads > 0, mentions = threads.sumOf { it.unreadMentions }, selected = false, muted = false,
-                ) { nav.tab = ceo.villa.matty.ui.HomeTab.Activity }
+                    said = unreadSaid(unreadThreads > 0, threads.sumOf { it.unreadMentions }),
+                ) { nav.openActivity(ceo.villa.matty.ui.activity.ActivityPage.THREADS) }
             }
         }
-        if (categories.isEmpty()) {
-            val list = channels.values.filter { it.teamId == teamId && !it.isDmOrGm }.sortedBy { it.displayName.lowercase() }
-            items(list, key = { it.id }) { ch -> ChannelRow(nav, ch) }
-        }
-        categories.forEach { cat ->
-            val ids = cat.channelIds.filter { channels.containsKey(it) }
-            if (ids.isEmpty() && cat.type != "favorites") return@forEach
-            if (ids.isEmpty()) return@forEach
-            val isCollapsed = collapsed[cat.id] ?: cat.collapsed
+        categories.forEach { (cat, inside) ->
+            // The channels of a server without categories, or while they can't be read: a plain list.
+            if (!listed) {
+                items(inside, key = { it.id }) { ch -> ChannelRow(nav, ch) { conversationHeld = ch.id } }
+                return@forEach
+            }
+            val isCollapsed = folds[cat.id] ?: cat.collapsed
+            // One that only stands in for the server's own has nothing to change.
+            val known = all.any { it.id == cat.id }
             item(key = "cat:${cat.id}") {
-                SidebarCategoryHeader(cat.displayName, isCollapsed) { collapsed[cat.id] = !isCollapsed }
+                SidebarCategoryHeader(categoryTitle(cat), isCollapsed, onHold = if (known) ({ categoryHeld = cat.id }) else null) {
+                    if (known) repo.sidebar.fold(teamId, cat.id, !isCollapsed)
+                }
             }
-            val sorted = when (cat.sorting) {
-                "alpha" -> ids.sortedBy { channels[it]?.displayName?.lowercase() }
-                "recent" -> ids.sortedByDescending { channels[it]?.lastPostAt }
-                else -> ids
+            if (inside.isEmpty() && !isCollapsed) item(key = "none:${cat.id}") {
+                Text("Nothing here yet. Hold a conversation to move it.", style = MaterialTheme.typography.bodySmall, color = c.textTertiary,
+                    modifier = Modifier.padding(start = 32.dp, end = 16.dp, top = 2.dp, bottom = 6.dp))
             }
-            items(sorted, key = { "${cat.id}:$it" }) { id ->
-                val ch = channels[id] ?: return@items
-                val u = repo.unreadOf(ch, members[id])
+            items(inside, key = { "${cat.id}:${it.id}" }) { ch ->
+                val u = repo.unreadOf(ch, members[ch.id])
                 // Collapsed categories still show unread channels, like Mattermost and Discord.
-                AnimatedVisibility(!isCollapsed || u.unread || u.mentions > 0 || nav.channelId == id,
+                AnimatedVisibility(!isCollapsed || u.unread || u.mentions > 0 || nav.channelId == ch.id,
                     enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                    ChannelRow(nav, ch)
+                    val hold = { conversationHeld = ch.id }
+                    if (ch.isDmOrGm) DmRow(nav, ch, small = true, onHold = hold) else ChannelRow(nav, ch, hold)
                 }
             }
         }
         for (section in sections) section(this)
         item {
-            Row(Modifier.padding(horizontal = 8.dp, vertical = 14.dp)) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 14.dp)) {
                 SidebarRow(icon = { Icon(Icons.Outlined.Add, null, tint = c.textSecondary, modifier = Modifier.size(20.dp)) },
-                    name = "Browse or create channels", unread = false, mentions = 0, selected = false, muted = false) { nav.push(Route.BrowseChannels) }
+                    name = "Browse channels", unread = false, mentions = 0, selected = false, muted = false) { nav.push(Route.BrowseChannels) }
+                if (listed) SidebarRow(icon = { Icon(Icons.Outlined.Folder, null, tint = c.textSecondary, modifier = Modifier.size(20.dp)) },
+                    name = "Edit categories", unread = false, mentions = 0, selected = false, muted = false) { nav.push(Route.Categories(teamId)) }
             }
         }
     }
+    categoryHeld?.let { id -> CategoryMenu(nav, teamId, id, unseen = remember(all, categories) { unseenCategories(all, categories) }) { categoryHeld = null } }
+    conversationHeld?.let { id -> ConversationMenu(nav, id) { conversationHeld = null } }
 }
 
 @Composable
-private fun ChannelRow(nav: Navigator, ch: Channel) {
+private fun ChannelRow(nav: Navigator, ch: Channel, onHold: () -> Unit) {
     val repo = LocalRepo.current
     val c = Matty.colors
     val members by repo.members.collectAsState()
@@ -365,17 +391,31 @@ private fun ChannelRow(nav: Navigator, ch: Channel) {
     SidebarRow(
         icon = { Icon(icon, null, tint = if (u.unread && !u.muted) c.title else c.textTertiary, modifier = Modifier.size(20.dp)) },
         name = repo.channelTitle(ch),
-        unread = u.unread && !u.muted, mentions = u.mentions.toInt(), selected = nav.openChannelId == ch.id, muted = u.muted,
+        unread = u.unread && !u.muted, mentions = u.mentions.toInt(), selected = nav.openChannelId == ch.id, muted = u.muted, onHold = onHold,
+        said = unreadSaid(u.unread && !u.muted, u.mentions.toInt()),
     ) { nav.selectChannel(ch.id) }
+}
+
+/** Holding a row or a header of the channel list opens what can be done with it; null where there is nothing. */
+@Composable
+private fun Modifier.sidebarTap(onClickLabel: String? = null, onHold: (() -> Unit)?, onClick: () -> Unit): Modifier {
+    if (onHold == null) return clickable(onClickLabel = onClickLabel, onClick = onClick)
+    val haptics = LocalHapticFeedback.current
+    val settings by LocalContext.current.container.settings.state.collectAsState()
+    return combinedClickable(onClickLabel = onClickLabel, onLongClickLabel = "More options", hapticFeedbackEnabled = false, onLongClick = {
+        if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        onHold()
+    }, onClick = onClick)
 }
 
 /** A category's header in the channel list: its name in capitals and a chevron that folds it. */
 @Composable
-internal fun SidebarCategoryHeader(title: String, collapsed: Boolean, onToggle: () -> Unit) {
+internal fun SidebarCategoryHeader(title: String, collapsed: Boolean, onHold: (() -> Unit)? = null, onToggle: () -> Unit) {
     val c = Matty.colors
     val rot by animateFloatAsState(if (collapsed) -90f else 0f, label = "chev")
     Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = if (collapsed) "Expand" else "Collapse", onClick = onToggle)
+        Modifier.fillMaxWidth().sidebarTap(if (collapsed) "Expand" else "Collapse", onHold, onToggle)
+            .semantics { heading(); stateDescription = if (collapsed) "Collapsed" else "Expanded" }
             .padding(start = 12.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -383,6 +423,14 @@ internal fun SidebarCategoryHeader(title: String, collapsed: Boolean, onToggle: 
         Spacer(Modifier.width(4.dp))
         Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, color = c.textSecondary, fontWeight = FontWeight.SemiBold)
     }
+}
+
+/** What is new in a conversation, for a screen reader: null when nothing is. In a [direct] message every new one counts. */
+internal fun unreadSaid(unread: Boolean, count: Int, direct: Boolean = false): String? = when {
+    count > 0 && direct -> if (count == 1) "1 new message" else "$count new messages"
+    count > 0 -> if (count == 1) "Unread, 1 mention" else "Unread, $count mentions"
+    unread -> "Unread"
+    else -> null
 }
 
 /** One row of the channel list: an icon, the name (and a line under it), and its marks at the end. */
@@ -399,6 +447,10 @@ internal fun SidebarRow(
     subtitleContent: (@Composable () -> Unit)? = null,
     /** Drawn at the end, before the muted mark and the count (a voice channel's "2/4"). */
     trailing: (@Composable () -> Unit)? = null,
+    /** What holding the row opens. */
+    onHold: (() -> Unit)? = null,
+    /** What a screen reader says for the name's weight and the count ([unreadSaid]). */
+    said: String? = null,
     onClick: () -> Unit,
 ) {
     val c = Matty.colors
@@ -406,7 +458,9 @@ internal fun SidebarRow(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp).clip(Matty.RowShape)
             .background(if (selected) c.selected else Color.Transparent)
             // Sized (and so clipped) outside the padding: the badges on an avatar's rim overhang it.
-            .clickable(onClick = onClick).animateContentSize().padding(horizontal = 10.dp, vertical = 8.dp),
+            .sidebarTap(onHold = onHold, onClick = onClick)
+            // What the weight of the name and the row's fill say to the eye.
+            .semantics { if (selected) this.selected = true; if (said != null) stateDescription = said }.animateContentSize().padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         icon()
@@ -423,7 +477,7 @@ internal fun SidebarRow(
         }
         trailing?.invoke()
         if (muted) Icon(Icons.Outlined.NotificationsOff, "Muted", tint = c.textTertiary, modifier = Modifier.size(16.dp))
-        if (mentions > 0) { Spacer(Modifier.width(6.dp)); CountBadge(mentions) }
+        if (mentions > 0) { Spacer(Modifier.width(6.dp)); CountBadge(mentions, if (said != null) Modifier.clearAndSetSemantics {} else Modifier) }
     }
 }
 
@@ -434,24 +488,47 @@ fun DmSidebar(nav: Navigator) {
     val repo = LocalRepo.current
     val c = Matty.colors
     val channels by repo.channels.collectAsState()
-    val list = remember(channels) { channels.values.filter { it.isDmOrGm }.sortedByDescending { it.lastPostAt } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + ceo.villa.matty.ui.BottomChrome.barSpace)) {
+    val cats by repo.categories.collectAsState()
+    val (favorites, list) = remember(channels, cats) {
+        channels.values.filter { it.isDmOrGm }.sortedByDescending { it.lastPostAt }.partition { isFavorite(cats, it) }
+    }
+    var held by remember { mutableStateOf<String?>(null) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + ceo.villa.matty.ui.BottomChrome.listSpace)) {
         item {
-            Text("Direct Messages", style = MaterialTheme.typography.titleLarge, color = c.title,
+            Text("Direct messages", style = MaterialTheme.typography.titleLarge, color = c.title,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp))
             SearchPill("Find or start a conversation") { nav.push(Route.NewMessage) }
+            ceo.villa.matty.ui.chat.UnsentNote(nav)
             Spacer(Modifier.height(8.dp))
         }
-        if (list.isEmpty()) item {
+        if (list.isEmpty() && favorites.isEmpty()) item {
             Text("No conversations yet. Start one with anyone on ${repo.siteName}.", color = c.textSecondary,
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
         }
-        items(list, key = { it.id }) { ch -> DmRow(nav, ch) }
+        if (favorites.isNotEmpty()) {
+            item(key = "favorites") { DmLabel("Favorites") }
+            items(favorites, key = { it.id }) { ch -> DmRow(nav, ch) { held = ch.id } }
+            if (list.isNotEmpty()) item(key = "others") { DmLabel("Other conversations") }
+        }
+        items(list, key = { it.id }) { ch -> DmRow(nav, ch) { held = ch.id } }
     }
+    held?.let { id -> ConversationMenu(nav, id) { held = null } }
+}
+
+/** A header in the list of direct messages, as a category's in a team's list, but with nothing to fold. */
+@Composable
+private fun DmLabel(text: String) {
+    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, color = Matty.colors.textSecondary, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 4.dp).semantics { heading() })
 }
 
 @Composable
-fun DmRow(nav: Navigator, ch: Channel, large: Boolean = false) {
+fun DmRow(
+    nav: Navigator, ch: Channel, large: Boolean = false,
+    /** Among a team's channels, whose rows are lower. */
+    small: Boolean = false,
+    onHold: (() -> Unit)? = null,
+) {
     val repo = LocalRepo.current
     val c = Matty.colors
     val users by repo.users.collectAsState()
@@ -474,21 +551,21 @@ fun DmRow(nav: Navigator, ch: Channel, large: Boolean = false) {
         else -> null
     }
     val selected = nav.openChannelId == ch.id
+    val count = if (ch.isDirect && u.unread && !u.muted) maxOf(1, u.mentions.toInt()) else u.mentions.toInt()
     SidebarRow(
         icon = {
-            if (ch.isGroup) Box(Modifier.size(if (large) 44.dp else 36.dp).background(c.pill, CircleShape), contentAlignment = Alignment.Center) {
+            val size = if (large) 44.dp else if (small) 28.dp else 36.dp
+            if (ch.isGroup) Box(Modifier.size(size).background(c.pill, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Groups, null, tint = c.icon, modifier = Modifier.size(20.dp))
-            } else Avatar(other?.let { repo.avatarUrl(it) }, repo.channelTitle(ch), if (large) 44.dp else 36.dp,
+            } else Avatar(other?.let { repo.avatarUrl(it) }, repo.channelTitle(ch), size,
                 // Cut out of the row behind them: the open conversation's row is highlighted.
                 status = other?.let { statuses[it] ?: "offline" }, ringColor = if (selected) c.selected else c.card, live = live,
                 voice = facts.voice)
         },
         name = repo.channelTitle(ch), unread = u.unread && !u.muted,
-        mentions = if (ch.isDirect && u.unread && !u.muted) maxOf(1, u.mentions.toInt()) else u.mentions.toInt(),
+        mentions = count, said = unreadSaid(u.unread && !u.muted, count, direct = ch.isDmOrGm),
         selected = selected, muted = u.muted, subtitle = subtitle,
         subtitleContent = if (statusLine) { { StatusLine(custom, live, activity, c.textTertiary) } } else null,
+        onHold = onHold,
     ) { nav.selectChannel(ch.id) }
 }
-
-@Suppress("unused")
-private fun unusedCombined() = Modifier.combinedClickable { }

@@ -26,8 +26,9 @@ import kotlin.math.sqrt
  * own format, losslessly; a video of the MP4 family is cleaned in place; any other picture the
  * phone can read is drawn again from its pixels. A picture or video that can't be cleaned
  * either way doesn't go at all. A video from Photos & videos or a share is first made smaller
- * ([VideoWork]), WebM and Matroska too (as MP4). Everything else (documents, and WebM and other
- * videos picked from Files) goes as it is.
+ * ([VideoWork]), WebM and Matroska too (as MP4), and a photo from there as well ([PhotoPlans]).
+ * A sound file, WebM or Matroska loses its tags and cover art in place ([LooseKind]); one that
+ * can't be followed goes as it is, as documents do.
  */
 object OutgoingMedia {
     /** The most pixels a picture is drawn again at: about 24 megapixels, under 100 MB while it is held. */
@@ -96,15 +97,17 @@ object OutgoingMedia {
 
     /**
      * Makes the file at [uri] ready to send. [claimedMime] is only a hint, for files whose bytes
-     * don't say. Runs off the main thread; cancellable, and a copy made just as the caller was
+     * don't say. With [photo] at Smaller, a photo is made smaller where that is worth it (a
+     * profile picture asks for none of it). Runs off the main thread; cancellable, and a copy made just as the caller was
      * cancelled is deleted too; throws when the file can't be read at all.
      */
-    suspend fun prepare(context: Context, uri: Uri, claimedMime: String, video: VideoWork? = null): Outcome = withContextOrDiscard<Outcome>(Dispatchers.IO, { (it as? Outcome.Ready)?.discard() }) {
+    suspend fun prepare(context: Context, uri: Uri, claimedMime: String, video: VideoWork? = null, photo: PhotoQuality = PhotoQuality.Original): Outcome = withContextOrDiscard<Outcome>(Dispatchers.IO, { (it as? Outcome.Ready)?.discard() }) {
         val cr = context.contentResolver
         val head = cr.openInputStream(uri)?.use { it.readNBytes(MediaKind.HEAD) } ?: throw java.io.IOException("Can't open the file")
         val route = Route.of(head, claimedMime)
         val shrink = video != null && video.quality != VideoQuality.Original
-        if (route == Route.AsIs && !(shrink && isMatroska(head))) return@withContextOrDiscard Outcome.AsIs
+        val lighter = photo == PhotoQuality.Smaller
+        if (route == Route.AsIs && LooseKind.of(head) == null) return@withContextOrDiscard Outcome.AsIs
         // A private copy, so what is cleaned is exactly what is sent: the other app can't change
         // the file between the two.
         val dir = dir(context)
@@ -132,12 +135,13 @@ object OutgoingMedia {
             val copiedRoute = Route.of(copiedHead, claimedMime)
             val made = if (shrink && (copiedRoute == Route.Movie || isMatroska(copiedHead))) smaller(context, copy, dir, copiedRoute == Route.Movie, video!!) else null
             val outcome = made ?: when (val r = copiedRoute) {
-                Route.AsIs -> Outcome.AsIs
-                is Route.Lossless -> FileSource(copy).use { cleanLossless(r.kind, it) }?.let { Outcome.Ready(copy, it, r.kind.mime!!) }
-                    ?: redraw(copy, dir) ?: Outcome.Refused
+                Route.AsIs -> FileSource(copy).use { cleanLoose(it) }?.let { Outcome.Ready(copy, it.cleaned, it.mime) } ?: Outcome.AsIs
+                is Route.Lossless -> FileSource(copy).use { cleanLossless(r.kind, it) }?.let { c ->
+                    (if (lighter && PhotoPlans.tries(r.kind, c.size)) smallerPhoto(copy, dir, c.size) else null) ?: Outcome.Ready(copy, c, r.kind.mime!!)
+                } ?: redraw(copy, dir, lighter) ?: Outcome.Refused
                 Route.Movie -> FileSource(copy).use { cleanMovie(it) }?.let { Outcome.Ready(copy, it, movieMime(copiedHead, claimedMime)) }
                     ?: Outcome.Refused
-                is Route.Redraw -> redraw(copy, dir) ?: if (r.picture) Outcome.Refused else Outcome.AsIs
+                is Route.Redraw -> redraw(copy, dir, lighter) ?: if (r.picture) Outcome.Refused else Outcome.AsIs
             }
             // A picture drawn again lives in a file of its own.
             if (outcome !is Outcome.Ready || !outcome.holds(copy)) copy.delete()
@@ -199,22 +203,35 @@ object OutgoingMedia {
         }
     }
 
+    /** The photo in [copy] made smaller; null when it can't be, or when that saves too little against the [cleaned] bytes it goes as otherwise. */
+    private suspend fun smallerPhoto(copy: File, dir: File, cleaned: Long): Outcome.Ready? {
+        val made = redraw(copy, dir, smaller = true) ?: return null
+        if (PhotoPlans.keepMade(made.size, cleaned)) return made
+        made.discard()
+        return null
+    }
+
     /**
      * The picture in [file] drawn again from its pixels, upright, as a JPEG (a PNG when it has
      * see-through parts), carrying nothing but the pixels and their colour profile. An HDR
-     * picture goes as its ordinary picture, without its gain map. Null when the phone can't read it.
+     * picture goes as its ordinary picture, without its gain map (the cleaner of a JPEG leaves it
+     * out as well). [smaller]: at the size and quality of [PhotoPlans]. Null when the phone can't
+     * read it.
      */
-    private suspend fun redraw(file: File, dir: File): Outcome.Ready? {
+    private suspend fun redraw(file: File, dir: File, smaller: Boolean = false): Outcome.Ready? {
         val out = File(dir, UUID.randomUUID().toString())
         val bitmap = try {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val w = info.size.width.toLong()
-                val h = info.size.height.toLong()
+                val (fw, fh) = if (smaller) PhotoPlans.fit(info.size.width, info.size.height) else info.size.width to info.size.height
+                val w = fw.toLong()
+                val h = fh.toLong()
                 // A very large picture is sampled down rather than failing for want of memory.
                 if (w * h > REDRAW_MAX_PIXELS) {
                     val s = sqrt(REDRAW_MAX_PIXELS.toDouble() / (w * h))
                     decoder.setTargetSize(maxOf(1, (w * s).roundToInt()), maxOf(1, (h * s).roundToInt()))
+                } else if (fw != info.size.width || fh != info.size.height) {
+                    decoder.setTargetSize(fw, fh)
                 }
                 // HDR transfer curves don't belong in an ordinary JPEG.
                 val cs = info.colorSpace
@@ -234,7 +251,7 @@ object OutgoingMedia {
             // Otherwise an Ultra HDR picture would be written with its gain map again.
             bitmap.gainmap = null
             val png = bitmap.hasAlpha() && seeThrough(bitmap)
-            val written = out.outputStream().use { bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, it) }
+            val written = out.outputStream().use { bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, if (smaller) PhotoPlans.JPEG_QUALITY else 92, it) }
             if (!written) { out.delete(); return null }
             return redrawn(out, png)
         } catch (e: Throwable) {

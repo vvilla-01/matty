@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -118,6 +119,7 @@ internal fun BoxScope.PlayPauseOverlay(player: Player, startMs: Long) {
         Modifier.matchParentSize()
             .pointerInput(player) { detectTapGestures { tap() } }
             .semantics {
+                contentDescription = "Video"
                 role = Role.Button
                 onClick(label = playPauseLabel(playing)) { toggle(); true }
             },
@@ -128,9 +130,9 @@ internal fun BoxScope.PlayPauseOverlay(player: Player, startMs: Long) {
     ) {
         Box(
             Modifier.size(64.dp).clip(CircleShape).background(Color(0x99000000))
-                .clickable(onClick = toggle)
-                // TalkBack has the same action on the video, which is always there.
-                .clearAndSetSemantics {},
+                // TalkBack has the same action on the video, which is always there. Before the click, or it would still find a button here, without a name.
+                .clearAndSetSemantics {}
+                .clickable(onClick = toggle),
             contentAlignment = Alignment.Center,
         ) {
             Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(36.dp))

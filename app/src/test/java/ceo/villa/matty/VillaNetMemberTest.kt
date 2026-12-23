@@ -79,10 +79,9 @@ class VillaNetMemberTest {
 
     @Test
     fun theVoteJoinAndMenuControlsAskTheServersWord() {
-        val ui = generateSequence(File("").absoluteFile) { it.parentFile }
-            .map { File(it, "app/src/main/java/ceo/villa/matty/plugins/villanet/VillaNetUi.kt") }.first { it.isFile }.readText()
+        val ui = panelSource()
         assertTrue(ui.contains("ThumbsUpButton(cl.voted, cl.upvotes, enabled = cl.canVote && mayDo(access, CAN_VOTE), busy = voting)"))
-        assertTrue(ui.contains(".clickable(enabled = card.canVote && mayDo(me, CAN_VOTE))"))
+        assertTrue(ui.contains(".clickable(enabled = card.canVote && mayDo(me, CAN_VOTE), onClickLabel = "))
         assertTrue(ui.contains("joinPillOf(mine = mine, mayJoin = mayDo(me, CAN_JOIN), full = p.full, joined = joined)"))
         // And the More menu draws by the rules above.
         val menu = ui.substring(ui.indexOf("private fun PanelMenu("), ui.indexOf("\n}\n", ui.indexOf("private fun PanelMenu(")))
@@ -90,12 +89,15 @@ class VillaNetMemberTest {
         assertTrue(menu.contains("whipShown(me)?.let { address ->"))
         assertTrue(menu.contains("clipboard.setText(AnnotatedString(address))"))
         assertTrue(menu.contains("if (linkOffered(me)) DropdownMenuItem("))
-        assertTrue(menu.contains("LinkForm(plugin, \"Link\") { linking = false }"))
+        assertTrue(menu.contains("LinkStreamDialog(plugin, \"Link your stream\", null) { linking = false }"))
+        val page = java.io.File(generateSequence(java.io.File("").absoluteFile) { it.parentFile }
+            .map { java.io.File(it, "app/src/main/java/ceo/villa/matty/plugins/villanet") }.first { it.isDirectory }, "MyStreamUi.kt").readText()
+        assertTrue(page.substringAfter("internal fun LinkStreamDialog(").substringBefore("\n}\n").contains("LinkForm(plugin, \"Link\", onDismiss)"))
     }
 
     @Test
     fun aWordMattyHasNoUseForInCanChangesNothing() {
-        // From 4.8.0 a member's `can` also says "awards" (the web panel's You tab), and later plugins may say more.
+        // From 4.8.0 a member's `can` also says "awards" (which awards show beside their own name), and later plugins may say more.
         val awards = access(
             """{"access":"letIn","configured":true,"contract":4,"version":"4.8.0","name":"Matty","everybody":true,"can":["vote","join","awards","later"],"whip":"https://tv.example.com/api/whip"}""",
         )

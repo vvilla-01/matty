@@ -59,7 +59,9 @@ fun MediaCardView(card: MediaCard) {
 @Composable
 private fun rememberPicture(card: MediaCard): String? {
     val repo = LocalRepo.current
-    return remember(card.picture) { card.picture?.let { repo.client.proxiedImage(it, repo.imageProxyEnabled) } }
+    // Another site's picture, while those wait for a tap: the card is drawn without it.
+    val waits = card.picture?.let { rememberPictureWaits(it) } == true
+    return remember(card.picture, waits) { if (waits) null else card.picture?.let { repo.client.proxiedImage(it, repo.imageProxyEnabled) } }
 }
 
 /** A video: its picture at 16:9 with a play mark, the title under it. The whole card opens it. */

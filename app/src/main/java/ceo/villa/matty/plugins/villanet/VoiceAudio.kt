@@ -12,16 +12,49 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
+ * Whether a phone call holds voice: silenced and muted while the phone rings or is talked on, and as
+ * it was after that. Told in two ways, either of which is enough. Android takes the audio focus
+ * for a while ([focusChanged]); and the phone's audio mode says so ([modeChanged]), which is all
+ * that says it once a stream, a clip or music has taken the focus for good: a call beside that goes
+ * on as it is, and Android then has nothing to take from it. Main thread only.
+ */
+internal class VoiceHold(private val onHeld: (Boolean) -> Unit) {
+    private var focus = false
+    private var phone = false
+
+    fun focusChanged(change: Int) {
+        focus = when (change) {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> true
+            // For good is a stream or music that starts beside the call: the call goes on as it is.
+            AudioManager.AUDIOFOCUS_GAIN, AudioManager.AUDIOFOCUS_LOSS -> false
+            else -> return
+        }
+        onHeld(focus || phone)
+    }
+
+    fun modeChanged(mode: Int) {
+        phone = mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL
+        onHeld(focus || phone)
+    }
+
+    /** The voice call is over. */
+    fun reset() {
+        focus = false
+        phone = false
+    }
+}
+
+/**
  * A call's audio on the phone: call mode while in voice ([AudioManager.MODE_IN_COMMUNICATION]),
  * audio focus held as a call holds it, and the output (speaker, earpiece, headset or Bluetooth)
  * through Android's communication device. A headset or Bluetooth is used when one is connected,
  * else the speaker; the person's own choice wins until that device goes. With the earpiece, the
  * screen goes off against the face. Main thread only.
  *
- * [onHeld] hears a transient loss of focus (a phone call: true) and its end (false); a lasting
- * loss (a stream or music that starts) is ignored.
+ * [onHeld] hears of a phone call (true) and of its end (false): see [VoiceHold].
  */
-internal class VoiceAudio(private val context: Context, private val onHeld: (Boolean) -> Unit) {
+internal class VoiceAudio(private val context: Context, onHeld: (Boolean) -> Unit) {
+    private val hold = VoiceHold(onHeld)
     private val am = context.getSystemService(AudioManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private var started = false
@@ -41,15 +74,9 @@ internal class VoiceAudio(private val context: Context, private val onHeld: (Boo
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(VOICE_AUDIO)
         .setAcceptsDelayedFocusGain(false)
-        .setOnAudioFocusChangeListener({ change ->
-            when (change) {
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> onHeld(true)
-                AudioManager.AUDIOFOCUS_GAIN -> onHeld(false)
-                // A stream or music that starts beside the call: the call goes on as it is.
-                AudioManager.AUDIOFOCUS_LOSS -> onHeld(false)
-            }
-        }, main)
+        .setOnAudioFocusChangeListener(hold::focusChanged, main)
         .build()
+    private val modes = AudioManager.OnModeChangedListener(hold::modeChanged)
 
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = route()
@@ -64,6 +91,9 @@ internal class VoiceAudio(private val context: Context, private val onHeld: (Boo
         started = true
         am.mode = AudioManager.MODE_IN_COMMUNICATION
         am.requestAudioFocus(focus)
+        runCatching { am.addOnModeChangedListener(context.mainExecutor, modes) }
+        // A phone call that is on already is what the phone's mode still says, not ours.
+        hold.modeChanged(am.mode)
         am.registerAudioDeviceCallback(devices, main)
         runCatching { am.addOnCommunicationDeviceChangedListener(context.mainExecutor, changed) }
         route()
@@ -83,6 +113,8 @@ internal class VoiceAudio(private val context: Context, private val onHeld: (Boo
         started = false
         connected = false
         chosen = null
+        runCatching { am.removeOnModeChangedListener(modes) }
+        hold.reset()
         runCatching { am.unregisterAudioDeviceCallback(devices) }
         runCatching { am.removeOnCommunicationDeviceChangedListener(changed) }
         runCatching { am.clearCommunicationDevice() }

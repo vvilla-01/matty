@@ -86,6 +86,7 @@ import ceo.villa.matty.data.giphy.GifFeed
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.CenteredLoading
+import ceo.villa.matty.ui.components.FieldHint
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.theme.Matty
 import coil3.compose.AsyncImage
@@ -101,6 +102,8 @@ fun ExpressionPicker(
     gifsEnabled: Boolean,
     onEmoji: (String) -> Unit,
     onGif: ((GiphyGif) -> Unit)?,
+    /** Whether the server's own emoji are offered (not where the choice is for every server). */
+    serverEmoji: Boolean = true,
     onDismiss: () -> Unit,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -128,7 +131,7 @@ fun ExpressionPicker(
             if (gif && onGif != null) {
                 GifTab(gifFeed, gifText, { gifText = it }, gifGrids, onGif, if (typeAtOnce) sheet else null)
             } else {
-                EmojiTab(onEmoji)
+                EmojiTab(serverEmoji, onEmoji)
             }
         }
     }
@@ -171,21 +174,31 @@ private fun SearchField(
         Icon(Icons.Outlined.Search, null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(placeholder, color = c.textTertiary, style = MaterialTheme.typography.bodyLarge)
             BasicTextField(value, onChange, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
                 cursorBrush = SolidColor(c.accent), modifier = if (focus != null) Modifier.fillMaxWidth().focusRequester(focus) else Modifier.fillMaxWidth(),
                 keyboardOptions = if (onSearch != null) KeyboardOptions(imeAction = ImeAction.Search) else KeyboardOptions.Default,
-                keyboardActions = if (onSearch != null) KeyboardActions(onSearch = { onSearch() }) else KeyboardActions.Default)
+                keyboardActions = if (onSearch != null) KeyboardActions(onSearch = { onSearch() }) else KeyboardActions.Default) { field ->
+                // Inside the field, so a screen reader says what it is for.
+                Box {
+                    FieldHint(placeholder, value.isEmpty())
+                    field()
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun EmojiTab(onEmoji: (String) -> Unit) {
+private fun EmojiTab(serverEmoji: Boolean, onEmoji: (String) -> Unit) {
     val repo = LocalRepo.current
     val c = Matty.colors
     val settings by LocalContext.current.container.settings.state.collectAsState()
-    val customs by repo.customEmojis.collectAsState()
+    val reactions = LocalContext.current.container.reactions
+    val tone = reactions.state.collectAsState().value.tone
+    val serversOwn by repo.customEmojis.collectAsState()
+    val customs = if (serverEmoji) serversOwn else emptyMap()
+    // Used last on any server: only what this one has too.
+    val recents = remember(settings.recentEmojis, customs) { settings.recentEmojis.filter { EmojiStore.isKnown(it) || it in customs } }
     var query by remember { mutableStateOf("") }
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -199,7 +212,10 @@ private fun EmojiTab(onEmoji: (String) -> Unit) {
             addAll(EmojiStore.categories)
         }
     }
-    SearchField(query, "Find the perfect emoji") { query = it }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { SearchField(query, "Find the perfect emoji") { query = it } }
+        SkinToneButton(tone, Modifier.padding(end = 16.dp)) { reactions.setTone(it) }
+    }
     Spacer(Modifier.height(8.dp))
     if (results == null) {
         val chips = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -216,7 +232,7 @@ private fun EmojiTab(onEmoji: (String) -> Unit) {
                         for ((k, _) in sections) {
                             if (k == key) { found = idx; break }
                             idx += 1 + when (k) {
-                                "recent" -> settings.recentEmojis.size
+                                "recent" -> recents.size
                                 "custom" -> customs.size
                                 else -> EmojiStore.pickable.count { it.category == k }
                             }
@@ -232,27 +248,27 @@ private fun EmojiTab(onEmoji: (String) -> Unit) {
     LazyVerticalGrid(GridCells.Adaptive(46.dp), state = grid, contentPadding = PaddingValues(12.dp),
         modifier = Modifier.fillMaxSize().nestedScroll(sheetScroll.connection), overscrollEffect = sheetScroll.overscroll) {
         if (results != null) {
-            items(customResults, key = { "c" + it.id }) { e -> CustomCell(repo.client.customEmojiUrl(e.id)) { onEmoji(e.name) } }
-            items(results, key = { "r" + it.unicode }) { e -> EmojiCell(e.unicode) { onEmoji(e.name) } }
+            items(customResults, key = { "c" + it.id }) { e -> CustomCell(repo.client.customEmojiUrl(e.id), e.name) { onEmoji(e.name) } }
+            items(results, key = { "r" + it.unicode }) { e -> ToneCell(e, tone, onEmoji) }
             return@LazyVerticalGrid
         }
         header("Recent")
-        items(settings.recentEmojis, key = { "recent:$it" }) { name ->
+        items(recents, key = { "recent:$it" }) { name ->
             val uni = EmojiStore.unicode(name)
             val custom = customs[name]
             when {
                 uni != null -> EmojiCell(uni) { onEmoji(name) }
-                custom != null -> CustomCell(repo.client.customEmojiUrl(custom.id)) { onEmoji(name) }
+                custom != null -> CustomCell(repo.client.customEmojiUrl(custom.id), name) { onEmoji(name) }
                 else -> Box(Modifier.size(46.dp))
             }
         }
         if (customs.isNotEmpty()) {
             header("Custom · ${repo.siteName}")
-            items(customResults, key = { "custom:" + it.id }) { e -> CustomCell(repo.client.customEmojiUrl(e.id)) { onEmoji(e.name) } }
+            items(customResults, key = { "custom:" + it.id }) { e -> CustomCell(repo.client.customEmojiUrl(e.id), e.name) { onEmoji(e.name) } }
         }
         EmojiStore.categories.forEach { (key, label) ->
             header(label)
-            items(EmojiStore.pickable.filter { it.category == key }, key = { "e:" + it.unicode + it.name }) { e -> EmojiCell(e.unicode) { onEmoji(e.name) } }
+            items(EmojiStore.pickable.filter { it.category == key }, key = { "e:" + it.unicode + it.name }) { e -> ToneCell(e, tone, onEmoji) }
         }
     }
     @Suppress("UNUSED_EXPRESSION") c
@@ -305,6 +321,13 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.header(text: Str
         Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
             color = Matty.colors.textSecondary, modifier = Modifier.padding(start = 6.dp, top = 12.dp, bottom = 4.dp))
     }
+}
+
+/** A standard emoji in the chosen skin tone, where it comes in one. */
+@Composable
+private fun ToneCell(e: ceo.villa.matty.data.emoji.EmojiEntry, tone: ceo.villa.matty.data.emoji.SkinTone, onEmoji: (String) -> Unit) {
+    val name = remember(e, tone) { tone.of(e.name) }
+    EmojiCell(EmojiStore.unicode(name) ?: e.unicode) { onEmoji(name) }
 }
 
 @Composable

@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -88,7 +89,6 @@ import ceo.villa.matty.service.Notifier
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
-import ceo.villa.matty.ui.chat.EmojiGlyph
 import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.ChipPill
@@ -97,10 +97,11 @@ import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.components.SwitchRow
-import ceo.villa.matty.ui.picker.ExpressionPicker
 import ceo.villa.matty.ui.theme.Matty
+import ceo.villa.matty.data.media.PhotoQuality
 import ceo.villa.matty.data.media.VideoQuality
 import ceo.villa.matty.ui.theme.accentFor
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What the chosen Video quality does, under its name in Settings. */
@@ -108,6 +109,12 @@ internal fun videoQualityWords(q: VideoQuality): String = when (q) {
     VideoQuality.Standard -> "Videos from Photos & videos and shares are made smaller before they're sent. Files always go as they are"
     VideoQuality.High -> "Made smaller too, but sharper: about twice the size of Standard. Files always go as they are"
     VideoQuality.Original -> "Videos are sent as they are, as long as the server takes files that large"
+}
+
+/** What the chosen Photo quality does, under its name in Settings. */
+internal fun photoQualityWords(q: PhotoQuality): String = when (q) {
+    PhotoQuality.Smaller -> "Large photos from Photos & videos and shares are made smaller before they're sent. A photo picked under Files keeps its size"
+    PhotoQuality.Original -> "Photos keep their full size. Where they were taken and the camera's details are still removed"
 }
 
 @Composable
@@ -118,7 +125,6 @@ fun SettingsScreen(nav: Navigator) {
     val s by container.settings.state.collectAsState()
     val prefs by repo.preferences.collectAsState()
     val c = Matty.colors
-    var pickReaction by remember { mutableStateOf(false) }
     var notifGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
     }
@@ -131,37 +137,42 @@ fun SettingsScreen(nav: Navigator) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { ConnectionService.sync(ctx, s.backgroundConnection); connectionShown = ConnectionService.notificationShown(ctx) }
     fun upd(block: (ceo.villa.matty.data.session.Settings) -> ceo.villa.matty.data.session.Settings) = container.settings.update(block)
 
-    Column(Modifier.fillMaxSize().background(c.background).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(c.background).imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         FloatingTopBar("Settings", onBack = { nav.pop() })
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionLabel("Appearance")
             MattyCard(Modifier.fillMaxWidth()) {
-                Text("Theme", style = MaterialTheme.typography.bodyLarge, color = c.text)
+                Text("Theme", style = MaterialTheme.typography.bodyLarge, color = c.text, modifier = Modifier.padding(horizontal = 4.dp))
                 Spacer(Modifier.padding(top = 8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(horizontal = 4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(ThemeMode.Oled to "OLED black", ThemeMode.Dim to "Dim", ThemeMode.Light to "Light", ThemeMode.System to "System").forEach { (m, label) ->
-                        ChipPill(label, selected = s.theme == m) { upd { it.copy(theme = m) } }
+                        ChipPill(label, selected = s.theme == m, role = Role.RadioButton) { upd { it.copy(theme = m) } }
                     }
                 }
                 // What the phone's night mode looks like under System; a fixed theme has no say in it.
                 AnimatedVisibility(s.theme == ThemeMode.System, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Dark style", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.weight(1f))
+                    // The choice goes under its words when large text leaves no room beside them.
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Dark style", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
                         DarkStylePill(dim = s.systemDim) { v -> upd { it.copy(systemDim = v) } }
                     }
                 }
                 Spacer(Modifier.padding(top = 14.dp))
-                Text("Accent", style = MaterialTheme.typography.bodyLarge, color = c.text)
+                Text("Accent", style = MaterialTheme.typography.bodyLarge, color = c.text, modifier = Modifier.padding(horizontal = 4.dp))
                 Spacer(Modifier.padding(top = 8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(horizontal = 4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(AccentMode.MaterialYou to "Material You", AccentMode.Matty to "Matty blue", AccentMode.VillaNet to "Red").forEach { (m, label) ->
-                        ChipPill(label, selected = s.accent == m, leading = {
+                        ChipPill(label, selected = s.accent == m, role = Role.RadioButton, leading = {
                             Box(Modifier.size(14.dp).background(accentFor(ctx, m, c.isDark), CircleShape))
                         }) { upd { it.copy(accent = m) } }
                     }
                 }
                 Spacer(Modifier.padding(top = 8.dp))
                 SwitchRow("Colorful names", "Give everyone their own name color in chat", s.colorfulNames) { v -> upd { it.copy(colorfulNames = v) } }
+                SwitchRow("Compact messages", "Closer together, without profile pictures", s.compactMessages) { v -> upd { it.copy(compactMessages = v) } }
                 SwitchRow("Hold member list pictures still", "Pictures behind names don't move", s.holdNamePictures) { v -> upd { it.copy(holdNamePictures = v) } }
             }
 
@@ -174,27 +185,35 @@ fun SettingsScreen(nav: Navigator) {
                     Text("Video quality", style = MaterialTheme.typography.bodyLarge, color = c.text)
                     Text(videoQualityWords(s.videoQuality), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     Spacer(Modifier.padding(top = 8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(VideoQuality.Standard to "Standard", VideoQuality.High to "High", VideoQuality.Original to "Original").forEach { (q, label) ->
-                            ChipPill(label, selected = s.videoQuality == q) { upd { it.copy(videoQuality = q) } }
+                            ChipPill(label, selected = s.videoQuality == q, role = Role.RadioButton) { upd { it.copy(videoQuality = q) } }
                         }
                     }
                 }
-                SwitchRow("Keep recent messages on this device", "Conversations open at once, then catch up. Encrypted, and cleared when you sign out", s.keepMessages) { v ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 4.dp)) {
+                    Text("Photo quality", style = MaterialTheme.typography.bodyLarge, color = c.text)
+                    Text(photoQualityWords(s.photoQuality), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    Spacer(Modifier.padding(top = 8.dp))
+                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(PhotoQuality.Smaller to "Smaller", PhotoQuality.Original to "Original").forEach { (q, label) ->
+                            ChipPill(label, selected = s.photoQuality == q, role = Role.RadioButton) { upd { it.copy(photoQuality = q) } }
+                        }
+                    }
+                }
+                SwitchRow("Even out volume", "Loud passages in chat videos and clips are softened. Voice and live streams keep their own volume", s.evenVolume) { v -> upd { it.copy(evenVolume = v) } }
+                SwitchRow("Ask before opening links", "Shows the site a link really goes to first. A link whose words name another site always asks", s.confirmLinks) { v -> upd { it.copy(confirmLinks = v) } }
+                SwitchRow("Load pictures from other sites", "Off: a GIF or picture that isn't on your server waits for a tap, and GIF search, which asks giphy.com from this phone, is turned off", s.remotePictures) { v -> upd { it.copy(remotePictures = v) } }
+                SwitchRow("Keep recent messages on this device", "Conversations open at once, then catch up, and messages not sent yet outlast a restart. Encrypted, and cleared when you sign out", s.keepMessages) { v ->
                     upd { it.copy(keepMessages = v) }
                     if (!v) container.wipeSavedMessages()
+                    container.keepUnsentOrNot()
                 }
                 SwitchRow("Show who's typing", null, s.showTyping) { v -> upd { it.copy(showTyping = v) } }
                 SwitchRow("Let others see you typing", null, s.sendTyping) { v -> upd { it.copy(sendTyping = v) } }
                 SwitchRow("Enter sends", "On the on-screen keyboard. Off: Enter adds a new line. A physical keyboard always sends with Enter; Shift+Enter adds a line", s.enterToSend) { v -> upd { it.copy(enterToSend = v) } }
                 SwitchRow("Haptics", "A light tap on long-press and send", s.haptics) { v -> upd { it.copy(haptics = v) } }
-                Row(Modifier.fillMaxWidth().clip(Matty.RowShape).clickable { pickReaction = true }.padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Double-tap reaction", style = MaterialTheme.typography.bodyLarge, color = c.text)
-                        Text("Double-tap any message to react with it", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-                    }
-                    EmojiGlyph(s.doubleTapReaction, 28.dp)
-                }
+                ReactionSettingsRows()
                 val crtMode = repo.config.value["CollapsedThreads"]
                 if (crtMode == "default_on" || crtMode == "default_off") {
                     val crtOn = remember(prefs) { repo.collapsedThreads }
@@ -257,6 +276,16 @@ fun SettingsScreen(nav: Navigator) {
                     else "Off: only when you're mentioned",
                     s.notifyAllDms,
                 ) { v -> upd { it.copy(notifyAllDms = v) } }
+                SwitchRow(
+                    "Show who and what in notifications",
+                    "Include the server, the sender and the message. Off: a notification only says there is a new message, on the lock screen too",
+                    s.messagePreviews,
+                ) { v ->
+                    upd { it.copy(messagePreviews = v) }
+                    container.notifier.previewsChanged(v)
+                    // The background connection's own notification names the server as well.
+                    ConnectionService.sync(ctx, s.backgroundConnection)
+                }
                 ActionRow(Icons.Outlined.OpenInNew, "System notification settings") {
                     ctx.startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
@@ -272,7 +301,7 @@ fun SettingsScreen(nav: Navigator) {
                 Spacer(Modifier.padding(top = 10.dp))
                 OutlinedTextField(
                     s.giphyKeyOverride, { v -> upd { it.copy(giphyKeyOverride = v.trim()) } }, singleLine = true,
-                    placeholder = { Text("Your own Giphy API key (optional)") }, shape = Matty.FieldShape, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Your own Giphy API key (optional)") }, shape = Matty.FieldShape, modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim),
                 )
             }
@@ -290,6 +319,7 @@ fun SettingsScreen(nav: Navigator) {
                         Text(line.text, style = MaterialTheme.typography.bodySmall, color = if (line.warning) c.dnd else c.textSecondary, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
+                if (plugins.isNotEmpty()) CheckAgain { plugins.forEach { it.checkAgain() } }
             }
 
             // What the server requires of the app: information, not switches (its admin sets them).
@@ -303,8 +333,22 @@ fun SettingsScreen(nav: Navigator) {
             }
         }
     }
-    if (pickReaction) ExpressionPicker(false, false, { e -> upd { it.copy(doubleTapReaction = e) }; pickReaction = false }, null) { pickReaction = false }
 }
+
+/**
+ * "Check again" under Verification: one try a tap. The lines above say what comes of it as it
+ * comes; the button rests a moment meanwhile, so a second tap doesn't start the try over.
+ */
+@Composable
+private fun CheckAgain(onCheck: () -> Unit) {
+    var checking by remember { mutableStateOf(false) }
+    if (checking) LaunchedEffect(Unit) { delay(CHECK_REST_MS); checking = false }
+    Row(Modifier.padding(top = 10.dp)) {
+        PillButton(if (checking) "Checking…" else "Check again", enabled = !checking) { checking = true; onCheck() }
+    }
+}
+
+private const val CHECK_REST_MS = 3_000L
 
 /**
  * OLED black or Dim, for the System theme at night: one pill, the chosen half filled, the fill
@@ -407,7 +451,7 @@ fun PluginsScreen(
                 Text("How plugins work in Matty", style = MaterialTheme.typography.titleSmall, color = c.title)
                 Spacer(Modifier.padding(top = 6.dp))
                 Text(
-                    "Mattermost's mobile app can't run web plugins, so their features vanish on phones. Matty handles every plugin's slash commands, message buttons and menus, and pop-up dialogs, and ships native modules for plugins it knows — Matty Plugin first. New modules are a small Kotlin file; see docs/PLUGINS.md.",
+                    "Plugins are made for the web, so much of what they add is missing on phones. In Matty every plugin's slash commands, message buttons, menus and pop-up forms work, and the plugins marked Native have screens of their own, the Matty Plugin first.",
                     style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
                 )
             }
@@ -434,14 +478,15 @@ fun PluginsScreen(
                     // The name, its version and what Matty does with it share one line, so that
                     // the words under them have the card's whole width: on a phone the card is
                     // narrow, and with the badge at its side they were squeezed into a ribbon.
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    // Where the text is so large that they don't fit, the badge goes under the
+                    // name: at its side it left the name no room at all.
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(native?.displayName() ?: k?.name ?: p.id, style = MaterialTheme.typography.titleSmall, color = c.title,
                                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             Spacer(Modifier.width(6.dp))
                             Text("v${p.version}", style = MaterialTheme.typography.labelSmall, color = c.textTertiary, maxLines = 1, softWrap = false)
                         }
-                        Spacer(Modifier.width(8.dp))
                         SupportBadge(level)
                     }
                     Text(native?.description ?: k?.note ?: "Commands, message buttons and dialogs work. Web-only panels don't.",

@@ -55,7 +55,8 @@ Keystore (in the StrongBox security chip where the phone has one); nothing is ba
 transferred to another device. If the server revokes or expires the session, Matty notices,
 wipes it, and asks you to sign in again. Signing out ends the session on the server (retrying
 later if the server can't be reached) and removes cached pictures and files, web sign-in
-cookies, drafts and message notifications from the phone. It also takes that server's push
+cookies, and that server's drafts, unsent messages and message notifications from the phone. What
+you were writing on the other servers you are signed in to stays. It also takes that server's push
 registration away: from your UnifiedPush app at once, and from the server just before the session
 is ended there.
 
@@ -93,7 +94,16 @@ never from a notification or the background.
 Matty keeps the ids of the posts it showed in the last day (500 at most), never what they said;
 with push on, also when each conversation was last read elsewhere (the last 256). With more than
 one server saved, a message notification says under it which server it is from (the server's
-name, and your username before it when two saved servers have the same name).
+name, and your username before it when two saved servers have the same name). **Show who and what in
+notifications** (Settings → Notifications), switched off, leaves a message notification with nothing
+but that there is a new message, so neither the lock screen nor another app that may read
+notifications sees more; those of a voice call and a stream still name the channel and the streamer.
+
+**Several servers.** Activity, Unread asks each of your saved servers what is unread, with that
+server's own sign-in and only while the list is in front. It keeps the answers in memory and marks
+nothing read. A server that asks for an unlock is neither asked nor named there before you unlock it,
+and while a server that blocks screenshots is in the list, the list can't be captured. A name you give
+a server stays on the phone.
 
 **A lost phone.** End its session in Mattermost (Profile › Security › View and Log Out of Active
 Sessions). Your server reads a phone's session before every push, so from then on it sends that
@@ -112,8 +122,8 @@ is over, which needs the phone to reach the server. Only when Mattermost itself 
 second apart, does Matty sign out of that server and say so; what it kept of that server is wiped
 at once, or, when Matty was woken only for that push, as Matty next starts. While another server
 is in use, only what was that server's own goes at once (its notifications, its name colours, the
-messages kept of it), and what all servers share (drafts, uploads, a pending share, cached pictures and files, web
-sign-in cookies) is wiped as Matty next starts. When the server still answers for you (it had
+messages kept of it, its drafts and unsent messages), and what all servers share (a pending share,
+cached pictures and files, web sign-in cookies) is wiped as Matty next starts. When the server still answers for you (it had
 only failed to read the session for a while), Matty stays signed in and registers again. With no
 answer, Matty asks again when you come back to it or the network comes back, and at its next
 start. Until that last push arrives, notifications already on the phone stay.
@@ -128,6 +138,17 @@ checked with the server. All of it is encrypted with AES-256-GCM under a key tha
 by the Android Keystore, lives in the app's own cache directory, is capped in size, and is wiped on
 sign-out, like the pictures, or when you switch keeping messages off. What a server's session kept
 goes as Matty signs out of it, even while another server is in use.
+
+**Messages that wait to be sent.** A message that couldn't be sent is kept on the phone until it goes
+or you delete it, so that a restart doesn't lose it: encrypted with a key of its own that is sealed
+by the Android Keystore, bound to its server, in a folder Android never backs up. The file goes with
+the last such message, at sign-out, and when keeping messages is switched off (they are then kept
+only while Matty runs). Drafts are in memory only, per account, and go when Matty closes or you sign
+out of that account. Matty compares what you are about to send with this phone's own sign-ins, and
+refuses a message that has one in it; neither is written down for that.
+
+**Pasting.** What the clipboard holds is read only when you choose Paste. A pasted picture is copied
+into the app's cache until it is sent or removed.
 
 **Load ahead.** While Matty is open (never in the background), and while **Load ahead** is on
 (Settings → Chat, on by default), Matty fetches the newest messages of up to 12 of your
@@ -169,7 +190,13 @@ somebody else chose. Those are loaded with the session token only (and only for 
 exact origin), never with the header that marks a request as the app's own, so a post can't make
 the app ask a server or one of its plugins for something on your behalf.
 
-**Uploads.** Photos and videos are uploaded under a random name — 128 random bits as 32 hex
+**Links and other people's servers.** Settings → Chat has two switches for this. **Ask before opening
+links** shows the site a link really goes to before anything opens (a link whose words name another
+site is always asked about). **Load pictures from other sites**, switched off, leaves GIFs and
+pictures that are not on your server waiting for a tap, so that no other site learns that you looked,
+and turns GIF search off.
+
+**Uploads.** Photos, videos and sound files are uploaded under a random name — 128 random bits as 32 hex
 characters, the way MarkOut names its files — so a camera name like `PXL_20261110_221530.jpg`
 never reveals when or on what a picture was taken.
 
@@ -191,8 +218,9 @@ the original's location, maker, XMP or dates, and it is cleaned as above all the
 MKV video from the photo picker or a share goes as that MP4; one the phone can't read goes as it
 is, with whatever it contains. The copies Matty works on stay in its cache folder only until the
 upload is over, removed or failed; any left behind by a Matty that was stopped are deleted when
-it next starts. Other video formats (AVI, and WebM and MKV picked with the file picker) and
-documents (a PDF, say) go as they are, with whatever they contain. Your own picture's or video's
+it next starts. Sound files (MP3, AAC, FLAC, WAV, AIFF, OGG), and WebM and MKV videos picked with the file picker,
+lose their tags, dates and cover art too, without a change to what plays. Other formats (AVI, say)
+and documents (a PDF, say) go as they are, with whatever they contain. Your own picture's or video's
 size and turn are read on the phone before it is sent, so its tile has its shape at once; only
 the shape is kept, as for other people's files: a picture's in memory, a video's on the phone
 with the other videos' shapes, wiped at sign-out.
@@ -211,6 +239,30 @@ server that refuses that name, in the channel you are in, and sees your server's
 your phone's. Muting, deafening and moving are told to your server. While
 you are in voice a notification says so, with Mute and Leave, and swiping Matty away from the recent
 apps leaves the channel.
+
+**Connecting Twitch, Steam or Hytale.** Only when you tap **Connect** and then **Continue**, on a
+server whose admins offer it. Matty opens that service's own sign-in page in a window inside the app:
+`id.twitch.tv`, `steamcommunity.com` or `connect.accounts.hytale.com`, and the pages those lead to
+(Hytale's uses a check from `challenges.cloudflare.com`). They are contacted from your phone, so they
+see its address, as in any browser. Your password goes to them and never to Matty, which gives the
+window none of your server's sign-in, no way to read files and no way back into the app, shows the
+site you are on in its bar, and opens https pages only. When the service sends you back, Matty does
+not open that address but hands its answer to your server, which finishes the connection; only the
+phone and the session that started it can. The window's cookies and storage are wiped before it opens
+and when it closes. What your server then keeps is up to Matty Plugin (its own documentation says
+what); you can disconnect at any time, also when your stream is no longer linked.
+
+**Your stream key.** Your server knows it; the phone doesn't need it. Matty Plugin 4.11.0 and newer
+can answer Matty without it, and Matty asks for your own stream and accounts only from a server that
+can. The bearer token you type to link your stream is sent once and not kept, and the window is kept
+out of screenshots while it can be read.
+
+**Making a clip, a sound or a plan.** A clip is cut on your server from what it keeps of the stream;
+the phone sends where it starts and ends and its name. A sound for the soundboard is made on the
+phone: a recording is in memory only, a copy of the part of a file you work on is in the app's cache
+until you close the page, and only the finished sound goes to your server, with its name and emoji,
+never the file or its details. Words you type to find a movie, a show or a game go to your server,
+which asks TMDB, Steam or IGDB; the phone contacts none of them unless you tap a link to their page.
 
 **What a banner shows and what it sends.** You choose the part of a picture that shows as your
 profile banner (a Matty Plugin feature). A still picture is cut to that part on the phone, so the
@@ -273,6 +325,15 @@ is not kept: the field is cleared the moment the server answers, it is never sav
 state, password managers are kept from filling or saving it, and the window is kept out of
 screenshots and the app switcher while it shows. A password made with **Make one** is copied only
 when the admin taps Copy, marked as sensitive so the clipboard does not show it.
+
+**The plugin's settings and people.** Only for a system admin, and only to that server's Matty
+Plugin, which checks it. A password or key typed in Plugin settings is in memory until it is saved or
+discarded, never on the phone's storage; one that is saved already is never sent to the phone, and the
+page is kept out of screenshots. The settings file and the airtime export stay in the System Console,
+as they hold keys. The pages about people show what the System Console shows (who is let in, who made
+or reported clips, who connected an account); Matty keeps none of it once you leave the server. The
+preview of an announcement loads the pictures you typed the addresses of. A picture uploaded for one
+loses its hidden details first, and can be opened by anybody who has its address, as the page says.
 
 **Watching Twitch inside Matty.** Only when your server's admins have turned on **Play Twitch
 streams inside Matty** in its Matty Plugin, and only when you tap a Twitch stream. Matty then asks

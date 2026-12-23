@@ -223,7 +223,10 @@ object NoteRules {
     /** Said in a conversation's notification when Reply or Mark as read did not reach the server. */
     const val COULD_NOT_SEND = "Couldn't send"
 
-    /** Who says [COULD_NOT_SEND]: Matty, not the person, so it never reads as their own message. */
+    /** Said there instead when the reply had a sign-in in it, which goes to nobody. */
+    const val HOLDS_SIGN_IN = "Not sent, because your own sign-in is in it"
+
+    /** Who says [COULD_NOT_SEND] and [HOLDS_SIGN_IN]: Matty, not the person, so it never reads as their own message. */
     const val NOTICE_KEY = "matty:notice"
     const val NOTICE_NAME = "Matty"
 
@@ -273,8 +276,8 @@ object NoteRules {
         }
     }
 
-    /** Whether a line read back from a notification is Matty's [COULD_NOT_SEND], which is never carried on. */
-    fun isNotice(text: CharSequence?, personKey: String?): Boolean = personKey == NOTICE_KEY && text?.toString() == COULD_NOT_SEND
+    /** Whether a line read back from a notification is Matty's own ([COULD_NOT_SEND], [HOLDS_SIGN_IN]), which is never carried on. */
+    fun isNotice(text: CharSequence?, personKey: String?): Boolean = personKey == NOTICE_KEY && text?.toString().let { it == COULD_NOT_SEND || it == HOLDS_SIGN_IN }
 
     /**
      * Whether the notification a reply or a mark was sent from stays after it: this process
@@ -298,19 +301,33 @@ object NoteRules {
     fun whose(serverId: String, saved: List<SavedServer>): String? {
         if (saved.size < 2) return null
         val server = saved.firstOrNull { it.id == serverId } ?: return null
-        val twins = saved.filter { it.id != server.id && it.name.equals(server.name, ignoreCase = true) }
-        if (twins.isEmpty()) return server.name
-        val where = if (twins.any { it.username.equals(server.username, ignoreCase = true) }) host(server.url) else server.name
+        val twins = saved.filter { it.id != server.id && it.shownName.equals(server.shownName, ignoreCase = true) }
+        if (twins.isEmpty()) return server.shownName
+        val where = if (twins.any { it.username.equals(server.username, ignoreCase = true) }) host(server.url) else server.shownName
         return "@${server.username} · $where"
     }
+
+    /**
+     * What a message notification says while "Show who and what in notifications" is off, on the
+     * lock screen and off it: that there is something, or that the person's own answer didn't go
+     * ([notSent]). Never whose, from where, or how many.
+     */
+    fun plainText(notSent: Boolean): String = if (notSent) COULD_NOT_SEND else PLAIN_TEXT
+
+    /** The notices about push and sessions while names stay out of notifications: the same words without the server's. */
+    const val PLAIN_TESTED = "Matty can notify you without staying connected."
+    const val PLAIN_ENDED_TITLE = "Signed out"
+    const val PLAIN_ENDED = "One of your sessions ended. Open Matty to sign in again."
+    const val PLAIN_TITLE = "Matty"
+    const val PLAIN_TEXT = "New message"
 
     /**
      * The title of the "Signed out" notice of [server]: its name, and the account after it when
      * another saved server ([saved]) has that name too.
      */
     fun signedOutTitle(server: SavedServer, saved: List<SavedServer>): String {
-        val twin = saved.any { it.id != server.id && it.name.equals(server.name, ignoreCase = true) }
-        return if (twin) "Signed out of ${server.name} (@${server.username})" else "Signed out of ${server.name}"
+        val twin = saved.any { it.id != server.id && it.shownName.equals(server.shownName, ignoreCase = true) }
+        return if (twin) "Signed out of ${server.shownName} (@${server.username})" else "Signed out of ${server.shownName}"
     }
 
     private fun host(url: String): String = runCatching { java.net.URI(url).host }.getOrNull()?.ifEmpty { null } ?: url

@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -74,6 +75,8 @@ fun MediaViewer(nav: Navigator, items: List<MediaItem>, start: Int) {
     var chrome by remember { mutableStateOf(true) }
     // The photo on screen is zoomed in: one-finger drags pan it rather than turning the page.
     var zoomed by remember { mutableStateOf(false) }
+    // The player of the video on screen, for the small player to take along.
+    var playerHold by remember { mutableStateOf<PlayerHold?>(null) }
     val activity = LocalContext.current as? android.app.Activity
     DisposableEffect(activity) {
         // Always on black: light icons here, even in the light theme; put back on the way out.
@@ -108,7 +111,10 @@ fun MediaViewer(nav: Navigator, items: List<MediaItem>, start: Int) {
             // Only the page that has come to rest plays or keeps a zoom.
             val onScreen = pager.settledPage == page
             if (item.video) {
-                VideoPage(item, playing = onScreen, onControlsVisible = { if (onScreen) chrome = it })
+                VideoPage(item, playing = onScreen, onControlsVisible = { if (onScreen) chrome = it }, onHold = { h, here ->
+                    // Two pages change over in any order: the one that goes takes only its own away.
+                    if (here) playerHold = h else if (playerHold === h) playerHold = null
+                })
             } else {
                 ZoomablePhoto(
                     item, onScreen,
@@ -128,6 +134,11 @@ fun MediaViewer(nav: Navigator, items: List<MediaItem>, start: Int) {
                 onBack = { nav.pop() },
             ) {
                 Pill {
+                    val hold = playerHold
+                    if (current.video && hold != null) PillIconButton(Icons.Outlined.PictureInPictureAlt, "Keep playing in a small player") {
+                        // The page at rest is the one that plays, also halfway to the next.
+                        if (VideoDock.take(repo.server.id, items, pager.settledPage, hold)) nav.pop()
+                    }
                     // Only real Mattermost attachments can be saved with your session; anything else opens in the browser.
                     val fileId = current.fileId
                     if (fileId != null) PillIconButton(Icons.Outlined.Download, "Download") {
@@ -167,11 +178,16 @@ private fun PageDots(count: Int, current: Int) {
 }
 
 @Composable
-private fun VideoPage(item: MediaItem, playing: Boolean, onControlsVisible: (Boolean) -> Unit) {
+private fun VideoPage(item: MediaItem, playing: Boolean, onControlsVisible: (Boolean) -> Unit, onHold: (PlayerHold, here: Boolean) -> Unit) {
     val repo = LocalRepo.current
     if (playing) {
+        val hold = remember(item.url) { PlayerHold(repo.server.id) }
+        DisposableEffect(hold) {
+            onHold(hold, true)
+            onDispose { onHold(hold, false) }
+        }
         val headers = ceo.villa.matty.data.net.TransportPolicy.mediaHeaders(item.url, repo.client.origin, repo.client.token)
-        VideoPlayer(item.url, headers, Modifier.fillMaxSize(), onControlsVisible = onControlsVisible)
+        VideoPlayer(item.url, headers, Modifier.fillMaxSize(), onControlsVisible = onControlsVisible, hold = hold)
     } else {
         // Not the page on screen: a still, so a video beside the current photo neither plays nor
         // holds a player.

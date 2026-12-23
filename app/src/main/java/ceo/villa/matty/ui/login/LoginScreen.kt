@@ -153,7 +153,7 @@ private fun Brand() {
 private fun PillField(
     value: String,
     onChange: (String) -> Unit,
-    placeholder: String,
+    label: String,
     modifier: Modifier = Modifier,
     keyboard: KeyboardOptions = KeyboardOptions.Default,
     actions: KeyboardActions = KeyboardActions.Default,
@@ -163,7 +163,8 @@ private fun PillField(
     val c = Matty.colors
     TextField(
         value = value, onValueChange = onChange, singleLine = true,
-        placeholder = { Text(placeholder, color = c.textTertiary) },
+        // A label, not a placeholder: it stays, smaller, over what was typed, and names the field for a screen reader.
+        label = { Text(label) },
         shape = RoundedCornerShape(28.dp),
         visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = keyboard, keyboardActions = actions, trailingIcon = trailing,
@@ -171,6 +172,7 @@ private fun PillField(
             focusedContainerColor = c.pill, unfocusedContainerColor = c.pill, disabledContainerColor = c.pill,
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
             cursorColor = c.accent, focusedTextColor = c.title, unfocusedTextColor = c.title,
+            focusedLabelColor = c.textSecondary, unfocusedLabelColor = c.textSecondary,
         ),
         modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
     )
@@ -190,6 +192,9 @@ sealed interface ServerAddress {
     data class Rejected(val reason: String) : ServerAddress
 }
 
+/** The pages a Mattermost server sends people to before they are signed in, as they end the links people are given. */
+private val SIGN_IN_PAGE = Regex("(?<=[^/])/(login|landing|signup_user_complete|signup_email|reset_password)(/.*)?$")
+
 fun parseServerAddress(raw: String): ServerAddress {
     var u = raw.trim().trimEnd('/')
     if (u.isEmpty()) return ServerAddress.Rejected("Enter your server's address.")
@@ -199,9 +204,10 @@ fun parseServerAddress(raw: String): ServerAddress {
         val host = u.substringBefore('/').substringBefore(':').lowercase()
         u = (if (BuildConfig.DEBUG && TransportPolicy.isDevHost(host)) "http://" else "https://") + u
     }
-    // People paste sign-in links; the server is everything before them.
-    u = u.replace(Regex("/(login|signup_user_complete)$"), "")
-    val parsed = u.toHttpUrlOrNull() ?: return ServerAddress.Rejected("That doesn't look like a server address.")
+    // People paste sign-in links and invitations; the server is everything before them.
+    val parsed = u.toHttpUrlOrNull()?.newBuilder()?.query(null)?.fragment(null)?.build()?.toString()
+        ?.replace(SIGN_IN_PAGE, "")?.toHttpUrlOrNull()
+        ?: return ServerAddress.Rejected("That doesn't look like a server address.")
     if (!TransportPolicy.isAllowed(parsed)) return ServerAddress.Rejected(NetErrors.HTTPS_REQUIRED)
     // Canonical form (lower-case scheme and host, punycode) is what gets saved and used everywhere.
     return ServerAddress.Ok(parsed.toString().trimEnd('/'))
@@ -288,7 +294,7 @@ private fun ServerStep(onCancel: (() -> Unit)?, onFound: (String, Map<String, St
             Spacer(Modifier.height(40.dp))
             SessionNotice()
             PillField(
-                value = url, onChange = { url = it; error = null }, placeholder = "Server address",
+                value = url, onChange = { url = it; error = null }, label = "Server address",
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
                 actions = KeyboardActions(onGo = { connect() }),
                 trailing = {
@@ -432,7 +438,7 @@ private fun CredentialsStep(s: Step.Credentials, onBack: () -> Unit, onSso: (Str
 }
 
 /** Forget everything a web sign-in left behind: cookies (incl. the session cookie), storage, cache. */
-private fun wipeWebSession(webView: WebView?) {
+internal fun wipeWebSession(webView: WebView?) {
     runCatching { CookieManager.getInstance().apply { removeAllCookies(null); flush() } }
     runCatching { WebStorage.getInstance().deleteAllData() }
     webView?.let { runCatching { it.stopLoading(); it.clearHistory(); it.clearCache(true); it.clearFormData(); it.destroy() } }

@@ -1,7 +1,6 @@
 package ceo.villa.matty.plugins.villanet
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -27,26 +25,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ceo.villa.matty.R
+import ceo.villa.matty.plugins.PersonAward
 import ceo.villa.matty.ui.components.Avatar
+import ceo.villa.matty.ui.home.AwardPicture
 import ceo.villa.matty.ui.theme.Matty
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -88,6 +88,7 @@ object VillaNetAwardLogic {
     private val TITLES = mapOf(1 to "Champion", 2 to "Runner-up", 3 to "Third place")
     private val ALLTIME = mapOf(1 to R.drawable.vn_stream_alltime_1, 2 to R.drawable.vn_stream_alltime_2, 3 to R.drawable.vn_stream_alltime_3)
     private val MONTHLY = mapOf(1 to R.drawable.vn_stream_monthly_1, 2 to R.drawable.vn_stream_monthly_2, 3 to R.drawable.vn_stream_monthly_3)
+    private val PAST = mapOf(1 to R.drawable.vn_stream_past_1, 2 to R.drawable.vn_stream_past_2, 3 to R.drawable.vn_stream_past_3)
     private val COINS = mapOf(
         "streamed" to listOf(R.drawable.vn_ach_streamed_1, R.drawable.vn_ach_streamed_2, R.drawable.vn_ach_streamed_3, R.drawable.vn_ach_streamed_4, R.drawable.vn_ach_streamed_5, R.drawable.vn_ach_streamed_6),
         "snooped" to listOf(R.drawable.vn_ach_snooped_1, R.drawable.vn_ach_snooped_2, R.drawable.vn_ach_snooped_3, R.drawable.vn_ach_snooped_4, R.drawable.vn_ach_snooped_5, R.drawable.vn_ach_snooped_6),
@@ -116,6 +117,35 @@ object VillaNetAwardLogic {
         return if (tier >= 7) AwardMark.Art(list[4], studs = (tier - 5).coerceAtMost(3))
         else AwardMark.Art(list[tier.coerceIn(1, 6) - 1])
     }
+
+    /**
+     * The picture of one award beside a name. Null for one this app has no picture of (a kind a
+     * newer plugin adds, a place there is no medal for): drawn as nothing, never as another award.
+     */
+    fun badge(a: VnAwardBeside): AwardMark.Art? = when (a.kind) {
+        "alltime" -> ALLTIME[a.rank]?.let { AwardMark.Art(it) }
+        "month" -> MONTHLY[a.rank]?.let { AwardMark.Art(it) }
+        // A past month's medal has a star where this month's has its place, so neither is read as the other.
+        "past" -> PAST[a.rank]?.let { AwardMark.Art(it) }
+        "snooper" -> AwardMark.Art(R.drawable.vn_snoop_alltime_1)
+        "clipper" -> AwardMark.Art(R.drawable.vn_clip_best)
+        "fan" -> AwardMark.Art(R.drawable.vn_fan_biggest)
+        "ach" -> if (a.family.isBlank() || a.tier < 1) null else coin(a.family, a.tier)
+        else -> null
+    }
+
+    /** The awards the server puts beside a name, in its order, as the rest of the app draws them. */
+    fun beside(awards: List<VnAwardBeside>): List<PersonAward> =
+        if (awards.isEmpty()) emptyList() else awards.mapNotNull { a -> badge(a)?.let { PersonAward(it.res, it.studs, a.label) } }
+
+    /** The medal of a place on the all-time board, on the month's, and on the Snoopers' all-time one; null for a place without one. */
+    fun allTimeMedal(rank: Int): AwardMark.Art? = ALLTIME[rank]?.let { AwardMark.Art(it) }
+    fun monthMedal(rank: Int): AwardMark.Art? = MONTHLY[rank]?.let { AwardMark.Art(it) }
+    fun snooperMedal(rank: Int): AwardMark.Art? = if (rank == 1) AwardMark.Art(R.drawable.vn_snoop_alltime_1) else null
+
+    /** "Runner-up in 2 months: Jun 2026, Apr 2026": a place in months that have ended, in words. */
+    fun tallySaid(rank: Int, months: List<String>): String =
+        "${TITLES[rank] ?: "Place $rank"} in " + plural(months.size.toLong(), "month") + ": " + months.joinToString { month(it) }
 
     /** Intl {month:'short', year:'numeric'} equivalent: the locale decides the order ("Aug 2026", "2026年8月"). */
     private fun month(ym: String): String = runCatching {
@@ -154,7 +184,7 @@ object VillaNetAwardLogic {
         "months" -> {
             val gold = r.gold
             val tallies = r.tallies.map { t ->
-                Tally(t.rank, t.months.size, "${TITLES[t.rank] ?: "Place ${t.rank}"} in " + plural(t.months.size.toLong(), "month") + ": " + t.months.joinToString { month(it) })
+                Tally(t.rank, t.months.size, tallySaid(t.rank, t.months))
             }
             AwardRow(
                 podium(MONTHLY, r.rank), r.title,
@@ -202,22 +232,20 @@ private val MedalIcon: ImageVector by lazy {
 private val VillaNetRedColor = Color(0xFFC8102E)
 
 @Composable
-private fun Mark(mark: AwardMark, size: Dp) {
+internal fun Mark(mark: AwardMark, size: Dp) {
     when (mark) {
         AwardMark.Medal -> Image(rememberVectorPainter(MedalIcon), null, Modifier.size(size * 0.8f))
-        is AwardMark.Art -> Box(Modifier.size(size)) {
-            Image(painterResource(mark.res), null, Modifier.fillMaxSize())
-            if (mark.studs > 0) Canvas(Modifier.fillMaxSize()) {
-                // badges.tsx: a gold stud on the rim for each step past six.
-                val k = this.size.width / 128f
-                for (i in 0 until mark.studs) {
-                    val cx = (64f + (i - (mark.studs - 1) / 2f) * 18f) * k
-                    val c = Offset(cx, 113f * k)
-                    drawCircle(GOLD, 8.5f * k, c)
-                    drawCircle(INK, 8.5f * k, c, style = Stroke(3.5f * k))
-                }
-            }
-        }
+        is AwardMark.Art -> AwardPicture(mark.res, mark.studs, size)
+    }
+}
+
+/** A biggest fan's face, in the gold ring with the heart on it, as everywhere they are named as one. */
+@Composable
+internal fun FanFace(url: String?, name: String, size: Dp = 27.dp) {
+    Box(Modifier.size(size + 5.dp)) {
+        Box(Modifier.size(size + 3.dp).background(GOLD, CircleShape).padding(1.5.dp)) { Avatar(url, name, size) }
+        Icon(Icons.Filled.Favorite, null, tint = Color(0xFFE5484D),
+            modifier = Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 4.dp).size(size / 2))
     }
 }
 
@@ -241,18 +269,20 @@ fun VillaNetAwardList(boards: VnBoards?, userId: String, name: String, avatarUrl
                     .semantics(mergeDescendants = true) { contentDescription = "Biggest fan: ${fan.fan}, ${VillaNetAwardLogic.hoursInWords(fan.hours)}" },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(32.dp)) {
-                    Box(Modifier.size(30.dp).background(GOLD, CircleShape).padding(1.5.dp)) {
-                        Avatar(avatarUrl(fan.fanId), fan.fan, 27.dp)
-                    }
-                    Icon(Icons.Filled.Favorite, null, tint = Color(0xFFE5484D),
-                        modifier = Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 4.dp).size(14.dp))
-                }
+                FanFace(avatarUrl(fan.fanId), fan.fan)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Biggest fan", style = MaterialTheme.typography.titleSmall, color = c.title, maxLines = 1)
-                    Text(fan.fan + " · " + VillaNetAwardLogic.hoursInWords(fan.hours), style = MaterialTheme.typography.bodySmall,
-                        color = c.text, modifier = Modifier.alpha(0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // The fan in the colour they chose for their name, when they chose one.
+                    val chosen = chosenNameColor(fan.fanId, c.card)
+                    Text(
+                        buildAnnotatedString {
+                            if (chosen != null) withStyle(SpanStyle(color = chosen)) { append(fan.fan) } else append(fan.fan)
+                            append(" · " + VillaNetAwardLogic.hoursInWords(fan.hours))
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.text.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

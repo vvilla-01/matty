@@ -57,8 +57,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import ceo.villa.matty.data.api.Channel
+import ceo.villa.matty.ui.BottomChrome
+import ceo.villa.matty.ui.ConnectionLine
 import ceo.villa.matty.ui.HomeTab
+import ceo.villa.matty.ui.connectionLineRoom
+import ceo.villa.matty.ui.connectionLostNow
 import ceo.villa.matty.ui.RailPage
 import ceo.villa.matty.ui.chat.ChannelsButton
 import ceo.villa.matty.ui.components.Pill
@@ -123,7 +128,7 @@ fun HomeScreen(nav: Navigator) {
                                 else ChatScreen(nav, nav.channelId, showMenu = false, onMenu = {}, onMembers = { showMembers = !showMembers })
                             }
                         },
-                        end = { MemberList(nav.channelId) },
+                        end = { MemberList(nav.channelId, nav = nav) },
                         showEnd = showMembers && membersBesideChat(current, page),
                     )
                 } else {
@@ -143,7 +148,7 @@ fun HomeScreen(nav: Navigator) {
                                     inView = panels.target == PanelValue.Center)
                             }
                         },
-                        end = { MemberList(nav.channelId) },
+                        end = { MemberList(nav.channelId, nav = nav) },
                     )
                 }
                 HomeTab.Activity -> ActivityScreen(nav)
@@ -183,6 +188,11 @@ fun HomeScreen(nav: Navigator) {
                     }
                 })
             }
+            // Above the pill, and above a player bar over it. While a chat is in view it is under the chat's own top pills.
+            val lineHere = showBar && !chatVisible
+            ConnectionLine(lineHere && nav.stack.isEmpty(), Modifier.navigationBarsPadding().padding(bottom = 86.dp + BottomChrome.barSpace))
+            val lineRoom = connectionLineRoom(lineHere && connectionLostNow() != null)
+            SideEffect { BottomChrome.lineSpace = lineRoom }
         }
 
         // These register late (inside BoxWithConstraints), so they must stand down while a
@@ -238,13 +248,14 @@ val PageMaxWidth = 720.dp
 /**
  * A page's list (Discover, Plugins), centred at [PageMaxWidth] when there is more room, and kept
  * clear at the bottom of the player bar when that floats over it (in the main area on a phone).
+ * On the route stack it is where it was left when the page over it closes.
  */
 @Composable
-fun PageColumn(modifier: Modifier, content: LazyListScope.() -> Unit) {
+fun PageColumn(modifier: Modifier, state: LazyListState = ceo.villa.matty.ui.rememberListOnPage(), content: LazyListScope.() -> Unit) {
     BoxWithConstraints(modifier) {
         val side = ((maxWidth - PageMaxWidth) / 2).coerceAtLeast(0.dp)
         val bar = if (ceo.villa.matty.ui.BottomChrome.barInStartColumn) 0.dp else ceo.villa.matty.ui.BottomChrome.barSpace
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = side, end = side, bottom = 48.dp + bar), content = content)
+        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(start = side, end = side, bottom = 48.dp + bar), content = content)
     }
 }
 

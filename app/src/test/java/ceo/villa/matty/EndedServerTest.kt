@@ -59,12 +59,19 @@ class EndedServerTest {
         assertTrue("devicePrefs.edit().putBoolean(KEY_WIPE_OWED, true).commit()" in body(app, "fun oweSharedWipe()"))
         // Owed on disk before the servers are taken out of the store, whichever wipe follows.
         inOrder(body(app, "private fun dropEnded("), "if (gone.isNotEmpty()) {", "c.oweSharedWipe()", "gone.forEach { c.sessionStore.remove(it.id) }", "if (all) c.wipeSessionData() else c.wipeServerData()")
-        inOrder(body(app, "private fun wipeServersGone()"), "forgetNameColors()", "notifier.clearDropped(")
+        inOrder(body(app, "private fun wipeServersGone()"), "forgetNameColors()", "notifier.clearDropped(", "Drafts.keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.userId })")
         // Settled, and the disk wipe it starts flagged, in one edit.
-        inOrder(body(app, "fun wipeSessionData()"), "devicePrefs.edit().remove(KEY_WIPE_OWED).putBoolean(\"wipe_pending\", true).apply()", "Drafts.map.clear()", "ShareInbox.clear()", "wipeServersGone()")
+        inOrder(body(app, "fun wipeSessionData()"), "devicePrefs.edit().remove(KEY_WIPE_OWED).putBoolean(\"wipe_pending\", true).apply()", "Drafts.clear()", "ShareInbox.clear()", "wipeServersGone()")
         assertTrue("if (devicePrefs.getBoolean(KEY_WIPE_OWED, false)) wipeSessionData()" in body(app, "fun wipeOwed()"))
         // At the start, before anything is live.
         inOrder(body(app, "fun ensureActive("), "if (first) {", "dropEnded()", "c.wipeOwed()", "chooseStart(")
+    }
+
+    @Test fun whatAnAccountWroteStaysWithIt() {
+        // Its unsent messages go along to a new sign-in before the old one's files are cleared and the new session reads them.
+        inOrder(body(app, "fun signedIn("), "c.sessionStore.upsert(server)", "c.outboxes.signedInAgain(it.id, server.id)", "activate(server)")
+        // Its drafts are the ones the boxes start from when it is on screen.
+        inOrder(body(app, "fun activate("), "Drafts.of(server.userId)", "_current.value = repo")
     }
 
     @Test fun anEndedServersKeptMessagesGoAtOnceWhileAnotherIsLive() {

@@ -17,7 +17,7 @@ import java.lang.reflect.Proxy
 class ClipViewerTest {
     private val main = generateSequence(File("").absoluteFile) { it.parentFile }
         .map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
-    private val ui = File(main, "plugins/villanet/VillaNetUi.kt").readText()
+    private val ui = panelSource()
     private fun body(start: String): String { val i = ui.indexOf(start); assertTrue(start, i >= 0); return ui.substring(i, ui.indexOf("\n}\n", i)) }
 
     @Test
@@ -41,6 +41,9 @@ class ClipViewerTest {
         // On the video itself, which is always there: a double tap plays or pauses, said as such.
         val overlay = File(main, "ui/components/PlayPause.kt").readText()
         assertTrue(overlay.contains("onClick(label = playPauseLabel(playing)) { toggle(); true }"))
+        assertTrue("with a name of its own", overlay.contains("contentDescription = \"Video\""))
+        // The button that fades is no second one for it: what comes after a clear on a node is cleared, what comes before is kept.
+        assertTrue(overlay.contains(".clearAndSetSemantics {}\n                .clickable(onClick = toggle)"))
     }
 
     @Test
@@ -73,7 +76,8 @@ class ClipViewerTest {
         assertTrue(viewer.contains("paneTitle = title; dismiss(label = \"Close\") { close(); true }"))
         // Chat media keep media3's own controller.
         val media = File(main, "ui/components/MediaViewer.kt").readText()
-        assertTrue(media.contains("VideoPlayer(item.url, headers, Modifier.fillMaxSize(), onControlsVisible = onControlsVisible)"))
+        assertTrue(media.contains("VideoPlayer(item.url, headers, Modifier.fillMaxSize(), onControlsVisible = onControlsVisible, hold = hold)"))
+        assertFalse(media.contains("controls = "))
         assertTrue(File(main, "ui/components/Media.kt").readText().contains("controls: VideoControls = VideoControls.Full,"))
     }
 
@@ -108,12 +112,45 @@ class ClipViewerTest {
         assertTrue(viewer.contains("if (!afterFailure) videoFailed = false"))
     }
 
+    /** The viewer is a window over the app: what became of a vote, a report or a share is told in it, not behind it. */
+    @Test
+    fun whatBecameOfAVoteIsToldInTheViewer() {
+        val viewer = body("internal fun ClipViewer(")
+        val window = viewer.substring(viewer.indexOf("ui.window.Dialog(onDismissRequest = onClose"), viewer.indexOf("// Composed after the viewer"))
+        assertTrue(window.contains("NoticesHere(Modifier.align(Alignment.BottomCenter))"))
+        // One place at a time: the app's own foot leaves them to a window that draws them.
+        assertTrue(File(main, "ui/MattyRoot.kt").readText().contains("if (notices.windows == 0) NoticeHost(notices, "))
+        val notices = File(main, "ui/Notices.kt").readText()
+        assertTrue(notices.contains("notices.windows++\n        onDispose { notices.windows-- }"))
+    }
+
     @Test
     fun theSharedCardSaysHowLongTheClipIsInABadgeAndNothingAtItsTopLeft() {
         val card = body("fun ClipPostCard(")
         assertFalse(card.contains("🎬"))
         assertFalse(card.contains(" clip · "))
         assertTrue(card.contains("if (durMs > 0) GlassBadge(duration(durMs), small = true, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))"))
+    }
+
+    /** The name is in full and may be four lines: Share and Report stand at its first one, not beside its middle. */
+    @Test
+    fun shareAndReportStandAtTheTopOfALongName() {
+        val viewer = body("internal fun ClipViewer(")
+        val header = viewer.substring(viewer.indexOf("val header: @Composable () -> Unit = {"), viewer.indexOf("val downloads by"))
+        assertTrue(header.contains("Row(verticalAlignment = Alignment.Top) {"))
+        assertFalse(header.contains("Row(verticalAlignment = Alignment.CenterVertically) {\n            Column(Modifier.weight(1f)) {"))
+    }
+
+    /** The brighter red is for black: on the light theme's white a thumbs up in it, or a field's edge, is faint. */
+    @Test
+    fun aGivenThumbsUpIsTheThemesOwnRed() {
+        assertTrue(body("private fun ClipTile(").contains("tint = if (clip.voted) votedTint(c.isDark) else c.textTertiary"))
+        // In a chat too, which has Matty's own colours.
+        assertTrue(body("fun ClipPostCard(").contains("tint = if (card.voted) votedTint(c.isDark) else c.textSecondary"))
+        assertTrue(File(main, "plugins/villanet/VillaNetClipsUi.kt").readText().contains("private fun votedTint(dark: Boolean): Color = if (dark) VillaNetRedOnBlack else VillaNetRed\n"))
+        val mine = File(main, "plugins/villanet/MyStreamUi.kt").readText()
+        assertEquals("the title's field and the token's", 2, mine.split("focusedBorderColor = c.accent").size - 1)
+        assertFalse(mine.contains("VillaNetRedOnBlack"))
     }
 
     /** A [Player] that holds what it was told: play when ready, the state, and the seeks. */

@@ -45,13 +45,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -85,6 +83,7 @@ import ceo.villa.matty.ui.lock.UpdateGate
 import ceo.villa.matty.ui.chat.SearchScreen
 import ceo.villa.matty.ui.chat.ThreadScreen
 import ceo.villa.matty.ui.components.EmptyState
+import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.components.MediaViewer
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.home.BrowseChannelsScreen
@@ -138,6 +137,8 @@ fun MattyRoot(activity: MainActivity) {
             val nav = remember(r) { Navigator(activity, c, r, r.scope, railPages) }
             // The lock first, then the update page of a server that takes no Matty this old.
             ServerGate(activity, r) { UpdateGate(activity, r, nav) { Session(activity, r, nav) } }
+            // Made again under the running app, the activity goes with where the person is: the next one starts there.
+            DisposableEffect(nav) { onDispose { if (activity.isChangingConfigurations) PlaceKept.leave(nav.kept()) } }
         }
         StatusBarScrimView()
     }
@@ -170,9 +171,11 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
     val container = ctx.container
     val ready by repo.ready.collectAsState()
     val fatal by repo.fatalError.collectAsState()
-    val snackbar = remember { SnackbarHostState() }
+    val notices = remember { Notices() }
+    val snackbar = notices.state
     var dialog by remember { mutableStateOf<OpenDialogRequest?>(null) }
     var addingServer by remember { mutableStateOf(false) }
+    val serverSwitch = rememberServerSwitch(repo)
 
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(ready) {
@@ -194,8 +197,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
         repo.gotoLocations.collect { url ->
             if (repo.client.isSameOrigin(url) || url.startsWith("/")) nav.openUrl(if (url.startsWith("/")) repo.client.baseUrl + url else url)
             else {
-                val host = runCatching { Uri.parse(url).host }.getOrNull() ?: url
-                if (snackbar.showSnackbar("Open $host?", actionLabel = "Open", withDismissAction = true) == SnackbarResult.ActionPerformed) nav.openUrl(url)
+                if (snackbar.showSnackbar("Open ${realHost(url)}?", actionLabel = "Open", withDismissAction = true) == SnackbarResult.ActionPerformed) nav.openAgreed(OutsideLink(url))
             }
         }
     }
@@ -222,7 +224,8 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
         val serverId = intent.getStringExtra(MainActivity.EXTRA_SERVER_ID)
         if ((intent.action == MainActivity.ACTION_OPEN_CHANNEL || intent.action == MainActivity.ACTION_OPEN_VOICE) && serverId != null && serverId != repo.server.id) {
             // A notification from another signed-in server: switch, then let that session open it.
-            if (container.sessionStore.servers.value.any { it.id == serverId }) {
+            // Not at once when that would end a call or a stream here: then it waits for a yes.
+            if (container.sessionStore.servers.value.any { it.id == serverId }) serverSwitch.ask {
                 activity.pendingIntent.value = intent
                 container.sessions.switchTo(serverId)
             }
@@ -231,7 +234,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
         handleIntent(intent, nav, repo, ctx.packageName, container) { dialog = null }
     }
 
-    CompositionLocalProvider(LocalRepo provides repo, LocalActions provides nav) {
+    CompositionLocalProvider(LocalRepo provides repo, LocalActions provides nav, LocalNotices provides notices) {
         if (!ready) {
             Splash(fatal, onRetry = { container.sessions.activate(repo.server) }, onSignOut = { container.sessions.signOut() })
             return@CompositionLocalProvider
@@ -268,7 +271,9 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
                     transitionSpec = { (fadeIn() + slideInHorizontally { it / 3 }) togetherWith (fadeOut() + slideOutHorizontally { it / 3 }) },
                     label = "route",
                 ) { route ->
-                    if (route != null) Box(Modifier.fillMaxSize().background(Matty.colors.background)) { RouteScreen(nav, route) { addingServer = true } }
+                    if (route != null) Box(Modifier.fillMaxSize().background(Matty.colors.background)) {
+                        CompositionLocalProvider(LocalPageKept provides remember(route) { nav.pagesKept.of(route) }) { RouteScreen(nav, route) { addingServer = true } }
+                    }
                 }
             }
             BackHandler(enabled = nav.stack.isNotEmpty()) { nav.pop() }
@@ -293,7 +298,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
             }
             val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val keyboard = androidx.compose.foundation.layout.WindowInsets.ime
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).offset {
+            if (notices.windows == 0) NoticeHost(notices, Modifier.align(Alignment.BottomCenter).offset {
                 // Above the tab pill, and above the player bar when that's higher (read while placing,
                 // so the screen doesn't redraw for it). The snackbar keeps 12dp around its surface.
                 val resting = maxOf(navBottom + 92.dp, BottomChrome.barTop - 4.dp).roundToPx()
@@ -302,9 +307,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
                 val keys = keyboard.getBottom(this)
                 val typing = if (keys > 0) keys + (pillHeight(nav) - 4.dp).roundToPx() else 0
                 androidx.compose.ui.unit.IntOffset(0, -maxOf(resting, typing))
-            }) { data ->
-                Snackbar(data, shape = RoundedCornerShape(20.dp), containerColor = Matty.colors.selected, contentColor = Matty.colors.title)
-            }
+            })
         }
         nav.profileUserId?.let { uid -> ProfileSheet(nav, uid) { nav.profileUserId = null } }
         // What plugins float over the app (VillaNET's clip popout).
@@ -314,7 +317,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
         nav.pendingLink?.let { (url, host) ->
             MattyDialog("Open link?", onDismiss = { nav.pendingLink = null }, icon = Icons.Outlined.Link, actions = {
                 TextButton(onClick = { nav.pendingLink = null }) { Text("Cancel") }
-                TextButton(onClick = { nav.pendingLink = null; nav.openUrl(url) }) { Text("Open") }
+                TextButton(onClick = { nav.pendingLink = null; nav.openAgreed(OutsideLink(url)) }) { Text("Open") }
             }) {
                 Text("This link shows one address but goes to $host.",
                     style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary)
@@ -324,14 +327,19 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
             val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
             MattyDialog("Link", onDismiss = { nav.heldLink = null }, icon = Icons.Outlined.Link, actions = {
                 TextButton(onClick = { nav.heldLink = null; clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)) }) { Text("Copy link") }
-                TextButton(onClick = { nav.heldLink = null; nav.openUrl(url) }) { Text("Open") }
+                // Seen in full is agreed to, unless what was seen doesn't say where it goes: then openUrl asks.
+                TextButton(onClick = { nav.heldLink = null; if (saysItsSite(url)) nav.openAgreed(OutsideLink(url)) else nav.openUrl(url) }) { Text("Open") }
             }) {
                 Text(url, style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary, maxLines = 6,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
+        serverSwitch.Question()
+        nav.outsideLink?.let { link ->
+            OutsideLinkDialog(link, onOpen = { nav.outsideLink = null; nav.openAgreed(link) }, onDismiss = { nav.outsideLink = null })
+        }
         nav.pendingDownload?.let { f ->
-            MattyDialog("Save File", onDismiss = { nav.pendingDownload = null }, icon = Icons.Outlined.Download, actions = {
+            MattyDialog("Save file", onDismiss = { nav.pendingDownload = null }, icon = Icons.Outlined.Download, actions = {
                 TextButton(onClick = { nav.pendingDownload = null }) { Text("Cancel") }
                 TextButton(onClick = { nav.pendingDownload = null; nav.downloadAttachment(f.id, f.name, f.mimeType) }) { Text("Save") }
             }) {
@@ -361,13 +369,23 @@ private fun RouteScreen(nav: Navigator, route: Route, onAddServer: () -> Unit) {
             val active by ctx.container.plugins.active.collectAsState()
             val panel = active.firstOrNull { it.id == route.id }?.panel
             if (panel != null) panel.content(nav, route.args) { nav.pop() }
-            else EmptyState(Icons.Outlined.Extension, "Plugin not available", "This server isn't running it right now.")
+            else Column(Modifier.fillMaxSize()) {
+                FloatingTopBar("Plugin", onBack = { nav.pop() })
+                EmptyState(Icons.Outlined.Extension, "Plugin not available", "This server isn't running it right now.")
+            }
         }
         is Route.Media -> MediaViewer(nav, route.items, route.start)
         is Route.ChannelInfo -> ChannelInfoScreen(nav, route.channelId)
         is Route.Pinned -> PinnedScreen(nav, route.channelId)
         Route.NewMessage -> NewMessageScreen(nav)
         Route.BrowseChannels -> BrowseChannelsScreen(nav)
+        is Route.ManageChannel -> ceo.villa.matty.ui.home.ManageChannelScreen(nav, route.channelId)
+        is Route.AddPeople -> ceo.villa.matty.ui.home.AddPeopleScreen(nav, route.channelId)
+        is Route.ChannelMembers -> ceo.villa.matty.ui.home.ChannelMembersScreen(nav, route.channelId)
+        is Route.Categories -> ceo.villa.matty.ui.home.CategoriesScreen(nav, route.teamId)
+        is Route.ArrangeCategory -> ceo.villa.matty.ui.home.ArrangeCategoryScreen(nav, route.teamId, route.categoryId)
+        is Route.AddToCategory -> ceo.villa.matty.ui.home.AddToCategoryScreen(nav, route.teamId, route.categoryId)
+        is Route.Teams -> ceo.villa.matty.ui.home.TeamsScreen(nav, route.link)
         Route.EditProfile -> EditProfileScreen(nav)
         Route.AddServer -> { nav.pop(); onAddServer() }
         Route.Admin -> ceo.villa.matty.ui.admin.AdminScreen(nav)
@@ -383,6 +401,7 @@ private fun handleIntent(intent: Intent, nav: Navigator, repo: ChatRepository, o
             val serverId = intent.getStringExtra(MainActivity.EXTRA_SERVER_ID)
             val channelId = intent.getStringExtra(MainActivity.EXTRA_CHANNEL_ID) ?: return
             if (serverId != null && serverId != repo.server.id) return // handled after the switch
+            nav.clearTheWay()
             nav.openChannel(channelId)
             // A collapsed thread's notification opens the thread, over its channel.
             intent.getStringExtra(ceo.villa.matty.service.Notifier.EXTRA_ROOT_ID)?.ifEmpty { null }?.let { nav.openThread(it) }
@@ -391,6 +410,7 @@ private fun handleIntent(intent: Intent, nav: Navigator, repo: ChatRepository, o
         MainActivity.ACTION_OPEN_VOICE -> {
             val serverId = intent.getStringExtra(MainActivity.EXTRA_SERVER_ID)
             if (serverId != null && serverId != repo.server.id) return // handled after the switch
+            nav.clearTheWay()
             nav.openPanel(ceo.villa.matty.plugins.villanet.VILLANET_ID, mapOf("voice" to "1"))
             // Its Unmute while the call's service had no microphone: unmuted now, with Matty on screen.
             if (intent.getBooleanExtra(MainActivity.EXTRA_UNMUTE, false)) {

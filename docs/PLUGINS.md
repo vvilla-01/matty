@@ -69,6 +69,13 @@ interface MattyPlugin {
                                                                // somebody offline who is neither a bot nor
                                                                // the reader, which shows the newer of it and
                                                                // Mattermost's own (Matty Plugin: /people/seen)
+    fun checkAgain()                                           // "Check again" in Settings, Verification
+    fun ongoing(): Ongoing?                                    // what a switch to another server would end
+                                                               // (Matty Plugin: a voice channel, a stream)
+    @Composable fun AdminCard(host: PluginHost)                // cards on the Admin page, for system admins
+    @Composable fun AdminUserCards(userId: String, host: PluginHost) // and on one person's page there
+    @Composable fun adminNews(): AdminNews?                    // whether something waits there, for the dot
+                                                               // beside Server admin
     @Composable fun ProfileExtras(userId: String, host: PluginHost)
     @Composable fun ProfileCards(userId: String, host: PluginHost) // cards under who they are, on a
                                                                // profile sheet and on your You page
@@ -123,6 +130,8 @@ data class PersonFacts(
     val look: PersonLook?,         // their chosen name colour, row background and accent, made
                                    // readable by your server, and whether a picture is behind
                                    // their row (drawn by NameBackdrop)
+    val awards: List<PersonAward>, // small pictures after their name, in order, as many as fit,
+                                   // each with what a screen reader says of it
 )
 ```
 
@@ -197,9 +206,10 @@ from `name` in `GET /api/v1/access`, and "Matty" until the server says. Words ab
 itself (that it is too old, which release it is) say "Matty Plugin" whatever the server calls it.
 This version works with Matty Plugin 4.0.0 or newer (contract revision 4); voice channels need
 4.3.0, the voice server's own mute, the update line, the Admin page's card and a minimum Matty
-need 4.4.0, last online and Twitch inside Matty need 4.6.0, the kept top clips need 4.7.0, and
-levels, looks, the WHIP address, members, voice over TCP and the phone's `bye` need 4.8.0. It
-covers:
+need 4.4.0, last online and Twitch inside Matty need 4.6.0, the kept top clips need 4.7.0,
+levels, looks, the WHIP address, members, voice over TCP, the phone's `bye`, announcements and the
+history cleanup need 4.8.0, changing the plugin's settings needs 4.10.0, and the reader's own stream
+and accounts need 4.11.0. It covers:
 
 - The client contract it shares with the plugin (the plugin's `contract/README.md`): the app is
   written for one revision of it, says so when the server's plugin is older ("Matty Plugin needs an
@@ -307,7 +317,7 @@ covers:
   made again at once; the first network named after the watch starts, and the same one named
   again, are no change. While a link is disconnected and its 5 s run, the voice screen, the bar and
   the notification say "Reconnecting…" and nobody is shown talking, the person included; a link
-  that comes back says "Voice Connected" again and shows who the server last named as talking. While a join refused `429`, or `503` with a sentence, is waited out, the voice screen
+  that comes back says "Voice connected" again and shows who the server last named as talking. While a join refused `429`, or `503` with a sentence, is waited out, the voice screen
   shows that sentence over its controls, until the join is tried again, voice connects or the
   person leaves. After two attempts in a row whose join was answered and whose connection never
   came up, it shows "Can't reach the voice port of <server>. The network may block it." there
@@ -325,7 +335,7 @@ covers:
   `setCommunicationDevice` (`VoiceAudio`), and `VoiceService` keeps it going minimised (type
   `microphone|mediaPlayback` when the microphone is allowed as it starts, `mediaPlayback`
   otherwise). Leaving the server leaves voice first
-- Voice channels on screen, Discord's mobile voice in Matty's own pieces: a "Voice Channels"
+- Voice channels on screen, Discord's mobile voice in Matty's own pieces: a "Voice channels"
   category after a team's channel categories (`sidebarSection`), each channel the server shows
   (from 4.4.0 its admins may show only some, with **Channels to show** in System Console › Plugins
   › Matty › Mumble; the plugin then tells the app nothing of the others, a shown channel whose
@@ -335,7 +345,7 @@ covers:
   channel is refused like any other that is not shown, and voice stops) in tree order with
   the people in it (their account's picture and name when they have one here; muted, deafened and
   phone marks; a green ring while they speak, known in this phone's own channel); a tap opens the
-  channel's sheet (who is there, the microphone to join with, and Join Voice, or Move Here from
+  channel's sheet (who is there, the microphone to join with, and Join voice, or Move here from
   another channel), composed from `Overlay` beside the microphone's permission request, and the
   "In voice" row of the panel opens the same sheet. The voice screen is a page of the panel's
   route (`Route.Plugin(id, mapOf("voice" to "1"))`, which the notification opens too): tiles,
@@ -396,7 +406,8 @@ covers:
     stays `letIn`): the More menu says "Member" (a reader let in by the list sees "Watch only").
     The clip's thumbs up and its card's pill vote only for a linked reader or one whose `can`
     holds `vote`, and Join on a plan shows only with `join`; the clip's own `canVote` still
-    decides. Words in `can` that Matty has no use for (such as `awards`) are left alone
+    decides. With `awards`, they may choose which of their awards show beside their name. Words in `can` that
+    Matty has no use for are left alone
   - Every reader let in, by the list or by that setting, has **Link my stream** in the More menu:
     the dialog "Link Stream" with the lock screen's token form, which closes once the link succeeds
 - Levels and profile looks, from plugin 4.8.0 and each only while the snapshot carries its word
@@ -458,6 +469,22 @@ covers:
   expired once its `expiresAt` has passed, and never while it is `0`, as a kept clip's is; a kept
   clip's card carries the same Top badge as its tile. A clip's card shows its length in a small
   badge at the bottom right of the picture, when the clip has one
+- What a reader has of their own, each in a feature of its own beside the module
+  (`VillaNetFeature.kt`: it is told of the server attached and left, of `/access`, the snapshot,
+  `/me` and the socket's events, and drops what it holds when the server is left):
+  - the page "Your stream and accounts" (`Route.Plugin(id, mapOf("you" to "1"))`), from plugin
+    4.11.0: `GET /api/v1/me?key=no`, which leaves the stream key out. Matty asks no older plugin for
+    `/me`, has no field for the key, and a test holds it to both. `GET`/`POST /me/profile` for the
+    title, `PUT /clips/streamer` and `POST /clips/wipe` for clips of the stream
+  - connecting Twitch, Steam and Hytale (`ConnectScreen.kt`): `POST /{service}/app-connect` says which
+    address to open and where the service comes back to; the WebView never loads that last one, and its
+    query goes to `POST /{service}/app-finish`. The first address must be the service's own host over
+    https
+  - awards (`GET /awards/mine`, `POST /awards/display`, `GET /achievements/mine`), clips in the
+    making (`/clips/drafts`, `/clips/draft`, `/clips/draft/publish`), plans (`/schedule`, with titles from
+    `/media/search`), what is on (`/nowplaying`), and the soundboard (`/sounds`), whose sounds are made
+    on the phone (`SoundCodec.kt`, `SoundPacking.kt`): at most 6 seconds of mono Opus at 48 kHz, held
+    to the plugin's own rules before it is sent
 - LIVE rings on streamers' avatars and a "Live on <name> — Watch" row on their profiles
 - The composer guard that refuses a bare Broadcast Box token
 - The three checks below, through `checks()`
@@ -526,13 +553,35 @@ what the last look found and when ("Matty Plugin 4.10.0 is out. Last looked: 5 m
 release page opens on a tap only when it is the page the app builds), why a newer version cannot
 be installed from here (in the System Console card's words), how many phones are in voice when it
 can, and the last trouble. While **Look for updates** is off it says "Looking for updates is off.
-An admin turns on Look for updates in System Console, Plugins, Matty, Updates." and offers no
+Turn on Look for updates in its settings." with a button to them (on a plugin older than 4.10.0, whose
+settings can't be changed from Matty, it names the System Console), and offers no
 **Check now**. While it is on, **Check now** sends `POST /api/v1/admin/update/check` and shows the card it
 answers with; a look less than a minute ago is refused with the server's own sentence, and a 409
 (updates turned off meanwhile) shows the off sentence above. Under it is the Plugins screen's own
 line, the same **Install** (named "Install 4.10.0") with the same question and steps. Opening the
 page, and every Check now that answers, reads `/access` again as opening the Plugins screen does,
-so the offer follows. Matty never changes the plugin's settings.
+so the offer follows.
+
+Above that card, the same hook draws what needs attention (`AdminAlerts.kt`) and the ways to the
+module's own admin pages, which are panels of the plugin's route for system admins only:
+
+- **Plugin settings** (`PluginSettingsUi.kt`, from plugin 4.10.0) is drawn from
+  `GET /api/v1/admin/settings/form`: the sections, the kind of each setting, its help and its value.
+  Changes are kept in memory and sent together with `PUT` and the revision they were made from. A
+  revision that is no longer the current one is a conflict: the edits stay, the new values are shown
+  under them. A `confirm` refusal is asked about, a `bad_setting` one stands at its setting. A secret
+  is never sent by the server, only that one is set. A section's `console` names what is only in the
+  System Console, or, where Matty has a page for it, leads there (`adminPlaceOf`)
+- **Plugin status** (`AdminStatusUi.kt`) reads the System Console's own cards: `/admin/push`,
+  `/admin/voice`, `/admin/appcheck`, `/admin/airtime/status` and `/admin/media/cache`
+- **People and moderation** (`ModerationPages.kt`): who may watch, clips and reports, preview
+  pictures, sounds, connected accounts, chat levels and announcements. The hook `AdminUserCards` puts
+  the same for one person on their page under People
+- **History cleanup** (`HistoryCleanupUi.kt`, from plugin 4.8.0): the rules, a count of what would go,
+  and confirming, pausing and resuming it. Only the plugin's nightly run deletes
+
+The hook `adminNews` says whether something waits for a system admin there, for the dot beside
+Server admin.
 
 ### Checking each other
 

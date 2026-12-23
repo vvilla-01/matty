@@ -152,6 +152,8 @@ data class Channel(
     @SerialName("total_msg_count_root") val totalMsgCountRoot: Long = 0,
     @SerialName("creator_id") val creatorId: String = "",
     @SerialName("delete_at") val deleteAt: Long = 0,
+    /** Only people of the groups it is tied to may be in it, and nobody is removed by hand. Null on most servers. */
+    @SerialName("group_constrained") val groupConstrained: Boolean = false,
 ) {
     val isDirect get() = type == "D"
     val isGroup get() = type == "G"
@@ -174,6 +176,10 @@ data class ChannelMember(
     @SerialName("mention_count") val mentionCount: Long = 0,
     @SerialName("mention_count_root") val mentionCountRoot: Long = 0,
     @SerialName("notify_props") val notifyProps: Map<String, String> = emptyMap(),
+    /** An ordinary member, a channel admin, a guest: null when the server didn't say. */
+    @SerialName("scheme_user") val schemeUser: Boolean? = null,
+    @SerialName("scheme_admin") val schemeAdmin: Boolean? = null,
+    @SerialName("scheme_guest") val schemeGuest: Boolean? = null,
 ) {
     val isMuted: Boolean get() = notifyProps["mark_unread"] == "mention"
 }
@@ -181,6 +187,8 @@ data class ChannelMember(
 @Serializable
 data class SidebarCategory(
     val id: String,
+    /** Whose it is: Mattermost refuses a category sent back without it. */
+    @SerialName("user_id") val userId: String = "",
     @SerialName("team_id") val teamId: String = "",
     val type: String = "custom",
     @SerialName("display_name") val displayName: String = "",
@@ -189,12 +197,6 @@ data class SidebarCategory(
     val collapsed: Boolean = false,
     val muted: Boolean = false,
     @SerialName("sort_order") val sortOrder: Int = 0,
-)
-
-@Serializable
-data class SidebarCategories(
-    val categories: List<SidebarCategory> = emptyList(),
-    val order: List<String> = emptyList(),
 )
 
 @Serializable
