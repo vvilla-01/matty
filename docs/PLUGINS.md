@@ -83,7 +83,7 @@ interface MattyPlugin {
                                                                // your own the look editor's row)
     @Composable fun NameBackdrop(userId: String, modifier: Modifier) // behind a member row whose look
                                                                // has a picture (Matty Plugin: it
-                                                               // blurred under its scrim)
+                                                               // softened under its scrim)
     @Composable fun ProfileBanner(userId: String, host: PluginHost, modifier: Modifier, inView: Boolean)
                                                                // drawn over the 3:1 band at the top of a
                                                                // profile sheet and of the You page (Matty
@@ -427,19 +427,20 @@ and accounts need 4.11.0. It covers:
   profile's rank card asks `GET /api/v1/levels/person?id=` as it opens and whenever the levels
   move while it is open. The Boards tab has a Chat board from `chat` and `chatTotal` in `/boards`,
   with "Top 10 of 25" under it when it shows fewer than everybody. **Your look** on your own
-  profile sends `PUT /api/v1/me/look` (`DELETE` clears it), and a refusal shows the server's
-  sentence. Before Save, the preview shows a choice in the colours the server will save, worked
-  out as the plugin's `deriveLook` works them out (`VillaNetLookColors.kt`), and a choice the
-  server would refuse shows its sentence under the preview; Save stays, and the server decides.
-  With a picture behind the name, the preview's scrim is the background being chosen, and each
-  Background swatch the server would refuse over a picture is offered as its nearest shade that
-  it keeps (darker for a dark swatch, lighter for a light one), so all 40 hues stay.
+  profile sends `PUT /api/v1/me/look` (`DELETE` clears it). Before Save, the preview shows a
+  choice in the colours the server will save, worked out as the plugin's `deriveLook` works them
+  out (`VillaNetLookColors.kt`): a background no text could be read on, with a picture over it or
+  not, is drawn in the nearest shade where one can (`background`), and the editor opens on it as
+  it was chosen (`chosenBackground`). With a picture behind the name, the preview's scrim is the
+  background as it will be drawn. A plugin before 4.11.1 refuses such a background (`bad_look`),
+  on Save and when a picture is sent over a saved one: the app then sends it the shade, and the
+  picture again.
   The picture behind a name is offered only while the snapshot's `looks.pictures` is
   true, and goes up as a banner does (`POST /api/v1/me/look/picture`: a still JPEG of at most 600
   by 100 cut on the phone, or a GIF of at most 1 MB with `?crop=`; `PUT
   /api/v1/me/look/picture/crop`; `DELETE /api/v1/me/look/picture`). It is loaded from `GET
-  /api/v1/look/picture?user=&v=`, blurred by 12 dp under a scrim of the person's background
-  (black with none) at 0.7, and a GIF there moves only while its row is on screen, Matty is in
+  /api/v1/look/picture?user=&v=`, softened by a blur of 1 dp (its standard deviation) under a
+  scrim of the person's background (black with none) at 0.7, and a GIF there moves only while its row is on screen, Matty is in
   front and **Hold member list pictures still** is off. A system admin has **Remove look** on
   somebody else's profile (`DELETE /api/v1/admin/look?user=`)
 - Twitch inside Matty, from plugin 4.6.0 and only while the snapshot says `twitchEmbed` (the

@@ -321,7 +321,7 @@ class VillaNetLooksTest {
         assertTrue(choice.contains("FlowRow(Modifier.selectableGroup()"))
         assertTrue(choice.contains("Modifier.minimumInteractiveComponentSize().size(28.dp)"))
         assertTrue(choice.contains(".selectable(selected = hex == value, role = Role.RadioButton) { onPick(hex) }"))
-        assertTrue(choice.contains("val name = swatchName(swatch, i + 1, swatches.size)"))
+        assertTrue(choice.contains("val name = swatchName(swatch, i + 1, LOOK_SWATCHES.size)"))
         assertTrue(choice.contains(".semantics { contentDescription = name }"))
         assertFalse("never the code", choice.contains("contentDescription = hex"))
         assertTrue(choice.contains("contentDescription = \"Hue\"; stateDescription = \"${'$'}{hue.roundToInt()} degrees\""))
@@ -335,7 +335,7 @@ class VillaNetLooksTest {
     @Test
     fun noneIsARadioButtonOfTheSameGroup() {
         val choice = body(source("plugins/villanet/VillaNetLooksUi.kt"), "private fun ColorChoice(")
-        val group = choice.substringAfter("FlowRow(Modifier.selectableGroup()", "").substringBefore("swatches.forEachIndexed", "")
+        val group = choice.substringAfter("FlowRow(Modifier.selectableGroup()", "").substringBefore("LOOK_SWATCHES.forEachIndexed", "")
         assertTrue(group.contains("ChipPill(\"None\", selected = now == null, role = Role.RadioButton) { onPick(null) }"))
         val pill = body(source("ui/components/Components.kt"), "fun ChipPill(")
         assertTrue(pill.contains("if (role != null) Modifier.selectable(selected = selected, role = role, onClick = onClick) else Modifier.clickable(onClick = onClick)"))
@@ -384,18 +384,21 @@ class VillaNetLooksTest {
     }
 
     @Test
-    fun thePictureIsBlurred12UnderTheirBackgroundAt07() {
-        assertEquals(12, NAME_PICTURE_BLUR_DP)
+    fun thePictureIsSoftenedBy1UnderTheirBackgroundAt07() {
+        assertEquals(1, NAME_PICTURE_BLUR_DP)
         assertEquals(0.7f, NAME_SCRIM_OPACITY)
         val ui = source("plugins/villanet/VillaNetLooksUi.kt")
         val backdrop = body(ui, "internal fun VillaNetNameBackdrop(")
-        assertTrue("the scrim is their background, black with none", backdrop.contains(".background(nameScrimColor(look, draft).copy(alpha = NAME_SCRIM_OPACITY))"))
+        assertTrue("the scrim is their background, black with none", backdrop.contains(".background((scrim ?: lookColor(look.background) ?: Color.Black).copy(alpha = NAME_SCRIM_OPACITY))"))
         assertTrue("it moves only with Matty in front", backdrop.contains("inFront = lifecycle.isAtLeast(Lifecycle.State.STARTED)"))
         assertTrue(backdrop.contains("holdStill = settings.holdNamePictures"))
-        assertTrue(body(ui, "private fun NamePicture(").contains(".blur(NAME_PICTURE_BLUR_DP.dp, BlurredEdgeTreatment.Rectangle)"))
+        assertTrue(body(ui, "private fun NamePicture(").contains("Modifier.fillMaxSize().softened()"))
+        val softened = body(ui, "private fun Modifier.softened()")
+        assertTrue("a standard deviation, not Android's radius", softened.contains("((NAME_PICTURE_BLUR_DP.dp.toPx() - 0.5f) / 0.57735f)"))
+        assertTrue("its edges stay full", softened.contains("blur(radius, BlurredEdgeTreatment.Rectangle)"))
         // The crop screen's preview draws it the same way.
         val painted = body(ui, "private fun PainterBackdrop(")
-        assertTrue(painted.contains(".blur(NAME_PICTURE_BLUR_DP.dp, BlurredEdgeTreatment.Rectangle)"))
+        assertTrue(painted.contains("Modifier.fillMaxSize().softened()"))
         assertTrue(painted.contains(".background(scrim.copy(alpha = NAME_SCRIM_OPACITY))"))
     }
 

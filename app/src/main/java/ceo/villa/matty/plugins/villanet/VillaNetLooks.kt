@@ -2,14 +2,13 @@ package ceo.villa.matty.plugins.villanet
 
 import androidx.compose.ui.graphics.Color
 import ceo.villa.matty.plugins.PersonLook
-import ceo.villa.matty.plugins.isDarkSurface
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
 // Profile looks (Matty Plugin 4.8.0): the colour somebody's name is drawn in, a background colour
 // behind it in the member list, an accent for their profile, and a picture behind their name,
-// blurred under a scrim. The server makes every colour readable; the app draws what it is given.
+// slightly softened under a scrim. The server makes every colour readable; the app draws what it is given.
 
 /** The picture behind a name: six wide by one high, a still sent as a JPEG of at most 600 by 100, a GIF of at most 1 MB with its part. */
 internal const val ROW_ASPECT = 6.0
@@ -55,7 +54,7 @@ internal fun personLooksOf(looks: VnLooks?): Map<String, PersonLook>? =
 internal data class LookDraft(val name: String? = null, val background: String? = null, val accent: String? = null)
 
 /** The choice a saved look was made from (the colours as chosen, not as drawn). */
-internal fun draftOf(l: VnLook?): LookDraft = LookDraft(l?.name, l?.background, l?.accent)
+internal fun draftOf(l: VnLook?): LookDraft = LookDraft(l?.name, l?.chosenBackground ?: l?.background, l?.accent)
 
 /** The body of `PUT /me/look` for [d]: every colour named, null clearing one not chosen. */
 internal fun lookBody(d: LookDraft): String = buildJsonObject {
@@ -64,12 +63,13 @@ internal fun lookBody(d: LookDraft): String = buildJsonObject {
     put("accent", d.accent?.let { JsonPrimitive(it) } ?: JsonNull)
 }.toString()
 
+/** The body of `PUT /me/look` that sets the background alone, to [hex]: the server keeps the rest. */
+internal fun lookBackgroundBody(hex: String): String = buildJsonObject { put("background", JsonPrimitive(hex)) }.toString()
+
 /**
  * The look the editor's preview shows for [draft]: the server's own colours while it is what was
  * saved ([saved]); a choice not yet saved shows the colours the server will save for it
- * ([deriveLookColors]). One the server would refuse shows its colours as chosen, with the words
- * white or near black by the surface rule, and [previewRefusal] gives the server's sentence.
- * [picture]: whether the row has a picture behind it.
+ * ([deriveLookColors]). [picture]: whether the row has a picture behind it.
  */
 internal fun previewLook(draft: LookDraft, saved: VnLook?, picture: Boolean): PersonLook? {
     if (saved != null && draftOf(saved) == draft) {
@@ -80,17 +80,9 @@ internal fun previewLook(draft: LookDraft, saved: VnLook?, picture: Boolean): Pe
             else -> null
         }
     }
-    deriveLookColors(draft, picture).colors?.let { d ->
-        val look = VnLook(d.name, d.nameOnDark, d.nameOnLight, d.background, d.accent, d.accentOnDark, d.accentOnLight, d.text)
-        return personLookOf(look)?.copy(picture = picture)
-    }
-    val name = lookColor(draft.name)
-    val background = lookColor(draft.background)
-    val accent = lookColor(draft.accent)
-    if (name == null && background == null && accent == null && !picture) return null
-    val surfaced = background != null || picture
-    val text = if (surfaced) (if (isDarkSurface(background ?: Color.Black)) Color.White else Color(0xFF111114)) else null
-    return PersonLook(name, name, name, background, accent, accent, accent, text, picture)
+    val d = deriveLookColors(draft, picture)
+    val look = VnLook(d.name, d.nameOnDark, d.nameOnLight, d.background, d.accent, d.accentOnDark, d.accentOnLight, d.text)
+    return personLookOf(look)?.copy(picture = picture)
 }
 
 /**
@@ -102,17 +94,6 @@ internal fun previewLook(draft: LookDraft, saved: VnLook?, picture: Boolean): Pe
 internal fun rowCropLook(saved: VnLook?, editing: LookDraft?): PersonLook? =
     previewLook(editing ?: draftOf(saved), null, picture = true)
 
-/** The server's sentence refusing [draft] on Save, while it is not what was saved ([saved]); null when it would keep it. */
-internal fun previewRefusal(draft: LookDraft, saved: VnLook?, picture: Boolean): String? =
-    if (saved != null && draftOf(saved) == draft) null else deriveLookColors(draft, picture).refusal
-
-/**
- * The colour of the scrim over the picture behind a name: the background of the look being edited
- * ([draft]) while there is one in the editor, or else the saved one ([saved]); black for none.
- */
-internal fun nameScrimColor(saved: VnLook?, draft: LookDraft?): Color =
-    lookColor(if (draft != null) draft.background else saved?.background) ?: Color.Black
-
 /**
  * Whether a GIF behind a name moves: while its row is on screen ([onScreen]: composed in the
  * list), Matty is in front ([inFront]), and the reader has not asked them to hold still
@@ -123,18 +104,6 @@ internal fun namePicturePlays(onScreen: Boolean, inFront: Boolean, holdStill: Bo
 /** The swatches the look editor offers: the colorful names' palettes, the light colours first, then the dark. */
 internal val LOOK_SWATCHES: List<Color> =
     (ceo.villa.matty.data.repo.NamePalette.dark.toList() + ceo.villa.matty.data.repo.NamePalette.light.toList()).map { Color(it) }
-
-/**
- * The swatches for a background over a picture: each one the server keeps there as it is, and each
- * one it refuses as its nearest shade it keeps ([nearestOverPicture]), so all 40 hues stay.
- */
-internal val LOOK_SWATCHES_OVER_PICTURE: List<Color> by lazy {
-    LOOK_SWATCHES.map { swatch -> nearestOverPicture(lookHex(swatch))?.let { lookColor(it) } ?: swatch }
-}
-
-/** The swatches the look editor offers for [part]: for a background with a picture behind the name, those the server keeps there. */
-internal fun lookSwatches(part: LookPart, picture: Boolean): List<Color> =
-    if (part == LookPart.Background && picture) LOOK_SWATCHES_OVER_PICTURE else LOOK_SWATCHES
 
 /** A colour of [hue] (0 to 360) and [lightness] (0 to 1) at a fixed, clear saturation: the editor's sliders. */
 internal fun hueColor(hue: Float, lightness: Float, saturation: Float = 0.75f): Color =
