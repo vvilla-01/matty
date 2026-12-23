@@ -1,0 +1,122 @@
+package ceo.villa.matty
+
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import ceo.villa.matty.plugins.villanet.StreamEvenness
+import ceo.villa.matty.ui.components.EvenVolumeProcessor
+import ceo.villa.matty.ui.components.PlaybackGain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** "Even out volume" for a live stream: what WebRTC decoded is measured, and the stream's volume follows. */
+class StreamEvennessTest {
+    /** 10 ms of a tone whose level (root mean square) is [rms], as WebRTC hands it over: its own memory, which Java takes for big-endian. */
+    private fun ten(rms: Double, rate: Int = 48_000, channels: Int = 2, side: Int? = null, at: Int = 0): ByteBuffer {
+        val n = rate / 100
+        val b = ByteBuffer.allocateDirect(n * channels * 2).order(ByteOrder.nativeOrder())
+        for (i in 0 until n) repeat(channels) { c ->
+            val v = if (side == null || side == c) rms * sqrt(2.0) * sin(2 * PI * 500 * (at * n + i) / rate) else 0.0
+            b.putShort((v * 32767).toInt().toShort())
+        }
+        b.flip()
+        return b.order(ByteOrder.BIG_ENDIAN)
+    }
+
+    private class Turned { var times = 0; lateinit var of: StreamEvenness; var volume = 1.0; var takes = true }
+
+    private fun listening(takes: Boolean = true) = Turned().apply { this.takes = takes; of = StreamEvenness { times++; if (this.takes) volume = of.take() } }
+
+    private fun Turned.hear(rms: Double, seconds: Double, rate: Int = 48_000, channels: Int = 2, side: Int? = null) = apply {
+        repeat((seconds * 100).toInt()) { of.onData(ten(rms, rate, channels, side, it), 16, rate, channels, rate / 100, 0L) }
+    }
+
+    @Test fun `a loud stream comes down to how loud talk is, and quiet comes back slowly`() {
+        val t = listening().hear(0.5, 0.4)
+        assertEquals("a quarter as loud", 0.25, t.volume, 0.01)
+        t.hear(0.05, 0.5)
+        assertTrue("half a second later still well down: ${t.volume}", t.volume < 0.5)
+        t.hear(0.05, 15.0)
+        assertTrue(t.volume > 0.99)
+    }
+
+    @Test fun `a quiet stream is left alone, silence holds the volume, and nothing is ever made louder`() {
+        val t = listening().hear(0.1, 5.0)
+        assertEquals("never touched", 0, t.times)
+        t.hear(0.5, 1.0)
+        // The end of the loud passage is still in the last 80 ms.
+        t.hear(0.0, 0.1)
+        val low = t.volume
+        t.hear(0.0, 10.0)
+        assertEquals(low, t.volume, 0.0)
+        t.hear(0.01, 60.0)
+        assertTrue(t.volume <= 1.0)
+    }
+
+    @Test fun `it goes by the louder side, in mono and at other rates too`() {
+        val both = listening().hear(0.5, 1.0).volume
+        assertEquals(both, listening().hear(0.5, 1.0, side = 1).volume, 0.001)
+        assertEquals(both, listening().hear(0.5, 1.0, channels = 1).volume, 0.001)
+        for (rate in listOf(8_000, 16_000, 24_000, 44_100)) assertEquals("$rate", both, listening().hear(0.5, 1.0, rate).volume, 0.005)
+    }
+
+    @Test fun `a stream and a clip of the same sound play equally loud`() {
+        for (rms in listOf(0.06, 0.2, 0.6)) {
+            val stream = listening().hear(rms, 1.0).volume
+            val clip = EvenVolumeProcessor { true }.apply { configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT)); flush() }
+            var last = 0.0
+            repeat(100) {
+                clip.queueInput(ten(rms, at = it).order(ByteOrder.nativeOrder()))
+                val out = clip.output
+                last = sqrt((0 until 960).sumOf { i -> (out.getShort(2 * i) / 32768.0).let { v -> v * v } } / 960)
+            }
+            assertEquals(minOf(rms, PlaybackGain.TARGET), last, 0.005)
+            assertEquals(last, rms * stream, 0.005)
+        }
+    }
+
+    @Test fun `it is told once until the volume was taken, and then takes the newest`() {
+        val t = listening(takes = false).hear(0.5, 1.0)
+        assertEquals("a busy moment leaves no queue", 1, t.times)
+        assertEquals(0.25, t.of.take(), 0.01)
+        t.hear(0.9, 0.1)
+        assertEquals(2, t.times)
+    }
+
+    @Test fun `what it can't read is passed over, and a change of format is measured afresh`() {
+        val t = listening()
+        t.of.onData(ten(0.5), 8, 48_000, 2, 480, 0L)
+        t.of.onData(ten(0.5), 16, 0, 2, 480, 0L)
+        t.of.onData(ten(0.5), 16, 48_000, 0, 480, 0L)
+        t.of.onData(ten(0.5), 16, 48_000, 2, 4800, 0L)
+        assertEquals(0, t.times)
+        t.hear(0.5, 0.41).hear(0.5, 0.4, channels = 1).hear(0.5, 0.4, rate = 16_000)
+        assertEquals(0.25, t.volume, 0.01)
+    }
+
+    // ---- wiring ----
+
+    private val player = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java/ceo/villa/matty/plugins/villanet/WhepPlayer.kt") }.first { it.isFile }.readText()
+
+    private fun inOrder(text: String, vararg parts: String) {
+        var at = 0
+        for (p in parts) at = text.indexOf(p, at).also { assertTrue("$p comes after what stands before it", it >= 0) } + p.length
+    }
+
+    /** The volume is worked out in one place, so that evening out never undoes a phone call's silence, nor the other way round. */
+    @Test fun `the stream's volume is set in one place`() {
+        assertEquals(1, player.split(".setVolume(").size - 1)
+        assertTrue("audioTrack?.setVolume(focusGain * (evenness?.take() ?: 1.0))" in player)
+    }
+
+    /** WebRTC calls it from its own thread: it has to be off the track before the track goes. */
+    @Test fun `nobody listens to a connection that is being closed`() {
+        inOrder(player.substringAfter("private fun closePeer() {").substringBefore("\n    }"), "letGoOfEvenness()", "audioTrack = null", "it.close(); it.dispose()")
+    }
+}

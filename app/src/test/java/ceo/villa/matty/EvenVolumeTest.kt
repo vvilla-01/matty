@@ -4,10 +4,12 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import ceo.villa.matty.ui.components.EvenVolumeProcessor
 import ceo.villa.matty.ui.components.PlaybackGain
+import ceo.villa.matty.ui.components.SoundLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -58,7 +60,7 @@ class EvenVolumeTest {
 
     @Test fun `the sound itself comes down, sample for sample in its own shape and length`() {
         for (floats in listOf(false, true)) for (channels in listOf(1, 2)) {
-            val p = EvenVolumeProcessor()
+            val p = EvenVolumeProcessor { true }
             val format = AudioProcessor.AudioFormat(44_100, channels, if (floats) C.ENCODING_PCM_FLOAT else C.ENCODING_PCM_16BIT)
             assertEquals(format, p.configure(format))
             p.flush()
@@ -80,7 +82,7 @@ class EvenVolumeTest {
     }
 
     @Test fun `quiet sound passes as it is, and a kind it doesn't know is refused`() {
-        val p = EvenVolumeProcessor()
+        val p = EvenVolumeProcessor { true }
         p.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
         p.flush()
         val quiet = tone(0.05, 0.5, 48_000, 2, floats = false)
@@ -88,7 +90,84 @@ class EvenVolumeTest {
         p.queueInput(quiet)
         assertTrue(was.contentEquals(samples(p.output, false)))
         assertThrows(AudioProcessor.UnhandledAudioFormatException::class.java) {
-            EvenVolumeProcessor().configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_24BIT))
+            EvenVolumeProcessor { true }.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_24BIT))
         }
+    }
+
+    private fun EvenVolumeProcessor.heard(b: ByteBuffer): DoubleArray { queueInput(b); return samples(output, false) }
+
+    private fun processor(rate: Int = 48_000, channels: Int = 2, on: () -> Boolean) = EvenVolumeProcessor(on).apply {
+        configure(AudioProcessor.AudioFormat(rate, channels, C.ENCODING_PCM_16BIT))
+        flush()
+    }
+
+    @Test fun `switched while something plays, that is heard at once, and off means untouched`() {
+        var on = false
+        val p = processor { on }
+        val loud = tone(0.9, 1.0, 48_000, 2, floats = false)
+        val made = samples(loud.duplicate().order(ByteOrder.nativeOrder()), false)
+        fun play() = p.heard(loud.duplicate().order(ByteOrder.nativeOrder()))
+        val end = 96_000 - 9_600 until 96_000
+        assertTrue("off: as it was made", made.contentEquals(play()))
+        on = true
+        assertEquals(PlaybackGain.TARGET, rms(play().sliceArray(end)), 0.01)
+        on = false
+        val back = play()
+        assertTrue("within 20 ms", made.sliceArray(1920 until 96_000).contentEquals(back.sliceArray(1920 until 96_000)))
+        assertTrue("and without a click", (2 until 1920).maxOf { abs(back[it] - back[it - 2]) } < 0.9 * 2 * PI * 440 / 48_000 * 1.1)
+        assertTrue(made.contentEquals(play()))
+        on = true
+        assertTrue("on again starts from how loud it was made", rms(play().sliceArray(0 until 200)) > 0.3)
+    }
+
+    @Test fun `a jump in a loud video doesn't start loud again, and a player that is let go starts afresh`() {
+        val p = processor { true }
+        p.heard(tone(0.9, 1.0, 48_000, 2, floats = false))
+        p.flush()
+        assertTrue(rms(p.heard(tone(0.9, 0.02, 48_000, 2, floats = false))) < 0.15)
+        p.flush()
+        p.reset()
+        // The player flushes a part it has reset, too.
+        p.flush()
+        p.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
+        p.flush()
+        assertTrue(rms(p.heard(tone(0.9, 0.02, 48_000, 2, floats = false))) > 0.25)
+    }
+
+    @Test fun `the level is that of the last 80 ms, by the louder side`() {
+        val rate = 48_000
+        val l = SoundLevel(2, rate)
+        fun step(left: Double, right: Double, n: Int = rate / 50) = l.after(doubleArrayOf(left * left * n, right * right * n), n)
+        repeat(4) { step(0.1, 0.0) }
+        assertEquals("one silent side doesn't make it quieter", 0.1, step(0.1, 0.0), 1e-9)
+        assertEquals("one loud moment counts for a quarter", sqrt((0.25 + 3 * 0.01) / 4), step(0.5, 0.0), 1e-9)
+        repeat(3) { step(0.0, 0.3) }
+        assertEquals("80 ms later only that counts", 0.3, step(0.0, 0.3), 1e-9)
+    }
+
+    @Test fun `it doesn't matter how the player cuts the sound up`() {
+        val loud = samples(tone(0.7, 2.0, 44_100, 2, floats = false), false)
+        fun cut(frames: Int): Double {
+            val p = processor(44_100) { true }
+            val heard = ArrayList<Double>()
+            for (from in 0 until loud.size step frames * 2) {
+                val to = minOf(loud.size, from + frames * 2)
+                val b = ByteBuffer.allocateDirect((to - from) * 2).order(ByteOrder.nativeOrder())
+                for (i in from until to) b.putShort((loud[i] * 32768).toInt().toShort())
+                b.flip()
+                heard += p.heard(b).asList()
+            }
+            assertEquals("nothing is lost", loud.size, heard.size)
+            return rms(heard.takeLast(8_820).toDoubleArray())
+        }
+        val whole = cut(88_200)
+        for (frames in listOf(441, 882, 960, 1024, 1152, 4096)) assertEquals("$frames at a time", whole, cut(frames), 0.002)
+    }
+
+    @Test fun `no player is made without it`() {
+        val main = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
+        val made = main.walk().filter { it.extension == "kt" }.flatMap { f -> f.readLines().filter { "ExoPlayer.Builder(" in it }.map { f.name to it } }.toList()
+        assertEquals(made.toString(), 2, made.size)
+        for ((name, line) in made) assertTrue("$name: $line", "renderersFor(" in line && "settings.value.evenVolume }" in line)
     }
 }

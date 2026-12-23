@@ -259,11 +259,14 @@ class ServerUnreadsTest {
         assertEquals(PhotoQuality.Smaller, first.photoQuality)
         assertTrue("notifications say who and what, as they always have", first.messagePreviews)
         assertTrue("pictures load by themselves, as they always have", first.remotePictures)
-        assertFalse(first.confirmLinks || first.evenVolume)
-        kept.settings().update { it.copy(photoQuality = PhotoQuality.Original, messagePreviews = false, confirmLinks = true, remotePictures = false, evenVolume = true) }
+        assertFalse(first.confirmLinks)
+        assertTrue("on from the start, as on the computer", first.evenVolume)
+        kept.settings().update { it.copy(photoQuality = PhotoQuality.Original, messagePreviews = false, confirmLinks = true, remotePictures = false, evenVolume = false) }
         val again = kept.settings().state.value
         assertEquals(PhotoQuality.Original, again.photoQuality)
-        assertTrue(!again.messagePreviews && again.confirmLinks && !again.remotePictures && again.evenVolume)
+        assertTrue(!again.messagePreviews && again.confirmLinks && !again.remotePictures && !again.evenVolume)
+        // 0.1.42 had it off, and wrote that down with every other setting: nobody's choice.
+        assertTrue(Prefs().apply { values["even_volume"] = false }.settings().state.value.evenVolume)
     }
 
     // ---- a name of one's own --------------------------------------------------------------

@@ -37,8 +37,8 @@ data class Settings(
     val confirmLinks: Boolean = false,
     /** GIFs and pictures from other sites load by themselves; off, each waits for a tap and GIF search is away. */
     val remotePictures: Boolean = true,
-    /** Loud passages in chat videos and clips are softened. */
-    val evenVolume: Boolean = false,
+    /** Loud passages in live streams, clips and chat videos are softened, as Matty on the computer does. */
+    val evenVolume: Boolean = true,
     /** Recent messages kept (encrypted) on the device, so conversations open at once. */
     val keepMessages: Boolean = true,
     /**
@@ -82,7 +82,8 @@ class AppSettings(context: Context) {
         messagePreviews = p.getBoolean("message_previews", true),
         confirmLinks = p.getBoolean("confirm_links", false),
         remotePictures = p.getBoolean("remote_pictures", true),
-        evenVolume = p.getBoolean("even_volume", false),
+        // Not "even_volume": 0.1.42 kept that as off for everybody who changed any setting, asked for or not.
+        evenVolume = p.getBoolean("even_out_volume", true),
         keepMessages = p.getBoolean("keep_messages", true),
         loadAhead = p.getBoolean("load_ahead", true),
         haptics = p.getBoolean("haptics", true),
@@ -116,7 +117,7 @@ class AppSettings(context: Context) {
             .putBoolean("message_previews", s.messagePreviews)
             .putBoolean("confirm_links", s.confirmLinks)
             .putBoolean("remote_pictures", s.remotePictures)
-            .putBoolean("even_volume", s.evenVolume)
+            .putBoolean("even_out_volume", s.evenVolume)
             .putBoolean("keep_messages", s.keepMessages)
             .putBoolean("load_ahead", s.loadAhead)
             .putBoolean("haptics", s.haptics)

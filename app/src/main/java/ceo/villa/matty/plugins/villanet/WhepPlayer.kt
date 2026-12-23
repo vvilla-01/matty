@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -114,6 +115,8 @@ class WhepPlayer(
     private val soundRefused: () -> Unit = {},
     /** Whether the server's answer names addresses Android keeps Matty from: see [LocalNetwork.inTheWayOfMedia]. */
     private val blocked: (sdp: String) -> Boolean = { false },
+    /** Whether "Even out volume" is on, and each time it is switched: that is heard at once. */
+    private val evenVolume: Flow<Boolean>,
     /**
      * What VillaNET says of the stream [handle] right now, asked afresh of the server (on the
      * main thread) once nothing has arrived from it for a while: still listed, paused ("Back
@@ -172,8 +175,31 @@ class WhepPlayer(
 
     private fun setGain(g: Double) {
         focusGain = g
-        audioTrack?.setVolume(g)
+        setVolume()
     }
+
+    /** "Even out volume" is on. */
+    private var evenOut = false
+    /** Listens to this session's sound while [evenOut]: see [StreamEvenness]. */
+    private var evenness: StreamEvenness? = null
+
+    init { scope.launch { evenVolume.collect { evenOut = it; evenOutOrNot() } } }
+
+    private fun evenOutOrNot() {
+        val track = audioTrack ?: return
+        if (evenOut == (evenness != null)) return
+        if (evenOut) evenness = StreamEvenness { scope.launch { setVolume() } }.also { track.addSink(it) }
+        else letGoOfEvenness()
+        setVolume()
+    }
+
+    private fun letGoOfEvenness() {
+        evenness?.let { e -> audioTrack?.let { t -> runCatching { t.removeSink(e) } } }
+        evenness = null
+    }
+
+    /** What the audio focus allows, of what the evening out leaves. A muted stream stays silent whatever this says. */
+    private fun setVolume() { audioTrack?.setVolume(focusGain * (evenness?.take() ?: 1.0)) }
 
     // Headphones unplugged or Bluetooth dropped: don't let the stream jump to the loudspeaker.
     private var noisyRegistered = false
@@ -424,6 +450,7 @@ class WhepPlayer(
         receiving = true
         _picture.value = true
         videoTrack = null
+        letGoOfEvenness()
         audioTrack = null
         pc?.let { runCatching { it.close(); it.dispose() } }
         pc = null
@@ -465,7 +492,7 @@ class WhepPlayer(
                 if (gen != generation) return@launch
                 when (track) {
                     is VideoTrack -> { videoTrack = track; sinks.forEach { track.addSink(it) } }
-                    is AudioTrack -> { audioTrack = track; track.setEnabled(!muted); track.setVolume(focusGain) }
+                    is AudioTrack -> { audioTrack = track; track.setEnabled(!muted); setVolume(); evenOutOrNot() }
                 }
             }
         }

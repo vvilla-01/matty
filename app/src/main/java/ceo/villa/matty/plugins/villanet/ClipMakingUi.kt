@@ -111,6 +111,7 @@ import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.components.PlayPauseOverlay
 import ceo.villa.matty.ui.components.SectionLabel
+import ceo.villa.matty.ui.components.renderersFor
 import ceo.villa.matty.ui.theme.Matty
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
@@ -416,8 +417,9 @@ private fun rememberDraftPreview(plugin: VillaNetPlugin, maker: ClipMaker, e: Cl
     val making = plugin.clipMaking
     val preview = remember(draft.id, api) {
         val url = api.draftVideoUrl(draft.id)
-        val http = OkHttpDataSource.Factory(context.container.baseHttp).setDefaultRequestProperties(api.mediaHeaders(url))
-        val player = ExoPlayer.Builder(context)
+        val container = context.container
+        val http = OkHttpDataSource.Factory(container.baseHttp).setDefaultRequestProperties(api.mediaHeaders(url))
+        val player = ExoPlayer.Builder(context, renderersFor(context) { container.settings.value.evenVolume })
             .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(http))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
