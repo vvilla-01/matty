@@ -67,6 +67,13 @@ internal fun channelRights(ch: Channel, permissions: Set<String>?): ChannelRight
     )
 }
 
+/**
+ * Whether somebody with [permissions] may delete what other people wrote in [ch], a direct message
+ * too. Nothing can be deleted in an archived channel, and where the server didn't say it isn't offered.
+ */
+internal fun deletesOthers(ch: Channel, permissions: Set<String>?): Boolean =
+    ch.deleteAt == 0L && permissions != null && ("delete_others_posts" in permissions || "manage_system" in permissions)
+
 /** What can be done about one person in a channel. */
 data class MemberChoices(
     val remove: Boolean = false,
@@ -129,8 +136,22 @@ class ChannelRightsKeeper(private val repo: ChatRepository, private val clock: (
     val changes: StateFlow<Int> = _changes
     @Volatile private var stale = false
 
+    /** The last answers of [mayDeleteOthers], by conversation. */
+    private val deleters = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    /** Whether the reader may delete other people's messages in [channelId] as last asked, for a menu to open with. */
+    fun deletedOthers(channelId: String): Boolean = deleters[channelId] == true
+
+    /** Whether the reader may delete other people's messages in [channelId], a conversation of theirs; false when the server doesn't say. */
+    suspend fun mayDeleteOthers(channelId: String): Boolean {
+        val may = repo.channels.value[channelId]?.let { ch -> deletesOthers(ch, runCatchingCancellable { permissionsIn(ch, fresh = false) }.getOrNull()) } ?: false
+        deleters[channelId] = may
+        return may
+    }
+
     fun forget() {
         stale = true
+        deleters.clear()
         _changes.update { it + 1 }
     }
 
@@ -148,7 +169,8 @@ class ChannelRightsKeeper(private val repo: ChatRepository, private val clock: (
             askedAt = now
         }
         val inChannel = repo.members.value[ch.id]?.takeIf { !fresh } ?: repo.client.myChannelMember(ch.id)
-        val inTeam = teamRoles.getOrPut(ch.teamId) { repo.client.myTeamMember(ch.teamId).roles }
+        // A direct message is in no team.
+        val inTeam = if (ch.teamId.isEmpty()) "" else teamRoles.getOrPut(ch.teamId) { repo.client.myTeamMember(ch.teamId).roles }
         val names = roleNames(inChannel.roles, inTeam, repo.me.value?.roles.orEmpty())
         if (names.isEmpty()) return@withLock null
         val unknown = names.filter { it !in permissions }

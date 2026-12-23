@@ -58,7 +58,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import ceo.villa.matty.data.api.Channel
+import ceo.villa.matty.ui.BottomChrome
+import ceo.villa.matty.ui.ConnectionLine
 import ceo.villa.matty.ui.HomeTab
+import ceo.villa.matty.ui.connectionLineRoom
+import ceo.villa.matty.ui.connectionLostNow
 import ceo.villa.matty.ui.RailPage
 import ceo.villa.matty.ui.chat.ChannelsButton
 import ceo.villa.matty.ui.components.Pill
@@ -183,6 +187,11 @@ fun HomeScreen(nav: Navigator) {
                     }
                 })
             }
+            // Above the pill, and above a player bar over it. While a chat is in view it is under the chat's own top pills.
+            val lineHere = showBar && !chatVisible
+            ConnectionLine(lineHere && nav.stack.isEmpty(), Modifier.navigationBarsPadding().padding(bottom = 86.dp + BottomChrome.barSpace))
+            val lineRoom = connectionLineRoom(lineHere && connectionLostNow() != null)
+            SideEffect { BottomChrome.lineSpace = lineRoom }
         }
 
         // These register late (inside BoxWithConstraints), so they must stand down while a

@@ -41,6 +41,13 @@ class LookAfterChannelTest {
     private val other = "d".padEnd(26, '0')
     private var header = "Old header"
     private var teams = "[]"
+    private var preferences = "[]"
+    /** What it says from the second time on, and what happens while it answers. */
+    private var preferencesAfter: String? = null
+    private var whilePreferencesAreRead: () -> Unit = {}
+    /** How many more times the reader's teams can't be read, and whether what is in a team can't. */
+    private var teamsFail = 0
+    private var teamFails = false
     /** What the server says of the channel once the reader is out of it. */
     private var archived = false
     private var left = false
@@ -60,7 +67,10 @@ class LookAfterChannelTest {
             a.path == "/channels/$id/patch" -> { header = a.json.jsonObject["header"]?.jsonPrimitive?.content ?: header; ok(channel()) }
             a.path == "/channels/$id/privacy" -> ok(channel(""","x":1""").replace("\"O\"", "\"P\""))
             a.path == "/channels/$id/members" && "\"u-carol\"" in a.body -> refused(403, "Carol can't be in this channel")
+            a.path == "/users/me/teams" && teamsFail > 0 -> { teamsFail--; refused(503, "Not yet") }
             a.path == "/users/me/teams" -> ok(teams)
+            a.path == "/users/me/preferences" -> { whilePreferencesAreRead(); ok(preferences).also { preferencesAfter?.let { p -> preferences = p; preferencesAfter = null } } }
+            teamFails && a.path.startsWith("/users/me/teams/t/channels") -> refused(500, "Not now")
             a.path == "/teams/members/invite" -> { teams = """[{"id":"t9","display_name":"New"}]"""; Reply(201, """{"team_id":"t9","user_id":"u-me"}""") }
             a.path == "/teams/t8/members" -> refused(403, "That team needs an invitation")
             a.path.endsWith("/channels") || a.path.endsWith("/channels/members") -> ok("[]")
@@ -184,6 +194,59 @@ class LookAfterChannelTest {
         repo.resync()
         assertEquals(listOf("t"), repo.teams.value.map { it.id })
         assertTrue("the other team is read all the same", server.asked.any { it.path == "/users/me/teams/t/channels" })
+    }
+
+    private fun saved(postId: String) = """[{"user_id":"u-me","category":"flagged_post","name":"$postId","value":"true"}]"""
+
+    @Test fun whatWasSavedElsewhereWhileAwayShowsAfterAReconnect() = runBlocking {
+        teams = """[{"id":"t","display_name":"One"}]"""
+        preferences = saved("p2")
+        assertFalse(repo.isFlagged("p2"))
+        repo.resync()
+        assertTrue(repo.isFlagged("p2"))
+        assertEquals("one request more", 1, server.asked.count { it.path == "/users/me/preferences" })
+        preferences = "[]"
+        repo.resync()
+        assertFalse("and what was taken out goes", repo.isFlagged("p2"))
+    }
+
+    /** Saved here while the answer was on its way: the answer doesn't know of it yet. */
+    @Test fun anOlderAnswerDoesNotUndoWhatWasJustSaved() = runBlocking {
+        teams = """[{"id":"t","display_name":"One"}]"""
+        whilePreferencesAreRead = {
+            whilePreferencesAreRead = {}
+            repo.preferences.value = listOf(ceo.villa.matty.data.api.Preference("u-me", "flagged_post", "p1", "true"))
+            preferences = "[]".also { preferencesAfter = saved("p1") }
+        }
+        repo.resync()
+        assertTrue(repo.isFlagged("p1"))
+        assertEquals("asked again", 2, server.asked.count { it.path == "/users/me/preferences" })
+    }
+
+    @Test fun aChannelArchivedWhileAwayGoesEvenWhenTheFirstReadFails() = runBlocking {
+        teams = """[{"id":"t","display_name":"One"}]"""
+        repo.activeChannelId.value = id
+        teamsFail = 1
+        repo.resync()
+        assertFalse("its message box goes with it", id in repo.channels.value)
+        assertEquals("tried again once", 2, server.asked.count { it.path == "/users/me/teams" })
+        assertTrue("and the open conversation is caught up", server.asked.any { it.path == "/channels/$id/posts" })
+    }
+
+    private val joined = Channel(id = "e".padEnd(26, '0'), teamId = "t", type = "O", name = "new", displayName = "New")
+
+    @Test fun joinedIsJoinedWhenTheTeamCannotBeReadAfterIt() = runBlocking {
+        teamFails = true
+        assertNull(repo.attempt("Couldn't join the channel") { repo.joinChannel(joined, "t") })
+        assertEquals("POST /channels/${joined.id}/members", server.writes().first().toString())
+        assertEquals("it opens at once", joined, repo.channels.value[joined.id])
+        assertTrue("and nothing else is lost", id in repo.channels.value)
+    }
+
+    @Test fun notJoinedIsSaidAndLeavesNothing() = runBlocking {
+        server.offline = true
+        assertNotNull(repo.attempt("Couldn't join the channel") { repo.joinChannel(joined, "t") })
+        assertFalse(joined.id in repo.channels.value)
     }
 
     private suspend fun waitFor(times: Int = 200, what: () -> Boolean): Boolean {

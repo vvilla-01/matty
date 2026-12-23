@@ -98,6 +98,7 @@ import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.emoji.EmojiStore
 import ceo.villa.matty.data.giphy.GiphyClient
 import ceo.villa.matty.data.repo.PagedTo
+import ceo.villa.matty.ui.ConnectionLine
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
@@ -132,6 +133,7 @@ fun ChatScreen(
     if (ch == null) {
         Box(Modifier.fillMaxSize().statusBarsPadding()) {
             if (showMenu) HeaderDock(inView) { Pill(Modifier.padding(12.dp)) { ChannelsButton(null, onMenu) } }
+            ConnectionLine(inView && nav.stack.isEmpty(), Modifier.align(Alignment.TopCenter).padding(top = 62.dp))
             EmptyState(Icons.Outlined.Tag, "Pick a conversation", "Swipe right or tap the menu to see your channels and DMs.", Modifier.align(Alignment.Center))
         }
         return
@@ -178,6 +180,8 @@ fun ChatScreen(
         newMessages.decided(newest, followed, listState.firstVisibleKey() as? String)
     }
     val headerPad = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() } + 68.dp
+    // At its very start the conversation can be scrolled clear of the line about the connection.
+    val lineRoom = ceo.villa.matty.ui.connectionLineRoom(inView && ceo.villa.matty.ui.connectionLostNow() != null)
     // The message pill floats over the conversation; the list keeps clear of it at rest and
     // scrolls on behind it.
     // Room for the app-wide player bar too, when it shows, so the newest message is never under it.
@@ -190,7 +194,7 @@ fun ChatScreen(
                 ChannelIntro(nav, ch.id)
             }
             else -> MessageList(
-                rows = rows, state = listState, users = users, topPadding = headerPad, bottomPadding = dock + DockClearance + bar,
+                rows = rows, state = listState, users = users, topPadding = headerPad + lineRoom, bottomPadding = dock + DockClearance + bar,
                 modifier = Modifier.nestedScroll(scrollAway.connection),
                 hasMore = timeline.hasMoreOlder, loadingMore = timeline.loading,
                 onLoadMore = { repo.launchSafe { repo.loadOlder(ch.id) } },
@@ -222,6 +226,7 @@ fun ChatScreen(
         JumpToPresent(listState, newMessages, jumps, inView, dock, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = dock + 8.dp + bar)
             .offset { androidx.compose.ui.unit.IntOffset(0, drop.roundToPx()) })
         HeaderDock(inView) { ChatHeader(nav, ch.id, showMenu, onMenu, onMembers) }
+        ConnectionLine(inView && nav.stack.isEmpty(), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 62.dp))
     }
 
     picker?.let { (mode, insert) ->
@@ -774,6 +779,9 @@ fun TypingIndicator(channelId: String, parentId: String) {
 internal fun quoteOffered(message: String, channelKnown: Boolean): Boolean =
     message.isNotBlank() && channelKnown
 
+/** What is asked before a message is deleted: [whose] name when it is somebody else's, null for the reader's own. */
+internal fun deleteQuestion(whose: String?): String = if (whose == null) "Delete message?" else "Delete the message by $whose?"
+
 @Composable
 fun MessageActionsSheet(
     nav: Navigator, post: Post, onDismiss: () -> Unit, onMoreReactions: () -> Unit, onEdit: () -> Unit, inThread: Boolean,
@@ -788,6 +796,11 @@ fun MessageActionsSheet(
     val pending = post.id.contains(':')
     val quick = rememberQuickReactions(repo)
     var confirmDelete by remember { mutableStateOf(false) }
+    // Somebody else's message, where the reader's roles let them: a team's admins, unless the server says otherwise.
+    val rightsChanged by repo.channelRights.changes.collectAsState()
+    val others = !mine && !pending && post.type != "system_ephemeral"
+    var deletesOthers by remember(post.id) { mutableStateOf(others && repo.channelRights.deletedOthers(post.channelId)) }
+    LaunchedEffect(post.id, rightsChanged) { if (others) deletesOthers = repo.channelRights.mayDeleteOthers(post.channelId) }
     fun close() = onDismiss()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         // Its rows are more than a small phone, a turned one or large text has room for.
@@ -841,14 +854,15 @@ fun MessageActionsSheet(
                         hint = "This server only allows edits for ${ceo.villa.matty.data.repo.spanWords(repo.postEditLimitSeconds ?: 0)} after posting",
                     ) {} else ActionRow(Icons.Outlined.Edit, "Edit") { close(); onEdit() }
                 }
-                if (mine && !pending) ActionRow(Icons.Outlined.Delete, "Delete", tint = c.destructive) { confirmDelete = true }
+                if ((mine && !pending) || deletesOthers) ActionRow(Icons.Outlined.Delete, "Delete", tint = c.destructive) { confirmDelete = true }
                 // Not on the server yet: it goes from here, and is not sent any more.
                 if (pending) ActionRow(Icons.Outlined.Delete, "Delete", tint = c.destructive) { repo.removeLocal(post.id); close() }
             }
         }
     }
     if (confirmDelete) {
-        MattyDialog("Delete message?", onDismiss = { confirmDelete = false }, icon = Icons.Outlined.Delete, actions = {
+        val whose = if (mine) null else post.overrideUsername(repo.postUsernameOverride) ?: repo.nameOf(post.userId)
+        MattyDialog(deleteQuestion(whose), onDismiss = { confirmDelete = false }, icon = Icons.Outlined.Delete, actions = {
             androidx.compose.material3.TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
             androidx.compose.material3.TextButton(onClick = {
                 confirmDelete = false
@@ -857,7 +871,7 @@ fun MessageActionsSheet(
                 close()
             }) { Text("Delete", color = c.destructive) }
         }) {
-            Text("This can't be undone.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+            Text(if (mine) "This can't be undone." else "It goes for everybody. This can't be undone.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
         }
     }
 }

@@ -65,6 +65,7 @@ import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
 import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.EmptyState
+import ceo.villa.matty.ui.components.FieldHint
 import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.components.LoadFailed
 import ceo.villa.matty.ui.components.Pill
@@ -97,7 +98,8 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
         val list = threadNewestFirst(ids.orEmpty().mapNotNull { posts[it] }.filter { it.deleteAt == 0L }, sendStates)
         buildRows(list, 0, repo.myId, sendStates, inThread = true)
     }
-    val ch = root?.let { repo.channels.value[it.channelId] }
+    val channels by repo.channels.collectAsState()
+    val ch = root?.let { channels[it.channelId] }
     var following by remember(root?.isFollowing) { mutableStateOf(root?.isFollowing ?: true) }
     var picker by remember { mutableStateOf<Pair<PickerMode, (String) -> Unit>?>(null) }
     var reactTo by remember { mutableStateOf<Post?>(null) }
@@ -142,14 +144,15 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
                 ceo.villa.matty.ui.ShareInbox.target == "thread:$rootId")
             ceo.villa.matty.ui.ReportBottomChrome("thread:$rootId", if (root != null && !scrollAway.hidden) dock else null)
             val bar = ceo.villa.matty.ui.BottomChrome.barSpace
+            val lineRoom = ceo.villa.matty.ui.connectionLineRoom(ceo.villa.matty.ui.connectionLostNow() != null)
             // Why there is nothing to show; a thread already held stays up whatever became of asking again.
             val why = failed.takeIf { ids == null || root == null }
             when {
                 why != null && threadGone(why) -> EmptyState(Icons.Outlined.Search, "This thread isn't available", "It may have been deleted.")
-                why != null -> LoadFailed(Icons.Outlined.Forum, repo.failureText("Couldn't load the thread", why)) { tries++ }
+                why != null -> Box(Modifier.padding(top = lineRoom)) { LoadFailed(Icons.Outlined.Forum, repo.failureText("Couldn't load the thread", why)) { tries++ } }
                 ids == null -> CenteredLoading(Modifier.padding(bottom = dock + bar))
                 else -> MessageList(
-                    rows = rows, state = threadList, users = users, topPadding = 8.dp, bottomPadding = dock + DockClearance + bar,
+                    rows = rows, state = threadList, users = users, topPadding = 8.dp + lineRoom, bottomPadding = dock + DockClearance + bar,
                     modifier = Modifier.nestedScroll(scrollAway.connection),
                     hasMore = false, loadingMore = false, onLoadMore = {},
                     onLongPress = { sheetFor = it }, onReact = { reactTo = it }, onShowReactions = { p, e -> whoFor = p to e },
@@ -158,7 +161,10 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
             }
             if (root != null) ComposerDock(inView = !scrollAway.hidden, Modifier.align(Alignment.BottomCenter), riseOnOpen = true, onHeight = { dock = it }) {
                 TypingIndicator(root.channelId, rootId)
-                Composer(root.channelId, rootId, "Reply to thread", editing, { editing = null }, { mode, insert -> picker = mode to insert },
+                // The server takes nothing more there: no message box that looks as if it did.
+                if (ch == null) Text("You can't reply here. The channel is archived, or you're not in it.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp))
+                else Composer(root.channelId, rootId, "Reply to thread", editing, { editing = null }, { mode, insert -> picker = mode to insert },
                     active = nav.top == Route.Thread(rootId),
                     reveal = if (scrollAway.hidden) ({ scrollAway.show() }) else null)
             }
@@ -171,6 +177,7 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
             )
             if (ids != null && why == null) NewRepliesPill(newReplies, threadList, jumps,
                 Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = dock + 8.dp + bar).offset { IntOffset(0, drop.roundToPx()) })
+            ceo.villa.matty.ui.ConnectionLine(nav.top == Route.Thread(rootId), Modifier.align(Alignment.TopCenter).padding(top = 2.dp))
         }
     }
     val ctx = LocalContext.current
@@ -320,9 +327,9 @@ fun SearchScreen(nav: Navigator, route: Route.Search) {
                 BasicTextField(query, { page.query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
                     cursorBrush = SolidColor(c.accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { run() }), modifier = Modifier.fillMaxWidth().focusRequester(focus)) { field ->
-                    // Inside the field, so a screen reader says what it is for while it is empty.
+                    // Inside the field, so a screen reader says what it is for.
                     Box {
-                        if (query.isEmpty()) Text(if (place != null) "Messages, from:user, #tags" else "Messages, from:user, in:channel, #tags", color = c.textTertiary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        FieldHint(if (place != null) "Messages, from:user, #tags" else "Messages, from:user, in:channel, #tags", query.isEmpty())
                         field()
                     }
                 }

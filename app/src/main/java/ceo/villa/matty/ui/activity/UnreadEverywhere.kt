@@ -117,7 +117,7 @@ fun UnreadEverywhere(nav: Navigator) {
     val rows = sortedUnread(here + others.values.filterIsInstance<ServerUnread.Rows>().flatMap { it.rows })
     val names = servers.associate { it.id to it.shownName }
 
-    LazyColumn(contentPadding = PaddingValues(bottom = 120.dp + BottomChrome.barSpace)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 120.dp + BottomChrome.listSpace)) {
         items(rows, key = { it.key }) { row ->
             UnreadRowView(row, server = if (servers.size > 1) names[row.serverId] else null, serverName = names[row.serverId].orEmpty()) {
                 if (row.serverId == repo.server.id) {

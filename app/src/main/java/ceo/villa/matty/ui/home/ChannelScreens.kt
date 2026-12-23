@@ -80,6 +80,7 @@ import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.EmptyState
+import ceo.villa.matty.ui.components.FieldHint
 import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.components.ListLoad
 import ceo.villa.matty.ui.components.LoadFailed
@@ -203,9 +204,9 @@ fun NewMessageScreen(nav: Navigator) {
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f)) {
                 BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth()) { field ->
-                    // Inside the field, so a screen reader says what it is for while it is empty.
+                    // Inside the field, so a screen reader says what it is for.
                     Box {
-                        if (query.isEmpty()) Text("Who do you want to talk to?", color = c.textTertiary, style = MaterialTheme.typography.bodyLarge)
+                        FieldHint("Who do you want to talk to?", query.isEmpty(), lines = 2)
                         field()
                     }
                 }
@@ -335,7 +336,7 @@ fun BrowseChannelsScreen(
                     if (joined) nav.openChannel(ch.id) else {
                         joining = ch.id
                         scope.launch {
-                            val done = repo.runAction("Couldn't join the channel") { repo.joinChannel(ch.id, teamId) }
+                            val done = repo.runAction("Couldn't join the channel") { repo.joinChannel(ch, teamId) }
                             joining = null
                             if (done != null) nav.openChannel(ch.id)
                         }
@@ -367,9 +368,9 @@ private fun CreateChannelCard(teamId: String, onDone: (Channel?) -> Unit) {
     val colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim)
     MattyCard(Modifier.padding(16.dp).fillMaxWidth()) {
         SectionLabel("New channel")
-        OutlinedTextField(name, { name = it.take(64) }, placeholder = { Text("Name") }, singleLine = true, shape = Matty.FieldShape, colors = colors, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(name, { name = it.take(64) }, label = { Text("Name") }, singleLine = true, shape = Matty.FieldShape, colors = colors, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(purpose, { purpose = it.take(250) }, placeholder = { Text("What's it for? (optional)") }, shape = Matty.FieldShape, colors = colors, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(purpose, { purpose = it.take(250) }, label = { Text("What's it for? (optional)") }, shape = Matty.FieldShape, colors = colors, modifier = Modifier.fillMaxWidth())
         SwitchRow("Private", "Only invited people can see it", private) { private = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("Cancel", enabled = !busy) { onDone(null) }
