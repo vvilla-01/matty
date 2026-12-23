@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -640,7 +641,8 @@ private fun ChatHeader(nav: Navigator, channelId: String, showMenu: Boolean, onM
             Spacer(Modifier.width(8.dp))
         }
         Row(
-            Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp)).background(c.pill)
+            // Taller with large text, which its second line needs.
+            Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(c.pill)
                 .clickable { nav.push(Route.ChannelInfo(channelId)) }.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
