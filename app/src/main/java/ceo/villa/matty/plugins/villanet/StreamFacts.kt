@@ -73,6 +73,15 @@ internal fun watchingCount(s: VnStream): Int =
 internal fun watchingWords(s: VnStream): String? =
     watchingCount(s).takeIf { it > 0 }?.let { "$it watching" + if (s.isTwitch) " on Twitch" else "" }
 
+/**
+ * How many of a line's parts, each this [wide], stand in [room]: the first in any case, then as many
+ * as fit whole, so that nothing after it is cut in the middle.
+ */
+internal fun partsThatFit(wide: List<Int>, room: Int): Int {
+    var used = 0
+    return wide.takeWhile { w -> used += w; used <= room }.size.coerceAtLeast(minOf(1, wide.size))
+}
+
 /** Why a stream didn't start, for the person: the server's sentence or the app's own, never an exception's internals. */
 internal fun playTroubleWords(t: Throwable): String = when {
     t is VillaNetException -> t.message

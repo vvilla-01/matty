@@ -232,7 +232,7 @@ private fun ClipTile(plugin: VillaNetPlugin, clip: VnClip, now: Long, isNew: Boo
             modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp)) {
             Text(clip.streamer.name.ifBlank { clip.streamer.displayName }, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, modifier = Modifier.weight(1f))
-            Icon(if (clip.voted) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, null, tint = if (clip.voted) VillaNetRedOnBlack else c.textTertiary, modifier = Modifier.size(14.dp))
+            Icon(if (clip.voted) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, null, tint = if (clip.voted) votedTint(c.isDark) else c.textTertiary, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(3.dp))
             Text(clip.upvotes.toString(), color = c.textSecondary, style = MaterialTheme.typography.labelSmall)
         }
@@ -249,6 +249,9 @@ private fun NewBadge(modifier: Modifier = Modifier) {
 }
 
 private fun duration(ms: Long): String = clipTime(ms)
+
+/** The thumb of a clip the reader gave one: the red that reads on the ground it is on. */
+private fun votedTint(dark: Boolean): Color = if (dark) VillaNetRedOnBlack else VillaNetRed
 
 /**
  * Where the video would be, when there is none to play: why, and what can be done about it. Small
@@ -669,7 +672,7 @@ fun ClipPostCard(plugin: VillaNetPlugin, post: Post, host: PluginHost) {
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(if (card.voted) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, null, tint = if (card.voted) VillaNetRedOnBlack else c.textSecondary, modifier = Modifier.size(16.dp))
+                    Icon(if (card.voted) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, null, tint = if (card.voted) votedTint(c.isDark) else c.textSecondary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(card.upvotes.toString(), color = c.textSecondary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.clearAndSetSemantics {})
                 }

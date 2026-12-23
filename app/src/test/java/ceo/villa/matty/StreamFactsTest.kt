@@ -29,6 +29,7 @@ import ceo.villa.matty.plugins.villanet.profileLiveLine
 import ceo.villa.matty.plugins.villanet.steamProfileUrl
 import ceo.villa.matty.plugins.villanet.steamRowOf
 import ceo.villa.matty.plugins.villanet.streamDescription
+import ceo.villa.matty.plugins.villanet.partsThatFit
 import ceo.villa.matty.plugins.villanet.uptimeOf
 import ceo.villa.matty.plugins.villanet.voiceDetail
 import ceo.villa.matty.plugins.villanet.voiceHere
@@ -253,5 +254,15 @@ class StreamFactsTest {
         assertNull(hytaleNameOf(a, "nobody"))
         assertNull(hytaleNameOf(a.copy(hytale = VnHytaleService(false)), "d"))
         assertNull(hytaleNameOf(null, "d"))
+    }
+
+    @Test fun aNarrowLineLeavesOutWholeParts() {
+        // "LIVE", " · 3 watching", " · 12m"
+        val wide = listOf(40, 110, 50)
+        assertEquals(3, partsThatFit(wide, 200))
+        assertEquals(2, partsThatFit(wide, 199))
+        assertEquals("nothing is put in place of what doesn't fit", 1, partsThatFit(wide, 100))
+        assertEquals("the first always stands", 1, partsThatFit(wide, 10))
+        assertEquals(0, partsThatFit(emptyList(), 10))
     }
 }

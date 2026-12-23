@@ -478,14 +478,15 @@ fun PluginsScreen(
                     // The name, its version and what Matty does with it share one line, so that
                     // the words under them have the card's whole width: on a phone the card is
                     // narrow, and with the badge at its side they were squeezed into a ribbon.
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    // Where the text is so large that they don't fit, the badge goes under the
+                    // name: at its side it left the name no room at all.
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(native?.displayName() ?: k?.name ?: p.id, style = MaterialTheme.typography.titleSmall, color = c.title,
                                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             Spacer(Modifier.width(6.dp))
                             Text("v${p.version}", style = MaterialTheme.typography.labelSmall, color = c.textTertiary, maxLines = 1, softWrap = false)
                         }
-                        Spacer(Modifier.width(8.dp))
                         SupportBadge(level)
                     }
                     Text(native?.description ?: k?.note ?: "Commands, message buttons and dialogs work. Web-only panels don't.",
