@@ -37,6 +37,8 @@ internal class StreamHold(private val holdMs: Long = HOLD_MS, private val againM
     /** Whether it is being waited for: from [HoldMove.Wait] until it plays, ends or is given up. */
     var waiting = false
         private set
+    /** Given up on while the server still listed it: its error stands until it is played again. */
+    private var gaveUp = false
 
     /** Whether time passing alone may change the answer. */
     val ticking: Boolean get() = since != null
@@ -47,6 +49,7 @@ internal class StreamHold(private val holdMs: Long = HOLD_MS, private val againM
         playingSince = null
         triedAt = 0L
         waiting = false
+        gaveUp = false
     }
 
     /**
@@ -56,7 +59,10 @@ internal class StreamHold(private val holdMs: Long = HOLD_MS, private val againM
      */
     fun look(listed: Boolean, player: WhepState, silenced: Boolean, now: Long): HoldMove {
         if (silenced) { reset(); return if (listed) HoldMove.None else HoldMove.Ended }
+        // All of the waiting was done before it was given up: once it leaves the list too, it has ended.
+        if (gaveUp && !listed) { reset(); return HoldMove.Ended }
         if (listed && player == WhepState.Playing) {
+            gaveUp = false
             val from = playingSince ?: now.also { playingSince = it }
             if (now - from >= settledMs) since = null
             return if (waiting) { waiting = false; HoldMove.Back } else HoldMove.None
@@ -77,6 +83,7 @@ internal class StreamHold(private val holdMs: Long = HOLD_MS, private val againM
         if (now - began >= holdMs) {
             // A last try on its way decides for itself.
             reset()
+            gaveUp = listed
             return if (listed) HoldMove.GiveUp else HoldMove.Ended
         }
         if (!waiting) { waiting = true; triedAt = now; return HoldMove.Wait }

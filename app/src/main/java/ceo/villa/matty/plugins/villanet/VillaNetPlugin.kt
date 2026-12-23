@@ -446,7 +446,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         player?.release()
         // A stream that has gone quiet: what the server says of it now, asked afresh (minimised,
         // a push may have been missed). A paused one ("Back soon") is waited for, as on the web.
-        val p = WhepPlayer(c.app, a) { h ->
+        val p = WhepPlayer(c.app, a, soundRefused = { repo.emitNotice(STREAM_SOUND_REFUSED) }) { h ->
             val answered = refreshStreams()
             val stream = _snapshot.value?.streams?.firstOrNull { it.handle == h }
             when {

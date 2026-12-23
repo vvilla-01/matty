@@ -110,6 +110,29 @@ class StreamHoldTest {
         assertEquals(HoldMove.None, look(true, WhepState.Playing, after = 500))
     }
 
+    /** Its time to come back ran while it was tried: it isn't waited for twice. */
+    @Test
+    fun oneThatWasGivenUpAndThenLeavesTheListHasEnded() {
+        playing()
+        look(true, WhepState.Failed, after = 60_000)
+        assertEquals(HoldMove.GiveUp, look(true, WhepState.Failed, after = HOLD_MS))
+        assertEquals("its error stands, with a way to try again", HoldMove.None, look(true, WhepState.Failed, after = 60_000))
+        assertEquals(HoldMove.Ended, look(false, WhepState.Failed, after = 1_000))
+        assertFalse(hold.waiting || hold.ticking)
+    }
+
+    @Test
+    fun oneThatWasGivenUpAndPlaysAgainIsWaitedForAnew() {
+        playing()
+        look(true, WhepState.Failed, after = 60_000)
+        assertEquals(HoldMove.GiveUp, look(true, WhepState.Connecting, after = HOLD_MS))
+        assertEquals("the last try worked", HoldMove.None, look(true, WhepState.Playing, after = 1_000))
+        assertEquals(HoldMove.Wait, look(false, WhepState.Playing, after = 1_000))
+        // And one that is chosen again starts from nothing.
+        hold.reset()
+        assertEquals(HoldMove.Wait, look(false, WhepState.Connecting))
+    }
+
     @Test
     fun whatNeverPlayedSaysWhyAtOnce() {
         assertEquals(HoldMove.None, look(true, WhepState.Connecting))

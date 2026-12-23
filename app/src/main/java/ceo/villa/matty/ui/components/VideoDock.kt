@@ -97,9 +97,14 @@ class PlayerHold(private val serverId: String) {
     internal fun comesBack(url: String): ExoPlayer? = VideoDock.takeBack(serverId, url)
 }
 
-/** Ends the small player when the screen it belongs to goes: another server, the lock, the app closed. */
+/**
+ * Ends the small player when the screen it belongs to goes: another server, the lock, the app
+ * closed. And pauses it when Matty is left, also while its pill isn't there to do it (Settings is
+ * open, or something is being typed): no notification keeps a video going, so it doesn't play on unseen.
+ */
 @Composable
 fun DockEndsHere() {
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { VideoDock.playing?.player?.playWhenReady = false }
     DisposableEffect(Unit) { onDispose { VideoDock.close() } }
 }
 
@@ -140,8 +145,6 @@ fun VideoDockPill(now: VideoDock.Playing, onOpen: () -> Unit, modifier: Modifier
     LaunchedEffect(player, means) {
         while (means) { at = player.currentPosition; delay(500) }
     }
-    // No notification keeps a video going, so it doesn't play on unseen.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.playWhenReady = false }
     val length = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
     Row(
         modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(c.pill)
