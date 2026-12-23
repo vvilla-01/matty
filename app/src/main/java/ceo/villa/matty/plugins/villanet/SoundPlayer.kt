@@ -1,7 +1,10 @@
 package ceo.villa.matty.plugins.villanet
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -34,7 +37,8 @@ internal data class HeardSound(val key: String, val ms: Long)
  *
  * [quiet] is called before anything is heard (a stream playing here goes quiet), and [back] once
  * it is over. [lost] is called in place of [back] when another app's sound or a phone call cut it
- * off or didn't let it begin: the stream would start up over that.
+ * off or didn't let it begin, or the headphones came out: the stream would start up over that, or
+ * on the loudspeaker.
  */
 internal class SoundPlayer(
     private val context: Context, private val inCall: () -> Boolean, private val quiet: () -> Unit, private val back: () -> Unit, private val lost: () -> Unit,
@@ -45,6 +49,12 @@ internal class SoundPlayer(
     private var track: AudioTrack? = null
     private var focus: AudioFocusRequest? = null
     private var end: Job? = null
+
+    // Headphones unplugged or Bluetooth dropped: what they were to hear alone doesn't go on on the loudspeaker.
+    private var listening = false
+    private val noisy = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { if (i.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) stop(lost) }
+    }
 
     /** Where the sound that plays is, in ms. */
     fun positionMs(): Long = track?.let { t -> runCatching { t.playbackHeadPosition * 1000L / SOUND_RATE }.getOrNull() } ?: 0
@@ -67,6 +77,9 @@ internal class SoundPlayer(
                 return false
             }
             focus = ask
+            // A call goes on on another of its outputs then, and the sound with it.
+            context.registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), Context.RECEIVER_NOT_EXPORTED)
+            listening = true
         }
         val t = runCatching {
             AudioTrack.Builder().setAudioAttributes(attributes)
@@ -95,6 +108,8 @@ internal class SoundPlayer(
     private fun stop(then: () -> Unit) {
         end?.cancel()
         end = null
+        if (listening) runCatching { context.unregisterReceiver(noisy) }
+        listening = false
         val had = track != null || focus != null
         track?.let { runCatching { it.pause(); it.flush() }; it.release() }
         track = null

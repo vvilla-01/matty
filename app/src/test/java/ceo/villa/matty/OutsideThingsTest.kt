@@ -171,8 +171,11 @@ class OutsideThingsTest {
         assertTrue("player == null || hold.given" in take)
         // It ends with the session's screen, and pauses when Matty leaves the front.
         assertTrue("DisposableEffect(Unit) { onDispose { VideoDock.close() } }" in dock)
-        assertTrue("LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.playWhenReady = false }" in dock)
-        assertTrue("DockEndsHere()" in source("ui/FloatingBar.kt"))
+        // Also while its pill isn't there: on another screen, or while something is typed.
+        val ends = dock.substringAfter("fun DockEndsHere() {").substringBefore("\n}\n")
+        assertTrue("LifecycleEventEffect(Lifecycle.Event.ON_STOP) { VideoDock.playing?.player?.playWhenReady = false }" in ends)
+        val bar = source("ui/FloatingBar.kt")
+        assertTrue(bar.indexOf("DockEndsHere()") in 0 until bar.indexOf("VideoDockPill("))
     }
 
     // ---- another server -------------------------------------------------------------------

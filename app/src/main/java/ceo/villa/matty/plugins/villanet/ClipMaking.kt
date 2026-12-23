@@ -519,8 +519,6 @@ internal class ClipMaking(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
     var panels = 0
 
     private var store: ClipsSeen? = null
-    /** The stream was muted for the preview's sound, and is to be heard again after it. */
-    private var quieted = false
 
     /** When the newest clip here was made, and what that was before it changed; null until the server has said. */
     private var newest: Long? = null
@@ -537,7 +535,7 @@ internal class ClipMaking(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
     override fun forget() {
         _maker.value?.clear()
         clipsAsked.value = null
-        quieted = false
+        staySilent()
         newest = null
         newestBefore = null
         // Left for good, not merely out of step with this app: the server attached next brings its own.
@@ -608,21 +606,14 @@ internal class ClipMaking(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
      * also end the reader's watching of it.
      */
     fun quietStream() {
-        val player = plugin.player ?: return
-        if (player.muted || plugin.playingHandle.value == null) return
-        player.muted = true
-        quieted = true
+        if (plugin.playingHandle.value != null) plugin.player?.makeRoom()
     }
 
-    /** The preview is silent again: the stream is heard as it was. */
-    fun soundBack() {
-        if (!quieted) return
-        quieted = false
-        plugin.player?.muted = false
-    }
+    /** The preview is silent again: the stream is heard as it was, unless it was muted meanwhile. */
+    fun soundBack() { plugin.player?.comeBack() }
 
     /** The preview stopped because the headphones came out, or for another app's sound or a call: the stream doesn't start up in its place. */
-    fun staySilent() { quieted = false }
+    fun staySilent() { plugin.player?.stayQuiet() }
 
     private inner class Desk(private val repo: ChatRepository, private val api: VillaNetApi) : ClipDesk {
         /** The client, while it may be asked and is still the one in hand. */

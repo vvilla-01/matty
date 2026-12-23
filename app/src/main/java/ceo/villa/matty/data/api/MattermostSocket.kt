@@ -255,6 +255,10 @@ class MattermostSocket(
             _events.tryEmit(WsEvent(event, data, broadcast, seq))
         }
 
+        // The server ends the connection, as when it restarts. OkHttp calls it closed only once Matty has
+        // closed it too, and says nothing of it before a ping fails, most of a minute later.
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
+
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dropped(webSocket)
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
