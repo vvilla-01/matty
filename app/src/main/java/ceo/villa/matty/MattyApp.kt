@@ -74,6 +74,9 @@ class MattyApp : Application(), SingletonImageLoader.Factory {
      */
     override fun onCreate() {
         super.onCreate()
+        // The text menu that asks LocalTextToolbar: Paste takes a copied picture there (see
+        // PicturePasteMenu). The newer one asks nobody, and offers no Paste for a picture.
+        androidx.compose.foundation.ComposeFoundationFlags.isNewContextMenuEnabled = false
         container = AppContainer(this)
         container.migrate()
         // A plugin bundle left by an app that was stopped in the middle of an install: no install runs yet.
@@ -170,6 +173,7 @@ class AppContainer(val app: Application) {
     /** Shapes learned from pictures as they are decoded, for their tiles next time (memory only). */
     val mediaShapes = ceo.villa.matty.data.net.MediaShapes()
 
+    @OptIn(coil3.annotation.ExperimentalCoilApi::class) // PicturesOnly is a cache strategy.
     val imageLoader: ImageLoader by lazy {
         val imageHttp = mediaHttp.newBuilder().cache(imageHttpCache).build()
         ImageLoader.Builder(app)

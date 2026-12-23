@@ -888,7 +888,8 @@ fun ReactionsWhoSheet(post: Post, initial: String, onDismiss: () -> Unit) {
     val reactions = (posts[post.id] ?: post).metadata.reactions.orEmpty()
     val grouped = reactions.groupBy { it.emojiName }
     var selected by remember { mutableStateOf(initial) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card) {
+    // A state of its own: the one a sheet is given otherwise stops half open even when it is small, and closes on the second back.
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(), containerColor = c.card) {
         SheetLazyRow {
             items(grouped.keys.toList()) { e ->
                 Row(

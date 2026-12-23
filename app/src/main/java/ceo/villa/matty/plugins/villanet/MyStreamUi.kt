@@ -52,8 +52,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -393,7 +395,8 @@ internal fun TokenField(token: String, sending: Boolean, onSend: () -> Unit, onC
                 Icon(if (shown) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (shown) "Hide token" else "Show token for 15 seconds", tint = c.icon)
             }
         },
-        shape = Matty.FieldShape, modifier = Modifier.fillMaxWidth(),
+        // Never stored on this phone: no password manager offers to save it, or fills it in.
+        shape = Matty.FieldShape, modifier = Modifier.semantics { contentDataType = ContentDataType.None }.fillMaxWidth(),
         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim),
     )
 }

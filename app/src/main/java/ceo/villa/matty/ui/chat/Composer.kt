@@ -913,6 +913,12 @@ fun Composer(
                                         if (e.type == KeyEventType.KeyDown) reveal()
                                         return@onPreviewKeyEvent true
                                     }
+                                    val emoji = if (e.type == KeyEventType.KeyDown && isPlainBackspace(e.nativeKeyEvent) && boxValue.selection.collapsed)
+                                        emojiBefore(boxValue.text, boxValue.selection.start) else null
+                                    if (emoji != null) {
+                                        onBoxChange(TextFieldValue(boxValue.text.removeRange(emoji, boxValue.selection.start), TextRange(emoji)))
+                                        return@onPreviewKeyEvent true
+                                    }
                                     when (enter) {
                                         HardwareEnter.Send -> { if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) send(); true }
                                         HardwareEnter.NewLine -> { if (e.type == KeyEventType.KeyDown) newLine(); true }
@@ -991,6 +997,24 @@ internal fun hardwareEnter(keyCode: Int, flags: Int, deviceId: Int, shift: Boole
     val onScreen = flags and android.view.KeyEvent.FLAG_SOFT_KEYBOARD != 0 || deviceId == android.view.KeyCharacterMap.VIRTUAL_KEYBOARD
     if (onScreen) return null
     return if (shift || ctrlOrAlt) HardwareEnter.NewLine else HardwareEnter.Send
+}
+
+/** Backspace by itself: with Ctrl or Alt it takes a word or a line, which is the box's own. */
+private fun isPlainBackspace(e: android.view.KeyEvent) =
+    e.keyCode == android.view.KeyEvent.KEYCODE_DEL && !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed
+
+/**
+ * Where the emoji just before [cursor] starts, for a Backspace key to take all of it: one with a skin
+ * tone, a flag or a family is several characters, and the box itself takes the last of them only.
+ * Null when there is none, or it is a single character, which the box takes whole.
+ */
+internal fun emojiBefore(text: String, cursor: Int): Int? {
+    if (cursor <= 0 || cursor > text.length) return null
+    val start = java.text.BreakIterator.getCharacterInstance().run { setText(text); preceding(cursor) }
+    if (start < 0 || text.codePointCount(start, cursor) < 2) return null
+    // The emoji's own blocks (skin tones and flag letters among them), "show as an emoji", a key's outline.
+    val isEmoji = text.substring(start, cursor).codePoints().anyMatch { it in 0x1F000..0x1FBFF || it == 0xFE0F || it == 0x20E3 }
+    return if (isEmoji) start else null
 }
 
 /** What a picker handed back: [ok] is false when the person backed out. */

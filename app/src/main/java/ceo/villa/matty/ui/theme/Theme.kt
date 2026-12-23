@@ -1,7 +1,6 @@
 package ceo.villa.matty.ui.theme
 
 import android.content.Context
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
@@ -25,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import ceo.villa.matty.data.session.AccentMode
 import ceo.villa.matty.data.session.ThemeMode
 
@@ -183,7 +183,7 @@ fun MattyTheme(themeMode: ThemeMode, accentMode: AccentMode, systemDim: Boolean 
     val dark = themeMode.isDark(systemDark)
     // The clock, battery and navigation icons follow Matty's theme, not the phone's: a phone in
     // light mode would otherwise draw them black on the OLED canvas.
-    val activity = context as? androidx.activity.ComponentActivity
+    val activity = context as? android.app.Activity
     androidx.compose.runtime.LaunchedEffect(activity, dark) { activity?.styleSystemBars(dark) }
     val accent = remember(accentMode, dark) { accentFor(context, accentMode, dark) }
     val palette = paletteFor(themeMode, systemDark, systemDim)
@@ -271,15 +271,17 @@ fun ceo.villa.matty.data.session.ThemeMode.isDark(systemDark: Boolean): Boolean 
 
 /**
  * Edge to edge, with light status and navigation bar icons on a dark theme and dark ones on the
- * light theme. (enableEdgeToEdge's default picks them from the phone's setting instead.) The
- * navigation bar keeps Android's usual scrim behind three-button navigation.
+ * light theme, and nothing drawn behind either bar.
+ *
+ * Not activity's own enableEdgeToEdge, which does two things more. It sets the icons again on every
+ * rotation, to what its first call asked for: a theme chosen since would be lost, and the light
+ * icons over a photo too (see MediaViewer). And behind three-button navigation it draws a strip of
+ * one colour, white under those same light icons.
  */
-fun androidx.activity.ComponentActivity.styleSystemBars(dark: Boolean) {
-    val clear = android.graphics.Color.TRANSPARENT
-    val lightScrim = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
-    val darkScrim = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
-    enableEdgeToEdge(
-        statusBarStyle = if (dark) androidx.activity.SystemBarStyle.dark(clear) else androidx.activity.SystemBarStyle.light(clear, clear),
-        navigationBarStyle = if (dark) androidx.activity.SystemBarStyle.dark(darkScrim) else androidx.activity.SystemBarStyle.light(lightScrim, darkScrim),
-    )
+fun android.app.Activity.styleSystemBars(dark: Boolean) {
+    WindowCompat.enableEdgeToEdge(window)
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+        isAppearanceLightStatusBars = !dark
+        isAppearanceLightNavigationBars = !dark
+    }
 }
