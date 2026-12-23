@@ -155,8 +155,9 @@ internal fun drafted(drafts: SettingDrafts, field: SettingField, typed: String):
         SettingKind.LongText, SettingKind.Switch, SettingKind.Choice -> typed
         else -> oneLineTyped(typed, field.secret)
     }
-    // An emptied secret leaves the saved one alone: removing it is asked for by its own button.
-    return if (value == field.value) drafts - field.key else drafts + (field.key to value)
+    // An emptied secret leaves the saved one alone: removing it is asked for by its own button. Spaces
+    // alone do too: the server would keep them as no secret at all.
+    return if (value == field.value || field.secret && value.isBlank()) drafts - field.key else drafts + (field.key to value)
 }
 
 /** What [field] shows with [drafts] over it. */

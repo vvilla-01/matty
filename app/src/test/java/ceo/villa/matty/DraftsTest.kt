@@ -39,9 +39,9 @@ class DraftsTest {
         Drafts.map["c|"] = "draft"
         Drafts.append("c|", "> q\n\n", block = true)
         assertEquals("draft\n\n> q\n\n", Drafts.map["c|"])
-        assertEquals(true, Drafts.added?.block)
+        assertEquals(true, Drafts.added("c|")?.block)
         // The box made for it starts from that draft: it isn't added a second time.
-        assertEquals("draft\n\n> q\n\n", Drafts.shownWith(Drafts.map["c|"]!!, Drafts.added!!, editing = false))
+        assertEquals("draft\n\n> q\n\n", Drafts.shownWith(Drafts.map["c|"]!!, Drafts.added("c|")!!, editing = false))
     }
 
     @Test
@@ -51,9 +51,9 @@ class DraftsTest {
         Drafts.map["c|"] = "old"
         Drafts.append("c|", "> q\n\n", block = true)
         assertEquals("old", Drafts.map["c|"])
-        assertEquals("> q\n\n", Drafts.added?.text)
-        assertEquals("typed\n\n> q\n\n", Drafts.shownWith("typed", Drafts.added!!, editing = false))
-        assertEquals("a quote may go into an edit", "typed\n\n> q\n\n", Drafts.shownWith("typed", Drafts.added!!, editing = true))
+        assertEquals("> q\n\n", Drafts.added("c|")?.text)
+        assertEquals("typed\n\n> q\n\n", Drafts.shownWith("typed", Drafts.added("c|")!!, editing = false))
+        assertEquals("a quote may go into an edit", "typed\n\n> q\n\n", Drafts.shownWith("typed", Drafts.added("c|")!!, editing = true))
     }
 
     @Test
@@ -62,7 +62,7 @@ class DraftsTest {
         Drafts.live += "c|"
         Drafts.map["c|"] = "draft"
         Drafts.append("c|", "not sent", block = true, own = true)
-        assertEquals(null, Drafts.shownWith("an older message", Drafts.added!!, editing = true))
+        assertEquals(null, Drafts.shownWith("an older message", Drafts.added("c|")!!, editing = true))
         assertEquals("draft\n\nnot sent", Drafts.map["c|"])
     }
 
@@ -75,7 +75,7 @@ class DraftsTest {
         Drafts.append("c|", "more")
         Drafts.of("bob")
         assertEquals(null, Drafts.map["c|"])
-        assertEquals(null, Drafts.added)
+        assertEquals(null, Drafts.added("c|"))
         assertNotSame("the server drops a file somebody else uploaded", hers, Drafts.uploads("c|"))
         Drafts.of("alice")
         assertEquals("from alice more", Drafts.map["c|"])
@@ -98,11 +98,31 @@ class DraftsTest {
         Drafts.append("c|", "more")
         Drafts.keepOnly(setOf("bob"))
         assertEquals("from bob more", Drafts.map["c|"])
-        assertEquals("more", Drafts.added?.text)
+        assertEquals("more", Drafts.added("c|")?.text)
         Drafts.of("alice")
         assertEquals(null, Drafts.map["c|"])
         Drafts.append("c|", "later")
         Drafts.keepOnly(setOf("bob"))
-        assertEquals("nothing of a draft that is gone goes into a box", null, Drafts.added)
+        assertEquals("nothing of a draft that is gone goes into a box", null, Drafts.added("c|"))
+    }
+
+    @Test
+    fun whatWaitsForACoveredBoxOutlivesWhatGoesIntoAnother() {
+        // A failed command goes back into the channel's box, which a thread covers; then a quote into the thread's.
+        Drafts.live += "c|"
+        Drafts.live += "c|t"
+        Drafts.append("c|", "/remind me", block = true, own = true)
+        Drafts.append("c|t", "> q\n\n", block = true)
+        assertEquals("/remind me", Drafts.added("c|")?.text)
+        assertEquals("> q\n\n", Drafts.added("c|t")?.text)
+        Drafts.taken("c|t")
+        // A second for the same box comes after the first.
+        Drafts.append("c|", "/away", block = true, own = true)
+        assertEquals("/remind me\n\n/away", Drafts.added("c|")?.text)
+        // Its box goes before it took them: they are in the draft the next one starts from, in order.
+        Drafts.live -= "c|"
+        Drafts.append("c|", "@bob ")
+        assertEquals("/remind me\n\n/away @bob ", Drafts.map["c|"])
+        assertEquals(true, Drafts.added("c|")?.saved)
     }
 }

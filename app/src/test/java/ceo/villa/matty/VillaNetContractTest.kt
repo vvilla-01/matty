@@ -678,15 +678,15 @@ class VillaNetContractTest {
     fun accessTellsASystemAdminOfANewerPluginAndWhetherItCanBeInstalled() {
         val a = decoded("access-update.json", VnAccess.serializer())
         val update = a.update!!
-        assertEquals("4.11.0", update.version)
-        assertEquals(pluginReleasePageOf("4.11.0"), update.url)
+        assertEquals("4.99.0", update.version)
+        assertEquals(pluginReleasePageOf("4.99.0"), update.url)
         assertTrue(update.install)
         // Install needs a signed release of the plugin.
         assertEquals("signed", a.release?.state)
         // The line the app draws for it: the page the app builds, and Install.
         val offer = pluginUpdateOf(update, "4.9.0", admin = true)!!
-        assertEquals("4.11.0", offer.version)
-        assertEquals(pluginReleasePageOf("4.11.0"), offer.link)
+        assertEquals("4.99.0", offer.version)
+        assertEquals(pluginReleasePageOf("4.99.0"), offer.link)
         assertTrue(offer.install)
         assertNull("nothing for a person who is not a system admin", pluginUpdateOf(update, "4.9.0", admin = false))
         assertNull("nor on an answer without it", decoded("access.json", VnAccess.serializer()).update)
@@ -712,14 +712,14 @@ class VillaNetContractTest {
         val v = decoded("admin-update.json", VnUpdateStatus.serializer())
         assertTrue(v.enabled)
         assertEquals("4.9.0", v.running)
-        assertEquals("4.11.0", v.latest)
+        assertEquals("4.99.0", v.latest)
         assertTrue(v.newer)
-        assertEquals(pluginReleasePageOf("4.11.0"), v.url)
+        assertEquals(pluginReleasePageOf("4.99.0"), v.url)
         assertEquals(true, v.install?.ready)
         assertEquals(2, v.inVoice)
         val lines = updateCardLines(v) { "then" }
         assertEquals("This server runs Matty Plugin 4.9.0.", lines.first().text)
-        assertEquals(pluginReleasePageOf("4.11.0"), lines[1].link)
+        assertEquals(pluginReleasePageOf("4.99.0"), lines[1].link)
         assertEquals("then: GitHub could not be reached for the bundle.", lines.last().text)
     }
 

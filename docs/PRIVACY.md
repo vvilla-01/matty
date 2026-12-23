@@ -253,8 +253,9 @@ server whose admins offer it. Matty opens that service's own sign-in page in a w
 (Hytale's uses a check from `challenges.cloudflare.com`). They are contacted from your phone, so they
 see its address, as in any browser. Your password goes to them and never to Matty, which gives the
 window none of your server's sign-in, no way to read files and no way back into the app, shows the
-site you are on in its bar, and opens https pages only. When the service sends you back, Matty does
-not open that address but hands its answer to your server, which finishes the connection; only the
+site you are on in its bar, and opens https pages only. Like the GitLab window and the Twitch player,
+it has Google Safe Browsing on: on a phone whose WebView does that, the addresses it opens may be
+checked with Google. When the service sends you back, Matty does not open that address but hands its answer to your server, which finishes the connection; only the
 phone and the session that started it can. The window's cookies and storage are wiped before it opens
 and when it closes. What your server then keeps is up to Matty Plugin (its own documentation says
 what); you can disconnect at any time, also when your stream is no longer linked.
@@ -360,7 +361,7 @@ than its Site URL's.
 
 **Everything else.** Matty connects to the servers you add, plus Giphy when you open the GIF
 picker (trending once, and a search only when you stop typing or press Search; what it found is kept only while
-the picker is open), Twitch while you watch a Twitch stream inside Matty (above), GitHub in a browser tab when you tap **Get the update** or a line saying a newer Matty
+the picker is open), Twitch while you watch a Twitch stream inside Matty (above), the sign-in pages of GitLab, Twitch, Steam or Hytale while you use them (above), GitHub in a browser tab when you tap **Get the update** or a line saying a newer Matty
 Plugin is out, and to the sites that pictures in messages live on: a picture somebody posts or links to
 from another site is loaded from that site, which shows it your address and when you looked
 (never your sign-in). If your server's image proxy is on (System Console › Environment › Image

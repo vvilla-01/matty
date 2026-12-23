@@ -124,9 +124,10 @@ internal fun connectWords(service: SignInService, name: String): List<String> = 
 internal fun windowWords(service: SignInService): String =
     "You sign in on ${service.title}'s own page, which opens here in Matty. Matty never sees your password, and clears what the page kept when you are done."
 
-internal fun disconnectWarning(service: SignInService, account: String, name: String): String = when (service) {
-    SignInService.Twitch -> "Your Twitch account, $account, is connected to $name. Disconnecting removes it and your Twitch hours."
-    else -> "Your ${service.title} account, $account, is connected to $name. Disconnecting removes it."
+/** [account] is blank while the server has no name for it yet: Steam's can come a minute after the account. */
+internal fun disconnectWarning(service: SignInService, account: String, name: String): String {
+    val whose = if (account.isBlank()) "Your ${service.title} account" else "Your ${service.title} account, $account,"
+    return "$whose is connected to $name. Disconnecting removes it" + if (service == SignInService.Twitch) " and your Twitch hours." else "."
 }
 
 internal fun disconnected(service: SignInService, name: String): String = when (service) {

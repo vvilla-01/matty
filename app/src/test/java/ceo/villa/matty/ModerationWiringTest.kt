@@ -38,7 +38,9 @@ class ModerationWiringTest {
 
     @Test
     fun nothingOfTheServerLeftStays() {
-        assertTrue("override fun forget() { _draft.value = null }" in source("AnnounceDesk.kt"))
+        val forgets = part(source("AnnounceDesk.kt"), "override fun forget() {", "\n    }\n")
+        assertTrue("_draft.value = null" in forgets)
+        assertTrue("a draft comes back on its own server only", "_draft.value = held[repo.server.id]" in source("AnnounceDesk.kt"))
         assertTrue("override fun forget() { held = null }" in source("ModerationUserCards.kt"))
         assertTrue("announcing, personDesk)" in source("VillaNetPlugin.kt"))
     }

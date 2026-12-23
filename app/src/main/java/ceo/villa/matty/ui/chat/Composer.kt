@@ -93,6 +93,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -190,9 +191,9 @@ object Drafts {
     fun of(userId: String) {
         if (userId == account) return
         // What no box has taken yet waits in the draft it was for.
-        added?.let { if (!it.saved) save(it.key, it.text, it.block) }
+        waiting.values.forEach { if (!it.saved) save(it.key, it.text, it.block) }
         account = userId
-        added = null
+        waiting.clear()
     }
 
     val map: HashMap<String, String> get() = book.map
@@ -216,7 +217,7 @@ object Drafts {
     fun clear() {
         forgetUploads()
         books.clear()
-        added = null
+        waiting.clear()
     }
 
     /** What the accounts that are signed in nowhere any more were writing goes; [signedIn] are the ids of the others. */
@@ -224,7 +225,7 @@ object Drafts {
         val gone = books.keys.filter { it.isNotEmpty() && it !in signedIn }
         if (gone.isEmpty()) return
         for (id in gone) books.remove(id)?.uploads?.values?.forEach { list -> list.forEach { it.job?.cancel() } }
-        if (account in gone) added = null
+        if (account in gone) waiting.clear()
         PastedPictures.tidy()
     }
 
@@ -232,6 +233,7 @@ object Drafts {
     fun forget(channelId: String) {
         val mine = "$channelId|"
         map.keys.removeAll { it.startsWith(mine) }
+        waiting.keys.filter { it.startsWith(mine) }.forEach { waiting.remove(it) }
         uploads.keys.filter { it.startsWith(mine) }.forEach { key -> uploads.remove(key)?.forEach { it.job?.cancel() } }
         PastedPictures.tidy()
     }
@@ -250,9 +252,11 @@ object Drafts {
      */
     class Added(val key: String, val text: String, val block: Boolean = false, val own: Boolean = false, val saved: Boolean = false)
 
-    /** Picked up straight away by the box that owns its key, once that box is on screen. */
-    var added by mutableStateOf<Added?>(null)
-        private set
+    /** By key: a box may be covered (by a thread, by the channel list) while something is added to another. */
+    private val waiting = mutableStateMapOf<String, Added>()
+
+    /** What the box that owns [key] has to take, which it does straight away, once it is on screen. */
+    fun added(key: String): Added? = waiting[key]
 
     /**
      * Adds [text] to the end of the draft for [key] ("channelId|rootId"). Always through here,
@@ -262,8 +266,14 @@ object Drafts {
     fun append(key: String, text: String, block: Boolean = false, own: Boolean = false) {
         // No box for it right now: write it into the saved draft, which a box starts from.
         val saved = key !in live
-        if (saved) save(key, text, block)
-        added = Added(key, text, block, own, saved)
+        // Something that waits for the same box already goes before it.
+        val before = waiting[key]?.takeIf { !it.saved }
+        if (saved) {
+            before?.let { save(key, it.text, it.block) }
+            save(key, text, block)
+        }
+        waiting[key] = if (saved || before == null) Added(key, text, block, own, saved)
+        else Added(key, join(before.text, text, block), before.block, before.own || own)
     }
 
     private fun save(key: String, text: String, block: Boolean) { map[key] = join(map[key].orEmpty(), text, block) }
@@ -284,7 +294,7 @@ object Drafts {
         else -> now.trimEnd() + " " + text
     }
 
-    internal fun taken() { added = null }
+    internal fun taken(key: String) { waiting.remove(key) }
 }
 
 private sealed interface Suggest {
@@ -405,11 +415,11 @@ fun Composer(
     }
     // A mention (or anything else) added from outside: onto what's in the box now (including
     // anything picked or autocompleted), cursor at the end, ready to type; once the box is in view.
-    val added = Drafts.added
+    val added = Drafts.added(draftKey)
     LaunchedEffect(added, draftKey, onScreen) {
         val add = added ?: return@LaunchedEffect
-        if (add.key != draftKey || !onScreen) return@LaunchedEffect
-        Drafts.taken()
+        if (!onScreen) return@LaunchedEffect
+        Drafts.taken(draftKey)
         val text = Drafts.shownWith(value.text, add, editingNow != null)
         if (text == null) { repo.emitNotice("Added to your draft. It's there when you finish editing"); return@LaunchedEffect }
         value = TextFieldValue(text, TextRange(text.length))
