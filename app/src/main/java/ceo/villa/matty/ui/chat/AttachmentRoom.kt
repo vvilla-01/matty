@@ -27,9 +27,10 @@ private const val LEFT_OUT = "…"
  * [all] as far as they are drawn: what a message's cards are drawn with has a limit, as its own text
  * does. The titles, field names, buttons and footers come first, so that a button always says what it
  * does; then the texts, the shorter ones first, which share what one message may be drawn with
- * ([Markdown.shareOf]). A text or a card that no longer fits is an ellipsis.
+ * ([Markdown.shareOf]): a picture that stands [apart] from the words beside it takes more of it than one
+ * that stays a link. A text or a card that no longer fits is an ellipsis.
  */
-internal fun drawnAttachments(all: List<MessageAttachment>): List<MessageAttachment> {
+internal fun drawnAttachments(all: List<MessageAttachment>, apart: (url: String) -> Boolean = { true }): List<MessageAttachment> {
     var letters = MOST_CARD_TEXT
     var pieces = MOST_CARD_PIECES
     var pictures = MOST_CARD_PICTURES
@@ -46,7 +47,7 @@ internal fun drawnAttachments(all: List<MessageAttachment>): List<MessageAttachm
     fun words(s: String): String {
         if (s.isEmpty()) return s
         if (share <= 0f) return LEFT_OUT
-        return fitting(s, LONGEST_MARKDOWN).also { share -= Markdown.shareOf(it) }
+        return fitting(s, LONGEST_MARKDOWN).also { share -= Markdown.shareOf(it, apart) }
     }
     fun address(s: String): String = if (s.length > LONGEST_ADDRESS) "" else s
     fun picture(s: String): String = if (s.isBlank() || s.length > LONGEST_ADDRESS || pictures == 0) "" else s.also { pictures-- }

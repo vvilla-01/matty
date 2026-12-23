@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.container
 import ceo.villa.matty.data.api.MattermostClient
+import ceo.villa.matty.data.api.PostImage
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.theme.Matty
@@ -31,6 +32,32 @@ import ceo.villa.matty.ui.theme.Matty
  */
 internal fun pictureWaits(url: String, remote: Boolean, tapped: Boolean, own: (String) -> Boolean): Boolean =
     !remote && !tapped && !own(url.trim())
+
+/** A picture with a side shorter than this is a small one, as Mattermost has it: an icon, a badge. */
+private const val SMALL_PICTURE = 48
+
+/**
+ * Whether a picture with words beside it, at [url], is drawn below them, as the GIF in "look ![](…)" is.
+ * One the server hasn't measured ([size] null) is: a GIF sent just now comes without. A small one isn't,
+ * as it belongs in its sentence, nor is a drawing (SVG, a badge mostly), which Mattermost only links to.
+ */
+internal fun standsApart(url: String, size: PostImage?): Boolean {
+    if (size != null && (size.format == "svg" || size.width in 1 until SMALL_PICTURE || size.height in 1 until SMALL_PICTURE)) return false
+    val path = url.substringBefore('?').substringBefore('#')
+    return !path.endsWith(".svg", true) && !path.endsWith(".svgz", true)
+}
+
+/** [standsApart] for a message whose pictures measure [images]. One that is never loaded doesn't: its words link to it. */
+internal fun apartIn(images: Map<String, PostImage>, client: MattermostClient, proxy: Boolean): (url: String) -> Boolean =
+    { url -> standsApart(url, images[url]) && standsApart(client.behindProxy(url) ?: url, null) && client.proxiedImage(url, proxy) != null }
+
+/** [apartIn] for what is drawn here. Without [images] (a channel's header, a dialog) the text is no message, and none does. */
+@Composable
+internal fun rememberApart(images: Map<String, PostImage>?): (url: String) -> Boolean {
+    val repo = LocalRepo.current
+    val proxy = repo.imageProxyEnabled
+    return remember(images, repo, proxy) { if (images == null) { _ -> false } else apartIn(images, repo.client, proxy) }
+}
 
 /** The pictures tapped since Matty started: each stays shown, wherever it is drawn again. In memory only. */
 object TappedPictures {

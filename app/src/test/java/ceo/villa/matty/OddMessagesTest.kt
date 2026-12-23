@@ -90,6 +90,10 @@ class OddMessagesTest {
             "angles" to full("<"), "angled addresses" to full("<www.a "), "an address and brackets" to "https://a.b/" + ")".repeat(n - 20), "addresses" to full("www.a.b "), "a tag of dashes" to "#abc" + "-".repeat(n - 10),
             "tags" to full("#abc "), "mentions" to full("@a "), "one long mention" to "@a" + ".a".repeat(n / 2 - 2), "emoji" to full(":a:"), "colons" to full(":a"),
             "lines" to full("\n"), "words on lines" to full("a\n\n"), "rules" to full("---\n"), "items" to full("- a\n"), "headings" to full("# a\n"), "pictures" to full("![](u)\n"),
+            "pictures on one line" to full("![](u) "), "pictures side by side" to full("![](u)"), "pictures among words" to full("a ![](u) "), "pictures in bold in italics" to full("*a **b ![](u)*** "),
+            "pictures in one bold piece" to "~~**__*_" + "x![](u)".repeat(n / 7 - 5) + "x_*__**~~", "a picture on a line and one after it" to full("![](u)\n![](u) ![](u)\n"),
+            "addresses with brackets" to full("![](() "), "addresses with open brackets" to full("[a](("), "titles with no end" to full("[a](b \"c "), "pictures and smileys" to full("![](u):)\n"),
+            "a picture in a quote and a list" to full("> - a ![](u) b\n"), "headings with pictures" to full("# a ![](u)\n"),
             "a table of nothing" to "|".repeat(n / 4) + "\n" + "|-".repeat(n / 4) + "|\n" + "|\n".repeat(n / 8), "a table that grows" to "a|b\n-|-\n" + (1..180).joinToString("\n") { "|".repeat(it) },
             "channels" to full("~a "), "half a name" to full("www.bb.") + "1", "names of two letters" to "www." + full("bb.").take(n - 5) + "1", "Spotify's code with a gap" to "<iframe style=\"border-radius:1px$gap${gap}x\"></iframe>",
             "a video and colons" to "https://youtu.be/jNQXAC9IVRw\n".repeat(20) + ":".repeat(n - 700),
@@ -106,7 +110,7 @@ class OddMessagesTest {
 
     @Test(timeout = 120_000) fun everyMessageIsReadQuickly() {
         for ((name, text) in odd) quick(name) {
-            Markdown.parse(text)
+            Markdown.parse(text) { true }
             Markdown.parseInlines(text)
             Markdown.plain(text) { null }
         }
@@ -184,12 +188,39 @@ class OddMessagesTest {
         else -> 0
     }
 
+    private fun pictures(b: MdBlock): Int = when (b) {
+        is MdBlock.Quote -> b.blocks.sumOf(::pictures)
+        is MdBlock.ListBlock -> b.items.flatten().sumOf(::pictures)
+        is MdBlock.Image -> 1
+        else -> 0
+    }
+
+    private fun pieces(b: MdBlock): Int = when (b) {
+        is MdBlock.Quote -> b.blocks.sumOf(::pieces)
+        is MdBlock.ListBlock -> b.items.flatten().sumOf(::pieces)
+        is MdBlock.Table -> (b.rows.flatten() + b.header).flatten().sumOf(::pieces)
+        is MdBlock.Paragraph -> b.inlines.sumOf(::pieces)
+        is MdBlock.Heading -> b.inlines.sumOf(::pieces)
+        else -> 0
+    }
+
+    private fun pieces(i: MdInline): Int = when (i) {
+        is MdInline.Text, MdInline.LineBreak -> 0
+        is MdInline.Bold -> 1 + i.children.sumOf(::pieces)
+        is MdInline.Italic -> 1 + i.children.sumOf(::pieces)
+        is MdInline.Strike -> 1 + i.children.sumOf(::pieces)
+        is MdInline.Link -> 1 + i.children.sumOf(::pieces)
+        else -> 1
+    }
+
     @Test(timeout = 120_000) fun noMessageIsDrawnWithoutEnd() {
         for ((name, text) in odd) {
-            val blocks = Markdown.parse(text)
+            val blocks = Markdown.parse(text) { true }
             val deep = blocks.maxOfOrNull(::depth) ?: 0
             assertTrue("$name goes $deep deep", deep <= Markdown.DEEPEST_BLOCKS)
             assertTrue("$name is ${blocks.sumOf(::drawn)} blocks", blocks.sumOf(::drawn) <= 2 * Markdown.MOST_BLOCKS + Markdown.DEEPEST_BLOCKS)
+            assertTrue("$name has ${blocks.sumOf(::pictures)} pictures", blocks.sumOf(::pictures) <= Markdown.MOST_BLOCKS / 10)
+            assertTrue("$name has ${blocks.sumOf(::pieces)} pieces", blocks.sumOf(::pieces) <= Markdown.MOST_INLINES + Markdown.DEEPEST_INLINES)
             val inlines = Markdown.parseInlines(text)
             assertTrue(name, (inlines.maxOfOrNull(::depth) ?: 0) <= Markdown.DEEPEST_INLINES)
             assertTrue(name, inlines.count { it !is MdInline.Text && it != MdInline.LineBreak } <= Markdown.MOST_INLINES)
@@ -208,6 +239,9 @@ class OddMessagesTest {
         val pictures = Markdown.parse("![](u)\n".repeat(1_000))
         assertEquals("a picture takes the room of ten blocks", Markdown.MOST_BLOCKS / 10, pictures.count { it is MdBlock.Image })
         assertEquals(1, pictures.count { it is MdBlock.Paragraph })
+        val inARow = Markdown.parse("![](u) ".repeat(1_500)) { true }
+        assertEquals("on one line they take as much", Markdown.MOST_BLOCKS / 10, inARow.count { it is MdBlock.Image })
+        assertEquals("and the rest are links, then text", 1, inARow.count { it is MdBlock.Paragraph })
         val many = Markdown.parse((1..4_000).joinToString("\n") { "- $it" })
         assertTrue(words(many.last()).endsWith("- 4000"))
         // A wide table has so many columns and no more, and its last one what the others have no room for.
@@ -351,6 +385,10 @@ class OddMessagesTest {
             assertTrue(cards.isNotEmpty())
             assertTrue("$text: ${cards.size}", cards.sumOf { Markdown.shareOf(it.text).toDouble() } < 2)
         }
+        // A picture that stays a link takes a link's room, and so leaves the other cards theirs.
+        val badges = List(3) { MessageAttachment(text = "- ![ok](https://ci.example/ok.svg) test\n".repeat(70), footer = "ci") }
+        assertEquals(badges, drawnAttachments(badges) { false })
+        assertEquals("drawn as pictures they take it from the last card", "…", drawnAttachments(badges).last().text)
         val fields = drawnAttachments(listOf(MessageAttachment(fields = List(9_000) { AttachmentField("a", JsonPrimitive("b")) }, actions = List(9_000) { AttachmentAction(name = "x") })))
         assertTrue(fields.sumOf { 1 + it.fields!!.size + it.actions!!.size } <= MOST_CARD_PIECES)
     }

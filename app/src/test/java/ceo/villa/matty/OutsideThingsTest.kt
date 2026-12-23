@@ -1,10 +1,13 @@
 package ceo.villa.matty
 
 import ceo.villa.matty.data.api.MattermostClient
+import ceo.villa.matty.data.api.PostImage
 import ceo.villa.matty.plugins.Ongoing
 import ceo.villa.matty.ui.asksBefore
 import ceo.villa.matty.ui.chat.TappedPictures
+import ceo.villa.matty.ui.chat.apartIn
 import ceo.villa.matty.ui.chat.pictureWaits
+import ceo.villa.matty.ui.chat.standsApart
 import ceo.villa.matty.ui.components.dockLine
 import ceo.villa.matty.ui.components.videoClock
 import ceo.villa.matty.ui.realHost
@@ -115,6 +118,41 @@ class OutsideThingsTest {
         val pictures = source("ui/chat/RemotePictures.kt")
         assertTrue("url in TappedPictures, repo.client::isOwnPicture)" in pictures)
         assertTrue("the site named is the one it would come from", "webAddressOf(from)?.host" in pictures && "client.behindProxy(url) ?: url" in pictures)
+    }
+
+    @Test fun `a picture among words is drawn below them unless it is a small one, a drawing, or never loaded`() {
+        val gif = "https://media.giphy.com/media/x/200.gif?cid=1&rid=200.gif"
+        assertTrue(standsApart(gif, PostImage(200, 200, "gif")))
+        assertTrue("sent just now, not measured yet", standsApart(gif, null))
+        assertTrue("measured in vain", standsApart(gif, PostImage()))
+        assertTrue(standsApart(gif, PostImage(48, 48, "png")))
+        assertFalse("a badge", standsApart("https://a.example/badge.png", PostImage(90, 20, "png")))
+        assertFalse("an icon", standsApart("https://a.example/i.png", PostImage(16, 16, "png")))
+        assertFalse(standsApart("https://a.example/badge", PostImage(0, 0, "svg")))
+        for (svg in listOf("https://a.example/b.svg", "https://a.example/b.SVG?style=flat", "https://a.example/b.svgz#x")) assertFalse(svg, standsApart(svg, null))
+        assertTrue("only the path counts", standsApart("https://a.example/b.gif?from=x.svg", null))
+        val client = MattermostClient("https://chat.example/mm", "token", OkHttpClient())
+        val badge = "https://chat.example/mm/api/v4/image?url=https%3A%2F%2Fa.example%2Fb.svg%3Fstyle%3Dflat"
+        val icon = "https://a.example/i.png"
+        val apart = apartIn(mapOf(icon to PostImage(16, 16, "png")), client, proxy = false)
+        assertTrue(apart(gif))
+        assertTrue("one behind the server's image proxy", apart("https://chat.example/mm/api/v4/image?url=https%3A%2F%2Fa.example%2Fb.gif"))
+        for (url in listOf(icon, badge, "http://a.example/b.gif", "file:///sdcard/b.gif", "b.gif")) assertFalse(url, apart(url))
+        val view = source("ui/chat/MarkdownView.kt")
+        assertTrue("Markdown.parse(text, apart)" in view)
+        assertTrue("drawn like any other picture, by the same switch", "is MdBlock.Image -> PostMediaImage(url = b.url, meta = images[b.url], alt = b.alt)" in view)
+    }
+
+    @Test(timeout = 60_000) fun `an address whose site is far too long to be one is not read as a picture`() {
+        val client = MattermostClient("https://chat.example/mm", "token", OkHttpClient())
+        val apart = apartIn(emptyMap(), client, proxy = false)
+        val letters = (0 until 16_300).map { '\u4e00' + it }.joinToString("")
+        for (site in listOf(letters, "@".repeat(16_300), "a".repeat(16_300))) for (start in listOf("https://", "https:", "https:\\/\\", "")) {
+            val began = System.nanoTime()
+            assertFalse(apart("$start$site/c.gif"))
+            assertTrue((System.nanoTime() - began) / 1_000_000 < 200)
+        }
+        assertTrue("a long address is fine", apart("https://a.example/" + "c".repeat(9_000) + ".gif"))
     }
 
     @Test fun `a tapped picture stays shown until the sign-in ends`() {

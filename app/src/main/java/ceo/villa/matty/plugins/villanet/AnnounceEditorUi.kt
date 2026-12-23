@@ -466,7 +466,7 @@ private fun PreviewPart(draft: AnnounceDraft, origin: String) = Part("Preview") 
     LaunchedEffect(latest) { if (latest != shown) { delay(PREVIEW_AFTER_MS); shown = latest } }
     val post = remember(shown, origin) { previewPost(shown, origin) }
     if (post.message.isBlank() && post.attachments.isEmpty()) Text("What you write shows here as people will see it.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
-    if (post.message.isNotBlank()) MarkdownText(post.message)
+    if (post.message.isNotBlank()) MarkdownText(post.message, images = emptyMap())
     MessageAttachments(post)
     linkWarnings(shown).forEach { Hint(it) }
 }
