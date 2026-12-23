@@ -317,7 +317,7 @@ and accounts need 4.11.0. It covers:
   made again at once; the first network named after the watch starts, and the same one named
   again, are no change. While a link is disconnected and its 5 s run, the voice screen, the bar and
   the notification say "Reconnecting…" and nobody is shown talking, the person included; a link
-  that comes back says "Voice Connected" again and shows who the server last named as talking. While a join refused `429`, or `503` with a sentence, is waited out, the voice screen
+  that comes back says "Voice connected" again and shows who the server last named as talking. While a join refused `429`, or `503` with a sentence, is waited out, the voice screen
   shows that sentence over its controls, until the join is tried again, voice connects or the
   person leaves. After two attempts in a row whose join was answered and whose connection never
   came up, it shows "Can't reach the voice port of <server>. The network may block it." there
@@ -335,7 +335,7 @@ and accounts need 4.11.0. It covers:
   `setCommunicationDevice` (`VoiceAudio`), and `VoiceService` keeps it going minimised (type
   `microphone|mediaPlayback` when the microphone is allowed as it starts, `mediaPlayback`
   otherwise). Leaving the server leaves voice first
-- Voice channels on screen, Discord's mobile voice in Matty's own pieces: a "Voice Channels"
+- Voice channels on screen, Discord's mobile voice in Matty's own pieces: a "Voice channels"
   category after a team's channel categories (`sidebarSection`), each channel the server shows
   (from 4.4.0 its admins may show only some, with **Channels to show** in System Console › Plugins
   › Matty › Mumble; the plugin then tells the app nothing of the others, a shown channel whose
@@ -345,7 +345,7 @@ and accounts need 4.11.0. It covers:
   channel is refused like any other that is not shown, and voice stops) in tree order with
   the people in it (their account's picture and name when they have one here; muted, deafened and
   phone marks; a green ring while they speak, known in this phone's own channel); a tap opens the
-  channel's sheet (who is there, the microphone to join with, and Join Voice, or Move Here from
+  channel's sheet (who is there, the microphone to join with, and Join voice, or Move here from
   another channel), composed from `Overlay` beside the microphone's permission request, and the
   "In voice" row of the panel opens the same sheet. The voice screen is a page of the panel's
   route (`Route.Plugin(id, mapOf("voice" to "1"))`, which the notification opens too): tiles,

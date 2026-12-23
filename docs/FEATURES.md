@@ -87,7 +87,8 @@ ready).
   Holding a result down gives the message's menu; a double tap there adds no reaction
 - Typing indicators, edit, delete, pin, save, mark unread, quote, copy link. An edit the server
   refuses (a message older than its edit window, say) stays in the box with the reason shown, and
-  Edit is greyed, with why, once a message is past that window
+  Edit is greyed, with why, once a message is past that window. Where your roles on the server allow
+  it, you can delete other people's messages too: the question names whose message it is
 - With a physical keyboard (a tablet's, say), Enter sends and Shift+Enter starts a new line; the
   on-screen keyboard keeps its own setting
 - Composer autocomplete for `@users`, `~channels`, `:emoji:` and `/commands` (including plugin
@@ -136,7 +137,7 @@ ready).
 - **Load pictures from other sites** (Settings › Chat): off, GIFs and pictures that are not on your
   server wait for a tap, and GIF search is turned off
 - **Even out volume** (Settings › Chat): loud passages in chat videos and clips are turned down, never
-  up. A video in chat can go on in a small player while you read on
+  up. A video in chat can go on in a small player while you read on, and pauses when you leave Matty
 - A channel's purpose keeps its Markdown on the chat's header pill
 - The message box is a floating pill, the same as the tab bar: messages scroll on behind it, and
   it rises into view with the chat as the tab pill sinks away (and back). The header pills do the
@@ -267,7 +268,7 @@ ready).
   and pinch to choose the part that shows: a still
   picture is cut to it on the phone, and a GIF keeps playing with that part, kept by the
   plugin), voice channels (from Matty Plugin 4.3.0, through the plugin to the server's Mumble
-  server, as Discord shows them: a Voice Channels category in each team's channel list with who
+  server, as Discord shows them: a Voice channels category in each team's channel list with who
   is in each channel (every channel, or those the server's admins list in **Channels to show**)
   and a green ring while they speak, a sheet to join a channel muted or not,
   a voice screen with everybody as a tile and Mute, Deafen, the output and Leave, and a bar
@@ -287,7 +288,9 @@ ready).
   leave and when somebody joins or leaves your channel, from the call's own output, which
   Settings › Voice › **Voice sounds** switches off), and the composer guard that stops
   a bearer token being posted by mistake. Streams and clips play as media (speaker/headphones),
-  pause for other audio, and go quiet if headphones are unplugged. A stream keeps playing with
+  pause for other audio, and go quiet if headphones are unplugged. While a phone call has the
+  sound, a stream stays muted and Matty says so; a phone call also puts voice on hold until it is
+  over. A stream keeps playing with
   Matty minimised or the screen off, for its sound (the picture nobody can see is not decoded
   meanwhile, and picks up again a moment after Matty is back), with a media notification to mute
   or stop it (and lets go by itself when the stream ends, dies, or has sat muted and unseen for
@@ -365,6 +368,10 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   name of your own, or sign out of any of them without switching to it first. Matty asks before a
   switch ends a voice channel or a stream you are watching, and before signing out, where it also
   says how many unsent messages would be lost
+- When the live connection has been gone for five seconds with Matty open, a quiet line says
+  "Reconnecting…" with **Try again**, or "No connection" while the phone is offline. Once it is back,
+  Matty catches up on what changed meanwhile, your saved messages and preferences included
+- Matty stays on the page you are on when you change the text size, bold text or the phone's language
 - When Matty opens while its server can't be reached, it shows "Couldn't connect" with **Try again** and **Sign out**, keeps trying by itself, and opens the chat as soon as the server answers.
 - A server whose Matty Plugin (4.4.0 or newer) has a **Minimum Matty version** newer than this
   one is closed behind an "Update Matty" page that cannot be dismissed: "<server> needs Matty
