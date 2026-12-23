@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -150,7 +151,8 @@ private fun UnsentSheet(repo: ChatRepository, list: List<Unsent>, onDismiss: () 
     val channels by repo.channels.collectAsState()
     val state = rememberLazyListState()
     val sheetScroll = ceo.villa.matty.ui.components.rememberSheetScrolling { state.canScrollForward || state.canScrollBackward }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+    // A state of its own, so one back closes it (see ReactionsWhoSheet).
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(), containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Text("Not sent", style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         LazyColumn(
             Modifier.navigationBarsPadding().padding(bottom = 12.dp).nestedScroll(sheetScroll.connection),

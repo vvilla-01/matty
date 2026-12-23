@@ -37,7 +37,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.platform.LocalDensity
@@ -347,14 +350,6 @@ fun Composer(
     // Decided when the finger goes down, so a slow press doesn't count as a fresh one.
     var attachClosedAt by remember { mutableStateOf(0L) }
     var pressedWhileOpen by remember { mutableStateOf(false) }
-    val attachButton = remember { MutableInteractionSource() }
-    LaunchedEffect(attachButton) {
-        attachButton.interactions.collect {
-            if (it is PressInteraction.Press) {
-                pressedWhileOpen = attachMenu || android.os.SystemClock.uptimeMillis() - attachClosedAt < 300
-            }
-        }
-    }
     var fieldFocused by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var blocked by remember(draftKey) { mutableStateOf<String?>(null) }
@@ -867,7 +862,14 @@ fun Composer(
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            ComposerIcon(Icons.Outlined.Add, "Attach", interactionSource = attachButton) {
+            // The finger itself: inside a page that slides sideways, the button's own "pressed" comes
+            // only after the click when the tap is quick.
+            ComposerIcon(Icons.Outlined.Add, "Attach", Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    pressedWhileOpen = attachMenu || android.os.SystemClock.uptimeMillis() - attachClosedAt < 300
+                }
+            }) {
                 // Used up by this click: an accessibility click later comes without a press.
                 val closedByThisPress = pressedWhileOpen
                 pressedWhileOpen = false
@@ -911,6 +913,12 @@ fun Composer(
                                     // Out of sight: Enter brings the box back, and sends nothing unread.
                                     if (enter != null && reveal != null) {
                                         if (e.type == KeyEventType.KeyDown) reveal()
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    val emoji = if (e.type == KeyEventType.KeyDown && isPlainBackspace(e.nativeKeyEvent) && boxValue.selection.collapsed)
+                                        emojiBefore(boxValue.text, boxValue.selection.start) else null
+                                    if (emoji != null) {
+                                        onBoxChange(TextFieldValue(boxValue.text.removeRange(emoji, boxValue.selection.start), TextRange(emoji)))
                                         return@onPreviewKeyEvent true
                                     }
                                     when (enter) {
@@ -991,6 +999,24 @@ internal fun hardwareEnter(keyCode: Int, flags: Int, deviceId: Int, shift: Boole
     val onScreen = flags and android.view.KeyEvent.FLAG_SOFT_KEYBOARD != 0 || deviceId == android.view.KeyCharacterMap.VIRTUAL_KEYBOARD
     if (onScreen) return null
     return if (shift || ctrlOrAlt) HardwareEnter.NewLine else HardwareEnter.Send
+}
+
+/** Backspace by itself: with Ctrl or Alt it takes a word or a line, which is the box's own. */
+private fun isPlainBackspace(e: android.view.KeyEvent) =
+    e.keyCode == android.view.KeyEvent.KEYCODE_DEL && !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed
+
+/**
+ * Where the emoji just before [cursor] starts, for a Backspace key to take all of it: one with a skin
+ * tone, a flag or a family is several characters, and the box itself takes the last of them only.
+ * Null when there is none, or it is a single character, which the box takes whole.
+ */
+internal fun emojiBefore(text: String, cursor: Int): Int? {
+    if (cursor <= 0 || cursor > text.length) return null
+    val start = java.text.BreakIterator.getCharacterInstance().run { setText(text); preceding(cursor) }
+    if (start < 0 || text.codePointCount(start, cursor) < 2) return null
+    // The emoji's own blocks (skin tones and flag letters among them), "show as an emoji", a key's outline.
+    val isEmoji = text.substring(start, cursor).codePoints().anyMatch { it in 0x1F000..0x1FBFF || it == 0xFE0F || it == 0x20E3 }
+    return if (isEmoji) start else null
 }
 
 /** What a picker handed back: [ok] is false when the person backed out. */
@@ -1173,12 +1199,12 @@ private fun SendCluster(
 private fun ComposerIcon(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     desc: String,
-    interactionSource: MutableInteractionSource? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Box(
-        Modifier.padding(vertical = 2.dp).size(48.dp).clip(CircleShape)
-            .clickable(interactionSource = interactionSource, indication = androidx.compose.material3.ripple(), onClick = onClick),
+        Modifier.padding(vertical = 2.dp).size(48.dp).clip(CircleShape).then(modifier)
+            .clickable(interactionSource = null, indication = androidx.compose.material3.ripple(), onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, desc, tint = Matty.colors.icon, modifier = Modifier.size(26.dp))

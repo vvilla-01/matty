@@ -132,6 +132,7 @@ fun MediaViewer(nav: Navigator, items: List<MediaItem>, start: Int) {
             FloatingTopBar(
                 viewerTitle(pager.currentPage, items.size),
                 onBack = { nav.pop() },
+                overPicture = true,
             ) {
                 Pill {
                     val hold = playerHold
@@ -163,7 +164,7 @@ internal fun viewerTitle(page: Int, count: Int): String = if (count > 1) "${page
 @Composable
 private fun PageDots(count: Int, current: Int) {
     Row(
-        Modifier.navigationBarsPadding().padding(bottom = 18.dp).background(Color(0x99000000), RoundedCornerShape(12.dp))
+        Modifier.navigationBarsPadding().padding(bottom = 18.dp).background(OverPicture, RoundedCornerShape(12.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .semantics { contentDescription = "${current + 1} of $count" },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -229,14 +230,18 @@ private fun ZoomablePhoto(
                 // size is left alone, so it turns the page.
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    // Once a pinch, one until the last finger is up: the pager would take over from the
+                    // finger that stays, and slide the photo by all the pinch moved.
+                    var pinched = false
                     do {
                         val event = awaitPointerEvent()
                         val fingers = event.changes.count { it.pressed }
-                        if ((fingers >= 2 && !pagerMoving()) || scale > 1f) {
+                        if (fingers >= 2 && !pagerMoving() && event.changes.any { it.positionChanged() }) pinched = true
+                        if (pinched || scale > 1f) {
                             val s = (scale * event.calculateZoom()).coerceIn(1f, 6f)
                             offset = if (s == 1f) Offset.Zero else clamp(offset + event.calculatePan(), s, size)
                             scale = s
-                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            event.changes.forEach { if (pinched || it.positionChanged()) it.consume() }
                         }
                     } while (event.changes.any { it.pressed })
                     // A pinch let go just short of fitting the screen looks unzoomed: settle it there,

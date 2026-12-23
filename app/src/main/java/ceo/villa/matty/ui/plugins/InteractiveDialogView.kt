@@ -10,10 +10,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -27,6 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.autofill.ContentDataType
+import androidx.compose.ui.semantics.contentDataType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -147,7 +151,7 @@ private fun DialogField(el: DialogElement, teamId: String?, value: String, error
                     supportingText = (error ?: el.helpText.ifBlank { null })?.let { t -> { Text(t) } },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
                     shape = Matty.FieldShape, colors = colors,
-                    modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                    modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                 )
                 if (source == null) ExposedDropdownMenu(expanded, { expanded = false }) {
                     options.forEach { o -> DropdownMenuItem(text = { Text(o.text) }, onClick = { onChange(o.value); expanded = false }) }
@@ -165,7 +169,9 @@ private fun DialogField(el: DialogElement, teamId: String?, value: String, error
                 "email" -> KeyboardType.Email; "number" -> KeyboardType.Number; "tel" -> KeyboardType.Phone
                 "url" -> KeyboardType.Uri; "password" -> KeyboardType.Password; else -> KeyboardType.Text
             }),
-            shape = Matty.FieldShape, colors = colors, modifier = Modifier.fillMaxWidth(),
+            // A server's secret is not this phone's password: no password manager offers to save it.
+            shape = Matty.FieldShape, colors = colors,
+            modifier = (if (el.subType == "password") Modifier.semantics { contentDataType = ContentDataType.None } else Modifier).fillMaxWidth(),
         )
     }
 }

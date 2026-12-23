@@ -3,7 +3,6 @@ package ceo.villa.matty.plugins.villanet
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -103,11 +102,10 @@ internal fun SoundTrimmer(
                 Modifier.fillMaxSize().then(if (!enabled) Modifier else Modifier.pointerInput(viewFrom, msPerPx) {
                     var from = 0L
                     var moved = 0f
-                    detectHorizontalDragGestures(
+                    detectHandleDrags(
                         onDragStart = { from = now.inMs; moved = 0f; grab() },
                         onDragEnd = { letGo() }, onDragCancel = { letGo() },
-                    ) { change, by ->
-                        change.consume()
+                    ) { _, by ->
                         moved += by
                         move((from + (moved * msPerPx).roundToLong()).coerceIn(viewFrom, (viewTo - now.ms).coerceAtLeast(viewFrom)))
                     }
@@ -170,11 +168,10 @@ private fun Grip(
                 // Counted from where the handle stood: rounding never adds up.
                 var from = 0L
                 var moved = 0f
-                detectHorizontalDragGestures(
+                detectHandleDrags(
                     onDragStart = { from = current; moved = 0f; grab() },
                     onDragEnd = { letGo() }, onDragCancel = { letGo() },
-                ) { change, by ->
-                    change.consume()
+                ) { _, by ->
                     moved += by
                     // No further than what is seen: the view follows once the handle is let go of.
                     move((from + (moved * msPerPx).roundToLong()).coerceIn(view.first, view.last))
@@ -227,7 +224,7 @@ internal fun SoundOverview(bars: FloatArray, trim: SoundTrim, viewFrom: Long, vi
                 Modifier.fillMaxSize().padding(vertical = 8.dp).clip(RoundedCornerShape(8.dp)).background(c.selected)
                     .then(if (!enabled) Modifier else Modifier
                         .pointerInput(duration, width) { detectTapGestures { grab(); to(it.x) } }
-                        .pointerInput(duration, width) { detectHorizontalDragGestures(onDragStart = { grab(); to(it.x) }) { change, _ -> change.consume(); to(change.position.x) } })
+                        .pointerInput(duration, width) { detectHandleDrags(onDragStart = { grab(); to(it.x) }) { change, _ -> to(change.position.x) } })
                     .semantics {
                         contentDescription = "Where in the whole file the part is"
                         stateDescription = "At ${clipClock(trim.inMs)} of ${clipClock(trim.durationMs)}"

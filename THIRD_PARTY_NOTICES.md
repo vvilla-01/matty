@@ -8,13 +8,14 @@ The parts below are other people's work. They keep their own licences, in the re
 | What | From | Licence |
 | --- | --- | --- |
 | `app/src/main/assets/emoji.tsv` | Mattermost's emoji list (`webapp/channels/src/utils/emoji.json`, © Mattermost, Inc.), rearranged as a table. It is itself derived from [iamcal/emoji-data](https://github.com/iamcal/emoji-data) (MIT) and Unicode data. | Apache-2.0 |
+| `app/src/main/assets/emoji.list` | Which characters together are one emoji: the `meta` table of the font in AndroidX's `emoji2-bundled` 1.7.0, © The Android Open Source Project, without the font (`tools/emoji`). | Apache-2.0 |
 | `gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar` | The Gradle wrapper, © the Gradle authors, unchanged. | Apache-2.0 |
 
 ## In the APK
 
 | Library | Licence |
 | --- | --- |
-| AndroidX (Core, Activity, Browser, Lifecycle, Compose, Material 3, Material icons, Media3), © The Android Open Source Project | Apache-2.0 |
+| AndroidX (Core, Activity, Browser, Lifecycle, Compose, Emoji2 and its emoji list, Material 3, Material icons, Media3), © The Android Open Source Project | Apache-2.0 |
 | Kotlin standard library, kotlinx.coroutines, kotlinx.serialization, © JetBrains s.r.o. and contributors | Apache-2.0 |
 | OkHttp and Okio, © Square, Inc. (OkHttp's public suffix list is under MPL-2.0) | Apache-2.0 |
 | Coil, © Coil Contributors | Apache-2.0 |

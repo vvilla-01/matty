@@ -2,8 +2,15 @@ package ceo.villa.matty
 
 import android.app.Application
 import android.content.Context
+import android.graphics.Typeface
 import android.os.Build
 import android.os.SystemClock
+import androidx.compose.material3.ComposeMaterial3Flags
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.ComposeUiFlags
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.emoji2.text.EmojiCompat
+import androidx.emoji2.text.MetadataRepo
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -60,6 +67,7 @@ import okhttp3.Cache
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -72,8 +80,18 @@ class MattyApp : Application(), SingletonImageLoader.Factory {
      * must not connect it. The app itself starts with [SessionManager.ensureActive], called by
      * [MainActivity] and [ConnectionService].
      */
+    @OptIn(ExperimentalComposeUiApi::class, ExperimentalMaterial3Api::class)
     override fun onCreate() {
         super.onCreate()
+        // The text menu that asks LocalTextToolbar: Paste takes a copied picture there (see
+        // PicturePasteMenu). The newer one asks nobody, and offers no Paste for a picture.
+        androidx.compose.foundation.ComposeFoundationFlags.isNewContextMenuEnabled = false
+        // A finger that rests is no movement. Told of it, a list being rearranged, or the page behind a
+        // pinch, takes the drag over and jumps by all of it.
+        ComposeUiFlags.isTriggerMoveEventsWhenLocationHasNotChangedEnabled = false
+        // AM and PM as one outlined pair with the chosen half filled. As two loose buttons, the one not
+        // chosen stands out in Light.
+        ComposeMaterial3Flags.isUpdatedTimepickerToggleEnabled = false
         container = AppContainer(this)
         container.migrate()
         // A plugin bundle left by an app that was stopped in the middle of an install: no install runs yet.
@@ -91,6 +109,24 @@ class MattyApp : Application(), SingletonImageLoader.Factory {
             override fun onStop(owner: LifecycleOwner) = container.sessions.onForeground(false)
         })
         container.appScope.launch { EmojiStore.load(this@MattyApp) }
+        knowEmoji()
+    }
+
+    /**
+     * The library that tells every text box where an emoji starts and ends, so a long press selects it
+     * and Backspace on a keyboard takes all of it. On Android 15 and later it does nothing unless asked
+     * to, and its own start (left out in the manifest) doesn't ask. It would also want its list from
+     * Google's font provider, which not every phone has: Matty brings the list (tools/emoji). Drawing
+     * stays with the phone: told that it has every emoji, the library replaces none.
+     */
+    private fun knowEmoji() {
+        val list = object : EmojiCompat.Config({ done ->
+            container.appScope.launch(Dispatchers.IO) {
+                runCatching { MetadataRepo.create(Typeface.DEFAULT, ByteBuffer.wrap(assets.open("emoji.list").use { it.readBytes() })) }
+                    .onSuccess(done::onLoaded).onFailure(done::onFailed)
+            }
+        }) {}
+        EmojiCompat.init(list.setUseAfterUpdatableSystemFonts(true).setGlyphChecker { _, _, _, _ -> true })
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = container.imageLoader
@@ -170,11 +206,12 @@ class AppContainer(val app: Application) {
     /** Shapes learned from pictures as they are decoded, for their tiles next time (memory only). */
     val mediaShapes = ceo.villa.matty.data.net.MediaShapes()
 
+    @OptIn(coil3.annotation.ExperimentalCoilApi::class) // PicturesOnly is a cache strategy.
     val imageLoader: ImageLoader by lazy {
         val imageHttp = mediaHttp.newBuilder().cache(imageHttpCache).build()
         ImageLoader.Builder(app)
             .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
+                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }, cacheStrategy = { ceo.villa.matty.data.net.PicturesOnly }))
                 add(videoStills.FetcherFactory())
                 add(ceo.villa.matty.data.net.VideoStills.StillKeyer())
                 add(AnimatedImageDecoder.Factory())

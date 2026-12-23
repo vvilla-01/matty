@@ -321,6 +321,9 @@ fun CountBadge(count: Int, modifier: Modifier = Modifier, color: Color = Matty.c
 
 // ---- screen chrome ------------------------------------------------------------------------
 
+/** The ground of white words and marks that stand over a picture. */
+internal val OverPicture = Color(0x99000000)
+
 /**
  * MarkOut has no TopAppBar: controls float in pills over the canvas. This is the same band —
  * status bar padding, 16dp sides, 8dp top, 48dp controls.
@@ -334,6 +337,8 @@ fun FloatingTopBar(
     leading: (@Composable () -> Unit)? = null,
     /** Two for a page whose own title is too long for a narrow phone. */
     titleLines: Int = 1,
+    /** Over a picture and the black around it: white on a dark ground, in every theme. */
+    overPicture: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val c = Matty.colors
@@ -353,7 +358,8 @@ fun FloatingTopBar(
         leading?.invoke()
         Column(Modifier.weight(1f)) {
             // One long word, too, goes on to the next line, with a hyphen.
-            Text(title, style = if (titleLines > 1) titleStyle.copy(hyphens = Hyphens.Auto) else titleStyle, color = c.title, maxLines = titleLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+            Text(title, style = if (titleLines > 1) titleStyle.copy(hyphens = Hyphens.Auto) else titleStyle, color = if (overPicture) Color.White else c.title, maxLines = titleLines, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.then(if (overPicture && title.isNotEmpty()) Modifier.background(OverPicture, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp) else Modifier).semantics { heading() })
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

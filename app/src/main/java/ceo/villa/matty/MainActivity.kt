@@ -3,11 +3,15 @@ package ceo.villa.matty
 import android.content.Intent
 import android.media.AudioManager
 import android.os.Bundle
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.AutoClearFocusBehavior
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import ceo.villa.matty.ui.MattyRoot
@@ -68,9 +72,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by container.settings.state.collectAsState()
             MattyTheme(settings.theme, settings.accent, settings.systemDim) {
-                MattyRoot(this)
+                // Taps are silent, over a stream and in voice above all, whatever the phone's touch
+                // sounds: Compose would click for each, on a message that does nothing too.
+                SoundEffectOnInteraction(enabled = false) { MattyRoot(this) }
             }
         }
+        // A mouse's click beside the message box leaves the cursor in it, as a finger's tap does.
+        (findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as? ComposeView)?.autoClearFocusBehavior = AutoClearFocusBehavior.None
     }
 
     override fun onStart() {
