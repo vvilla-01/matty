@@ -55,7 +55,8 @@ Keystore (in the StrongBox security chip where the phone has one); nothing is ba
 transferred to another device. If the server revokes or expires the session, Matty notices,
 wipes it, and asks you to sign in again. Signing out ends the session on the server (retrying
 later if the server can't be reached) and removes cached pictures and files, web sign-in
-cookies, drafts and message notifications from the phone. It also takes that server's push
+cookies, and that server's drafts, unsent messages and message notifications from the phone. What
+you were writing on the other servers you are signed in to stays. It also takes that server's push
 registration away: from your UnifiedPush app at once, and from the server just before the session
 is ended there.
 
@@ -121,8 +122,8 @@ is over, which needs the phone to reach the server. Only when Mattermost itself 
 second apart, does Matty sign out of that server and say so; what it kept of that server is wiped
 at once, or, when Matty was woken only for that push, as Matty next starts. While another server
 is in use, only what was that server's own goes at once (its notifications, its name colours, the
-messages kept of it), and what all servers share (drafts, uploads, a pending share, cached pictures and files, web
-sign-in cookies) is wiped as Matty next starts. When the server still answers for you (it had
+messages kept of it, its drafts and unsent messages), and what all servers share (a pending share,
+cached pictures and files, web sign-in cookies) is wiped as Matty next starts. When the server still answers for you (it had
 only failed to read the session for a while), Matty stays signed in and registers again. With no
 answer, Matty asks again when you come back to it or the network comes back, and at its next
 start. Until that last push arrives, notifications already on the phone stay.

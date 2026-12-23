@@ -199,7 +199,8 @@ ready).
   reactivate, make or remove system admin, and remove them from a team. Every action asks first
   and goes straight to the server, which checks it; never for your own account or a bot, and
   never a permanent delete
-- Custom status with presets and "clear after", presence picker (incl. Invisible)
+- Custom status with presets and "clear after" (Never keeps it until you clear it), presence picker
+  (incl. Invisible)
 - Expression picker: emoji with search, recents, categories and custom emoji; GIFs via Giphy,
   asked sparingly: trending once a sheet, a search when you stop typing for a moment or press
   Search, from two letters, 50 GIFs at a time, and recent searches not asked again while the
@@ -342,7 +343,9 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   6 seconds, listen first, give it a name and an emoji. Matty makes the sound on your phone and evens
   out how loud it is. Rename or delete yours at any time
 - **For system admins** (Server admin on the You page): what needs attention on the server stands at
-  the top, with a quiet dot beside Server admin when something does.
+  the top, with a quiet dot beside Server admin when something does. Each leads to where it is put
+  right: a reported clip to Clips and reports, trouble with the list of people let in to Who may
+  watch, the rest to its settings or status.
   - **Plugin settings** (Matty Plugin 4.10.0) has every setting, with search. Changes are marked,
     kept while you move about and sent with one Save; when somebody else changed the settings
     meanwhile, yours stay and Matty shows what changed. A saved password or key is never shown
@@ -360,7 +363,8 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
 - Sign in with password (+MFA), personal access token, or GitLab single sign-on
 - Multiple servers, switchable from the You tab, which shows what waits on each of them. Give one a
   name of your own, or sign out of any of them without switching to it first. Matty asks before a
-  switch ends a voice channel or a stream you are watching
+  switch ends a voice channel or a stream you are watching, and before signing out, where it also
+  says how many unsent messages would be lost
 - When Matty opens while its server can't be reached, it shows "Couldn't connect" with **Try again** and **Sign out**, keeps trying by itself, and opens the chat as soon as the server answers.
 - A server whose Matty Plugin (4.4.0 or newer) has a **Minimum Matty version** newer than this
   one is closed behind an "Update Matty" page that cannot be dismissed: "<server> needs Matty
