@@ -239,9 +239,27 @@ class ClipDownloadTest {
         // Each reserved word is laid out unseen and unread, in the same style as the words shown,
         // whose figures are all one width, so the pill and the thumbs up beside it never move.
         val words = button.indexOf("fontFeatureSettings = \"tnum\"")
-        val reserved = button.indexOf("for (widest in DOWNLOAD_RESERVED) Text(widest, style = words, maxLines = 1, modifier = Modifier.alpha(0f).clearAndSetSemantics {})")
+        val reserved = button.indexOf("for (widest in if (short) DOWNLOAD_RESERVED.takeLast(1) else DOWNLOAD_RESERVED) Text(widest, style = words, maxLines = 1, modifier = Modifier.alpha(0f).clearAndSetSemantics {})")
         val shown = button.indexOf("Text(downloadWords(percent), color = c.title, style = words, maxLines = 1)")
         assertTrue(button, words >= 0 && reserved > words && shown > reserved)
+    }
+
+    /**
+     * On a small phone on its side the card is lower than two buttons and a name: Download is its icon
+     * there, so that it stays beside the thumbs up, and the name, Share and Report keep their room.
+     */
+    @Test
+    fun onASmallPhoneOnItsSideDownloadIsItsIconAndStillSaysItsName() {
+        val ui = panelSource()
+        val viewer = ui.substring(ui.indexOf("internal fun ClipViewer("))
+        assertTrue(viewer.contains("{ thumbs(tall < 240.dp) }"))
+        assertTrue("under the video there is room for the word", viewer.contains("{ thumbs(false) }"))
+        val at = ui.indexOf("private fun ClipDownloadButton(").also { assertTrue(it >= 0) }
+        val button = ui.substring(at, ui.indexOf("\n}\n", at))
+        assertTrue(button.contains("if (short && percent == null) return@Row"))
+        // Without its word on screen it is named for a screen reader all the same, and says how far it is only once it is.
+        assertTrue(button.contains("if (percent == null && !short) Modifier else Modifier.semantics(mergeDescendants = true) {"))
+        assertTrue(button.contains("if (percent != null) stateDescription = downloadWords(percent)"))
     }
 
     @Test

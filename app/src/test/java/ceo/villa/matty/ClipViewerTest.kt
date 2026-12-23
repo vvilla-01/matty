@@ -132,6 +132,26 @@ class ClipViewerTest {
         assertTrue(card.contains("if (durMs > 0) GlassBadge(duration(durMs), small = true, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))"))
     }
 
+    /** The name is in full and may be four lines: Share and Report stand at its first one, not beside its middle. */
+    @Test
+    fun shareAndReportStandAtTheTopOfALongName() {
+        val viewer = body("internal fun ClipViewer(")
+        val header = viewer.substring(viewer.indexOf("val header: @Composable () -> Unit = {"), viewer.indexOf("val downloads by"))
+        assertTrue(header.contains("Row(verticalAlignment = Alignment.Top) {"))
+        assertFalse(header.contains("Row(verticalAlignment = Alignment.CenterVertically) {\n            Column(Modifier.weight(1f)) {"))
+    }
+
+    /** The brighter red is for black: on the light theme's white a thumbs up in it, or a field's edge, is faint. */
+    @Test
+    fun aGivenThumbsUpIsTheThemesOwnRed() {
+        assertTrue(body("private fun ClipTile(").contains("tint = if (clip.voted) c.accent else c.textTertiary"))
+        // In a chat, which has Matty's own colours: the red of the theme by hand.
+        assertTrue(body("fun ClipPostCard(").contains("tint = if (card.voted) { if (c.isDark) VillaNetRedOnBlack else VillaNetRed } else c.textSecondary"))
+        val mine = File(main, "plugins/villanet/MyStreamUi.kt").readText()
+        assertEquals("the title's field and the token's", 2, mine.split("focusedBorderColor = c.accent").size - 1)
+        assertFalse(mine.contains("VillaNetRedOnBlack"))
+    }
+
     /** A [Player] that holds what it was told: play when ready, the state, and the seeks. */
     private class FakePlayer(var playWhenReady: Boolean, var state: Int) {
         val seeks = mutableListOf<Long>()
