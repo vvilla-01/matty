@@ -7,8 +7,8 @@
 # is this machine, which is where VillaNET's stand-in build (villanet.sh) agrees
 # to start. Seed it with: python3 tools/dev-server/seed.py
 set -euo pipefail
-MM_VERSION="${MM_VERSION:-12.0.2}"
-PG_VERSION="${PG_VERSION:-17.6.0}"
+MM_VERSION="${MM_VERSION:-12.2.1}"
+PG_VERSION="${PG_VERSION:-17.12.0}"
 DIR="${MATTY_DEV_DIR:-$HOME/.cache/matty-dev}"
 mkdir -p "$DIR"
 cd "$DIR"

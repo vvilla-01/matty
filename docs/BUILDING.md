@@ -2,15 +2,17 @@
 
 # Building
 
-Requirements: JDK 21 (its keytool makes the ML-DSA key), Android SDK with platform 37 and build-tools 37.
+Requirements: JDK 21 (its keytool makes the ML-DSA key), Android SDK with platform 37.2
+(`platforms;android-37.2`) and build-tools 37.
 
 ```bash
 ./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease      # minified, unsigned: app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
-Android 17 only: `minSdk`, `targetSdk` and `compileSdk` are all 37, like MarkOut. Toolchain: AGP 9.4.1, Gradle 9.6.1, Kotlin 2.2.10,
-Compose Material 3 (Expressive) 1.5.0-alpha14.
+Android 17 only: `minSdk`, `targetSdk` and `compileSdk` are all 37, like MarkOut. It compiles against 37.2, the newest minor release
+of Android 17, because some libraries ask for one after 37.0; the app still runs on every Android 17. Toolchain: AGP 9.5.3,
+Gradle 9.9.4, Kotlin 2.5.0, Compose Material 3 (Expressive) 1.5.0.
 
 ## Checking what the build downloads
 

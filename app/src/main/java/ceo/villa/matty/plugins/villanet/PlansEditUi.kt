@@ -46,6 +46,7 @@ import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimeInputDefaults
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.TimePickerDialog
@@ -532,12 +533,17 @@ internal fun TimeOfDayPicker(time: LocalTime, onDismiss: () -> Unit, onPick: (Lo
     val mode = if (tall && !typed) TimePickerDisplayMode.Picker else TimePickerDisplayMode.Input
     // AM and PM as every other choice here: Material's own ground for them is a colour Matty has nowhere else.
     val c = Matty.colors
-    val colors = TimePickerDefaults.colors(periodSelectorSelectedContainerColor = c.selected, periodSelectorSelectedContentColor = c.title)
     TimePickerDialog(
         onDismissRequest = onDismiss, containerColor = c.pill,
         title = { TimePickerDialogDefaults.Title(displayMode = mode) },
         modeToggleButton = if (tall) { { TimePickerDialogDefaults.DisplayModeToggle(onDisplayModeChange = { typed = !typed }, displayMode = mode) } } else null,
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         confirmButton = { TextButton(onClick = { onPick(LocalTime.of(state.hour, state.minute)) }) { Text("OK") } },
-    ) { if (mode == TimePickerDisplayMode.Picker) TimePicker(state, colors = colors) else TimeInput(state, colors = colors) }
+    ) {
+        if (mode == TimePickerDisplayMode.Picker) {
+            TimePicker(state, colors = TimePickerDefaults.colors(periodSelectorSelectedContainerColor = c.selected, periodSelectorSelectedContentColor = c.title))
+        } else {
+            TimeInput(state, colors = TimeInputDefaults.colors(periodSelectorSelectedContainerColor = c.selected, periodSelectorSelectedContentColor = c.title))
+        }
+    }
 }

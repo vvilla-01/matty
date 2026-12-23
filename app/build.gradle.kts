@@ -13,7 +13,9 @@ plugins {
 
 android {
     namespace = "ceo.villa.matty"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "ceo.villa.matty"
@@ -69,37 +71,37 @@ kotlin {
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.16.0")
-    implementation("androidx.activity:activity-compose:1.10.1")
-    implementation("androidx.browser:browser:1.8.0")
+    implementation("androidx.core:core-ktx:1.20.0")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.browser:browser:1.10.0")
     // M3 Expressive (LoadingIndicator, MaterialShapes, split buttons), as MarkOut uses.
-    implementation("androidx.compose.material3:material3:1.5.0-alpha14")
+    implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0")
-    implementation("androidx.lifecycle:lifecycle-process:2.9.0")
-    implementation("androidx.lifecycle:lifecycle-service:2.9.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-process:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-service:2.11.1")
 
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     // Networking: REST + the Mattermost WebSocket.
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
 
     // Images, animated GIF/WebP (ImageDecoder on API 28+), and video frames.
-    implementation("io.coil-kt.coil3:coil-compose:3.3.0")
-    implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
-    implementation("io.coil-kt.coil3:coil-gif:3.3.0")
-    implementation("io.coil-kt.coil3:coil-svg:3.3.0")
+    implementation("io.coil-kt.coil3:coil-compose:3.7.0")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
+    implementation("io.coil-kt.coil3:coil-gif:3.7.0")
+    implementation("io.coil-kt.coil3:coil-svg:3.7.0")
 
     // Video playback for clips and attachments (HLS for VillaNET clips/streams).
-    implementation("androidx.media3:media3-exoplayer:1.11.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
-    implementation("androidx.media3:media3-ui:1.11.1")
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.2")
+    implementation("androidx.media3:media3-ui:1.11.2")
     // Media goes through the same hardened OkHttp client as everything else.
-    implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.11.2")
     // Videos made smaller before they are sent (H.264 and AAC in MP4), on the phone's own codecs.
-    implementation("androidx.media3:media3-transformer:1.11.1")
+    implementation("androidx.media3:media3-transformer:1.11.2")
 
     // WebRTC for the Matty plugin's WHEP stream playback (receive-only) and its voice channels
     // (audio both ways, to the plugin), with no ICE servers. The webrtc-sdk
@@ -108,5 +110,5 @@ dependencies {
     implementation("io.github.webrtc-sdk:android:150.7871.10")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.2.10")
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.5.0")
 }
