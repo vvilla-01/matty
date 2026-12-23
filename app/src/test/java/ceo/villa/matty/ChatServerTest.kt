@@ -9,6 +9,7 @@ import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.api.MattermostSocket
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.api.Team
+import ceo.villa.matty.data.api.User
 import ceo.villa.matty.data.api.UserThread
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.data.repo.OutboxStore
@@ -17,6 +18,7 @@ import ceo.villa.matty.data.repo.Timeline
 import ceo.villa.matty.data.repo.UnreadThreads
 import ceo.villa.matty.data.repo.threadsRead
 import ceo.villa.matty.data.repo.unreadThreadsWith
+import ceo.villa.matty.data.repo.withThreadOf
 import ceo.villa.matty.data.session.AppSettings
 import ceo.villa.matty.data.session.SavedServer
 import ceo.villa.matty.ui.chat.buildRows
@@ -332,5 +334,34 @@ class ChatServerTest {
         runBlocking { repo.toggleFlag("p1") }
         assertFalse(repo.isFlagged("p1"))
         assertTrue(asked.any { it.startsWith("POST /users/me/preferences/delete") && "p1" in it })
+    }
+
+    @Test fun aThreadKeepsItsFacesWhenItsMessageIsFoundOrEdited() = runBlocking {
+        // A search, the lists of saved and pinned messages and an edit all bring the message without who replied and when.
+        val slim = """{"id":"p1","channel_id":"c1","user_id":"u","message":"snacks","create_at":5,"update_at":9,"reply_count":3,"last_reply_at":0,"participants":null}"""
+        answer = { line, _ ->
+            when {
+                line.startsWith("POST /teams/t1/posts/search") -> 200 to """{"order":["p1"],"posts":{"p1":$slim}}"""
+                line.startsWith("PUT /posts/p1/patch") -> 200 to slim.replace("snacks", "drinks")
+                else -> null
+            }
+        }
+        val repo = repo()
+        repo.posts.value = mapOf("p1" to Post(id = "p1", channelId = "c1", userId = "u", message = "old", replyCount = 2, lastReplyAt = 8, participants = listOf(User("a"), User("b")), isFollowing = false))
+        fun held() = repo.posts.value.getValue("p1")
+        fun told(words: String) {
+            assertEquals(words, held().message)
+            assertEquals("what it does say counts", 3, held().replyCount)
+            assertEquals(listOf("a", "b"), held().participants.orEmpty().map { it.id })
+            assertEquals(8L, held().lastReplyAt)
+            assertEquals(false, held().isFollowing)
+        }
+        repo.search("snacks")
+        told("snacks")
+        repo.editPost("p1", "drinks")
+        told("drinks")
+        // The channel's own page says it all, and what it says stands.
+        assertEquals(listOf("c"), withThreadOf(held(), Post(id = "p1", participants = listOf(User("c")), lastReplyAt = 12)).participants?.map { it.id })
+        assertEquals(null, withThreadOf(null, Post(id = "p2")).participants)
     }
 }

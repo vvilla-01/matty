@@ -923,7 +923,7 @@ class ChatRepository(
 
     private fun mergePosts(list: PostList) {
         if (list.posts.isEmpty()) return
-        posts.update { it + list.posts }
+        posts.update { m -> m + list.posts.mapValues { (_, p) -> withThreadOf(m[p.id], p) } }
         val authors = HashSet<String>()
         list.posts.values.forEach { p ->
             authors += p.userId
@@ -1722,7 +1722,7 @@ class ChatRepository(
             // The server's own sentence counts in seconds ("only allowed for 1800 seconds").
             if (e.errorId == "api.post.update_post.permissions_time_limit.app_error") throw EditWindowClosed(postEditLimitSeconds) else throw e
         }
-        posts.update { it + (updated.id to updated) }
+        posts.update { it + (updated.id to withThreadOf(it[updated.id], updated)) }
     }
 
     /** How long after posting a message can still be edited on this server, in seconds; null when there's no limit. */
@@ -1958,7 +1958,7 @@ class ChatRepository(
             "posted" -> onPosted(e)
             "post_edited" -> e.decodeString("post", Post.serializer())?.let { p ->
                 aheadTouched(p.channelId)
-                posts.update { m -> m + (p.id to p) }
+                posts.update { m -> m + (p.id to withThreadOf(m[p.id], p)) }
                 ensureMentioned(listOf(p))
                 keepSoon(p.channelId)
             }
@@ -2307,3 +2307,11 @@ internal fun startTriedAgain(failure: Throwable): Boolean = when {
 
 /** How long Matty in front waits after the [failures]th failed start in a row: 2 s, 4 s, 8 s, 16 s, then 30 s. */
 internal fun startWaitMs(failures: Int): Long = (1_000L shl failures.coerceIn(1, 5)).coerceAtMost(30_000L)
+
+/**
+ * [new], as the server sent it, with who replied and when as in [held] where it doesn't say: an edited
+ * message, and those found by a search or listed as saved or pinned, come without it.
+ */
+internal fun withThreadOf(held: Post?, new: Post): Post =
+    if (held == null || new.participants != null) new
+    else new.copy(participants = held.participants, lastReplyAt = maxOf(new.lastReplyAt, held.lastReplyAt), isFollowing = new.isFollowing ?: held.isFollowing)

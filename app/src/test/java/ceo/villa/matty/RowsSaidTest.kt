@@ -32,6 +32,12 @@ class RowsSaidTest {
         assertFalse(bar.contains(".height(48.dp)"))
     }
 
+    /** And so does the line under a conversation's name: what the channel is for, or what the other person is doing. */
+    @Test fun aConversationsBarGrowsWithItsText() {
+        val name = body(File(ui, "chat/ChatScreen.kt").readText(), "private fun ChatHeader(").substringBefore("nav.push(Route.ChannelInfo(channelId))")
+        assertTrue(name.contains("Modifier.weight(1f).heightIn(min = 48.dp)"))
+    }
+
     @Test fun whatStandsOverACardIsAHeading() {
         assertTrue(body(components, "fun SectionLabel(").contains(".semantics { heading() }"))
     }
