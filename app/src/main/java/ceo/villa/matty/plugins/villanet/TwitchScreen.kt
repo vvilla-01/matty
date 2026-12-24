@@ -56,6 +56,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import ceo.villa.matty.data.net.toWebUrlOrNull
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
@@ -67,7 +68,6 @@ import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.CancellationException
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /*
  * A Twitch live watched inside Matty (Matty Plugin 4.6.0, while the server's admin has "Play
@@ -267,10 +267,10 @@ enum class TwitchNav { Stay, Outside, Drop }
  * does, and goes nowhere otherwise (app schemes, intent:, market:, plain http).
  */
 internal fun twitchNavigation(target: String, page: String, mainFrame: Boolean): TwitchNav {
-    val to = target.toHttpUrlOrNull()
+    val to = target.toWebUrlOrNull()
     return when {
         !mainFrame -> TwitchNav.Stay
-        to != null && to == page.toHttpUrlOrNull() -> TwitchNav.Stay
+        to != null && to == page.toWebUrlOrNull() -> TwitchNav.Stay
         to?.isHttps == true -> TwitchNav.Outside
         else -> TwitchNav.Drop
     }
@@ -281,7 +281,7 @@ internal fun twitchNavigation(target: String, page: String, mainFrame: Boolean):
  * address when it is installed; a Custom Tab only when nothing else can.
  */
 internal fun openOutside(context: Context, url: String) {
-    if (url.toHttpUrlOrNull()?.isHttps != true) return
+    if (url.toWebUrlOrNull()?.isHttps != true) return
     val uri = Uri.parse(url)
     val newTask = context !is Activity
     val view = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)

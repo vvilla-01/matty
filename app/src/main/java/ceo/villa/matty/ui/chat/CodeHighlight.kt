@@ -122,6 +122,11 @@ private val charLangs = setOf("rust", "rs", "c", "cpp", "c++", "h", "java", "kot
 private const val PUNCT = "{}()[];,.:=+-*/<>!&|?%^~"
 private val numberToken = Regex("0[xXbB][0-9a-fA-F_]+[uUlL]*|\\d[\\d_]*(\\.\\d+)?([eE][+-]?\\d+)?[fFdDlLuU]*")
 
+private const val LONGEST_NUMBER = 100
+
+/** How many pieces of one block of code are coloured. */
+private const val MOST_COLOURS = 4_000
+
 /**
  * A small highlighter that knows no grammar but reads like one in any common language:
  * comments, strings (and JSON keys), numbers, keywords, literals, types, function calls,
@@ -131,6 +136,8 @@ fun highlightCode(code: String, lang: String, t: CodeTheme): AnnotatedString = b
     append(code)
     addStyle(SpanStyle(color = t.plain), 0, code.length)
     if (code.length > 20_000) return@buildAnnotatedString
+    // Every colour is one more piece to lay out: a block that is nothing but brackets keeps its first ones.
+    var colours = 0
     val l = lang.lowercase().trim()
     if (l in plainLangs) return@buildAnnotatedString
     val hash = l in hashLangs
@@ -142,8 +149,9 @@ fun highlightCode(code: String, lang: String, t: CodeTheme): AnnotatedString = b
     val markup = l in markupLangs
     val chars = l in charLangs
     val backticks = l in setOf("js", "javascript", "ts", "typescript", "jsx", "tsx", "go", "sh", "bash", "shell", "kotlin", "kt", "")
-    fun style(color: Color, from: Int, to: Int, italic: Boolean = false, bold: Boolean = false) =
-        addStyle(SpanStyle(color = color, fontStyle = if (italic) FontStyle.Italic else null, fontWeight = if (bold) FontWeight.Medium else null), from, to)
+    fun style(color: Color, from: Int, to: Int, italic: Boolean = false, bold: Boolean = false) {
+        if (++colours <= MOST_COLOURS) addStyle(SpanStyle(color = color, fontStyle = if (italic) FontStyle.Italic else null, fontWeight = if (bold) FontWeight.Medium else null), from, to)
+    }
     fun lineEnd(from: Int) = code.indexOf('\n', from).let { if (it < 0) code.length else it }
     fun identEnd(from: Int): Int { var j = from; while (j < code.length && (code[j].isLetterOrDigit() || code[j] == '_' || code[j] == '$')) j++; return j }
     if (l == "diff" || l == "patch") {
@@ -163,7 +171,9 @@ fun highlightCode(code: String, lang: String, t: CodeTheme): AnnotatedString = b
     }
     var i = 0
     val n = code.length
-    while (i < n) {
+    // Up to where each kind of quote is known to have no partner: from any other one before there it has none either.
+    val alone = IntArray(3)
+    while (i < n && colours < MOST_COLOURS) {
         val ch = code[i]
         val prev = if (i > 0) code[i - 1] else '\n'
         when {
@@ -201,6 +211,8 @@ fun highlightCode(code: String, lang: String, t: CodeTheme): AnnotatedString = b
             ch == '\'' && prev.isLetterOrDigit() && !(prev in "fFrRbBuU" && (i < 2 || !code[i - 2].isLetterOrDigit())) -> i++
             ch == '"' || ch == '\'' || (ch == '`' && backticks) -> {
                 // A quote with no partner on its line (an apostrophe, a Rust lifetime) is just a character.
+                val kind = if (ch == '"') 0 else if (ch == '\'') 1 else 2
+                if (i < alone[kind]) { i++; continue }
                 var j = i + 1
                 var closed = false
                 while (j < n && (code[j] != '\n' || ch == '`')) {
@@ -208,7 +220,7 @@ fun highlightCode(code: String, lang: String, t: CodeTheme): AnnotatedString = b
                     if (code[j] == ch) { closed = true; break }
                     j++
                 }
-                if (!closed) { i++; continue }
+                if (!closed) { alone[kind] = j; i++; continue }
                 val end = j + 1
                 // A JSON (or YAML / dict) key: a string followed by a colon.
                 var k = end
@@ -217,8 +229,9 @@ fun highlightCode(code: String, lang: String, t: CodeTheme): AnnotatedString = b
                 i = end
             }
             ch.isDigit() && !(prev.isLetterOrDigit() || prev == '_') -> {
-                val m = numberToken.find(code, i)
-                val end = if (m != null && m.range.first == i) m.range.last + 1 else i + 1
+                // Only as much of the code as a number may take is looked at, not all of it for each number.
+                val m = numberToken.matchAt(code.substring(i, minOf(n, i + LONGEST_NUMBER)), 0)
+                val end = i + (m?.value?.length ?: 1)
                 style(t.number, i, end); i = end
             }
             ch == '@' && i + 1 < n && (code[i + 1].isLetter() || code[i + 1] == '_') -> {

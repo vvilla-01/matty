@@ -190,12 +190,12 @@ object Drafts {
     private var account = ""
     private val book: Book get() = books.getOrPut(account) { Book() }
 
-    /** The account [userId] is the one on screen now. */
-    fun of(userId: String) {
-        if (userId == account) return
+    /** The account [id] ([SavedServer.account][ceo.villa.matty.data.session.SavedServer.account]) is the one on screen now. */
+    fun of(id: String) {
+        if (id == account) return
         // What no box has taken yet waits in the draft it was for.
         waiting.values.forEach { if (!it.saved) save(it.key, it.text, it.block) }
-        account = userId
+        account = id
         waiting.clear()
     }
 
@@ -223,7 +223,7 @@ object Drafts {
         waiting.clear()
     }
 
-    /** What the accounts that are signed in nowhere any more were writing goes; [signedIn] are the ids of the others. */
+    /** What the accounts that are signed in nowhere any more were writing goes; [signedIn] are the others. */
     fun keepOnly(signedIn: Set<String>) {
         val gone = books.keys.filter { it.isNotEmpty() && it !in signedIn }
         if (gone.isEmpty()) return
@@ -518,7 +518,7 @@ fun Composer(
                                     repo.emitNotice(ceo.villa.matty.data.media.noRoomToClean(if (shownName == "file") "That file" else shownName))
                                     return@launch
                                 }
-                                ceo.villa.matty.data.media.OutgoingMedia.Outcome.AsIs -> Unit
+                                ceo.villa.matty.data.media.OutgoingMedia.Outcome.AsIs, ceo.villa.matty.data.media.OutgoingMedia.Outcome.Uncleaned -> Unit
                                 is ceo.villa.matty.data.media.OutgoingMedia.Outcome.Ready -> {
                                     ready = out
                                     up.size = uploadSize(up.size, out)
@@ -533,6 +533,9 @@ fun Composer(
                                 repo.emitNotice(tooBigHere(if (shownName == "file") "That file" else shownName, limit))
                                 return@launch
                             }
+                            // Said once it is known to go.
+                            if (out == ceo.villa.matty.data.media.OutgoingMedia.Outcome.Uncleaned)
+                                repo.emitNotice(ceo.villa.matty.data.media.attachedUncleaned(if (shownName == "file") "That file" else shownName))
                             // Measured now, learned under the id the upload returns: the tile is right at once.
                             val shown = withContext(Dispatchers.IO) {
                                 if (r != null) ceo.villa.matty.data.media.SentShape.of(r) else ceo.villa.matty.data.media.SentShape.of(appContext, uri, up.mime)

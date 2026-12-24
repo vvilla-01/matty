@@ -335,6 +335,8 @@ fun FloatingTopBar(
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
+    /** For a sign-in page's host: one too long for the line loses its start, since whose a host is stands at its end. */
+    hostUnder: Boolean = false,
     /** Two for a page whose own title is too long for a narrow phone. */
     titleLines: Int = 1,
     /** Over a picture and the black around it: white on a dark ground, in every theme. */
@@ -361,7 +363,7 @@ fun FloatingTopBar(
             Text(title, style = if (titleLines > 1) titleStyle.copy(hyphens = Hyphens.Auto) else titleStyle, color = if (overPicture) Color.White else c.title, maxLines = titleLines, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.then(if (overPicture && title.isNotEmpty()) Modifier.background(OverPicture, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp) else Modifier).semantics { heading() })
             if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1, overflow = if (hostUnder) TextOverflow.StartEllipsis else TextOverflow.Ellipsis)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, content = actions)

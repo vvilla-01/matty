@@ -9,6 +9,7 @@ import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.api.PostList
 import ceo.villa.matty.data.api.User
 import ceo.villa.matty.data.net.VideoStill
+import ceo.villa.matty.ui.chat.MdPiece
 import kotlinx.coroutines.ensureActive
 
 /** How many conversations one round of loading ahead fetches, at most. */
@@ -70,8 +71,6 @@ internal fun aheadSnapshot(list: PostList, collapsed: Boolean, known: Map<String
     )
 }
 
-private val EMOJI_IN_TEXT = Regex(":([a-z0-9_+-]{1,64}):")
-
 /**
  * The pictures of [posts] worth having before they are scrolled to, at most [limit]: the
  * writers' (and thread participants') avatars, the attachments' previews, the custom emoji used,
@@ -99,7 +98,7 @@ internal fun aheadPictures(
         p.metadata.files?.filter { (it.isImage || it.isVideo) && it.hasPreviewImage && !it.isGif }?.forEach { previews += preview(it.id) }
         p.metadata.emojis?.forEach { emojis += it.id }
         p.metadata.reactions?.forEach { r -> custom[r.emojiName]?.let { emojis += it.id } }
-        EMOJI_IN_TEXT.findAll(p.message).forEach { m -> custom[m.groupValues[1]]?.let { emojis += it.id } }
+        MdPiece.emojiNames(p.message).forEach { name -> custom[name]?.let { emojis += it.id } }
         p.metadata.embeds?.forEach { e ->
             val image = when (e.type) {
                 "image" -> e.url

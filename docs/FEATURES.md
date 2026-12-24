@@ -103,11 +103,13 @@ ready).
   already H.264 in an MP4 and about that size goes as it is, and so does an MP4 that comes out no
   smaller. One that would be over your server's file limit is made smaller still to fit (down to a
   short side of 480), or isn't sent and Matty says so, with the limit. WebM and MKV videos go as
-  MP4 (one the phone can't read goes as it is). Original sends videos as they are, and so do Files,
-  as long as the server takes files that large. The upload's tile shows a compress sign over the
-  percent done (TalkBack says "Compressing… N%") and then the upload, with the size of what is sent;
-  removing it stops the work. While a video is made smaller and sent, Android shows "Preparing a
-  video", and the work carries on with Matty in the background and with the screen off
+  MP4 (one the phone can't read goes as it is). Original keeps videos at their full quality, and so
+  do Files, as long as the server takes files that large; an MP4 or MOV loses its subtitles and
+  chapters with its hidden details ([PRIVACY.md](PRIVACY.md)). The upload's tile shows a compress
+  sign over the percent done (TalkBack says "Compressing… N%") and then the upload, with the size
+  of what is sent; removing it stops the work. While a video is made smaller and sent, Android
+  shows "Preparing a video", and the work carries on with Matty in the background and with the
+  screen off
 - Your own pictures and videos are measured before they're sent, so their tiles have their shape
   the moment the message appears
 - **Photo quality** (Settings › Chat): large photos from Photos & videos and from shares are made

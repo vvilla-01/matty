@@ -1,6 +1,7 @@
 package ceo.villa.matty.data.api
 
 import android.util.Log
+import ceo.villa.matty.data.net.toWebUrlOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -10,7 +11,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import ceo.villa.matty.data.net.TransportPolicy
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -39,7 +39,7 @@ data class WsEvent(
 
     /** Mattermost double-encodes many payloads (e.g. `data.post` is a JSON string). */
     fun <T> decodeString(key: String, ser: kotlinx.serialization.KSerializer<T>): T? =
-        data.str(key)?.let { runCatching { MattermostJson.decodeFromString(ser, it) }.getOrNull() }
+        data.str(key)?.let { runCatching { MattermostJson.decodeFromString(ser, shallowJson(it)) }.getOrNull() }
 }
 
 enum class SocketState { Disconnected, Connecting, Connected }
@@ -183,7 +183,7 @@ class MattermostSocket(
         // Built from the parsed server origin (never by string surgery), and checked to be that
         // exact origin over an allowed scheme. OkHttp upgrades https -> wss itself.
         val resumes = connectionId.isNotEmpty()
-        val wsUrl = "${client.apiUrl}/websocket".toHttpUrlOrNull()?.newBuilder()?.apply {
+        val wsUrl = "${client.apiUrl}/websocket".toWebUrlOrNull()?.newBuilder()?.apply {
             if (resumes) {
                 addQueryParameter("connection_id", connectionId)
                 addQueryParameter("sequence_number", lastSeq.get().toString())
@@ -228,7 +228,7 @@ class MattermostSocket(
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
-            val obj = runCatching { MattermostJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+            val obj = runCatching { MattermostJson.parseToJsonElement(shallowJson(text)).jsonObject }.getOrNull() ?: return
             // A FAIL reply to the authentication challenge means the token is dead; let the client
             // confirm. Mattermost itself sends none: it closes the connection ([dropped]).
             if (obj.str("status") == "FAIL" && obj["seq_reply"]?.jsonPrimitive?.longOrNull == authSeq) {

@@ -1,14 +1,18 @@
 package ceo.villa.matty
 
 import ceo.villa.matty.data.net.Downloader
+import ceo.villa.matty.data.net.LONGEST_SITE
 import ceo.villa.matty.data.net.TransportPolicy
+import ceo.villa.matty.data.net.toWebUrlOrNull
 import ceo.villa.matty.ui.login.ServerAddress
 import ceo.villa.matty.ui.login.parseServerAddress
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Unit tests run against the debug variant, where the local dev server exception applies. */
@@ -76,6 +80,9 @@ class TransportPolicyTest {
         assertEquals(ServerAddress.Ok("https://login.example.com"), parseServerAddress("login.example.com"))
         assertIs<ServerAddress.Rejected>(parseServerAddress("http://chat.example.com"), "typed http is refused, not downgraded to")
         assertIs<ServerAddress.Rejected>(parseServerAddress(""))
+        // An address has no name or password in it.
+        for (named in listOf("https://somebody@chat.example.com", "https://somebody:secret@chat.example.com/", "somebody@chat.example.com", "https://:secret@chat.example.com"))
+            assertIs<ServerAddress.Rejected>(parseServerAddress(named), named)
         assertIs<ServerAddress.Rejected>(parseServerAddress("not a url at all"))
         if (BuildConfig.DEBUG) assertEquals(ServerAddress.Ok("http://localhost:8065"), parseServerAddress("localhost:8065"))
     }
@@ -100,6 +107,18 @@ class TransportPolicyTest {
         )) assertFalse(TransportPolicy.isWebAddress(url), url)
     }
 
+    @Test fun anAddressIsReadAsBeforeUnlessItsSiteIsNoNameAtAll() {
+        for (url in listOf(
+            "https://chat.example.com", " HTTPS://example.com/p.png ", "http:example.com", "https:\\\\example.com\\x", "https:////example.com", "https://me:word@example.com:8443/x?y#z",
+            "https://b\u00FCcher.example/", "https://%E4%B8%80.example/", "https://[::1]:8065/", "https://example.com/" + "x".repeat(30_000), "https://example.com?" + "x".repeat(30_000),
+            "https://", "https:", "", ":", "example.com", "/a/b", "mailto:me@example.com", "https://a b/", "https://" + "a".repeat(254) + "/", "wss://example.com",
+        )) assertEquals(url.toHttpUrlOrNull(), url.toWebUrlOrNull(), url.take(40))
+        val name = "a".repeat(60)
+        assertEquals("example.com", "https://${"a".repeat(LONGEST_SITE - 12)}@example.com/".toWebUrlOrNull()?.host)
+        assertEquals("$name.$name.$name.$name", "https://$name.$name.$name.$name/".toWebUrlOrNull()?.host)
+        assertNull("https://${"a".repeat(LONGEST_SITE)}@example.com/".toWebUrlOrNull())
+    }
+
     @Test fun downloadNamesCantBeMadeToReadAsAnotherType() {
         // A right-to-left override would show "invoicekpa.pdf".
         assertEquals("invoicefdp.apk", Downloader.safeName("invoice\u202Efdp.apk"))
@@ -113,5 +132,15 @@ class TransportPolicyTest {
         // What joins letters and emoji stays: a family emoji, and Persian's non-joiner.
         assertEquals("\uD83D\uDC68\u200D\uD83D\uDC69.png", Downloader.safeName("\uD83D\uDC68\u200D\uD83D\uDC69.png"))
         assertEquals("\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645.txt", Downloader.safeName("\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645.txt"))
+    }
+
+    /** The end of a host says whose it is: every bar that shows where a password goes keeps that end, whatever the size of the text. */
+    @Test fun aLongHostShowsWhoseItIs() {
+        fun source(path: String) = java.io.File("src/main/java/ceo/villa/matty/$path").readText()
+        val login = source("ui/login/LoginScreen.kt").lines().filter { "FloatingTopBar(" in it }
+        assertEquals(2, login.count { "hostUnder = true" in it })
+        assertTrue(login.filter { "host" in it.substringAfter("subtitle =").substringBefore("hostUnder").lowercase() }.all { "hostUnder = true" in it })
+        assertTrue("hostUnder = phase is SignInPhase.Window" in source("plugins/villanet/ConnectScreen.kt"))
+        assertTrue("overflow = if (hostUnder) TextOverflow.StartEllipsis" in source("ui/components/Components.kt"))
     }
 }

@@ -329,4 +329,20 @@ class LooseMediaTest {
         assertEquals("m4a", MediaNames.extension("audio/x-odd", "memo", null))
         assertFalse(MediaNames.isMedia("application/pdf"))
     }
+
+    @Test fun `a sound that keeps its tags is told of, and a video that would keep them doesn't go`() {
+        fun head(b: ByteArray) = ceo.villa.matty.data.media.OutgoingMedia.uncleaned(b.copyOf(64))
+        assertEquals(ceo.villa.matty.data.media.OutgoingMedia.Outcome.AsIs, head(latin("%PDF-1.7")))
+        assertEquals(ceo.villa.matty.data.media.OutgoingMedia.Outcome.Uncleaned, head(latin("ID3")))
+        assertEquals(ceo.villa.matty.data.media.OutgoingMedia.Outcome.Uncleaned, head(latin("fLaC")))
+        assertEquals(ceo.villa.matty.data.media.OutgoingMedia.Outcome.Refused, head(byteArrayOf(0x1A, 0x45, -0x21, -0x5D)))
+        // A long recording's own kind of WAV is known as a sound, though it isn't followed.
+        for (kind in listOf("RF64", "BW64")) {
+            val long = latin("$kind\u00FF\u00FF\u00FF\u00FFWAVEds64\u001C\u0000\u0000\u0000") + ByteArray(28) + latin("fmt \u0010\u0000\u0000\u0000") + ByteArray(16) +
+                latin("data\u00FF\u00FF\u00FF\u00FF") + ByteArray(100) + latin("LIST\u000A\u0000\u0000\u0000SecretName")
+            assertEquals(LooseKind.Wav, LooseKind.of(long))
+            assertNull(clean(long))
+            assertEquals(ceo.villa.matty.data.media.OutgoingMedia.Outcome.Uncleaned, head(long))
+        }
+    }
 }

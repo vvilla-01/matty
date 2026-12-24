@@ -54,7 +54,7 @@ data class Asked(val method: String, val path: String, val query: String, val bo
  * gives the reply to a request (its path from /api/v4 on), null for one it has no word on, which
  * is told as an empty list or object.
  */
-class FakeMattermost(val myId: String = "u-me", cache: ChatCache? = null, private val answer: FakeMattermost.(Asked) -> Reply?) {
+class FakeMattermost(val myId: String = "u-me", cache: ChatCache? = null, startWait: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) }, private val answer: FakeMattermost.(Asked) -> Reply?) {
     val asked: MutableList<Asked> = Collections.synchronizedList(ArrayList())
     /** While set, nothing reaches the server. */
     @Volatile var offline = false
@@ -77,7 +77,7 @@ class FakeMattermost(val myId: String = "u-me", cache: ChatCache? = null, privat
 
     val client = MattermostClient("https://chat.example.test", "token", http)
     val repo = ChatRepository(SavedServer(id = "s", url = "https://chat.example.test", name = "Chat", userId = myId, username = "me", sealedToken = ""),
-        client, MattermostSocket(client, http, scope), settings, scope, chatCache = cache)
+        client, MattermostSocket(client, http, scope), settings, scope, chatCache = cache, startWait = startWait)
 
     /** The requests that change something, in order. */
     fun writes() = asked.toList().filter { it.method == "PUT" || it.method == "DELETE" || (it.method == "POST" && !it.path.endsWith("/ids") && !it.path.endsWith("/names") && !it.path.endsWith("/usernames") && !it.path.endsWith("/search")) }

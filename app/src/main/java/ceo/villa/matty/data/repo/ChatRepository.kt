@@ -58,6 +58,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -415,6 +417,29 @@ class ChatRepository(
      */
     fun tryStartAgain(front: Boolean = false) {
         (if (front) startFront else startAgain).trySend(Unit)
+        // What waits longer by now begins with the shortest wait again.
+        synchronized(missing) { missingRead?.cancel(); missingRead = null }
+        readMissing()
+    }
+
+    /** Teams that could not be read at the start, which opened with the others. */
+    private val missing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private var missingRead: Job? = null
+
+    /** Reads what is [missing] until it is there, while Matty is in front, with the start's waits ([startWaitMs]). */
+    private fun readMissing() = synchronized(missing) {
+        if (missing.isEmpty() || missingRead?.isActive == true) return@synchronized
+        missingRead = launchSafe {
+            var tries = 0
+            while (missing.isNotEmpty() && appInForeground) {
+                startWait(startWaitMs(++tries))
+                if (!appInForeground) break
+                for (id in missing.toList()) {
+                    val failure = if (teams.value.none { it.id == id }) null else runCatchingCancellable { loadTeam(id) }.exceptionOrNull()
+                    if (failure == null || !startTriedAgain(failure)) missing -= id
+                }
+            }
+        }
     }
 
     /** The start's reads, once: null when they succeeded, else the failure, whose words [fatalError] shows. */
@@ -433,10 +458,14 @@ class ChatRepository(
             val start = server.lastTeamId.takeIf { id -> id.isNotEmpty() && teams.value.any { it.id == id } }
                 ?: teams.value.firstOrNull()?.id
             // Load every team's channels so DMs and unread badges are complete everywhere.
-            teams.value.map { t -> scope.async { loadTeam(t.id) } }.awaitAll()
+            val failed = teams.value.map { t -> scope.async { runCatchingCancellable { loadTeam(t.id) }.exceptionOrNull()?.let { t.id to it } } }.awaitAll().filterNotNull()
+            // One the server has no answer for leaves the others: Matty opens, and it is read again. No answer at all is a failed start.
+            failed.firstOrNull { it.second !is ceo.villa.matty.data.api.ApiException || failed.size == teams.value.size }?.let { throw it.second }
             currentTeamId.value = start
             ready.value = true
             fatalError.value = null
+            missing += failed.map { it.first }
+            readMissing()
             launchSafe { loadCustomEmojis() }
             launchSafe { refreshStatuses(users.value.keys) }
             loadAhead()
@@ -471,8 +500,38 @@ class ChatRepository(
         return client.clientConfig().also { policyKeeper.answered(ticket, it) }
     }
 
+    /** What was told of a channel by an event, as the number of the last one: [loadTeam] sees what came while its answer was on its way. */
+    private val told = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val tellings = java.util.concurrent.atomic.AtomicLong()
+
+    /** An event changes [channelId]: noted before the change is made, so that an answer put in just after it can't undo it. */
+    private fun toldOf(channelId: String) { told[channelId] = tellings.incrementAndGet() }
+
+    /** One read of a team goes on at a time: of two, the older answer could be the last to come. */
+    private val teamReads = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+
+    /** Teams read once more because of what came during the last read: that one is not the reason for another. */
+    private val secondReads: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     suspend fun loadTeam(teamId: String) {
-        val chans = scope.async { client.myChannels(teamId) }
+        val unsure = teamReads.computeIfAbsent(teamId) { Mutex() }.withLock {
+            val second = secondReads.remove(teamId)
+            readTeam(teamId) && !second && secondReads.add(teamId)
+        }
+        if (unsure) readAgain(teamId)
+    }
+
+    /**
+     * Reads a team's channels, and how far the reader is in each. True when something was told of one
+     * meanwhile of which the answer has it otherwise than the phone had: which of the two is right,
+     * only another read can say.
+     */
+    private suspend fun readTeam(teamId: String): Boolean {
+        val asked = tellings.get()
+        val chans = scope.async {
+            // Somebody with no channel to list, not even a direct message, is told so with an error.
+            try { client.myChannels(teamId) } catch (e: ceo.villa.matty.data.api.ApiException) { if (e.errorId == NO_CHANNELS) emptyList() else throw e }
+        }
         val mems = scope.async { client.myChannelMembers(teamId) }
         val cats = scope.async { runCatchingCancellable { sidebar.read(teamId) }.getOrNull() }
         val list = chans.await().filter { it.deleteAt == 0L }
@@ -480,18 +539,36 @@ class ChatRepository(
         // This team's channels as the server has them now: ones left, removed from or archived go
         // (and their unread counts with them). DMs and groups have no team and are left alone.
         var dropped: Set<String> = emptySet()
+        var behind = false
         channels.update { m ->
+            behind = false
             dropped = m.values.filter { it.teamId == teamId && it.id !in fresh }.mapTo(HashSet()) { it.id }
-            m - dropped + fresh
+            // The answer is what counts, but for a channel something happened in since it was asked for.
+            m - dropped + fresh.mapValues { (id, c) ->
+                val known = m[id]?.takeIf { (told[id] ?: 0) > asked } ?: return@mapValues c
+                if (c.totalMsgCount > known.totalMsgCount) behind = true
+                c.newerOf(known)
+            }
         }
-        members.update { it - dropped + mems.await().associateBy { m -> m.channelId } }
+        val mine = mems.await()
+        var apart = false
+        members.update { held ->
+            apart = false
+            held - dropped + mine.associate { m ->
+                val known = held[m.channelId]?.takeIf { (told[m.channelId] ?: 0) > asked }
+                if (known != null && (known.msgCount != m.msgCount || known.mentionCount != m.mentionCount)) apart = true
+                m.channelId to (known?.let(m::newerOf) ?: m)
+            }
+        }
+        missing -= teamId
         sidebar.show(teamId, cats.await())
         // DM partners and GM members need user records for names and avatars.
         val dmUsers = list.filter { it.isDirect }.mapNotNull { it.otherUserId(myId) }
         ensureUsers(dmUsers)
+        return behind || apart
     }
 
-    /** The reader's teams as the server has them now, and everything in each. */
+    /** The reader's teams as the server has them now, and everything in each: one that can't be read leaves the others, and is thrown at the end. */
     suspend fun loadTeams() {
         teams.value = client.myTeams().filter { it.deleteAt == 0L }.sortedBy { it.displayName.lowercase() }
         // A team left: its channels go too.
@@ -501,7 +578,8 @@ class ChatRepository(
         sidebar.keepOnly(ids)
         // Was it the open one, the first of the others takes its place, as at the start; with none left, the direct messages do.
         currentTeamId.update { open -> if (open == null || open in ids) open else teams.value.firstOrNull()?.id }
-        teams.value.forEach { loadTeam(it.id) }
+        val failed = teams.value.mapNotNull { runCatchingCancellable { loadTeam(it.id) }.exceptionOrNull() }
+        failed.firstOrNull()?.let { throw it }
     }
 
     suspend fun refreshTeamUnreads() {
@@ -643,7 +721,8 @@ class ChatRepository(
      */
     fun ensureMentioned(list: Collection<Post>) {
         val known = users.value.values.mapTo(HashSet()) { it.username.lowercase() }
-        val wanted = Mentions.unknown(list.map { it.message }) { it in known }
+        val asked = synchronized(userLock) { askedUsernames.toHashSet() }
+        val wanted = Mentions.unknown(list.map { it.message }, known::contains, asked)
         if (wanted.isEmpty()) return
         val ask = synchronized(userLock) { wanted.filter { askedUsernames.add(it) } }
         if (ask.isEmpty()) return
@@ -1539,6 +1618,7 @@ class ChatRepository(
                 if (viewJobs[channelId] === coroutineContext[Job]) viewJobs.remove(channelId)
             }
             val ch = channels.value[channelId] ?: return@launch
+            toldOf(channelId)
             members.update { m ->
                 val mem = m[channelId] ?: return@update m
                 m + (channelId to mem.copy(
@@ -1774,7 +1854,7 @@ class ChatRepository(
             viewJobs.remove(post.channelId)?.cancel()
             timelines.update { m -> m[post.channelId]?.let { m + (post.channelId to it.copy(lastViewedAt = post.createAt - 1, unreadFrom = post.id)) } ?: m }
         }
-        runCatching { client.myChannelMember(post.channelId) }.onSuccess { m -> members.update { it + (m.channelId to m) } }
+        runCatching { client.myChannelMember(post.channelId) }.onSuccess { m -> toldOf(m.channelId); members.update { it + (m.channelId to m) } }
     }
 
     // ---- reactions -------------------------------------------------------------------------
@@ -1993,17 +2073,24 @@ class ChatRepository(
             "channel_viewed" -> {
                 val cid = e.data.str("channel_id") ?: return
                 val ch = channels.value[cid] ?: return
+                toldOf(cid)
                 members.update { m ->
                     val mem = m[cid] ?: return@update m
                     m + (cid to mem.copy(msgCount = ch.totalMsgCount, msgCountRoot = ch.totalMsgCountRoot, mentionCount = 0, mentionCountRoot = 0))
                 }
             }
-            "multiple_channels_viewed" -> launchSafe { teams.value.forEach { loadTeam(it.id) } }
-            "channel_created", "channel_updated", "channel_converted", "direct_added", "group_added",
-            "channel_deleted", "channel_restored", "channel_member_updated" -> launchSafe {
-                val tid = e.teamId.ifEmpty { e.data.str("team_id").orEmpty() }
-                if (tid.isNotEmpty()) loadTeam(tid) else teams.value.forEach { loadTeam(it.id) }
+            "multiple_channels_viewed" -> readAgain(EACH_TEAM)
+            // The channel comes with it, so nothing is asked for one the list has. Its counts are the ones kept here.
+            "channel_updated" -> {
+                val now = e.decodeString("channel", Channel.serializer())
+                if (now == null || now.deleteAt > 0 || now.id !in channels.value) readAgain(teamOf(e))
+                else {
+                    toldOf(now.id)
+                    channels.update { m -> m[now.id]?.let { m + (now.id to now.countedAs(it)) } ?: m }
+                }
             }
+            "channel_created", "channel_converted", "direct_added", "group_added",
+            "channel_deleted", "channel_restored", "channel_member_updated" -> readAgain(teamOf(e))
             "user_added", "user_removed" -> {
                 // Somebody joined or left a channel whose members are cached: keep the cached list true.
                 val who = e.data.str("user_id").orEmpty().ifEmpty { e.userId }
@@ -2016,9 +2103,9 @@ class ChatRepository(
                         channelMemberIds.update { m -> m[where]?.let { ids -> m + (where to ids - who) } ?: m }
                     }
                 }
-                if (e.userId == myId || e.data.str("user_id") == myId) launchSafe { teams.value.forEach { loadTeam(it.id) } }
+                if (e.userId == myId || e.data.str("user_id") == myId) readAgain(EACH_TEAM)
             }
-            "added_to_team", "leave_team", "update_team" -> launchSafe { loadTeams() }
+            "added_to_team", "leave_team", "update_team" -> readAgain(THE_TEAMS)
             "sidebar_category_created", "sidebar_category_updated", "sidebar_category_deleted", "sidebar_category_order_updated" ->
                 launchSafe {
                     // Saving preferences names no team, and may have made a direct message a favorite in each.
@@ -2076,6 +2163,40 @@ class ChatRepository(
         }
     }
 
+    /** The team an event is about, or each of them when it names none. */
+    private fun teamOf(e: WsEvent) = e.teamId.ifEmpty { e.data.str("team_id").orEmpty() }.ifEmpty { EACH_TEAM }
+
+    /** What events asked to have read again and isn't being read yet: teams, [EACH_TEAM] or [THE_TEAMS]. */
+    private val toReadAgain = LinkedHashSet<String>()
+    private var readingAgain = false
+
+    /**
+     * Reads a team again because an event said that something in it changed: at once, and whatever
+     * more events ask for meanwhile in one further read a moment later. However many events come,
+     * and whoever has them sent, one read goes on at a time.
+     */
+    private fun readAgain(what: String) {
+        synchronized(toReadAgain) {
+            toReadAgain += what
+            if (readingAgain) return
+            readingAgain = true
+        }
+        launchSafe {
+            while (true) {
+                val asked = synchronized(toReadAgain) { toReadAgain.toSet().also { toReadAgain.clear(); readingAgain = it.isNotEmpty() } }
+                if (asked.isEmpty()) break
+                val reads: List<suspend () -> Unit> = if (THE_TEAMS in asked) listOf { loadTeams() }
+                else (if (EACH_TEAM in asked) teams.value.map { it.id } else asked).map { id -> suspend { loadTeam(id) } }
+                for (read in reads) try { read() } catch (t: Throwable) {
+                    // Only the session's own end ends this: no answer, however odd, may stop what later events ask for.
+                    currentCoroutineContext().ensureActive()
+                    runCatching { Log.w("Matty", "reading a team again failed", t) }
+                }
+                delay(READ_AGAIN_MS)
+            }
+        }
+    }
+
     /**
      * Replies folded into threads, or shown inline: the two are different timelines. When a
      * change made elsewhere (in the web app, by an admin) switches between them, every timeline
@@ -2095,8 +2216,10 @@ class ChatRepository(
         val post = e.decodeString("post", Post.serializer()) ?: return
         ensureUsers(listOf(post.userId))
         ensureMentioned(listOf(post))
-        // Our own pending message coming back: swap it in place.
-        if (post.pendingPostId.isNotEmpty() && posts.value.containsKey(post.pendingPostId) && post.pendingPostId != post.id) {
+        // Our own pending message coming back: swap it in place. Only the reader's own message, still
+        // waiting in this conversation, is one; everything else is a new message.
+        val waiting = if (post.userId == myId && post.pendingPostId != post.id) posts.value[post.pendingPostId] else null
+        if (waiting != null && waiting.pendingPostId == waiting.id && waiting.channelId == post.channelId) {
             resolvePending(post.pendingPostId, post)
         } else {
             posts.update { it + (post.id to post) }
@@ -2113,12 +2236,14 @@ class ChatRepository(
         }
         // Unread bookkeeping.
         val isRoot = post.rootId.isEmpty()
+        val counted = if (post.isCounted) 1 else 0
+        toldOf(post.channelId)
         channels.update { m ->
             val ch = m[post.channelId] ?: return@update m
             m + (ch.id to ch.copy(
                 lastPostAt = post.createAt,
-                totalMsgCount = ch.totalMsgCount + 1,
-                totalMsgCountRoot = ch.totalMsgCountRoot + if (isRoot) 1 else 0,
+                totalMsgCount = ch.totalMsgCount + counted,
+                totalMsgCountRoot = ch.totalMsgCountRoot + if (isRoot) counted else 0,
                 lastRootPostAt = if (isRoot) post.createAt else ch.lastRootPostAt,
             ))
         }
@@ -2160,7 +2285,7 @@ class ChatRepository(
             val teamId = e.data.str("team_id").orEmpty()
             if (teamId.isNotEmpty() && teamId != currentTeamId.value) teamUnreads.update { m ->
                 val u = m[teamId] ?: TeamUnread(teamId)
-                m + (teamId to u.copy(msgCount = u.msgCount + 1, mentionCount = u.mentionCount + if (mentioned) 1 else 0))
+                m + (teamId to u.copy(msgCount = u.msgCount + counted, mentionCount = u.mentionCount + if (mentioned) 1 else 0))
             }
         }
         val channelType = e.data.str("channel_type").orEmpty()
@@ -2274,6 +2399,16 @@ fun spanWords(seconds: Long): String {
 
 /** How many posts one "since" answer holds at most (Mattermost's own limit): at it, more may be missing. */
 private const val SINCE_LIMIT = 1000
+
+/** Mattermost's name for having no channel in a team. */
+private const val NO_CHANNELS = "app.channel.get_channels.not_found.app_error"
+
+/** In what is to be read again: each team, and the list of teams with everything in it. A team's id is neither. */
+private const val EACH_TEAM = "each"
+private const val THE_TEAMS = "teams"
+
+/** How long a read that events asked for waits after the one before it. */
+private const val READ_AGAIN_MS = 1_000L
 
 /**
  * Which posts of a "since" answer join a timeline ([order], newest first): the ones new to it and

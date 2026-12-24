@@ -2,8 +2,8 @@ package ceo.villa.matty.data.media
 
 /**
  * Sound files and the open video containers: told by their first bytes, and cleaned of their tags
- * without touching a note of the sound. They differ from pictures and MP4 in one thing: one that
- * can't be followed is still sent, as it is, as every document is.
+ * without touching a note of the sound. They differ from pictures and MP4 in one thing: a sound
+ * that can't be followed is still sent, as it is, and the person is told ([OutgoingMedia.uncleaned]).
  */
 enum class LooseKind {
     /** An ID3 tag comes first (or an APE one): what follows says what the file is. */
@@ -23,7 +23,8 @@ enum class LooseKind {
                 head.startsWith(ascii("ID3")) || head.startsWith(ascii("APETAGEX")) -> Tagged
                 head.startsWith(ascii("fLaC")) -> Flac
                 head.startsWith(ascii("OggS")) -> Ogg
-                head.startsWith(ascii("RIFF")) && head.startsWith(ascii("WAVE"), 8) -> Wav
+                // A long recording has RF64 or BW64 in its place, with its sizes elsewhere: known as a sound, but not followed.
+                (head.startsWith(ascii("RIFF")) || head.startsWith(ascii("RF64")) || head.startsWith(ascii("BW64"))) && head.startsWith(ascii("WAVE"), 8) -> Wav
                 head.startsWith(ascii("FORM")) && (head.startsWith(ascii("AIFF"), 8) || head.startsWith(ascii("AIFC"), 8)) -> Aiff
                 // Layer II and III, and AAC's own mark. Layer I is left out: a text file in UTF-16 starts the same.
                 at(0) == 0xFF && at(1) and 0xE0 == 0xE0 && at(1) and 0x18 != 0x08 && at(1) and 0x06 != 0x06 &&

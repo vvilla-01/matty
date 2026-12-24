@@ -1,6 +1,7 @@
 package ceo.villa.matty.data.api
 
 import android.net.Uri
+import ceo.villa.matty.data.net.toWebUrlOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
@@ -22,7 +23,6 @@ import ceo.villa.matty.data.net.NetErrors
 import ceo.villa.matty.data.net.TransportPolicy
 import okhttp3.Call
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -101,7 +101,7 @@ class MattermostClient(
     val apiUrl: String = "$baseUrl/api/v4"
 
     /** The server's exact origin. The session token is only ever sent here. */
-    val origin: HttpUrl = baseUrl.toHttpUrlOrNull() ?: throw IllegalArgumentException("Not a valid server address")
+    val origin: HttpUrl = baseUrl.toWebUrlOrNull() ?: throw IllegalArgumentException("Not a valid server address")
     val host: String = origin.host
 
     init {
@@ -164,7 +164,7 @@ class MattermostClient(
         if (!resp.isSuccessful) {
             val body = resp.body?.string().orEmpty()
             resp.close()
-            val err = runCatching { MattermostJson.decodeFromString(ApiError.serializer(), body) }.getOrNull()
+            val err = runCatching { MattermostJson.decodeFromString(ApiError.serializer(), shallowJson(body)) }.getOrNull()
             if (resp.code == 401 && token != null && req.header("Authorization") != null &&
                 req.url.encodedPath.startsWith(origin.encodedPath.trimEnd('/') + "/api/v4/") &&
                 !req.url.encodedPath.endsWith("/users/login")
@@ -175,7 +175,7 @@ class MattermostClient(
     }
 
     suspend fun <T> call(req: Request, ser: KSerializer<T>): T = withContext(Dispatchers.IO) {
-        execute(req).use { r -> MattermostJson.decodeFromString(ser, r.body!!.string()) }
+        execute(req).use { r -> MattermostJson.decodeFromString(ser, shallowJson(r.body!!.string())) }
     }
 
     suspend fun <T> get(path: String, ser: KSerializer<T>): T = call(request(path).get().build(), ser)
@@ -225,7 +225,7 @@ class MattermostClient(
         val resp = execute(request("/users/login").post(body.toString().toRequestBody(JSON_TYPE)).build())
         resp.use { r ->
             val t = r.header("Token") ?: throw IOException("Server returned no session token")
-            MattermostJson.decodeFromString(User.serializer(), r.body!!.string()) to t
+            MattermostJson.decodeFromString(User.serializer(), shallowJson(r.body!!.string())) to t
         }
     }
 
@@ -625,7 +625,7 @@ class MattermostClient(
         }
         execute(request("/actions/dialogs/submit").post(body.toString().toRequestBody(JSON_TYPE)).build()).use { r ->
             val s = r.body?.string().orEmpty()
-            if (s.isBlank()) DialogSubmitResponse() else MattermostJson.decodeFromString(DialogSubmitResponse.serializer(), s)
+            if (s.isBlank()) DialogSubmitResponse() else MattermostJson.decodeFromString(DialogSubmitResponse.serializer(), shallowJson(s))
         }
     }
 
@@ -659,7 +659,7 @@ class MattermostClient(
 
     /** The address the image proxy of this server is asked for by [url]; null when [url] doesn't ask it. */
     fun behindProxy(url: String): String? {
-        val u = url.trim().toHttpUrlOrNull()?.takeIf { TransportPolicy.sameOrigin(it, origin) } ?: return null
+        val u = url.trim().toWebUrlOrNull()?.takeIf { TransportPolicy.sameOrigin(it, origin) } ?: return null
         // The path as the server reads it: decoded, and doubled slashes count as one.
         if (u.pathSegments.filter { it.isNotEmpty() }.takeLast(3) != listOf("api", "v4", "image")) return null
         return u.queryParameter("url").orEmpty()

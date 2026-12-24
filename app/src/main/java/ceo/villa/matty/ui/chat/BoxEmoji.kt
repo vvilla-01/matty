@@ -82,8 +82,6 @@ internal object BoxEmoji {
     /** How much the room is widened when its own width can't be measured (the no-break space of Roboto). */
     private const val UsualScale = 5.25f
 
-    private val fence = Regex("^\\s{0,3}(```|~~~)\\s*([\\w+#.-]*)\\s*$")
-    private val heading = Regex("^\\s{0,3}(#{1,6})\\s+(.*?)\\s*#*\\s*$")
     private const val escapable = "\\`*_{}[]()#+-.!~|>@:"
 
     /** How much the room is widened so it is a picture wide: its own width is [roomWidthPx]. */
@@ -114,14 +112,14 @@ internal object BoxEmoji {
             val nl = text.indexOf('\n', lineStart)
             val lineEnd = if (nl < 0) n else nl
             val line = text.substring(lineStart, lineEnd)
-            val open = if (fenceMark == null) fence.matchEntire(line) else null
+            val open = if (fenceMark == null) MdLine.fence(line) else null
             when {
                 fenceMark != null -> if (line.trimStart().startsWith(fenceMark)) fenceMark = null
-                open != null -> { flush(); fenceMark = open.groupValues[1]; indented = false }
+                open != null -> { flush(); fenceMark = open.marker; indented = false }
                 line.isBlank() -> { flush(); indented = false }
                 // Indented four columns where no paragraph is going on: a code block.
                 (runStart < 0 || indented) && indentOf(line) >= 4 -> { flush(); indented = true }
-                heading.matches(line) -> { flush(); indented = false; inline(text, lineStart, lineEnd, unicode, custom, out) }
+                MdLine.heading(line) != null -> { flush(); indented = false; inline(text, lineStart, lineEnd, unicode, custom, out) }
                 else -> {
                     indented = false
                     if (runStart < 0) runStart = lineStart
@@ -141,93 +139,37 @@ internal object BoxEmoji {
         return c
     }
 
-    private fun isNameChar(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' || c == '+' || c == '-'
-
-    /** Whitespace as the parser's addresses end at it (a regular expression's \s). */
-    private fun isSpace(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r'
-
-    /** The length of the web address's scheme at [i] ("https://", "www." ...), or 0. */
-    private fun scheme(text: String, i: Int, to: Int): Int {
-        for (s in arrayOf("https://", "http://", "www.", "mailto:")) {
-            if (i + s.length <= to && text.regionMatches(i, s, 0, s.length, ignoreCase = true)) return s.length
-        }
-        return 0
-    }
-
-    /** Where a bare web address starting at [i] ends, as the parser's autolink takes it, or -1. */
-    private fun addressEnd(text: String, i: Int, to: Int): Int {
-        val s = scheme(text, i, to)
-        if (s == 0) return -1
-        var e = i + s
-        while (e < to && !isSpace(text[e]) && text[e] != '<' && text[e] != '>') e++
-        if (e == i + s) return -1
-        // Trailing punctuation is the sentence's, a closing bracket that has its opening one aside.
-        while (e > i && text[e - 1] in ".,;:!?\"')]}") {
-            if (text[e - 1] == ')') {
-                var opens = 0
-                var closes = 0
-                for (k in i until e) { if (text[k] == '(') opens++ else if (text[k] == ')') closes++ }
-                if (opens >= closes) break
-            }
-            e--
-        }
-        return e
-    }
-
-    /** A Markdown link `[words](address)` at [start]: where its words end and where it ends, or null. */
-    private fun link(text: String, start: Int, to: Int): Pair<Int, Int>? {
-        if (start >= to || text[start] != '[') return null
-        var depth = 0
-        var j = start
-        while (j < to) {
-            when (text[j]) {
-                '[' -> depth++
-                ']' -> { depth--; if (depth == 0) break }
-                '\n' -> return null
-            }
-            j++
-        }
-        if (j >= to || j + 1 >= to || text[j + 1] != '(') return null
-        val close = text.indexOf(')', j + 2)
-        if (close < 0 || close >= to) return null
-        var url = text.substring(j + 2, close).trim()
-        val sp = url.indexOf(' ')
-        if (sp > 0) url = url.substring(0, sp)
-        if (url.removePrefix("<").removeSuffix(">").isEmpty()) return null
-        return j to close + 1
-    }
-
     /** The inline part of the parser over [from, to): code spans, links and addresses kept whole. */
-    private fun inline(text: String, from: Int, to: Int, unicode: (String) -> String?, custom: (String) -> Boolean, out: MutableList<BoxPiece>) {
+    private fun inline(text: String, from: Int, to: Int, unicode: (String) -> String?, custom: (String) -> Boolean, out: MutableList<BoxPiece>, depth: Int = 0) {
+        // As deep as the parser goes into links; deeper, it shows the text as it is.
+        if (depth >= Markdown.DEEPEST_INLINES) return
+        val marks = MdMarks(text, from, to)
         var i = from
+        // Where the piece at i ends, once one is found there.
+        var e = -1
         while (i < to) {
             val c = text[i]
             val boundary = i == from || !text[i - 1].isLetterOrDigit()
             when {
                 c == '\\' && i + 1 < to && text[i + 1] in escapable -> i += 2
                 c == '`' -> {
-                    var ticks = 0
-                    while (i + ticks < to && text[i + ticks] == '`') ticks++
-                    val close = text.indexOf("`".repeat(ticks), i + ticks)
-                    i = if (close > 0 && close + ticks <= to) close + ticks else i + 1
+                    val code = marks.code(i)
+                    i = if (code.ticks > 0) code.close + code.ticks else i + code.spare
                 }
-                c == '!' && i + 1 < to && text[i + 1] == '[' -> i = link(text, i + 1, to)?.second ?: (i + 1)
+                c == '!' && i + 1 < to && text[i + 1] == '[' -> i = marks.link(i + 1)?.end ?: (i + 1)
                 c == '[' -> {
-                    val l = link(text, i, to)
-                    if (l == null) i++ else { inline(text, i + 1, l.first, unicode, custom, out); i = l.second }
+                    val l = marks.link(i)
+                    if (l == null) i++ else { inline(text, i + 1, l.textEnd, unicode, custom, out, depth + 1); i = l.end }
                 }
-                c == '<' && text.indexOf('>', i).let { e -> e in (i + 1) until to && addressEnd(text, i + 1, e) > 0 } -> i = text.indexOf('>', i) + 1
-                boundary && (c == 'h' || c == 'H' || c == 'w' || c == 'W' || c == 'm') && addressEnd(text, i, to) > i -> i = addressEnd(text, i, to)
-                c == ':' -> {
-                    var j = i + 1
-                    while (j < to && isNameChar(text[j])) j++
-                    if (j > i + 1 && j < to && text[j] == ':') {
-                        val name = text.substring(i + 1, j)
-                        val uni = unicode(name)
-                        if (uni != null) out += BoxPiece(i, j + 1, name, uni)
-                        else if (custom(name)) out += BoxPiece(i, j + 1, name, null)
-                        i = j + 1
-                    } else i++
+                c == '<' && marks.angled(i).also { e = it } > 0 -> i = e + 1
+                boundary && (c == 'h' || c == 'H' || c == 'w' || c == 'W' || c == 'm') && MdPiece.address(text, i, to).also { e = it } > 0 ->
+                    i += addressLength(text.subSequence(i, e))
+                c == ':' && MdPiece.emoji(text, i, to).also { e = it } > 0 -> {
+                    val name = text.substring(i + 1, e - 1)
+                    val uni = unicode(name)
+                    if (uni != null) out += BoxPiece(i, e, name, uni)
+                    else if (custom(name)) out += BoxPiece(i, e, name, null)
+                    i = e
                 }
                 else -> i++
             }

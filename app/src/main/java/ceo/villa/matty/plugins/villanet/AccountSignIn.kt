@@ -4,12 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ceo.villa.matty.data.api.ServerError
+import ceo.villa.matty.data.net.toWebUrlOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Where connecting an account stands. */
 internal sealed interface SignInPhase {
@@ -21,8 +21,8 @@ internal sealed interface SignInPhase {
     data class Window(val url: String, val finishAt: String, val until: Long) : SignInPhase
     /** The answer was caught and is with the server. */
     data object Finishing : SignInPhase
-    /** It ended with nothing connected, or nobody could say ([unsure]): [words] says why, [hint] what else it may have been. */
-    data class Over(val words: String, val hint: String = "", val unsure: Boolean = false) : SignInPhase
+    /** It ended with nothing connected, or nobody could say ([unsure]): [words] says why, [hint] what else it may have been, and [again] whether trying again can help. */
+    data class Over(val words: String, val hint: String = "", val unsure: Boolean = false, val again: Boolean = true) : SignInPhase
     data object Done : SignInPhase
 }
 
@@ -70,6 +70,8 @@ internal class AccountSignIn(
     private val service: SignInService,
     private val asks: SignInAsks,
     private val scope: CoroutineScope,
+    /** The address of the server that is asked, and that is handed what comes back. */
+    private val server: HttpUrl,
     /** Milliseconds that only go forward, also while the phone sleeps. */
     private val clock: () -> Long,
     /** A developer's own server may stand in for the service. */
@@ -98,10 +100,12 @@ internal class AccountSignIn(
     }
 
     private fun window(at: VnAppConnect, asked: Long): SignInPhase {
-        val end = at.finishAt.toHttpUrlOrNull()
-        if (!signInBegins(service, at.url, devHost) || end == null || !allowed(end) || !signInEnds(service, end)) {
+        val end = at.finishAt.toWebUrlOrNull()
+        val ends = end?.takeIf(allowed)?.let { signInEnds(service, it, server, devHost) } ?: SignInEnd.Nowhere
+        if (end == null || ends == SignInEnd.Nowhere || !signInBegins(service, at.url, devHost)) {
             return SignInPhase.Over("The server gave an address that isn't ${service.title}'s, so Matty didn't open it.")
         }
+        if (ends == SignInEnd.Elsewhere) return SignInPhase.Over(signInElsewhere(service, end, server), again = false)
         val seconds = if (at.expiresIn > 0) at.expiresIn else SIGN_IN_SECONDS
         // Counted from before it was asked for, so it is never over there before it is here.
         return SignInPhase.Window(at.url, at.finishAt, asked + seconds * 1000)

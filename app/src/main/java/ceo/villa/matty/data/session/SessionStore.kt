@@ -42,6 +42,12 @@ data class SavedServer(
 ) {
     /** What it is called wherever servers are told apart: the person's name for it, else its own. */
     val shownName: String get() = label.ifBlank { name }
+
+    /**
+     * Whose account it is, among all servers: signing in again there gives the same. An id is only
+     * unique on its own server, so the server's address is part of it.
+     */
+    val account: String get() = "$url|$userId"
 }
 
 /**

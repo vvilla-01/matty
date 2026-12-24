@@ -160,7 +160,7 @@ private fun rememberAvatarPicker(onPicked: () -> Unit = {}): () -> Unit {
             val picture = ceo.villa.matty.data.media.OutgoingMedia.prepare(ctx, uri, mime)
             val (bytes, type) = when (picture) {
                 // A picture is never made smaller (that is for videos), so only Refused comes of the last two.
-                ceo.villa.matty.data.media.OutgoingMedia.Outcome.Refused, ceo.villa.matty.data.media.OutgoingMedia.Outcome.NotCompressed,
+                ceo.villa.matty.data.media.OutgoingMedia.Outcome.Refused, ceo.villa.matty.data.media.OutgoingMedia.Outcome.Uncleaned, ceo.villa.matty.data.media.OutgoingMedia.Outcome.NotCompressed,
                 is ceo.villa.matty.data.media.OutgoingMedia.Outcome.TooBig -> {
                     repo.emitNotice("That picture wasn't used because its hidden details couldn't be removed.")
                     return@launchAction

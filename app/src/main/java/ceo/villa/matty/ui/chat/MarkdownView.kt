@@ -264,6 +264,17 @@ internal const val ChipTag = "mention-chip"
 internal const val ChipOther = "other"
 internal const val ChipSelf = "self"
 
+/**
+ * How many mentions of one paragraph are drawn as chips, and how many of its pieces can be tapped. Each
+ * is looked up in the laid out text, which goes over all of the paragraph's pieces every time; past these numbers
+ * they keep their words and their colour.
+ */
+internal const val MOST_CHIPS = 60
+internal const val MOST_TAPS = 250
+
+/** How many pictures of a server's own emoji are drawn in one paragraph; the rest are shown as they were typed. */
+internal const val MOST_PICTURES = 150
+
 /** The room inside a chip at each end, in ems of its text: about 4dp at the message size. */
 private const val ChipRoomEm = 0.25f
 
@@ -510,13 +521,17 @@ internal fun buildInline(
     // [rooms]: the room each custom emoji's picture leaves for a chip beside it, by where its text starts.
     fun build(rooms: Map<Int, EmojiPicture>): Pair<AnnotatedString, Set<EmojiPicture>> {
         val customUsed = HashSet<EmojiPicture>()
+        var chips = 0
+        var taps = 0
+        var drawnPictures = 0
         val s = buildAnnotatedString {
             // A link's look without its tap, where the text sits on something tappable of its own.
             fun link(tag: String, styles: TextLinkStyles, onClick: () -> Unit, body: () -> Unit) {
-                if (interactive) withLink(LinkAnnotation.Clickable(tag, styles) { onClick() }) { body() }
+                if (interactive && taps++ < MOST_TAPS) withLink(LinkAnnotation.Clickable(tag, styles) { onClick() }) { body() }
                 else withStyle(styles.style ?: SpanStyle()) { body() }
             }
             fun chip(kind: String, body: () -> Unit) {
+                if (chips++ >= MOST_CHIPS) return body()
                 pushStringAnnotation(ChipTag, kind)
                 body()
                 pop()
@@ -536,11 +551,12 @@ internal fun buildInline(
                         // Words that are themselves an address of another site than the link's: the
                         // tap asks first, naming where it really goes.
                         val elsewhere = linkTextNamesAnotherHost(shownText(el.children), el.url)
-                        if (interactive) pushStringAnnotation(LinkUrlTag, el.url)
+                        val tapped = interactive && taps < MOST_TAPS
+                        if (tapped) pushStringAnnotation(LinkUrlTag, el.url)
                         inLink = true
                         link("url", linkStyle, { if (elsewhere != null) actions.confirmUrl(el.url, elsewhere) else actions.openUrl(el.url) }) { walk(el.children) }
                         inLink = false
-                        if (interactive) pop()
+                        if (tapped) pop()
                     }
                     is MdInline.Mention -> {
                         val special = el.name in Mentions.special
@@ -567,7 +583,7 @@ internal fun buildInline(
                         val uni = EmojiStore.unicode(el.name)
                         when {
                             uni != null -> append(uni)
-                            customs.containsKey(el.name) -> {
+                            customs.containsKey(el.name) && drawnPictures++ < MOST_PICTURES -> {
                                 val picture = rooms[length]?.copy(name = el.name) ?: EmojiPicture(el.name)
                                 customUsed += picture
                                 appendInlineContent(picture.id, ":${el.name}:")
@@ -650,7 +666,7 @@ fun plainPreview(post: Post, repo: ChatRepository): String {
     val text = Markdown.plain(post.message) { EmojiStore.unicode(it) }
     if (text.isNotBlank()) return text
     val att = post.attachments.firstOrNull()
-    if (att != null) return att.fallback.ifBlank { att.title.ifBlank { att.text } }
+    if (att != null) return readable(att.fallback.ifBlank { att.title.ifBlank { att.text } }, 1_000)
     val files = post.metadata.files.orEmpty()
     return when {
         files.isEmpty() -> ""

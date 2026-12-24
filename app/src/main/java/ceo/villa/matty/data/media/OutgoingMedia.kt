@@ -27,8 +27,8 @@ import kotlin.math.sqrt
  * phone can read is drawn again from its pixels. A picture or video that can't be cleaned
  * either way doesn't go at all. A video from Photos & videos or a share is first made smaller
  * ([VideoWork]), WebM and Matroska too (as MP4), and a photo from there as well ([PhotoPlans]).
- * A sound file, WebM or Matroska loses its tags and cover art in place ([LooseKind]); one that
- * can't be followed goes as it is, as documents do.
+ * A sound file, WebM or Matroska loses its tags and cover art in place ([LooseKind]); a video that
+ * can't be followed doesn't go, and a sound that can't goes as it is, which the person is told.
  */
 object OutgoingMedia {
     /** The most pixels a picture is drawn again at: about 24 megapixels, under 100 MB while it is held. */
@@ -37,6 +37,8 @@ object OutgoingMedia {
     sealed interface Outcome {
         /** Not a picture or a video: send the file as it is. */
         data object AsIs : Outcome
+        /** A sound file whose tags couldn't be removed: it goes as it is, and the person is told. */
+        data object Uncleaned : Outcome
         /** A picture or video that couldn't be cleaned: it isn't sent. */
         data object Refused : Outcome
         /** A picture or video too big for the phone's free space to hold its private copy: it isn't sent. */
@@ -131,25 +133,39 @@ object OutgoingMedia {
                 }
             }
             val copiedHead = FileSource(copy).use { s -> ByteArray(minOf(MediaKind.HEAD.toLong(), s.size).toInt()).also { s.read(0, it, 0, it.size) } }
+            // Taken back while it is being cleaned, the walk through it ends at its next read.
+            val asked = currentCoroutineContext()
+            fun source(f: File) = FileSource(f) { asked.ensureActive() }
             // Decided again on the copy: it is the copy that goes.
             val copiedRoute = Route.of(copiedHead, claimedMime)
             val made = if (shrink && (copiedRoute == Route.Movie || isMatroska(copiedHead))) smaller(context, copy, dir, copiedRoute == Route.Movie, video!!) else null
             val outcome = made ?: when (val r = copiedRoute) {
-                Route.AsIs -> FileSource(copy).use { cleanLoose(it) }?.let { Outcome.Ready(copy, it.cleaned, it.mime) } ?: Outcome.AsIs
-                is Route.Lossless -> FileSource(copy).use { cleanLossless(r.kind, it) }?.let { c ->
+                Route.AsIs -> source(copy).use { cleanLoose(it) }?.let { Outcome.Ready(copy, it.cleaned, it.mime) } ?: uncleaned(copiedHead)
+                is Route.Lossless -> source(copy).use { cleanLossless(r.kind, it) }?.let { c ->
                     (if (lighter && PhotoPlans.tries(r.kind, c.size)) smallerPhoto(copy, dir, c.size) else null) ?: Outcome.Ready(copy, c, r.kind.mime!!)
                 } ?: redraw(copy, dir, lighter) ?: Outcome.Refused
-                Route.Movie -> FileSource(copy).use { cleanMovie(it) }?.let { Outcome.Ready(copy, it, movieMime(copiedHead, claimedMime)) }
+                Route.Movie -> source(copy).use { cleanMovie(it) }?.let { Outcome.Ready(copy, it, movieMime(copiedHead, claimedMime)) }
                     ?: Outcome.Refused
                 is Route.Redraw -> redraw(copy, dir, lighter) ?: if (r.picture) Outcome.Refused else Outcome.AsIs
             }
             // A picture drawn again lives in a file of its own.
             if (outcome !is Outcome.Ready || !outcome.holds(copy)) copy.delete()
             outcome
+        } catch (e: OutOfMemoryError) {
+            // Too much for this phone to hold at once: the same as a file that can't be followed.
+            copy.delete()
+            Outcome.Refused
         } catch (e: Throwable) {
             copy.delete()
             throw e
         }
+    }
+
+    /** What becomes of a file that starts with [head] and isn't a picture or an MP4, when its tags couldn't be removed. */
+    internal fun uncleaned(head: ByteArray): Outcome = when (LooseKind.of(head)) {
+        null -> Outcome.AsIs
+        LooseKind.Matroska -> Outcome.Refused
+        else -> Outcome.Uncleaned
     }
 
     /**

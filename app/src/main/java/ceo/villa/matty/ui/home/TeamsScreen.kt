@@ -44,6 +44,7 @@ import ceo.villa.matty.data.api.TeamInvite
 import ceo.villa.matty.data.api.listedTeams
 import ceo.villa.matty.data.api.invitedTeam
 import ceo.villa.matty.data.net.TransportPolicy
+import ceo.villa.matty.data.net.toWebUrlOrNull
 import ceo.villa.matty.data.repo.attempt
 import ceo.villa.matty.data.runCatchingCancellable
 import ceo.villa.matty.ui.LocalRepo
@@ -60,7 +61,6 @@ import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private const val TEAM_PAGE = 60
 
@@ -72,7 +72,7 @@ private const val INVITE_PATH = "/signup_user_complete"
  * something else: another page, or another server's.
  */
 internal fun inviteInLink(link: String, site: HttpUrl): TeamInvite? {
-    val url = link.trim().toHttpUrlOrNull() ?: return null
+    val url = link.trim().toWebUrlOrNull() ?: return null
     if (!TransportPolicy.sameOrigin(url, site)) return null
     if (url.encodedPath.trimEnd('/') != site.encodedPath.trimEnd('/') + INVITE_PATH) return null
     url.queryParameter("t")?.trim()?.takeIf { it.isNotEmpty() }?.let { return TeamInvite.Token(it) }
@@ -93,7 +93,7 @@ internal fun pastedInvite(text: String, site: HttpUrl): PastedInvite {
     if (InviteCode.matches(t)) return PastedInvite.Fits(TeamInvite.Id(t))
     val link = if ("://" in t) t else "${site.scheme}://$t"
     inviteInLink(link, site)?.let { return PastedInvite.Fits(it) }
-    val url = link.toHttpUrlOrNull()
+    val url = link.toWebUrlOrNull()
     return PastedInvite.Wrong(
         if (url != null && url.host != site.host && url.encodedPath.trimEnd('/').endsWith(INVITE_PATH)) "This invitation is for ${url.host}, another server. Add that server first."
         else "This isn't an invitation link of this server.",
