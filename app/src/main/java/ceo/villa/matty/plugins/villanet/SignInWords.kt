@@ -1,7 +1,8 @@
 package ceo.villa.matty.plugins.villanet
 
+import ceo.villa.matty.data.net.TransportPolicy
+import ceo.villa.matty.data.net.toWebUrlOrNull
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /*
  * The accounts a reader can connect (Twitch, Steam, Hytale): their words, and the rules of the
@@ -156,18 +157,34 @@ internal fun lostWords(lost: LostAccount, date: String): String {
 
 /** Whether a sign-in may begin at [given]: https, at the service itself ([devHost] for a developer's own server). */
 internal fun signInBegins(service: SignInService, given: String, devHost: (HttpUrl) -> Boolean): Boolean {
-    val url = given.toHttpUrlOrNull() ?: return false
+    val url = given.toWebUrlOrNull() ?: return false
     return devHost(url) || (url.isHttps && service.isHome(url.host))
 }
 
+/** Where a sign-in may end, for the server asked for it. */
+internal enum class SignInEnd { Here, Elsewhere, Nowhere }
+
 /**
- * Whether a sign-in may end at [given]: the plugin's own address for [service], whatever name the
- * server goes by (its Site URL need not be the one Matty reaches it at). What comes back there is
- * handed to the server, so a server that named another site's address would be given the answer to a
- * sign-in for that site, and could use it there as the reader.
+ * Whether a sign-in may end at [given]: only the plugin's own address for [service] at [server], the
+ * one Matty is signed in to and asks ([devHost] for a developer's own, which goes by several names).
+ * What comes back there is handed to that server and to no other: [given] at any other address is
+ * [SignInEnd.Elsewhere], also when it is only another name of the same server, which can't be told.
  */
-internal fun signInEnds(service: SignInService, given: HttpUrl): Boolean =
-    given.encodedPath.endsWith("/plugins/$VILLANET_ID/api/v1/${service.id}/callback")
+internal fun signInEnds(service: SignInService, given: HttpUrl, server: HttpUrl, devHost: (HttpUrl) -> Boolean = { false }): SignInEnd {
+    val path = "/plugins/$VILLANET_ID/api/v1/${service.id}/callback"
+    return when {
+        TransportPolicy.sameOrigin(given, server) && given.encodedPath == server.encodedPath.trimEnd('/') + path -> SignInEnd.Here
+        !given.encodedPath.endsWith(path) -> SignInEnd.Nowhere
+        devHost(given) && devHost(server) -> SignInEnd.Here
+        else -> SignInEnd.Elsewhere
+    }
+}
+
+/** Said when the server's own address, [theirs], is not the one Matty is signed in at, [here]. */
+internal fun signInElsewhere(service: SignInService, theirs: HttpUrl, here: HttpUrl): String {
+    fun shown(u: HttpUrl) = u.host + (if (u.port == HttpUrl.defaultPort(u.scheme)) "" else ":${u.port}") + u.encodedPath.substringBefore("/plugins/").trimEnd('/')
+    return "This server names ${shown(theirs)} as its address, and you are signed in at ${shown(here)}. ${service.title} can only be connected at the server's own address, so nothing was opened. Sign in to Matty at ${shown(theirs)}, or connect it there in a browser."
+}
 
 /**
  * What came back with [target] when it is the address the sign-in ends at ([finishAt]): everything
@@ -175,8 +192,8 @@ internal fun signInEnds(service: SignInService, given: HttpUrl): Boolean =
  * scheme, host, port and path must all be the same, so nothing that only looks like it is taken.
  */
 internal fun signInAnswer(target: String, finishAt: String): String? {
-    val to = target.toHttpUrlOrNull() ?: return null
-    val end = finishAt.toHttpUrlOrNull() ?: return null
+    val to = target.toWebUrlOrNull() ?: return null
+    val end = finishAt.toWebUrlOrNull() ?: return null
     if (to.scheme != end.scheme || to.host != end.host || to.port != end.port || to.encodedPath != end.encodedPath) return null
     if (to.username.isNotEmpty() || to.password.isNotEmpty()) return null
     return target.substringBefore('#').substringAfter('?', "")
@@ -197,7 +214,7 @@ internal enum class SignInStep {
 /** [allowed] is the app's rule for the network: https, or a developer's own server. */
 internal fun signInStep(target: String, finishAt: String, mainFrame: Boolean, allowed: (HttpUrl) -> Boolean): SignInStep {
     if (mainFrame && signInAnswer(target, finishAt) != null) return SignInStep.Finish
-    val to = target.toHttpUrlOrNull()
+    val to = target.toWebUrlOrNull()
     if (to != null) return if (allowed(to)) SignInStep.Go else if (mainFrame) SignInStep.Unsafe else SignInStep.Drop
     // A page builds small frames of its own out of these; as a page of their own they are nothing.
     val scheme = target.substringBefore(':', "").lowercase()

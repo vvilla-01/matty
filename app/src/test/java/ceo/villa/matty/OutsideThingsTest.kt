@@ -77,7 +77,7 @@ class OutsideThingsTest {
         // Permalinks and other places inside Matty are opened before the question is reached.
         assertTrue(open.indexOf("openChannelByName(") in 0 until open.indexOf("if (asks(target, inApp = false)) return"))
         assertTrue(open.indexOf("if (asks(target, inApp = false)) return") < open.indexOf("Uri.parse(asOpened(target))"))
-        assertTrue("if (url.toHttpUrlOrNull()?.isHttps != true || asks(url, inApp = true)) return" in nav)
+        assertTrue("if (url.toWebUrlOrNull()?.isHttps != true || asks(url, inApp = true)) return" in nav)
         val root = source("ui/MattyRoot.kt")
         assertTrue("nav.pendingLink = null; nav.openAgreed(OutsideLink(url))" in root)
         assertTrue("nav.heldLink = null; if (saysItsSite(url)) nav.openAgreed(OutsideLink(url)) else nav.openUrl(url)" in root)

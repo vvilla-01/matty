@@ -2,7 +2,9 @@ package ceo.villa.matty.plugins.villanet
 
 import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.api.MattermostJson
+import ceo.villa.matty.data.api.shallowJson
 import ceo.villa.matty.data.net.VideoStill
+import ceo.villa.matty.data.net.toWebUrlOrNull
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -18,7 +20,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -1042,7 +1043,7 @@ class VillaNetApi(
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) throw refusal(resp.code, body)
             answered(r)
-            resp.code to (if (ser == null || body.isBlank()) null else MattermostJson.decodeFromString(ser, body))
+            resp.code to (if (ser == null || body.isBlank()) null else MattermostJson.decodeFromString(ser, shallowJson(body)))
         }
     }
 
@@ -1063,7 +1064,7 @@ class VillaNetApi(
                     val body = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) throw refusal(resp.code, body)
                     answered(r)
-                    resp.code to (if (ser == null || body.isBlank()) null else MattermostJson.decodeFromString(ser, body))
+                    resp.code to (if (ser == null || body.isBlank()) null else MattermostJson.decodeFromString(ser, shallowJson(body)))
                 }
             }
         } catch (e: IOException) {
@@ -1076,7 +1077,7 @@ class VillaNetApi(
         }
     }
 
-    private val apiUrl = api.toHttpUrlOrNull()
+    private val apiUrl = api.toWebUrlOrNull()
 
     /** Whether [url] is one of this plugin's routes. */
     internal fun owns(url: HttpUrl): Boolean {
@@ -1135,7 +1136,7 @@ class VillaNetApi(
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) throw refusal(resp.code, body)
             answered(request)
-            Tagged(MattermostJson.decodeFromString(ser, body), resp.header("ETag"))
+            Tagged(MattermostJson.decodeFromString(ser, shallowJson(body)), resp.header("ETag"))
         }
     }
 

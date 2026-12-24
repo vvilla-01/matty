@@ -101,9 +101,10 @@ notifications sees more; those of a voice call and a stream still name the chann
 
 **Several servers.** Activity, Unread asks each of your saved servers what is unread, with that
 server's own sign-in and only while the list is in front. It keeps the answers in memory and marks
-nothing read. A server that asks for an unlock is neither asked nor named there before you unlock it,
-and while a server that blocks screenshots is in the list, the list can't be captured. A name you give
-a server stays on the phone.
+nothing read. A server that asks for an unlock isn't asked before you unlock it: the list then says
+only that it is locked, by its name, as the You tab lists it. While a server that blocks screenshots is
+in the list, the list can't be captured. A name you give a server stays on the phone. A message you have
+begun belongs to the account and the server you began it on, and is never put in front of another.
 
 **A lost phone.** End its session in Mattermost (Profile › Security › View and Log Out of Active
 Sessions). Your server reads a phone's session before every push, so from then on it sends that
@@ -200,34 +201,42 @@ and turns GIF search off.
 characters, the way MarkOut names its files — so a camera name like `PXL_20261110_221530.jpg`
 never reveals when or on what a picture was taken.
 
-**What a photo or video carries.** Before a picture or a video leaves the phone (attached from
-the photo picker, the file picker or a share from another app, or made your profile picture or
-profile banner), Matty removes what it says about you: where it was taken, when, on what
-camera, the embedded thumbnail (which can show the uncropped original), XMP, IPTC and comments. What a file is comes
-from its bytes, not its name. JPEG, PNG, WebP and GIF are cleaned without re-encoding, so the
-picture is exactly the same; the only thing kept is which way up it is (and its colour profile).
-An Ultra HDR photo goes as its ordinary picture, without its HDR gain map, and the hidden video
-of a motion photo stays behind. HEIC, AVIF, DNG and any other picture the phone can read are
-drawn again from their pixels as a JPEG (a PNG when they have see-through parts). MP4, MOV and
-3GP videos are cleaned in place without re-encoding: their location, maker, XMP and dates are
-blanked, in a recording made in fragments too. A picture or video that can't be cleaned, or that
-the phone hasn't the free space to clean, isn't attached, and Matty says so. A video from the
+**What a photo or video carries.** Before a picture or a video leaves the phone (attached from the
+photo picker, the file picker or a share from another app, or made your profile picture or profile
+banner), Matty removes what it says about you: where it was taken, when, on what camera, the
+embedded thumbnail (which can show the uncropped original), XMP, IPTC and comments. What a file is
+comes from its bytes, not its name. JPEG, PNG, WebP and GIF are cleaned without re-encoding, so the
+picture is exactly the same; the only thing kept is which way up it is (and its colour profile). An
+Ultra HDR photo goes as its ordinary picture, without its HDR gain map, and the hidden video of a
+motion photo stays behind. HEIC, AVIF, DNG and any other picture the phone can read are drawn again
+from their pixels as a JPEG (a PNG when they have see-through parts). MP4, MOV and 3GP videos are
+cleaned in place without re-encoding: their location, maker, XMP and dates are blanked, in a
+recording made in fragments too, and so are the padding some cameras write in and the names of its
+tracks and encoder. What such a video holds beside its picture and sound goes whole: a drone's or an
+action camera's positions, a phone's own readings, what a dashcam writes between the frames, a time
+code, chapters, and subtitles, since some cameras write positions as those. An older mark that a
+video is a 360-degree one goes too. What a camera draws into the picture, or what a camera or an
+encoder writes inside the picture's own stream, stays. A picture or video that can't be cleaned, or
+that the phone hasn't the free space to clean, isn't attached, and Matty says so. A video from the
 photo picker or a share is first made smaller on the phone, as an MP4 (Settings › Chat › Video
-quality; Original skips it). What that writes carries only which way up the video is, none of
-the original's location, maker, XMP or dates, and it is cleaned as above all the same. A WebM or
-MKV video from the photo picker or a share goes as that MP4; one the phone can't read goes as it
-is, with whatever it contains. The copies Matty works on stay in its cache folder only until the
-upload is over, removed or failed; any left behind by a Matty that was stopped are deleted when
-it next starts. Sound files (MP3, AAC, FLAC, WAV, AIFF, OGG), and WebM and MKV videos picked with the file picker,
-lose their tags, dates and cover art too, without a change to what plays. Other formats (AVI, say)
-and documents (a PDF, say) go as they are, with whatever they contain. Your own picture's or video's
-size and turn are read on the phone before it is sent, so its tile has its shape at once; only
-the shape is kept, as for other people's files: a picture's in memory, a video's on the phone
-with the other videos' shapes, wiped at sign-out.
+quality; Original skips it). What that writes carries only which way up the video is, none of the
+original's location, maker, XMP or dates, and it is cleaned as above all the same. A WebM or MKV
+video from the photo picker or a share goes as that MP4; one the phone can't read goes as it is,
+without its tags. The copies Matty works on stay in its cache folder only until the upload is over,
+removed or failed; any left behind by a Matty that was stopped are deleted when it next starts.
+Sound files (MP3, AAC, FLAC, WAV, AIFF, OGG), and WebM and MKV videos picked with the file picker,
+lose their tags, dates and cover art too, without a change to what plays. A WebM or MKV keeps its
+subtitles, and one that can't be cleaned isn't attached; a sound file that can't be is attached as
+it is, and Matty says so before you send it. Other formats (AVI, say) and documents (a PDF, say) go
+as they are, with whatever they contain. Your own picture's or video's size and turn are read on the
+phone before it is sent, so its tile has its shape at once; only the shape is kept, as for other
+people's files: a picture's in memory, a video's on the phone with the other videos' shapes, wiped
+at sign-out.
 
 **The microphone (voice channels).** Matty asks for the microphone the first time you join a
-voice channel unmuted or unmute in one, and never otherwise; refused, you stay in the channel
-listening, shown as muted. It records only while you are in a voice channel and not muted or
+voice channel unmuted, unmute in one, or tap Record to make a sound for the soundboard (below), and
+never otherwise; refused in a voice channel, you stay in the channel listening, shown as muted. For
+voice it records only while you are in a voice channel and not muted or
 deafened (nor held by a phone call, nor muted by the voice server): muting lets go of it, and
 Android's microphone indicator goes out. While it records, what it hears goes, encrypted (DTLS-SRTP),
 to Matty Plugin on your server, and only there; the plugin passes it on (with Matty Plugin 4.4.0,
@@ -255,10 +264,11 @@ see its address, as in any browser. Your password goes to them and never to Matt
 window none of your server's sign-in, no way to read files and no way back into the app, shows the
 site you are on in its bar, and opens https pages only. Like the GitLab window and the Twitch player,
 it has Google Safe Browsing on: on a phone whose WebView does that, the addresses it opens may be
-checked with Google. When the service sends you back, Matty does not open that address but hands its answer to your server, which finishes the connection; only the
-phone and the session that started it can. The window's cookies and storage are wiped before it opens
-and when it closes. What your server then keeps is up to Matty Plugin (its own documentation says
-what); you can disconnect at any time, also when your stream is no longer linked.
+checked with Google. When the service sends you back, Matty does not open that address but hands its
+answer to the server you asked, and to no other; that server finishes the connection, which only the
+phone and the session that started it can do. The window's cookies and storage are wiped before it
+opens and when it closes. What your server then keeps is up to Matty Plugin (its own documentation
+says what); you can disconnect at any time, also when your stream is no longer linked.
 
 **Your stream key.** Your server knows it; the phone doesn't need it. Matty Plugin 4.11.0 and newer
 can answer Matty without it, and Matty asks for your own stream and accounts only from a server that

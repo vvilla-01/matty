@@ -30,7 +30,9 @@ import ceo.villa.matty.BuildConfig
 import ceo.villa.matty.data.net.LocalNetwork
 import ceo.villa.matty.data.net.NetErrors
 import ceo.villa.matty.data.net.TransportPolicy
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import ceo.villa.matty.data.net.toWebUrlOrNull
+import ceo.villa.matty.ui.chat.siteOf
+import okhttp3.HttpUrl
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -208,9 +210,11 @@ fun parseServerAddress(raw: String): ServerAddress {
         u = (if (BuildConfig.DEBUG && TransportPolicy.isDevHost(host)) "http://" else "https://") + u
     }
     // People paste sign-in links and invitations; the server is everything before them.
-    val parsed = u.toHttpUrlOrNull()?.newBuilder()?.query(null)?.fragment(null)?.build()?.toString()
-        ?.replace(SIGN_IN_PAGE, "")?.toHttpUrlOrNull()
+    val parsed = u.toWebUrlOrNull()?.newBuilder()?.query(null)?.fragment(null)?.build()?.toString()
+        ?.replace(SIGN_IN_PAGE, "")?.toWebUrlOrNull()
         ?: return ServerAddress.Rejected("That doesn't look like a server address.")
+    // A server's address has no name or password in it.
+    if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return ServerAddress.Rejected("That doesn't look like a server address.")
     if (!TransportPolicy.isAllowed(parsed)) return ServerAddress.Rejected(NetErrors.HTTPS_REQUIRED)
     // Canonical form (lower-case scheme and host, punycode) is what gets saved and used everywhere.
     return ServerAddress.Ok(parsed.toString().trimEnd('/'))
@@ -400,9 +404,12 @@ private fun CredentialsStep(s: Step.Credentials, onBack: () -> Unit, onSso: (Str
     // Back is held while signing in, so the request is never abandoned half-way.
     BackHandler(enabled = busy) {}
 
-    val host = s.url.substringAfter("://")
+    // Where the password goes: the host itself, with its port when that isn't the usual one.
+    val host = remember(s.url) {
+        s.url.toWebUrlOrNull()?.let { u -> if (u.port == HttpUrl.defaultPort(u.scheme)) u.host else "${u.host}:${u.port}" } ?: s.url
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().navigationBarsPadding()) {
-        FloatingTopBar(site, subtitle = if (s.url.startsWith("https://")) "🔒 $host" else "⚠ $host · debug only", onBack = { if (!busy) onBack() })
+        FloatingTopBar(site, subtitle = if (s.url.startsWith("https://")) "🔒 $host" else "⚠ debug only · $host", hostUnder = true, onBack = { if (!busy) onBack() })
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(
             Modifier.widthIn(max = 440.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
@@ -477,7 +484,7 @@ private fun SsoStep(s: Step.Sso, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     val site = s.config["SiteName"]?.ifBlank { null } ?: s.url
-    val origin = remember(s.url) { s.url.toHttpUrlOrNull() }
+    val origin = remember(s.url) { s.url.toWebUrlOrNull() }
     // The host actually on screen (there's no address bar), punycode so look-alikes show as such.
     var pageHost by remember { mutableStateOf(origin?.host.orEmpty()) }
     // Set only when the server's GitLab callback is reached: a session cookie seen before that
@@ -492,7 +499,7 @@ private fun SsoStep(s: Step.Sso, onBack: () -> Unit) {
         return
     }
     Column(Modifier.fillMaxSize()) {
-        FloatingTopBar("Sign in with ${s.label}", subtitle = "🔒 $pageHost", onBack = onBack)
+        FloatingTopBar("Sign in with ${s.label}", subtitle = "🔒 $pageHost", hostUnder = true, onBack = onBack)
         error?.let { Text(it, color = Matty.colors.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) }
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -512,7 +519,8 @@ private fun SsoStep(s: Step.Sso, onBack: () -> Unit) {
                     settings.safeBrowsingEnabled = true
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                            url.toHttpUrlOrNull()?.let { pageHost = if (it.isHttps) it.host else "${it.scheme}://${it.host}:${it.port}" }
+                            // Never the site before this one, also where the address can't be read.
+                            pageHost = url.toWebUrlOrNull()?.let { if (it.isHttps) it.host else "${it.scheme}://${it.host}:${it.port}" } ?: siteOf(url) ?: "unknown site"
                         }
 
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

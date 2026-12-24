@@ -57,6 +57,7 @@ class UnreadFacts(
 /**
  * What is unread on [serverId]: its conversations, muted ones only when they mention the person,
  * and with collapsed threads its unread threads too. [title] names a channel as the app shows it.
+ * Each row once, whatever the server says: the list can't draw two of one key.
  */
 internal fun unreadRows(serverId: String, facts: UnreadFacts, title: (Channel) -> String): List<UnreadRow> {
     val teamNames = facts.teams.associate { it.id to it.displayName.ifBlank { it.name } }
@@ -70,14 +71,17 @@ internal fun unreadRows(serverId: String, facts: UnreadFacts, title: (Channel) -
         val last = if (facts.collapsed && ch.lastRootPostAt > 0) ch.lastRootPostAt else ch.lastPostAt
         UnreadRow(serverId, ch.id, "", title(ch), if (ch.isDmOrGm) "" else teamNames[ch.teamId].orEmpty(), ch.isDmOrGm, mentions, last)
     }
-    if (!facts.collapsed) return rows
-    return rows + facts.threads.distinctBy { it.id }.filter { it.unreadReplies > 0 || it.unreadMentions > 0 }.mapNotNull { t ->
+    if (!facts.collapsed) return rows.take(MOST_ROWS)
+    return (rows + facts.threads.distinctBy { it.id }.filter { it.unreadReplies > 0 || it.unreadMentions > 0 }.mapNotNull { t ->
         val ch = channels[t.post.channelId] ?: return@mapNotNull null
         if (t.unreadMentions == 0 && facts.members[ch.id]?.isMuted == true) return@mapNotNull null
         UnreadRow(serverId, ch.id, t.id, "Thread in " + (if (ch.isDmOrGm) "" else "#") + title(ch), if (ch.isDmOrGm) "" else teamNames[ch.teamId].orEmpty(),
             ch.isDmOrGm, t.unreadMentions, t.lastReplyAt)
-    }
+    }).distinctBy { it.key }.take(MOST_ROWS)
 }
+
+/** The most rows one server has in the list. It is another server's answer, and the list is every server's. */
+private const val MOST_ROWS = 1_000
 
 /** Mentions first, then direct and group messages, then the rest, the newest of each first. */
 internal fun sortedUnread(rows: List<UnreadRow>): List<UnreadRow> = rows.sortedWith(

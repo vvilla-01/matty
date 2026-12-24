@@ -11,16 +11,26 @@ object Mentions {
 
     private val separators = charArrayOf('.', '-', '_')
 
-    // The same name as the Markdown parser's, not after a letter or digit (an email address).
-    private val token = Regex("(?<![A-Za-z0-9])@([a-zA-Z0-9][a-zA-Z0-9._\\-]*[a-zA-Z0-9_]|[a-zA-Z0-9])")
+    /** The longest username Mattermost allows. What is longer is nobody's name, only a part of it may be. */
+    private const val LONGEST_NAME = 64
+
+    /** How many people are asked after at once ([unknown]): far more than any message names, whatever is written in it. */
+    internal const val MOST_ASKED = 500
+
+    /** How many mentions of one message are asked after, so that it leaves room for the others', and how many names they may be. */
+    internal const val MOST_ASKED_OF_ONE = 50
+    private const val MOST_NAMES_OF_ONE = 3 * MOST_ASKED_OF_ONE
 
     /**
      * The usernames [name] may be a mention of, longest first: the whole token, then, as Mattermost
      * reads it, each part of it before a ".", "-" or "_" ("dave.thanks" is "dave" saying thanks).
+     * None is longer than a username can be.
      */
     fun candidates(name: String): List<String> {
-        val lower = name.lowercase()
-        val out = mutableListOf(lower)
+        // One character more, to see whether a name of the full length ends where a part does.
+        val lower = name.take(LONGEST_NAME + 1).lowercase()
+        val out = ArrayList<String>()
+        if (lower.length <= LONGEST_NAME) out += lower
         var end = lower.lastIndexOfAny(separators)
         while (end > 0) {
             out += lower.substring(0, end)
@@ -65,16 +75,29 @@ object Mentions {
     /**
      * The usernames to ask the server for so the mentions in [messages] can be named: of each
      * token, every candidate longer than the first one already [isKnown] (so "@dave.thanks" still
-     * asks whether "dave.thanks" is somebody before settling on "dave").
+     * asks whether "dave.thanks" is somebody before settling on "dave"), but for those already
+     * [asked] after. No more than [MOST_ASKED], and of one message those of [MOST_ASKED_OF_ONE] mentions.
      */
-    fun unknown(messages: Collection<String>, isKnown: (String) -> Boolean): Set<String> {
+    fun unknown(messages: Collection<String>, isKnown: (String) -> Boolean, asked: Set<String> = emptySet()): Set<String> {
         val out = HashSet<String>()
         for (m in messages) {
-            if ('@' !in m) continue
-            for (t in token.findAll(m)) {
-                val name = t.groupValues[1].trimEnd('.')
-                if (name.isEmpty() || name in special) continue
-                for (c in candidates(name)) { if (isKnown(c)) break; out += c }
+            var left = MOST_ASKED_OF_ONE
+            val full = out.size + MOST_NAMES_OF_ONE
+            var at = m.indexOf('@')
+            while (at >= 0 && left > 0 && out.size < full) {
+                // The same name as the Markdown parser's, not after a letter or digit (an email address).
+                val end = if (at > 0 && (m[at - 1] in 'a'..'z' || m[at - 1] in 'A'..'Z' || m[at - 1] in '0'..'9')) -1 else MdPiece.mention(m, at)
+                val name = if (end > 0) m.substring(at + 1, end) else ""
+                if (name.isNotEmpty() && name !in special) {
+                    val before = out.size
+                    for (c in candidates(name)) {
+                        if (isKnown(c)) break
+                        if (c in asked || !out.add(c)) continue
+                        if (out.size >= MOST_ASKED) return out
+                    }
+                    if (out.size > before) left--
+                }
+                at = m.indexOf('@', if (end > 0) end else at + 1)
             }
         }
         return out

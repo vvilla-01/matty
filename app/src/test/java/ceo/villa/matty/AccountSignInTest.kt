@@ -6,6 +6,7 @@ import ceo.villa.matty.plugins.villanet.AccountStep
 import ceo.villa.matty.plugins.villanet.CONNECT_ARG
 import ceo.villa.matty.plugins.villanet.HeldNow
 import ceo.villa.matty.plugins.villanet.SignInAsks
+import ceo.villa.matty.plugins.villanet.SignInEnd
 import ceo.villa.matty.plugins.villanet.SignInPhase
 import ceo.villa.matty.plugins.villanet.SignInService
 import ceo.villa.matty.plugins.villanet.SignInStep
@@ -69,6 +70,7 @@ import kotlin.concurrent.thread
  * can end.
  */
 class AccountSignInTest {
+    private val server = "https://chat.example.test/chat".toHttpUrl()
     private val finishAt = "https://chat.example.test/chat/plugins/ceo.villa.matty/api/v1/steam/callback"
 
     // ---- the rows ----
@@ -162,12 +164,39 @@ class AccountSignInTest {
 
     @Test
     fun aSignInEndsAtThePluginsOwnAddressForTheService() {
-        assertTrue(signInEnds(SignInService.Steam, finishAt.toHttpUrl()))
-        assertTrue("whatever name the server goes by", signInEnds(SignInService.Twitch, "https://other.example:8443/plugins/ceo.villa.matty/api/v1/twitch/callback".toHttpUrl()))
+        fun ends(given: String, service: SignInService = SignInService.Steam, at: String = server.toString()) = signInEnds(service, given.toHttpUrl(), at.toHttpUrl())
+        assertEquals(SignInEnd.Here, ends(finishAt))
+        assertEquals("written another way", SignInEnd.Here, ends("HTTPS://CHAT.example.test:443/chat/plugins/ceo.villa.matty/api/v1/steam/callback"))
+        assertEquals("at the root of a name", SignInEnd.Here, ends("https://a.example/plugins/ceo.villa.matty/api/v1/steam/callback", at = "https://a.example/"))
+        // Every server with the plugin has such an address: what comes back there is that server's own, and no other's to have.
+        for (other in listOf(
+            "https://other.example/chat/plugins/ceo.villa.matty/api/v1/steam/callback", "https://chat.example.test:8443/chat/plugins/ceo.villa.matty/api/v1/steam/callback",
+            "http://chat.example.test/chat/plugins/ceo.villa.matty/api/v1/steam/callback", "https://chat.example.test/plugins/ceo.villa.matty/api/v1/steam/callback",
+            "https://chat.example.test/other/plugins/ceo.villa.matty/api/v1/steam/callback", "https://chat.example.test.evil.example/chat/plugins/ceo.villa.matty/api/v1/steam/callback",
+        )) assertEquals(other, SignInEnd.Elsewhere, ends(other))
         for (other in listOf(
             "https://shop.example/auth/steam/callback", "https://shop.example/", "https://shop.example/?next=/plugins/ceo.villa.matty/api/v1/steam/callback",
             "https://chat.example.test/plugins/ceo.villa.matty/api/v1/twitch/callback", "https://chat.example.test/plugins/ceo.villa.matty/api/v1/steam/callback/x",
-        )) assertFalse(other, signInEnds(SignInService.Steam, other.toHttpUrl()))
+        )) assertEquals(other, SignInEnd.Nowhere, ends(other))
+        // A developer's own server goes by a name on the phone and another on the computer.
+        val dev = { u: okhttp3.HttpUrl -> u.host in setOf("10.0.2.2", "localhost") }
+        fun atDev(given: String) = signInEnds(SignInService.Steam, "$given/plugins/ceo.villa.matty/api/v1/steam/callback".toHttpUrl(), "http://10.0.2.2:8065".toHttpUrl(), dev)
+        assertEquals(SignInEnd.Here, atDev("http://localhost:8065"))
+        assertEquals(SignInEnd.Elsewhere, atDev("https://chat.example.test"))
+    }
+
+    @Test
+    fun aSignInForAnotherServerIsNeverOpened() {
+        val theirs = "https://other.example:8443/plugins/ceo.villa.matty/api/v1/steam/callback"
+        val asks = Asks(steamAt.copy(finishAt = theirs))
+        val s = signIn(asks)
+        s.begin()
+        val over = s.phase as SignInPhase.Over
+        assertTrue(over.words, "other.example:8443" in over.words && "chat.example.test/chat" in over.words)
+        assertTrue("what can be done", over.words.endsWith("Sign in to Matty at other.example:8443, or connect it there in a browser."))
+        assertFalse("the same again would be refused again", over.again)
+        s.caught("state=1")
+        assertTrue("nothing is handed over", asks.handed.isEmpty())
     }
 
     @Test
@@ -223,7 +252,7 @@ class AccountSignInTest {
     private val steamAt = VnAppConnect("https://steamcommunity.com/openid/login", finishAt, 600)
     private var time = 1_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    private fun signIn(asks: Asks, service: SignInService = SignInService.Steam) = AccountSignIn(service, asks, scope, { time })
+    private fun signIn(asks: Asks, service: SignInService = SignInService.Steam) = AccountSignIn(service, asks, scope, server, { time })
 
     @Test
     fun aSignInGoesThroughAndSaysWhoIsConnected() {

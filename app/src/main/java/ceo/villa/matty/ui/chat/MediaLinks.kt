@@ -142,7 +142,7 @@ fun mediaCardOf(post: Post, linkPreviews: Boolean): MediaCard? {
  * itself when no address goes or when leaving them out would make the rest read as other Markdown.
  */
 fun textBesideCard(message: String, card: MediaCard): String {
-    if (CARD_MARK in message) return message
+    if (CARD_MARK in message || message.length > LONGEST_MARKDOWN) return message
     val lines = message.split('\n')
     val firstLine = lines.indexOfFirst { it.isNotBlank() }
     val lastLine = lines.indexOfLast { it.isNotBlank() }
@@ -150,19 +150,23 @@ fun textBesideCard(message: String, card: MediaCard): String {
     val dropped = BooleanArray(lines.size)
     val cuts = arrayOfNulls<MutableList<IntRange>>(lines.size)
     var lineStart = 0
+    var addresses = 0
     for ((li, line) in lines.withIndex()) {
-        val words = wordPattern.findAll(line).toList()
+        val words = MdPiece.words(line)
         for ((wi, w) in words.withIndex()) {
             val first = li == firstLine && wi == 0
             val last = li == lastLine && wi == words.lastIndex
             if (!(words.size == 1 || first || last)) continue
-            if (!isCardAddress(w.value, card) || !standsInParagraph(message, lineStart + w.range.first, w.value)) continue
+            val word = line.substring(w)
+            if (!isCardAddress(word, card)) continue
+            if (++addresses > MOST_ADDRESSES) return message
+            if (!standsInParagraph(message, lineStart + w.first, word)) continue
             when {
                 words.size == 1 -> dropped[li] = true
                 // The first thing in the message: it goes with the spaces up to the next word.
-                first -> (cuts[li] ?: mutableListOf<IntRange>().also { cuts[li] = it }) += 0 until words[1].range.first
+                first -> (cuts[li] ?: mutableListOf<IntRange>().also { cuts[li] = it }) += 0 until words[1].first
                 // The last thing: it goes with the spaces after the word before it.
-                else -> (cuts[li] ?: mutableListOf<IntRange>().also { cuts[li] = it }) += words[wi - 1].range.last + 1 until line.length
+                else -> (cuts[li] ?: mutableListOf<IntRange>().also { cuts[li] = it }) += words[wi - 1].last + 1 until line.length
             }
         }
         lineStart += line.length + 1
@@ -191,8 +195,8 @@ fun textBesideCard(message: String, card: MediaCard): String {
     return if (shapeOf(Markdown.parse(text), card) == shapeOf(Markdown.parse(message), card)) text else message
 }
 
-/** A word, ending at whitespace as the parser's web addresses do. */
-private val wordPattern = Regex("\\S+")
+/** How many addresses of the card are looked at in one message, as each means reading the whole message again. */
+private const val MOST_ADDRESSES = 5
 
 /** The start of a stand-in address no message carries, used to ask the parser where an address sits. */
 private const val CARD_MARK = "https://matty.invalid/"

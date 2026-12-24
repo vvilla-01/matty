@@ -3,7 +3,6 @@ package ceo.villa.matty.data.net
 import ceo.villa.matty.BuildConfig
 import okhttp3.ConnectionSpec
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import java.io.IOException
@@ -33,7 +32,7 @@ object TransportPolicy {
     fun isAllowed(url: String): Boolean {
         val u = url.trim().replaceFirst(Regex("^wss://", RegexOption.IGNORE_CASE), "https://")
             .replaceFirst(Regex("^ws://", RegexOption.IGNORE_CASE), "http://")
-            .toHttpUrlOrNull() ?: return false
+            .toWebUrlOrNull() ?: return false
         return isAllowed(u)
     }
 
@@ -42,14 +41,14 @@ object TransportPolicy {
      * android.resource: or data: one (or a bare path) that the image loader would open on the
      * phone itself.
      */
-    fun isWebAddress(url: String): Boolean = url.trim().toHttpUrlOrNull() != null
+    fun isWebAddress(url: String): Boolean = url.trim().toWebUrlOrNull() != null
 
     /** Exact-origin comparison. `startsWith(baseUrl)` would accept `https://chat.example.com.evil.net`. */
     fun sameOrigin(a: HttpUrl, b: HttpUrl): Boolean =
         a.scheme == b.scheme && a.host.equals(b.host, ignoreCase = true) && a.port == b.port
 
     fun sameOrigin(url: String, origin: HttpUrl): Boolean =
-        url.toHttpUrlOrNull()?.let { sameOrigin(it, origin) } ?: false
+        url.toWebUrlOrNull()?.let { sameOrigin(it, origin) } ?: false
 
     /**
      * The headers for loading [url] as a picture, a video or a file: the session token, and only
@@ -66,7 +65,7 @@ object TransportPolicy {
         if (!token.isNullOrEmpty() && sameOrigin(url, origin) && isAllowed(url)) mapOf("Authorization" to "Bearer $token") else emptyMap()
 
     fun mediaHeaders(url: String, origin: HttpUrl, token: String?): Map<String, String> =
-        url.toHttpUrlOrNull()?.let { mediaHeaders(it, origin, token) } ?: emptyMap()
+        url.toWebUrlOrNull()?.let { mediaHeaders(it, origin, token) } ?: emptyMap()
 
     /**
      * TLS settings shared by every client: TLS 1.2+ with modern ciphers, no cleartext in

@@ -100,6 +100,16 @@ class ServerUnreadsTest {
         assertEquals("Thread in Alice", unreadRows("s", facts(listOf(channel("c", "D")), listOf(member("c")), listOf(thread("a", 1)), true)) { "Alice" }.single().title)
     }
 
+    @Test fun `each row is there once, whatever the server says`() {
+        val ch = Channel(id = "c", displayName = "general", totalMsgCount = 9, totalMsgCountRoot = 9)
+        val threads = listOf("", "", "r", "r").map { UserThread(id = it, post = Post(id = it, channelId = "c"), unreadReplies = 1) }
+        val rows = unreadRows("s", facts(listOf(ch), listOf(member("c", seen = 1)), threads, collapsed = true)) { "general" }
+        assertEquals(listOf("s/c/", "s/c/r"), rows.map { it.key })
+        // And no server fills the list, which is every server's, without end.
+        val many = (1..5_000).map { Channel(id = "c$it", totalMsgCount = 9, totalMsgCountRoot = 9) }
+        for (collapsed in listOf(true, false)) assertEquals(1_000, unreadRows("s", UnreadFacts(emptyList(), many, many.associate { it.id to member(it.id, seen = 1) }, threads, collapsed)) { "x" }.size)
+    }
+
     @Test fun `mentions come first, then direct messages, then the newest`() {
         fun row(id: String, direct: Boolean = false, mentions: Int = 0, at: Long = 0, server: String = "s") = UnreadRow(server, id, "", id, "", direct, mentions, at)
         val sorted = sortedUnread(listOf(row("old", at = 1), row("new", at = 9), row("dm", direct = true, at = 2), row("mention", mentions = 1, at = 1), row("dmMention", direct = true, mentions = 1), row("other", at = 5, server = "x")))

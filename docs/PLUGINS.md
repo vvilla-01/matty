@@ -485,7 +485,9 @@ and accounts need 4.11.0. It covers:
   - connecting Twitch, Steam and Hytale (`ConnectScreen.kt`): `POST /{service}/app-connect` says which
     address to open and where the service comes back to; the WebView never loads that last one, and its
     query goes to `POST /{service}/app-finish`. The first address must be the service's own host over
-    https
+    https, and the last one the plugin's callback at the address Matty is signed in at, with the same
+    scheme, host, port and subpath: a server used under another address than its Site URL can't connect
+    them in Matty, and the page says at which address it can
   - awards (`GET /awards/mine`, `POST /awards/display`, `GET /achievements/mine`), clips in the
     making (`/clips/drafts`, `/clips/draft`, `/clips/draft/publish`), plans (`/schedule`, with titles from
     `/media/search`), what is on (`/nowplaying`), and the soundboard (`/sounds`), whose sounds are made

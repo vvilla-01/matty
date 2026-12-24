@@ -99,7 +99,7 @@ fun EmojiGlyph(name: String, size: Dp, modifier: Modifier = Modifier) {
         if (em != null) {
             AsyncImage(model = repo.client.customEmojiUrl(em.id), contentDescription = ":$name:", modifier = modifier.size(size))
         } else {
-            Text(":$name:", fontSize = (size.value * 0.5f).sp, color = Matty.colors.textSecondary, modifier = modifier)
+            Text(":$name:", fontSize = (size.value * 0.5f).sp, color = Matty.colors.textSecondary, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = modifier)
         }
     }
 }
@@ -356,7 +356,7 @@ private fun OpenGraphCard(og: OpenGraph, url: String, images: Map<String, PostIm
 
 @Composable
 fun MessageAttachments(post: Post) {
-    post.attachments.forEach { AttachmentCard(post, it) }
+    remember(post.props) { drawnAttachments(post.attachments) }.forEach { AttachmentCard(post, it) }
 }
 
 private fun parseColor(s: String, fallback: Color): Color = when (s.lowercase()) {

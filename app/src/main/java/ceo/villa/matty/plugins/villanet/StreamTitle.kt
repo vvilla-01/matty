@@ -1,6 +1,6 @@
 package ceo.villa.matty.plugins.villanet
 
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import ceo.villa.matty.data.net.toWebUrlOrNull
 
 /**
  * One piece of a stream's title: [text] as it was typed, and what a tap on it does. A title is
@@ -60,7 +60,7 @@ private fun addresses(text: String): List<Found> = ADDRESS.findAll(text).mapNotN
         // A bracket the address itself opened is its own, as in Wikipedia's.
         if (after.startsWith(")") && found.count { it == '(' } > found.count { it == ')' }) found += ")"
     }
-    val url = (if (found.startsWith("www.", ignoreCase = true)) "https://$found" else found).toHttpUrlOrNull() ?: return@mapNotNull null
+    val url = (if (found.startsWith("www.", ignoreCase = true)) "https://$found" else found).toWebUrlOrNull() ?: return@mapNotNull null
     Found(m.range.first, m.range.first + found.length, TitlePart.Link(found, url.toString()))
 }.toList()
 
