@@ -26,10 +26,12 @@ class ArraySource(private val bytes: ByteArray) : Source {
     }
 }
 
-class FileSource(file: File) : Source, Closeable {
+/** [reading] is called before each read: it can end a long walk by throwing. */
+class FileSource(file: File, private val reading: () -> Unit = {}) : Source, Closeable {
     private val raf = RandomAccessFile(file, "r")
     override val size: Long = raf.length()
     override fun read(at: Long, into: ByteArray, off: Int, len: Int): Int {
+        reading()
         raf.seek(at)
         var done = 0
         while (done < len) {
@@ -55,6 +57,12 @@ sealed interface Piece {
     class Copy(val at: Long, override val length: Long) : Piece
     class Put(val bytes: ByteArray) : Piece { override val length get() = bytes.size.toLong() }
     class Zeros(override val length: Long) : Piece
+    /**
+     * The first [length] bytes of the original, with zeros from each of [from] to the one of [to]
+     * beside it and the word "free" at each of [free], all in order: a long video has a change for
+     * every frame, and a piece for each would take several times the memory.
+     */
+    class Blanked(override val length: Long, val from: LongArray, val to: LongArray, val free: LongArray) : Piece
 }
 
 /**
@@ -75,6 +83,9 @@ class Cleaned(val pieces: List<Piece>, val orientation: Int? = null) {
 private class PiecesStream(private val src: Source, private val pieces: List<Piece>) : InputStream() {
     private var index = 0
     private var done = 0L
+    /** How many of a [Piece.Blanked]'s stretches and words are behind what was read last. */
+    private var zero = 0
+    private var free = 0
 
     override fun read(): Int {
         val one = ByteArray(1)
@@ -86,16 +97,17 @@ private class PiecesStream(private val src: Source, private val pieces: List<Pie
         if (len == 0) return 0
         var total = 0
         while (total < len) {
-            while (index < pieces.size && done >= pieces[index].length) { index++; done = 0 }
+            while (index < pieces.size && done >= pieces[index].length) { index++; done = 0; zero = 0; free = 0 }
             if (index >= pieces.size) break
             val p = pieces[index]
             val at = off + total
             val n = minOf((len - total).toLong(), p.length - done).toInt()
             when (p) {
-                is Piece.Copy -> {
-                    val got = src.read(p.at + done, b, at, n)
+                is Piece.Copy, is Piece.Blanked -> {
+                    val got = src.read((if (p is Piece.Copy) p.at else 0) + done, b, at, n)
                     // The original got shorter while it was being sent: stop, rather than send zeros.
                     if (got <= 0) throw java.io.IOException("The file changed while it was being sent")
+                    if (p is Piece.Blanked) blank(p, b, at, got)
                     done += got
                     total += got
                     continue
@@ -108,6 +120,28 @@ private class PiecesStream(private val src: Source, private val pieces: List<Pie
         }
         return if (total == 0) -1 else total
     }
+
+    /** What [p] changes in the [n] bytes just read to [at] in [b]; the reading goes only forward, and so does this. */
+    private fun blank(p: Piece.Blanked, b: ByteArray, at: Int, n: Int) {
+        val end = done + n
+        while (zero < p.from.size && p.from[zero] < end) {
+            val from = maxOf(p.from[zero], done)
+            val to = minOf(p.to[zero], end)
+            if (to > from) java.util.Arrays.fill(b, at + (from - done).toInt(), at + (to - done).toInt(), 0)
+            if (p.to[zero] > end) break
+            zero++
+        }
+        while (free < p.free.size && p.free[free] < end) {
+            for (i in FREE.indices) {
+                val place = p.free[free] + i
+                if (place in done until end) b[at + (place - done).toInt()] = FREE[i]
+            }
+            if (p.free[free] + FREE.size > end) break
+            free++
+        }
+    }
+
+    private companion object { val FREE = ascii("free") }
 }
 
 /**
@@ -137,6 +171,7 @@ internal class PlanBuilder(private val maxPieces: Int = 100_000) {
             is Piece.Copy -> copy(p.at, p.length)
             is Piece.Put -> put(p.bytes)
             is Piece.Zeros -> zeros(p.length)
+            is Piece.Blanked -> add(p)
         }
     }
 

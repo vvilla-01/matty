@@ -24,6 +24,9 @@ private val frameAttribute = Regex("\\s+([a-zA-Z-]+)(?:\\s*=\\s*(?:\"([^\"<>]*)\
 private val frameFields = setOf(
     "src", "width", "height", "style", "data-testid", "allow", "loading", "frameborder", "allowfullscreen", "title", "referrerpolicy",
 )
+/** The longest that code and its style are read at: Spotify's own are a third of it. */
+private const val LONGEST_SNIPPET = 1_500
+private const val LONGEST_STYLE = 60
 private val frameStyle = Regex("\\s*border-radius\\s*:\\s*[0-9]{1,3}px\\s*;?\\s*", RegexOption.IGNORE_CASE)
 
 /**
@@ -33,7 +36,7 @@ private val frameStyle = Regex("\\s*border-radius\\s*:\\s*[0-9]{1,3}px\\s*;?\\s*
  */
 fun spotifySnippet(message: String): MediaLink.Spotify? {
     val text = message.trim()
-    if (!text.startsWith("<iframe", ignoreCase = true) || text.length > 8192) return null
+    if (!text.startsWith("<iframe", ignoreCase = true) || text.length > LONGEST_SNIPPET) return null
     val raw = frame.matchEntire(text)?.groupValues?.get(1)?.trimEnd() ?: return null
     val attributes = HashMap<String, String>()
     var at = 0
@@ -42,7 +45,7 @@ fun spotifySnippet(message: String): MediaLink.Spotify? {
         val name = m.groupValues[1].lowercase()
         val value = m.groups[2] ?: m.groups[3] ?: m.groups[4]
         if (name !in frameFields || name in attributes || value == null && name != "allowfullscreen") return null
-        if (name == "style" && !frameStyle.matches(value!!.value)) return null
+        if (name == "style" && (value!!.value.length > LONGEST_STYLE || !frameStyle.matches(value.value))) return null
         attributes[name] = value?.value.orEmpty()
         at = m.range.last + 1
     }

@@ -106,9 +106,9 @@ import kotlinx.coroutines.launch
 
 /** What the chosen Video quality does, under its name in Settings. */
 internal fun videoQualityWords(q: VideoQuality): String = when (q) {
-    VideoQuality.Standard -> "Videos from Photos & videos and shares are made smaller before they're sent. Files always go as they are"
-    VideoQuality.High -> "Made smaller too, but sharper: about twice the size of Standard. Files always go as they are"
-    VideoQuality.Original -> "Videos are sent as they are, as long as the server takes files that large"
+    VideoQuality.Standard -> "Videos from Photos & videos and shares are made smaller before they're sent. Files always keep their size"
+    VideoQuality.High -> "Made smaller too, but sharper: about twice the size of Standard. Files always keep their size"
+    VideoQuality.Original -> "Videos keep their full quality, as long as the server takes files that large. Hidden details are still removed, and the subtitles of an MP4 or MOV with them"
 }
 
 /** What the chosen Photo quality does, under its name in Settings. */

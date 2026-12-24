@@ -1,5 +1,6 @@
 package ceo.villa.matty.ui
 
+import ceo.villa.matty.data.net.toWebUrlOrNull
 import ceo.villa.matty.ui.chat.asOpened
 import ceo.villa.matty.ui.chat.PostFocus
 import ceo.villa.matty.ui.chat.postFocus
@@ -11,7 +12,6 @@ import android.net.Uri
 import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Stable
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -429,7 +429,7 @@ class Navigator(
         if (repo.client.isSameOrigin(target)) {
             // An invitation to a team of this server: joined here, once the reader has seen what it is.
             if (inviteInLink(target, repo.client.origin) != null) { push(Route.Teams(target)); return }
-            val path = target.toHttpUrlOrNull()?.encodedPath?.removePrefix(repo.client.origin.encodedPath.trimEnd('/')).orEmpty()
+            val path = target.toWebUrlOrNull()?.encodedPath?.removePrefix(repo.client.origin.encodedPath.trimEnd('/')).orEmpty()
             Regex("^/[^/]+/pl/([a-z0-9]{26})").find(path)?.let { m ->
                 scope.launch {
                     ceo.villa.matty.data.runCatchingCancellable { repo.client.post(m.groupValues[1]) }.onSuccess { p -> openPost(p) }
@@ -462,7 +462,7 @@ class Navigator(
      * to their app when it is installed, so it plays there; in a Custom Tab otherwise.
      */
     override fun openInApp(url: String) {
-        if (url.toHttpUrlOrNull()?.isHttps != true || asks(url, inApp = true)) return
+        if (url.toWebUrlOrNull()?.isHttps != true || asks(url, inApp = true)) return
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
         if (context !is android.app.Activity) view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

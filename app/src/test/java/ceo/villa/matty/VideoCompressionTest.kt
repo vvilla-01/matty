@@ -241,8 +241,8 @@ class VideoCompressionTest {
         assertEquals(VideoQuality.Original, VideoQuality.saved("Original"))
         // Settings says what each choice does, and that Files are never made smaller.
         assertTrue("made smaller" in ceo.villa.matty.ui.settings.videoQualityWords(VideoQuality.Standard))
-        assertTrue("Files always go as they are" in ceo.villa.matty.ui.settings.videoQualityWords(VideoQuality.High))
-        assertEquals("Videos are sent as they are, as long as the server takes files that large", ceo.villa.matty.ui.settings.videoQualityWords(VideoQuality.Original))
+        assertTrue("Files always keep their size" in ceo.villa.matty.ui.settings.videoQualityWords(VideoQuality.High))
+        assertEquals("Videos keep their full quality, as long as the server takes files that large. Hidden details are still removed, and the subtitles of an MP4 or MOV with them", ceo.villa.matty.ui.settings.videoQualityWords(VideoQuality.Original))
     }
 
     @Test fun `WebM and Matroska are told by their bytes`() {

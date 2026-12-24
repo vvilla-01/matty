@@ -279,7 +279,7 @@ class AppContainer(val app: Application) {
         awardNotes.keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.id })
         notifier.clearDropped(sessionStore.servers.value.mapTo(HashSet()) { it.id })
         reactions.keepOnly(sessionStore.servers.value.map { it.id })
-        ceo.villa.matty.ui.chat.Drafts.keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.userId })
+        ceo.villa.matty.ui.chat.Drafts.keepOnly(sessionStore.servers.value.mapTo(HashSet()) { it.account })
         // Off the main thread. The folders are listed before the saved servers are read: a folder
         // is made only for a server already saved, so one signed in meanwhile keeps its own.
         val dropUnsent = outboxes.dropAllBut { sessionStore.servers.value.map { it.id } }
@@ -729,7 +729,7 @@ class SessionManager(private val c: AppContainer) {
         repo.screenShown = screenShown
         c.sessionStore.setActive(server.id)
         ended.value = null
-        ceo.villa.matty.ui.chat.Drafts.of(server.userId)
+        ceo.villa.matty.ui.chat.Drafts.of(server.account)
         _current.value = repo
         repo.start()
         c.plugins.attach(repo)

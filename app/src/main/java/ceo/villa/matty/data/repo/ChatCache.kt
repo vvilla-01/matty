@@ -3,6 +3,7 @@ package ceo.villa.matty.data.repo
 import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.api.User
+import ceo.villa.matty.data.api.shallowJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -99,7 +100,7 @@ class ChatCache(private val dir: File, private val enabled: () -> Boolean, priva
             // The channel is bound in: a file moved or renamed to another channel's won't open.
             cipher.updateAAD(channelId.toByteArray())
             val plain = cipher.doFinal(raw, IV, raw.size - IV)
-            val kept = MattermostJson.decodeFromString(Kept.serializer(), String(plain, Charsets.UTF_8))
+            val kept = MattermostJson.decodeFromString(Kept.serializer(), shallowJson(String(plain, Charsets.UTF_8)))
             // Written by an older version, which kept people's whole records: gone.
             if (kept.v != VERSION) { f.delete(); return null }
             snapshot(kept)
@@ -231,7 +232,7 @@ internal fun keptVersion(f: File, key: SecretKey, bound: ByteArray): Int? = try 
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, raw, 0, 12))
         cipher.updateAAD(bound)
         val plain = String(cipher.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
-        MattermostJson.parseToJsonElement(plain).jsonObject["v"]?.jsonPrimitive?.intOrNull
+        MattermostJson.parseToJsonElement(shallowJson(plain)).jsonObject["v"]?.jsonPrimitive?.intOrNull
     }
 } catch (e: Exception) {
     null

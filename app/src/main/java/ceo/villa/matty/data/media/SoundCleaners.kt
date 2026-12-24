@@ -128,6 +128,8 @@ internal object FlacCleaner {
 /** A WAV with only what plays: its format and its sound. Notes, dates, markers and tags go. */
 internal object WavCleaner {
     fun plan(src: Source): Cleaned {
+        // The kinds for long recordings don't say here how long the sound is, so what comes after it would be taken for sound.
+        if (!Cursor(src).bytes(4).contentEquals(ascii("RIFF"))) throw NotFollowed("its sizes are elsewhere")
         val kept = chunks(src, setOf("fmt ", "fact"), "data") { it.u32le() }
         val total = 4 + kept.sumOf { 8 + it.length + (it.length and 1) }
         return written(kept, ascii("RIFF") + le(total) + ascii("WAVE"), ::le)

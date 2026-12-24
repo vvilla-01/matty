@@ -5,6 +5,7 @@ import ceo.villa.matty.BuildConfig
 import ceo.villa.matty.data.api.GiphyGif
 import ceo.villa.matty.data.api.GiphyResponse
 import ceo.villa.matty.data.api.MattermostJson
+import ceo.villa.matty.data.api.shallowJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -81,7 +82,7 @@ class GiphyClient(
         }
         if (answer.code !in 200..299) throw IOException("Giphy returned ${answer.code}")
         synchronized(cooling) { cooling.remove(key) }
-        val r = withContext(decodeOn) { MattermostJson.decodeFromString(GiphyResponse.serializer(), answer.body) }
+        val r = withContext(decodeOn) { MattermostJson.decodeFromString(GiphyResponse.serializer(), shallowJson(answer.body)) }
         return GiphyPage(r.data, r.pagination?.totalCount, offset, r.data.size)
     }
 

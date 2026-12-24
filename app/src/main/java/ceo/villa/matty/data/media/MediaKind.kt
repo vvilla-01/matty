@@ -127,6 +127,9 @@ fun cleanMovie(src: Source): Cleaned? = IsoCleaner.clean(src)
 /** What the person is told when a file goes nowhere because of what it carries. */
 fun notAttached(name: String) = "$name wasn't attached because its hidden details couldn't be removed."
 
+/** What the person is told when a sound file is attached with its tags still in it. */
+fun attachedUncleaned(name: String) = "$name is attached with its hidden details, which couldn't be removed. Take it out before you send if that matters."
+
 /** What the person is told when a file goes nowhere because the phone has no room to clean it. */
 fun noRoomToClean(name: String) = "$name wasn't attached because the phone needs more free space to remove its hidden details."
 

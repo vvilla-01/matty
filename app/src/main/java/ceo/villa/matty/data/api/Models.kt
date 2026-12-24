@@ -51,7 +51,7 @@ data class User(
     val customStatus: CustomStatus?
         get() = props["customStatus"]?.takeIf { it.isNotBlank() }?.let {
             runCatching { MattermostJson.decodeFromString(CustomStatus.serializer(), it) }.getOrNull()
-        }?.takeIf { it.isActive() }
+        }?.let { if (it.emoji.isEmpty() || EMOJI_NAME.matches(it.emoji)) it else it.copy(emoji = "") }?.takeIf { it.isActive() }
 
     /** IANA zone the user shows to others, honoring automatic vs manual timezone. */
     val zoneId: String?
@@ -89,6 +89,9 @@ data class NotifyProps(
     /** When Mattermost sends them mobile pushes: "all", "mention" or "none". */
     val push: String = "",
 )
+
+/** What an emoji can be called; anything else in a status is no emoji. */
+private val EMOJI_NAME = Regex("[A-Za-z0-9_+-]{1,64}")
 
 @Serializable
 data class CustomStatus(
@@ -151,6 +154,8 @@ data class Channel(
     @SerialName("total_msg_count") val totalMsgCount: Long = 0,
     @SerialName("total_msg_count_root") val totalMsgCountRoot: Long = 0,
     @SerialName("creator_id") val creatorId: String = "",
+    /** When its name, header, purpose or kind last changed. */
+    @SerialName("update_at") val updateAt: Long = 0,
     @SerialName("delete_at") val deleteAt: Long = 0,
     /** Only people of the groups it is tied to may be in it, and nobody is removed by hand. Null on most servers. */
     @SerialName("group_constrained") val groupConstrained: Boolean = false,
@@ -159,6 +164,21 @@ data class Channel(
     val isGroup get() = type == "G"
     val isPrivate get() = type == "P"
     val isDmOrGm get() = type == "D" || type == "G"
+
+    /** This channel, with what is counted in it from [known]. */
+    fun countedAs(known: Channel) = copy(
+        lastPostAt = known.lastPostAt, lastRootPostAt = known.lastRootPostAt,
+        totalMsgCount = known.totalMsgCount, totalMsgCountRoot = known.totalMsgCountRoot,
+    )
+
+    /**
+     * This channel as an answer has it, or [known], which an event changed while that answer was on
+     * its way: whichever changed last, and the higher counts.
+     */
+    fun newerOf(known: Channel) = (if (known.updateAt > updateAt) known else this).copy(
+        lastPostAt = maxOf(lastPostAt, known.lastPostAt), lastRootPostAt = maxOf(lastRootPostAt, known.lastRootPostAt),
+        totalMsgCount = maxOf(totalMsgCount, known.totalMsgCount), totalMsgCountRoot = maxOf(totalMsgCountRoot, known.totalMsgCountRoot),
+    )
 
     /** For a DM channel named "<a>__<b>", the other participant's id. */
     fun otherUserId(myId: String): String? =
@@ -182,6 +202,24 @@ data class ChannelMember(
     @SerialName("scheme_guest") val schemeGuest: Boolean? = null,
 ) {
     val isMuted: Boolean get() = notifyProps["mark_unread"] == "mention"
+
+    /**
+     * This record as an answer has it, with how far the reader has read as in [known], which an event changed
+     * while that answer was on its way, unless the answer is further. Where the two differ, the team is read
+     * once more (ChatRepository.loadTeam).
+     */
+    fun newerOf(known: ChannelMember): ChannelMember = when {
+        known.msgCount < msgCount -> this
+        known.msgCount > msgCount -> copy(
+            msgCount = known.msgCount, msgCountRoot = maxOf(msgCountRoot, known.msgCountRoot),
+            mentionCount = known.mentionCount, mentionCountRoot = known.mentionCountRoot, lastViewedAt = maxOf(lastViewedAt, known.lastViewedAt),
+        )
+        else -> copy(
+            msgCountRoot = maxOf(msgCountRoot, known.msgCountRoot),
+            mentionCount = maxOf(mentionCount, known.mentionCount), mentionCountRoot = maxOf(mentionCountRoot, known.mentionCountRoot),
+            lastViewedAt = maxOf(lastViewedAt, known.lastViewedAt),
+        )
+    }
 }
 
 @Serializable
@@ -197,6 +235,12 @@ data class SidebarCategory(
     val collapsed: Boolean = false,
     val muted: Boolean = false,
     @SerialName("sort_order") val sortOrder: Int = 0,
+)
+
+/** The kinds of message that say who joined, left, was added or was removed. */
+private val COMING_AND_GOING = setOf(
+    "system_join_leave", "system_add_remove", "system_join_channel", "system_leave_channel", "system_join_team", "system_leave_team",
+    "system_add_to_channel", "system_remove_from_channel", "system_add_to_team", "system_remove_from_team",
 )
 
 @Serializable
@@ -222,6 +266,10 @@ data class Post(
     val metadata: PostMetadata = PostMetadata(),
 ) {
     val isSystem: Boolean get() = type.startsWith("system_")
+
+    /** Whether it counts as a message of its channel: Mattermost leaves out who came and went, and what is posted silently. */
+    val isCounted: Boolean get() = type !in COMING_AND_GOING && (prop("silent_notification") != "true" || prop("force_notification") == "true")
+
     val isReply: Boolean get() = rootId.isNotEmpty()
 
     fun prop(key: String): String? = (props[key] as? JsonPrimitive)?.contentOrNull

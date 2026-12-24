@@ -1,6 +1,6 @@
 package ceo.villa.matty.plugins.villanet
 
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import ceo.villa.matty.data.net.toWebUrlOrNull
 
 /** In `can` of `GET /access`: the reader may upvote clips. */
 const val CAN_VOTE = "vote"
@@ -44,6 +44,6 @@ internal fun linkOffered(access: VnAccess?): Boolean = access?.access == "letIn"
 internal fun whipShown(access: VnAccess?): String? {
     if (access == null || !access.canWatch) return null
     val address = access.whip.trim()
-    val url = address.toHttpUrlOrNull() ?: return null
+    val url = address.toWebUrlOrNull() ?: return null
     return address.takeIf { url.isHttps && url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null }
 }

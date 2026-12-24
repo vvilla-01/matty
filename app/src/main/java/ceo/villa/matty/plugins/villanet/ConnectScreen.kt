@@ -61,6 +61,7 @@ import ceo.villa.matty.data.net.TransportPolicy
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
+import ceo.villa.matty.ui.chat.siteOf
 import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.components.MattyCard
@@ -70,7 +71,6 @@ import ceo.villa.matty.ui.login.wipeWebSession
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.delay
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -91,11 +91,11 @@ internal fun connectOnTop(top: Route?): Boolean = top == null || (top as? Route.
 private fun devServer(url: HttpUrl): Boolean = BuildConfig.DEBUG && TransportPolicy.isDevHost(url.host)
 
 /** What [AccountSignIn] asks, of the server it began with and no other. */
-private class PluginSignIn(private val plugin: VillaNetPlugin, private val service: SignInService) : SignInAsks {
+private class PluginSignIn(private val plugin: VillaNetPlugin, private val service: SignInService, private val server: HttpUrl) : SignInAsks {
     private var asked: VillaNetApi? = null
 
     override suspend fun begin(): VnAppConnect {
-        val a = plugin.asking ?: throw IOException("Not attached")
+        val a = plugin.asking?.takeIf { TransportPolicy.sameOrigin(it.base, server) } ?: throw IOException("Not attached")
         asked = a
         return a.appConnect(service)
     }
@@ -122,8 +122,9 @@ private class PluginSignIn(private val plugin: VillaNetPlugin, private val servi
 @Composable
 internal fun ConnectScreen(plugin: VillaNetPlugin, host: PluginHost, service: SignInService, onClose: () -> Unit) {
     val signIn = remember(plugin, service) {
+        val server = host.repo.client.origin
         AccountSignIn(
-            service, PluginSignIn(plugin, service), host.repo.scope,
+            service, PluginSignIn(plugin, service, server), host.repo.scope, server,
             clock = SystemClock::elapsedRealtime, devHost = ::devServer, allowed = TransportPolicy::isAllowed,
         )
     }
@@ -146,7 +147,7 @@ internal fun ConnectScreen(plugin: VillaNetPlugin, host: PluginHost, service: Si
     val title = "Connect ${service.title}"
     Column(Modifier.fillMaxSize().background(Matty.colors.background).semantics { paneTitle = title }) {
         // There is no address bar: whose page it is stands here.
-        FloatingTopBar(title, subtitle = if (phase is SignInPhase.Window) pageHost else plugin.displayName(), onBack = {
+        FloatingTopBar(title, subtitle = if (phase is SignInPhase.Window) pageHost else plugin.displayName(), hostUnder = phase is SignInPhase.Window, onBack = {
             if (phase is SignInPhase.Window) signIn.closed() else close()
         })
         if (phase is SignInPhase.Window) {
@@ -199,7 +200,7 @@ internal fun ConnectBody(service: SignInService, phase: SignInPhase, name: Strin
                     Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(top = 10.dp))
                 }
             }
-            PillButton(
+            if (over?.again != false) PillButton(
                 if (over != null) "Start again" else "Continue on ${service.title}", primary = true, loading = phase == SignInPhase.Asking,
                 modifier = Modifier.fillMaxWidth(), height = 56.dp, onClick = onBegin,
             )
@@ -209,7 +210,7 @@ internal fun ConnectBody(service: SignInService, phase: SignInPhase, name: Strin
 }
 
 /** The host of [url] for the top bar, in the letters it is asked for with, so a look-alike shows as one. */
-private fun shownHost(url: String): String = url.toHttpUrlOrNull()?.host.orEmpty()
+private fun shownHost(url: String): String = siteOf(url).orEmpty()
 
 /**
  * The service's own page. It has what a sign-in page needs (JavaScript, storage, cookies) and

@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -86,7 +85,7 @@ class LocalNetwork(private val app: Context) {
     /** [inTheWay], or null when the server's name isn't found right now, which says nothing either way. */
     private suspend fun looked(url: String): Boolean? {
         if (check()) return false
-        val host = url.toHttpUrlOrNull()?.host ?: return false
+        val host = url.toWebUrlOrNull()?.host ?: return false
         val here = here() ?: return false
         if (isLocalName(host)) return here.lan
         // A lookup can't be stopped and may hang for long: whoever gives up on this doesn't wait for it.
