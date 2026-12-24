@@ -139,8 +139,9 @@ ready).
   opens. A link whose words name another site always asks
 - **Load pictures from other sites** (Settings › Chat): off, GIFs and pictures that are not on your
   server wait for a tap, and GIF search is turned off
-- **Even out volume** (Settings › Chat): loud passages in chat videos and clips are turned down, never
-  up. A video in chat can go on in a small player while you read on, and pauses when you leave Matty
+- **Even out volume** (Settings › Chat, on from the start): loud passages in live streams, clips and
+  chat videos are turned down, never up, to the level Matty on the computer turns them down to. Voice
+  and Twitch keep their own volume. A video in chat can go on in a small player while you read on, and pauses when you leave Matty
 - A channel's purpose keeps its Markdown on the chat's header pill
 - The message box is a floating pill, the same as the tab bar: messages scroll on behind it, and
   it rises into view with the chat as the tab pill sinks away (and back). The header pills do the

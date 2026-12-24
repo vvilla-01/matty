@@ -61,7 +61,7 @@ fun VideoPlayer(
         val http = OkHttpDataSource.Factory(container.baseHttp)
             .setDefaultRequestProperties(if (sameOrigin) headers else emptyMap())
         // The app's own context: a player taken along outlives the screen it began on.
-        ExoPlayer.Builder(context.applicationContext, renderersFor(context.applicationContext, container.settings.value.evenVolume))
+        ExoPlayer.Builder(context.applicationContext, renderersFor(context.applicationContext) { container.settings.value.evenVolume })
             .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(http))
             // Media, not a call: speaker/headphones, with audio focus handled like any video app.
             .setAudioAttributes(

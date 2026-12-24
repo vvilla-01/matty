@@ -201,7 +201,7 @@ fun SettingsScreen(nav: Navigator) {
                         }
                     }
                 }
-                SwitchRow("Even out volume", "Loud passages in chat videos and clips are softened. Voice and live streams keep their own volume", s.evenVolume) { v -> upd { it.copy(evenVolume = v) } }
+                SwitchRow("Even out volume", "Loud passages in live streams, clips and chat videos are softened. Voice and Twitch keep their own volume", s.evenVolume) { v -> upd { it.copy(evenVolume = v) } }
                 SwitchRow("Ask before opening links", "Shows the site a link really goes to first. A link whose words name another site always asks", s.confirmLinks) { v -> upd { it.copy(confirmLinks = v) } }
                 SwitchRow("Load pictures from other sites", "Off: a GIF or picture that isn't on your server waits for a tap, and GIF search, which asks giphy.com from this phone, is turned off", s.remotePictures) { v -> upd { it.copy(remotePictures = v) } }
                 SwitchRow("Keep recent messages on this device", "Conversations open at once, then catch up, and messages not sent yet outlast a restart. Encrypted, and cleared when you sign out", s.keepMessages) { v ->
