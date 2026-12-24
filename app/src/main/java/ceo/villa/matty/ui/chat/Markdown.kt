@@ -4,7 +4,8 @@ package ceo.villa.matty.ui.chat
  * A small Mattermost-flavoured Markdown parser. It produces a block tree; inline text is kept
  * as a list of spans the renderer turns into an AnnotatedString. Covers what people actually
  * type in chat: emphasis, code, links, autolinks, @mentions, ~channels, :emoji:, #hashtags,
- * headings, quotes, lists, tables, rules, fenced and indented code, and images (GIFs) as their own blocks.
+ * headings, quotes, lists, tables, rules, fenced and indented code, and images (GIFs) as their own blocks,
+ * also those that stand among words.
  */
 
 sealed interface MdBlock {
@@ -24,7 +25,8 @@ sealed interface MdInline {
     data class Italic(val children: List<MdInline>) : MdInline
     data class Strike(val children: List<MdInline>) : MdInline
     data class Code(val code: String) : MdInline
-    data class Link(val url: String, val children: List<MdInline>) : MdInline
+    /** [picture]: written as a picture that stands on its own wherever blocks can be; anywhere else its words link to it. */
+    data class Link(val url: String, val children: List<MdInline>, val picture: Boolean = false) : MdInline
     data class Mention(val name: String) : MdInline
     data class ChannelLink(val name: String) : MdInline
     data class Emoji(val name: String) : MdInline
@@ -76,13 +78,18 @@ object Markdown {
      * the phone of everybody who opens the conversation: past these numbers, far beyond any message
      * written to be read, the rest is plain text.
      */
-    private class Room(var blocks: Int = MOST_BLOCKS, var inlines: Int = MOST_INLINES)
+    private class Room(val apart: (url: String) -> Boolean, var blocks: Int = MOST_BLOCKS, var inlines: Int = MOST_INLINES)
 
-    fun parse(text: String): List<MdBlock> = parseBlocks(readable(text).replace("\r\n", "\n").split('\n'), 0, Room())
+    /**
+     * The blocks of [text]. A picture with words beside it on its line is a block of its own, between the
+     * words before it and those after it, when [apart] says so of its address; else its words link to it.
+     */
+    fun parse(text: String, apart: (url: String) -> Boolean = { false }): List<MdBlock> =
+        parseBlocks(readable(text).replace("\r\n", "\n").split('\n'), 0, Room(apart))
 
-    /** Which part of all that may be drawn of one message [text] takes, from 0 to 1. */
-    internal fun shareOf(text: String): Float {
-        val room = Room()
+    /** Which part of all that may be drawn of one message [text] takes, from 0 to 1; [apart] as in [parse]. */
+    internal fun shareOf(text: String, apart: (url: String) -> Boolean = { true }): Float {
+        val room = Room(apart)
         parseBlocks(readable(text).replace("\r\n", "\n").split('\n'), 0, room)
         return maxOf(1 - room.blocks / MOST_BLOCKS.toFloat(), 1 - room.inlines / MOST_INLINES.toFloat()).coerceIn(0f, 1f)
     }
@@ -93,20 +100,33 @@ object Markdown {
         var i = 0
         val para = ArrayList<String>()
         fun put(b: MdBlock) { out += b; room.blocks-- }
+        fun putPicture(alt: String, url: String) { put(MdBlock.Image(alt, url)); room.blocks -= PICTURE_ROOM }
+        // A paragraph's or a heading's words, and the pictures among them, in the order they are written.
+        fun putWords(written: List<MdInline>, block: (List<MdInline>) -> MdBlock) {
+            val lifted = liftPictures(written, room)
+            if (lifted.none(::isPicture)) { put(block(written)); return }
+            var from = 0
+            for ((at, el) in lifted.withIndex()) {
+                if (!isPicture(el)) continue
+                if (room.blocks <= 0) break
+                trimmed(lifted.subList(from, at))?.let { put(block(it)) }
+                putPicture(shownText((el as MdInline.Link).children), el.url)
+                from = at + 1
+            }
+            trimmed(lifted.subList(from, lifted.size))?.let { put(block(it)) }
+        }
         fun flush() {
             if (para.isEmpty()) return
             // Pull standalone images out of the paragraph so they render as media.
             val textLines = ArrayList<String>()
             for ((at, l) in para.withIndex()) {
+                // "![a](b)![c](d)" or "![a](b):)" is not one picture with an odd address.
+                val m = if (room.blocks > 0) imageOnly.matchEntire(l)?.takeIf { MdMarks(l).link(l.indexOf('['))?.end == l.trimEnd().length } else null
+                if (m != null && textLines.isNotEmpty()) { putWords(parseInlines(textLines.joinToString("\n"), 0, room), MdBlock::Paragraph); textLines.clear() }
                 if (room.blocks <= 0) { textLines += para.subList(at, para.size); break }
-                val m = imageOnly.matchEntire(l)
-                if (m != null) {
-                    if (textLines.isNotEmpty()) { put(MdBlock.Paragraph(parseInlines(textLines.joinToString("\n"), 0, room))); textLines.clear() }
-                    put(MdBlock.Image(m.groupValues[1], m.groupValues[2]))
-                    room.blocks -= PICTURE_ROOM
-                } else textLines += l
+                if (m != null) putPicture(m.groupValues[1], m.groupValues[2]) else textLines += l
             }
-            if (textLines.isNotEmpty()) put(MdBlock.Paragraph(parseInlines(textLines.joinToString("\n"), 0, room)))
+            if (textLines.isNotEmpty()) putWords(parseInlines(textLines.joinToString("\n"), 0, room), MdBlock::Paragraph)
             para.clear()
         }
         while (i < lines.size) {
@@ -147,7 +167,7 @@ object Markdown {
             val h = MdLine.heading(line)
             if (h != null) {
                 flush()
-                put(MdBlock.Heading(h.level, parseInlines(h.text, 0, room)))
+                putWords(parseInlines(h.text, 0, room)) { MdBlock.Heading(h.level, it) }
                 i++
                 continue
             }
@@ -248,6 +268,61 @@ object Markdown {
         return out
     }
 
+    private fun isPicture(el: MdInline) = el is MdInline.Link && el.picture
+
+    /**
+     * [list] with the pictures inside bold, italics and struck words taken out of them: "**a ![b](c) d**" is
+     * bold, the picture, bold. Those that [room] has no place for stay where they are, as links; so do all of
+     * a piece that would come apart into more pieces than it has.
+     */
+    private fun liftPictures(list: List<MdInline>, room: Room): List<MdInline> {
+        var places = (room.blocks + PICTURE_ROOM) / (1 + PICTURE_ROOM)
+        fun lift(list: List<MdInline>): List<MdInline> = list.flatMap { el ->
+            fun around(children: List<MdInline>, styled: (List<MdInline>) -> MdInline): List<MdInline> {
+                val before = places
+                val out = ArrayList<MdInline>()
+                var words = ArrayList<MdInline>()
+                var pieces = 0
+                fun close() { if (words.isNotEmpty()) { out += styled(words); words = ArrayList(); pieces++ } }
+                for (x in lift(children)) if (isPicture(x)) { close(); out += x } else words += x
+                if (places == before) return listOf(el)
+                close()
+                if (pieces - 1 > room.inlines) { places = before; return listOf(el) }
+                room.inlines -= pieces - 1
+                return out
+            }
+            when {
+                places <= 0 -> listOf(if (el is MdInline.Link && el.picture) el.copy(picture = false) else el)
+                el is MdInline.Bold -> around(el.children, MdInline::Bold)
+                el is MdInline.Italic -> around(el.children, MdInline::Italic)
+                el is MdInline.Strike -> around(el.children, MdInline::Strike)
+                else -> { if (isPicture(el)) places--; listOf(el) }
+            }
+        }
+        return lift(list)
+    }
+
+    /** The words beside a picture without the spaces and line breaks at their ends; null when they are nothing else. */
+    private fun trimmed(words: List<MdInline>): List<MdInline>? = trimmed(words, atEnd = false)?.let { trimmed(it, atEnd = true) }
+
+    private fun trimmed(words: List<MdInline>, atEnd: Boolean): List<MdInline>? {
+        var n = words.size
+        while (n > 0) {
+            val el = words[if (atEnd) n - 1 else words.size - n]
+            val rest = when (el) {
+                MdInline.LineBreak -> null
+                is MdInline.Text -> (if (atEnd) el.text.trimEnd() else el.text.trimStart()).takeIf { it.isNotEmpty() }?.let(MdInline::Text)
+                is MdInline.Bold -> trimmed(el.children, atEnd)?.let(MdInline::Bold)
+                is MdInline.Italic -> trimmed(el.children, atEnd)?.let(MdInline::Italic)
+                is MdInline.Strike -> trimmed(el.children, atEnd)?.let(MdInline::Strike)
+                else -> el
+            }
+            if (rest != null) return if (atEnd) words.subList(0, n - 1) + rest else listOf(rest) + words.subList(words.size - n + 1, words.size)
+            n--
+        }
+        return null
+    }
+
     private val cellEnd = Regex("(?<!\\\\)\\|")
 
     private fun splitRow(line: String): List<String> {
@@ -260,7 +335,7 @@ object Markdown {
 
     // ---- inlines ---------------------------------------------------------------------------
 
-    fun parseInlines(src: String): List<MdInline> = parseInlines(readable(src), 0, Room())
+    fun parseInlines(src: String): List<MdInline> = parseInlines(readable(src), 0, Room({ false }))
 
     private fun parseInlines(src: String, depth: Int, room: Room): List<MdInline> {
         if (src.isEmpty()) return emptyList()
@@ -306,7 +381,7 @@ object Markdown {
                 c == '!' && i + 1 < n && src[i + 1] == '[' -> {
                     val link = marks.link(i + 1)
                     if (link != null) {
-                        add(MdInline.Link(link.url, listOf(MdInline.Text(src.substring(i + 2, link.textEnd).ifBlank { "image" })))); i = link.end
+                        add(MdInline.Link(link.url, listOf(MdInline.Text(src.substring(i + 2, link.textEnd).ifBlank { "image" })), picture = room.apart(link.url))); i = link.end
                     } else { buf.append(c); i++ }
                 }
                 c == '[' -> {
@@ -336,7 +411,7 @@ object Markdown {
         return out
     }
 
-    /** Plain text for previews and notifications. */
+    /** Plain text for previews and notifications. A picture among words is named there, as its words are what there is to read of it. */
     fun plain(text: String, emojiLookup: (String) -> String?): String = buildString {
         fun walk(list: List<MdInline>) {
             list.forEach { el ->

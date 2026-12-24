@@ -235,6 +235,27 @@ internal class MdMarks(private val src: String, private val from: Int = 0, priva
         ends
     }
 
+    /** For each "(", where the ")" that closes it is, on the same line; -1 for none. */
+    private val rounds: IntArray by lazy(LazyThreadSafetyMode.NONE) {
+        val ends = IntArray(to - from) { -1 }
+        val open = IntArray(to - from)
+        var depth = 0
+        for (i in from until to) when (src[i]) {
+            '(' -> open[depth++] = i
+            ')' -> if (depth > 0) ends[open[--depth] - from] = i
+            '\n' -> depth = 0
+        }
+        ends
+    }
+
+    /** For each place, where the first space or line break from it on is; [to] for none. */
+    private val gaps: IntArray by lazy(LazyThreadSafetyMode.NONE) {
+        val at = IntArray(to - from)
+        var next = to
+        for (i in to - 1 downTo from) { if (src[i].isWhitespace()) next = i; at[i - from] = next }
+        at
+    }
+
     private val lastRound by lazy(LazyThreadSafetyMode.NONE) { (to - 1 downTo from).firstOrNull { src[it] == ')' } ?: -1 }
     private val lastAngle by lazy(LazyThreadSafetyMode.NONE) { (to - 1 downTo from).firstOrNull { src[it] == '>' } ?: -1 }
 
@@ -248,12 +269,22 @@ internal class MdMarks(private val src: String, private val from: Int = 0, priva
         if (at !in from until to || src[at] != '[') return null
         val j = brackets[at - from]
         if (j < 0 || j + 1 >= to || src[j + 1] != '(' || lastRound < j + 2) return null
-        val close = src.indexOf(')', j + 2)
+        // An address may have round brackets of its own ("/Cat_(1).gif"), and the title after it any at all.
+        val paired = rounds[j + 1 - from]
+        val gap = gaps[j + 1 - from]
+        val close = if (paired in 0 until gap) paired else titleEnd(gap) ?: src.indexOf(')', j + 2)
         var url = src.substring(j + 2, close).trim()
         val sp = url.indexOf(' ')
         if (sp > 0) url = url.substring(0, sp)
         url = url.removePrefix("<").removeSuffix(">")
         return if (url.isEmpty()) null else Link(j, url, close + 1)
+    }
+
+    /** Where the link ends whose title, `"words"`, stands after the space at [gap]; null when none does. */
+    private fun titleEnd(gap: Int): Int? {
+        if (gap + 1 >= to || src[gap + 1] != '"') return null
+        val quote = src.indexOf('"', gap + 2)
+        return if (quote in 0 until to - 1 && src[quote + 1] == ')') quote + 1 else null
     }
 
     /** The runs of "`": where each starts, how long it is, and the longest from it on. */
@@ -310,6 +341,8 @@ internal class MdMarks(private val src: String, private val from: Int = 0, priva
             if (k < 0) return -1
             if (k > 0 && src[k - 1] == '\\') { j = k + 1; continue }
             if (k > start && src[k - 1].isWhitespace()) { j = k + 1; continue }
+            // A line under a word's middle ("v1_gifs", in an address say) closes nothing.
+            if (marker[0] == '_' && k + marker.length < src.length && src[k + marker.length].isLetterOrDigit()) { j = k + 1; continue }
             // For single markers don't match the first half of a double.
             if (marker.length == 1 && k + 1 < src.length && src[k + 1] == marker[0]) { j = k + 2; continue }
             return k

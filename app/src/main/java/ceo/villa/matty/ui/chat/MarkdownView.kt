@@ -98,7 +98,9 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Renders Mattermost markdown natively. Emoji are drawn large when [sizeFrom] is only emoji: the
  * text itself, or the whole message when [text] is a part of it, so a part is drawn at the size
- * the whole message would have.
+ * the whole message would have. [images] are the sizes the server measured of a message's pictures;
+ * without them (a channel's header, a dialog) the text is no message, and a picture among its words
+ * stays a link.
  */
 @Composable
 fun MarkdownText(
@@ -106,18 +108,19 @@ fun MarkdownText(
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodyLarge,
     color: Color = Matty.colors.text,
-    images: Map<String, PostImage> = emptyMap(),
+    images: Map<String, PostImage>? = null,
     edited: Boolean = false,
     sizeFrom: String = text,
 ) {
-    val blocks = remember(text) { Markdown.parse(text) }
     val repo = LocalRepo.current
+    val apart = rememberApart(images)
+    val blocks = remember(text, apart) { Markdown.parse(text, apart) }
     val customs by repo.customEmojis.collectAsState()
     val jumbo = remember(sizeFrom, customs.size) { EmojiStore.isEmojiOnly(sizeFrom, customs.keys) }
     val baseStyle = if (jumbo) style.copy(fontSize = 34.sp, lineHeight = 42.sp) else style
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         blocks.forEachIndexed { idx, b ->
-            MdBlockView(b, baseStyle, color, images, edited = edited && idx == blocks.lastIndex)
+            MdBlockView(b, baseStyle, color, images.orEmpty(), edited = edited && idx == blocks.lastIndex)
         }
         if (edited && blocks.lastOrNull() !is MdBlock.Paragraph) {
             Text("(edited)", style = MaterialTheme.typography.labelSmall, color = Matty.colors.textTertiary)

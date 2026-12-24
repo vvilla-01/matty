@@ -356,7 +356,8 @@ private fun OpenGraphCard(og: OpenGraph, url: String, images: Map<String, PostIm
 
 @Composable
 fun MessageAttachments(post: Post) {
-    remember(post.props) { drawnAttachments(post.attachments) }.forEach { AttachmentCard(post, it) }
+    val apart = rememberApart(post.metadata.images.orEmpty())
+    remember(post.props, apart) { drawnAttachments(post.attachments, apart) }.forEach { AttachmentCard(post, it) }
 }
 
 private fun parseColor(s: String, fallback: Color): Color = when (s.lowercase()) {
@@ -374,7 +375,7 @@ private fun AttachmentCard(post: Post, a: MessageAttachment) {
     val repo = LocalRepo.current
     val images = post.metadata.images.orEmpty()
     Column(Modifier.padding(top = 4.dp)) {
-        if (a.pretext.isNotBlank()) MarkdownText(a.pretext, style = MaterialTheme.typography.bodyMedium)
+        if (a.pretext.isNotBlank()) MarkdownText(a.pretext, style = MaterialTheme.typography.bodyMedium, images = images)
         Row(Modifier.widthIn(max = 420.dp).clip(RoundedCornerShape(14.dp)).background(c.card).leftBar(parseColor(a.color, c.selected))) {
             Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 12.dp, bottom = 12.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (a.authorName.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -395,7 +396,7 @@ private fun AttachmentCard(post: Post, a: MessageAttachment) {
                         fields.forEach { f ->
                             Column(if (f.short) Modifier.widthIn(min = 120.dp, max = 180.dp) else Modifier.fillMaxWidth()) {
                                 if (f.title.isNotBlank()) Text(f.title, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, fontWeight = FontWeight.SemiBold)
-                                MarkdownText(f.valueText, style = MaterialTheme.typography.bodyMedium)
+                                MarkdownText(f.valueText, style = MaterialTheme.typography.bodyMedium, images = images)
                             }
                         }
                     }

@@ -38,7 +38,8 @@ ready).
 - Mattermost-flavoured Markdown rendered natively: emphasis, code (syntax-highlighted in
   reds on near-black, with a copy button), quotes, lists and task lists, tables, headings, autolinks, `@mentions`, `~channels`,
   `:emoji:` (including the server's custom emoji), `#hashtags`, and jumbo emoji-only messages
-- Inline images and animated GIFs, file attachments, video playback, link-preview cards. Videos
+- Inline images and animated GIFs (one with words on its line shows between them; only a badge or an
+  icon stays a link in its sentence), file attachments, video playback, link-preview cards. Videos
   show a frame of themselves in the chat (Mattermost makes previews for pictures only, so the app
   takes one, reading just the part of the file it needs), and pictures fade in over the server's
   own blurred miniature. Pictures and videos show whole, at their own shape, two to a row when a

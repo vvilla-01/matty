@@ -42,6 +42,85 @@ class MarkdownTest {
         assertEquals(MdBlock.Image("party", "https://media.giphy.com/x.gif"), b[1])
     }
 
+    private val cat = "https://media4.giphy.com/media/v1.Y2lk/x/200.gif?cid=790b&ep=v1_gifs_search&rid=200.gif&ct=g"
+    private val gif = MdBlock.Image("Cat Please GIF", cat)
+    private fun words(s: String) = MdBlock.Paragraph(listOf(MdInline.Text(s)))
+    /** As a message is drawn whose pictures all stand apart. */
+    private fun parsed(s: String) = Markdown.parse(s) { true }
+
+    @Test fun aGifAfterWordsIsShownBelowThem() {
+        val written = "![Cat Please GIF]($cat)"
+        assertEquals(listOf(words("di"), gif), parsed("di $written "), "as Mattermost's own picker writes it")
+        assertEquals(listOf(words("di"), gif, words("da")), parsed("di $written da"))
+        assertEquals(listOf(gif, words("da")), parsed("$written da"))
+        assertEquals(listOf(words("one"), gif, words("two"), gif, words("three")), parsed("one $written two\n$written\nthree"))
+        assertEquals(listOf(words("one"), gif, words("two"), gif, words("three")), parsed("one\n$written two $written\nthree"))
+        assertEquals(listOf<MdBlock>(gif, gif), parsed("$written $written"))
+        assertEquals(listOf<MdBlock>(gif, gif), parsed(written + written), "nothing between them")
+        fun picture(n: Int) = MdBlock.Image("$n", "https://x.example/$n.gif")
+        assertEquals(listOf<MdBlock>(picture(1), picture(2)), parsed("![1](https://x.example/1.gif)![2](https://x.example/2.gif)"))
+        assertEquals(listOf(picture(1), words(":)")), parsed("![1](https://x.example/1.gif):)"))
+        assertEquals(listOf<MdBlock>(gif), parsed("![Cat Please GIF]($cat =200x200)"), "with a size")
+        assertEquals(listOf(words("di"), MdBlock.Image("Cat [HD] GIF", cat)), parsed("di ![Cat [HD] GIF]($cat)"))
+    }
+
+    @Test fun aGifAmongWordsIsShownWhereverTheyAre() {
+        val written = "![Cat Please GIF]($cat)"
+        assertEquals(listOf(words("di"), gif), (parsed("> di $written").single() as MdBlock.Quote).blocks)
+        assertEquals(listOf(listOf(words("di"), gif), listOf(words("da"))), (parsed("- di $written\n- da").single() as MdBlock.ListBlock).items)
+        assertEquals(listOf(MdBlock.Heading(2, listOf(MdInline.Text("di"))), gif), parsed("## di $written"))
+        fun bold(s: String) = MdInline.Bold(listOf(MdInline.Text(s)))
+        assertEquals(listOf(MdBlock.Paragraph(listOf(MdInline.Text("oh "), bold("di"))), gif, MdBlock.Paragraph(listOf(bold("da")))), parsed("oh **di $written da**"))
+        assertEquals(listOf(MdBlock.Paragraph(listOf(MdInline.Italic(listOf(bold("di"))))), gif), parsed("*__di ${written}__*"))
+    }
+
+    @Test fun aGifInStyledWordsLeavesNoEmptyLine() {
+        val (a, b) = listOf("a", "b").map { MdBlock.Image(it, "https://x.example/$it.gif") }
+        fun bold(s: String) = MdBlock.Paragraph(listOf(MdInline.Bold(listOf(MdInline.Text(s)))))
+        val (one, two) = listOf(a, b).map { "![${it.alt}](${it.url})" }
+        assertEquals(listOf(bold("look"), a), parsed("**look\n$one**"))
+        assertEquals(listOf<MdBlock>(a, b), parsed("**$one $two**"))
+        assertEquals(listOf<MdBlock>(a, b), parsed("*~~$one\n$two~~*"))
+        assertEquals(listOf(bold("look"), a, bold("here")), parsed("**look $one\nhere**"))
+        assertEquals(listOf(MdBlock.Paragraph(listOf(MdInline.Italic(listOf(MdInline.Text("di"))))), gif), parsed("_di ![Cat Please GIF]($cat)_"), "an address with lines in it")
+    }
+
+    @Test fun anAddressMayHaveRoundBrackets() {
+        val url = "https://x.example/Cat_(1).gif"
+        val picture = MdBlock.Image("cat", url)
+        assertEquals(listOf(words("di"), picture, words("da")), parsed("di ![cat]($url) da"))
+        assertEquals(listOf<MdBlock>(picture), parsed("![cat]($url)"))
+        assertEquals(listOf(picture, words("(old)")), parsed("![cat]($url) (old)"))
+        for (title in listOf("old", "cat (old)", "happy :)", "sad :(")) {
+            assertEquals(listOf(words("di"), picture, words("da")), parsed("di ![cat]($url \"$title\") da"), title)
+            assertEquals(listOf<MdBlock>(picture), parsed("![cat]($url \"$title\")"), title)
+        }
+        fun link(url: String) = MdInline.Link(url, listOf(MdInline.Text("cat")))
+        assertEquals(listOf(MdInline.Text("("), link(url), MdInline.Text(")")), inlines("([cat]($url))"))
+        assertEquals(listOf(link("https://x.example/a(b"), MdInline.Text(" c")), inlines("[cat](https://x.example/a(b) c"), "one that is never closed ends at the first")
+        assertEquals(listOf(link("https://x.example/a(b"), MdInline.Text(" c) d")), inlines("[cat](https://x.example/a(b) c) d"))
+    }
+
+    @Test fun aPictureThatIsNoBlockIsStillALink() {
+        fun link(picture: Boolean) = MdInline.Link(cat, listOf(MdInline.Text("cat")), picture)
+        val table = parsed("| a |\n|---|\n| di ![cat]($cat) |").single() as MdBlock.Table
+        assertEquals(listOf(MdInline.Text("di "), link(true)), table.rows.single().single())
+        assertEquals(listOf(MdInline.Link("https://x.example", listOf(link(true)))), (parsed("[![cat]($cat)](https://x.example)").single() as MdBlock.Paragraph).inlines)
+        assertEquals(listOf(MdInline.Text("di "), link(false), MdInline.Text(" da")), (Markdown.parse("di ![cat]($cat) da").single() as MdBlock.Paragraph).inlines)
+        assertEquals(listOf<MdBlock>(MdBlock.Image("cat", cat)), Markdown.parse("![cat]($cat)"), "alone on its line it always was a picture")
+        val asked = ArrayList<String>()
+        Markdown.parse("a ![b](https://b.example/1.png) [c](https://c.example/2.png) ![d](https://d.example/3.png) e") { asked += it; true }
+        assertEquals(listOf("https://b.example/1.png", "https://d.example/3.png"), asked)
+    }
+
+    @Test fun whatOnlyLooksLikeAPictureStaysText() {
+        fun inlines(s: String) = (parsed(s).single() as MdBlock.Paragraph).inlines
+        assertEquals(listOf(MdInline.Text("di "), MdInline.Code("![cat]($cat)")), inlines("di `![cat]($cat)`"))
+        assertEquals(listOf(MdInline.Text("di !"), MdInline.Link(cat, listOf(MdInline.Text("cat")))), inlines("di \\![cat]($cat)"))
+        assertEquals("di ![cat](", (inlines("di ![cat](").single() as MdInline.Text).text)
+        assertEquals(listOf(MdInline.Text(" di "), MdInline.LineBreak, MdInline.Text(" da ")), inlines(" di \n da "), "text with no picture in it keeps its spaces")
+    }
+
     @Test fun blocks() {
         val b = Markdown.parse("# Title\n\n```kotlin\nval a = 1\n```\n> quoted\n\n- one\n- [x] two\n\n| a | b |\n|---|---|\n| 1 | 2 |")
         assertIs<MdBlock.Heading>(b[0])
@@ -55,6 +134,7 @@ class MarkdownTest {
 
     @Test fun plainPreview() {
         assertEquals("hi 🎉 GIF", Markdown.plain("**hi** :tada:\n![g](https://x/y.gif)") { if (it == "tada") "🎉" else null })
+        assertEquals("di Cat Please GIF", Markdown.plain("di ![Cat Please GIF]($cat) ") { null })
     }
 
     @Test fun villaNetTokenGuard() {
