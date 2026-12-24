@@ -278,9 +278,13 @@ class WhepPlayer(
     internal fun comeBack() = heard { sound.comeBack() }
     internal fun stayQuiet() = sound.stayQuiet()
 
-    /** After [change], the stream is heard or not as [sound] now has it. */
+    /**
+     * After [change], the stream is heard or not as [sound] now has it. All of it is one step for the
+     * evening out: between the volume being set and the stream no longer being muted, it would find a
+     * muted stream, leave it alone, and never be told of its sound again.
+     */
     private fun heard(change: () -> Unit) {
-        change()
+        synchronized(volumeLock) { change() }
         audioTrack?.setEnabled(!muted)
     }
 

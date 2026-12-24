@@ -129,6 +129,12 @@ class StreamEvennessTest {
         assertEquals("setVolume()", player.substringAfter("private fun setGain(g: Double) = synchronized(volumeLock) {").substringBefore("}").trim().lines().last().trim())
     }
 
+    /** Unmuting sets the volume first and ends the muting after it: a change of volume in between was passed over, and none came after it. */
+    @Test fun `unmuting is one step for the evening out`() {
+        inOrder(player.substringAfter("private fun heard(change: () -> Unit) {").substringBefore("\n    }"), "synchronized(volumeLock) { change() }", "setEnabled(!muted)")
+        for (way in listOf("sound.mute(value)", "sound.makeRoom()", "sound.comeBack()")) assertTrue(way, "heard { $way }" in player)
+    }
+
     /** It waits for WebRTC, up to fifty times a second: on the main thread that held up everything Matty draws. */
     @Test fun `following the sound is not the main thread's work`() {
         assertTrue("StreamEvenness { scope.launch(volumeWork) { followEvenness() } }" in player)
