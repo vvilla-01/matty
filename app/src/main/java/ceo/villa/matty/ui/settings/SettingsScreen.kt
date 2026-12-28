@@ -98,8 +98,11 @@ import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.components.SwitchRow
 import ceo.villa.matty.ui.theme.Matty
+import ceo.villa.matty.data.media.AvifTest
 import ceo.villa.matty.data.media.PhotoQuality
 import ceo.villa.matty.data.media.VideoQuality
+import ceo.villa.matty.data.media.avifTestWords
+import ceo.villa.matty.plugins.avifTried
 import ceo.villa.matty.ui.theme.accentFor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -200,6 +203,11 @@ fun SettingsScreen(nav: Navigator) {
                             ChipPill(label, selected = s.photoQuality == q, role = Role.RadioButton) { upd { it.copy(photoQuality = q) } }
                         }
                     }
+                }
+                // There only while the server's admin tries AVIF too, whatever was chosen before.
+                if (avifTried()) {
+                    val last by AvifTest.last.collectAsState()
+                    SwitchRow("Send photos as AVIF (test)", avifTestWords(last), s.avifTest) { v -> upd { it.copy(avifTest = v) } }
                 }
                 SwitchRow("Even out volume", "Loud passages in live streams, clips and chat videos are softened. Voice and Twitch keep their own volume", s.evenVolume) { v -> upd { it.copy(evenVolume = v) } }
                 SwitchRow("Ask before opening links", "Shows the site a link really goes to first. A link whose words name another site always asks", s.confirmLinks) { v -> upd { it.copy(confirmLinks = v) } }

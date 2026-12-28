@@ -480,8 +480,8 @@ class VideoCompressionTest {
             assertEquals(1200 to 1600, ready.shownSize(reader(sentJpeg, 1600 to 1200)))
             // A picture drawn again is upright: its stored size as it is.
             val drawn = File(dir, "drawn").apply { writeBytes(byteArrayOf(1, 2, 3)) }
-            val redrawn = OutgoingMedia.redrawn(drawn, png = false)
-            assertEquals("image/jpeg", redrawn.mime)
+            val redrawn = OutgoingMedia.redrawn(drawn, "image/webp")
+            assertEquals("image/webp", redrawn.mime)
             assertEquals(1600 to 1200, redrawn.shownSize(reader(byteArrayOf(1, 2, 3), 1600 to 1200)))
             // A GIF's cleaner reads no Orientation: nothing, so the server's size is used.
             val gifBytes = media("anim.gif")

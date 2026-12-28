@@ -32,12 +32,15 @@ object MediaNames {
         "audio/x-matroska" to "mka", "video/x-matroska" to "mkv",
     )
 
+    /** The two pictures Matty makes itself: a photo from a HEIC, say, never keeps that name. */
+    private val PICTURES = mapOf("image/webp" to "webp", "image/avif" to "avif")
+
     private fun extension(mime: String, originalName: String): String =
         extension(mime, originalName, MimeTypeMap.getSingleton().getExtensionFromMimeType(mime))
 
     /** [phones]: the extension the phone's own list gives [mime], or null. */
     internal fun extension(mime: String, originalName: String, phones: String?): String {
-        val fromMime = SOUND[mime.lowercase()] ?: phones?.lowercase()
+        val fromMime = SOUND[mime.lowercase()] ?: PICTURES[mime.lowercase()] ?: phones?.lowercase()
         val fromName = originalName.substringAfterLast('.', "").lowercase().takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) }
         return when {
             fromMime == "jpeg" -> "jpg"

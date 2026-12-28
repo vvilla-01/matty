@@ -46,7 +46,8 @@ ready).
   message has several. A tile drawn before its file's shape is known takes that shape once, as
   soon as it is. Two tiles in a row change together, once nothing more will be learned about
   either: each has a stored size, or is a picture that has been shown, or a video whose shape has
-  been read or that no frame can be had from (that one stays 16:9).
+  been read or that no frame can be had from (that one stays 16:9). A picture that Mattermost
+  makes no preview of (a HEIC or an AVIF) is drawn from the file itself, up to 24 MB.
 - YouTube and Spotify links show as cards made from the server's link preview: a video with its
   picture, a play mark and its title; a song, album, playlist, artist or podcast with its artwork,
   who made it and what it is. A tap opens it in the YouTube, YouTube Music or Spotify app when it is
@@ -115,8 +116,19 @@ ready).
   the moment the message appears
 - **Photo quality** (Settings › Chat): large photos from Photos & videos and from shares are made
   smaller before they're sent (2560 pixels on the long side), or kept at full size with Original.
-  Photos picked under Files keep their size. Sound files (MP3, AAC, FLAC, WAV, AIFF, OGG) lose their
-  tags, dates and cover art before they're sent, without a change to what plays
+  They go as WebP where your server has the Matty Plugin 4.12.0 or newer and keeps its files on its
+  own disk, and as JPEG elsewhere: Mattermost's own previews of a WebP photo are washed out, and the
+  plugin puts them right. A PNG, such as a screenshot, goes as a WebP with exactly the same pixels
+  where that is clearly smaller, unless it has see-through parts, which Mattermost shows only of a
+  PNG. A JPEG, PNG, WebP or GIF picked under Files keeps its size and its format; any other picture
+  (a HEIC, an AVIF, a raw file) is made a WebP or a JPEG wherever it is picked, or a PNG when it has
+  see-through parts. While your server's admins try AVIF for pictures (a setting of the Matty
+  Plugin), **Send photos as AVIF (test)** shows here too: a photo that is made smaller and would go
+  as WebP is made both ways, the smaller goes, and the row says how the last one compared. Android's
+  own encoder makes the AVIF, a little softer than the WebP even at its best. A photo in wide colours
+  stays a WebP. Mattermost's website shows an AVIF as a file, without a picture. Sound files (MP3, AAC,
+  FLAC, WAV, AIFF, OGG) lose their tags, dates and cover art before they're sent, without a change
+  to what plays
 - Paste pictures, GIFs and stickers from the keyboard or the clipboard into the message box. Matty
   says so when a message would have more than 10 files or a file is over the server's limit
 - A message that can't be sent stays in its conversation, also after a restart, and goes by itself

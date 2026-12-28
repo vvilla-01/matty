@@ -31,6 +31,8 @@ data class Settings(
     val videoQuality: VideoQuality = VideoQuality.Standard,
     /** How photos from Photos & videos and shares go up: made smaller or as they are. */
     val photoQuality: PhotoQuality = PhotoQuality.Smaller,
+    /** Photos go as AVIF where that is smaller: a test, in effect only while the server's admin tries AVIF too ([ceo.villa.matty.data.media.AvifTest]). */
+    val avifTest: Boolean = false,
     /** Notifications say which server, who, and what; off, only that there is a new message. */
     val messagePreviews: Boolean = true,
     /** Ask before a link in a message opens outside Matty, with the address it really goes to. */
@@ -79,6 +81,7 @@ class AppSettings(context: Context) {
         linkPreviews = p.getBoolean("link_previews", true),
         videoQuality = VideoQuality.saved(p.getString("video_quality", null)),
         photoQuality = PhotoQuality.saved(p.getString("photo_quality", null)),
+        avifTest = p.getBoolean("avif_test", false),
         messagePreviews = p.getBoolean("message_previews", true),
         confirmLinks = p.getBoolean("confirm_links", false),
         remotePictures = p.getBoolean("remote_pictures", true),
@@ -114,6 +117,7 @@ class AppSettings(context: Context) {
             .putBoolean("link_previews", s.linkPreviews)
             .putString("video_quality", s.videoQuality.name)
             .putString("photo_quality", s.photoQuality.name)
+            .putBoolean("avif_test", s.avifTest)
             .putBoolean("message_previews", s.messagePreviews)
             .putBoolean("confirm_links", s.confirmLinks)
             .putBoolean("remote_pictures", s.remotePictures)

@@ -105,6 +105,8 @@ import ceo.villa.matty.plugins.villanet.PRODUCT_NAME
 import ceo.villa.matty.plugins.villanet.PUSH_SINCE
 import ceo.villa.matty.plugins.villanet.VnPushState
 import ceo.villa.matty.plugins.villanet.pushOffered
+import ceo.villa.matty.plugins.villanet.webpPhotosTaken
+import ceo.villa.matty.plugins.villanet.webpTaken
 import ceo.villa.matty.push.Arrival
 import ceo.villa.matty.push.PushPayload
 import ceo.villa.matty.push.UnifiedPush
@@ -512,7 +514,7 @@ class VillaNetContractTest {
         assertEquals(3, b.people.size)
         for ((id, banner) in b.people) {
             assertTrue("$id: a picture's version is a fingerprint", Regex("^[0-9a-f]{12,16}$").matches(banner.v))
-            assertTrue("$id: ${banner.type}", banner.type in setOf("image/jpeg", "image/png", "image/gif"))
+            assertTrue("$id: ${banner.type}", banner.type in setOf("image/jpeg", "image/png", "image/webp", "image/gif"))
         }
         // VillaNET 3.8.0: Alice's banner shows the middle third of its square picture, across
         // its whole width; Bob's and Dave's have no crop, and show their middle.
@@ -523,6 +525,25 @@ class VillaNetContractTest {
         assertTrue(decoded("snapshot-quiet.json", VnSnapshot.serializer()).banners?.version.orEmpty().isNotEmpty())
         val payload = Json.parseToJsonElement(fixture("event-streams.json")).jsonObject.getValue("payload").jsonPrimitive.content
         assertTrue(MattermostJson.decodeFromString(VnSnapshot.serializer(), payload).banners?.version.orEmpty().isNotEmpty())
+    }
+
+    @Test
+    fun theSnapshotSaysWhatPicturesTheServerTakesAndWhetherItTriesAvif() {
+        val s = decoded("snapshot.json", VnSnapshot.serializer())
+        assertEquals(listOf("image/webp"), s.pictures!!.types)
+        assertEquals(listOf("image/webp"), s.pictures.photos)
+        assertTrue(s.pictures.avif)
+        assertTrue(webpTaken(s))
+        assertTrue(webpPhotosTaken(s))
+        // While the admin's test is off it says nothing of AVIF; what it takes it says always, pushed too.
+        for (name in listOf("snapshot-quiet.json", "snapshot-levels.json")) {
+            val quiet = decoded(name, VnSnapshot.serializer())
+            assertTrue(name, webpTaken(quiet))
+            assertFalse(name, quiet.pictures!!.avif)
+            assertFalse("$name: it can't put previews right", webpPhotosTaken(quiet))
+        }
+        val payload = Json.parseToJsonElement(fixture("event-streams.json")).jsonObject.getValue("payload").jsonPrimitive.content
+        assertTrue(webpTaken(MattermostJson.decodeFromString(VnSnapshot.serializer(), payload)))
     }
 
     @Test

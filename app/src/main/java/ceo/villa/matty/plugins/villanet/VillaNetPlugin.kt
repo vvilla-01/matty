@@ -94,6 +94,12 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     private val _snapshot = MutableStateFlow<VnSnapshot?>(null)
     val snapshot: StateFlow<VnSnapshot?> = _snapshot
 
+    private val _triesAvif = MutableStateFlow(false)
+    override val triesAvif: StateFlow<Boolean> = _triesAvif
+
+    private val _takesWebpPhotos = MutableStateFlow(false)
+    override val takesWebpPhotos: StateFlow<Boolean> = _takesWebpPhotos
+
     /** Everyone's connected Steam accounts (who's playing what); only while this reader may watch. */
     private val _accounts = MutableStateFlow<VnAccounts?>(null)
     val accounts: StateFlow<VnAccounts?> = _accounts
@@ -374,6 +380,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     private fun show(s: VnSnapshot?, tag: String?) {
         snapshotTag = if (s == null) null else tag
         _snapshot.value = s
+        _takesWebpPhotos.value = webpPhotosTaken(s)
+        // An AVIF is only ever made beside a WebP, and against its size.
+        _triesAvif.value = s?.pictures?.avif == true && webpPhotosTaken(s)
         // What's in hand of the clips is good until this moves. (The count too: a server with
         // no version to give still says when a clip came or went.)
         s?.clips?.let { shelf?.follow("${it.version}|${it.count}", it.count, it.newest) }
@@ -1291,7 +1300,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
                 return@bannerAction
             }
             val set = when {
-                s.gif == null -> when (val picture = withContext(Dispatchers.IO) { prepareBanner(cr, s.uri!!, chosen) }) {
+                s.gif == null -> when (val picture = withContext(Dispatchers.IO) { prepareBanner(cr, s.uri!!, chosen, webp = webpTaken(_snapshot.value)) }) {
                     is PreparedBanner.Refused -> {
                         s.trouble = picture.text
                         bannerTrouble.value = r.myId to picture.text
@@ -1439,7 +1448,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
                 return@lookAction
             }
             when {
-                s.gif == null -> when (val picture = withContext(Dispatchers.IO) { prepareBanner(cr, s.uri!!, chosen, ROW_SHAPE) }) {
+                s.gif == null -> when (val picture = withContext(Dispatchers.IO) { prepareBanner(cr, s.uri!!, chosen, ROW_SHAPE, webp = webpTaken(_snapshot.value)) }) {
                     is PreparedBanner.Refused -> { s.trouble = picture.text; return@lookAction }
                     is PreparedBanner.Ready -> sendLookPicture(a, r, picture.bytes, picture.type)
                 }

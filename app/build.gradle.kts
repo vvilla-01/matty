@@ -106,6 +106,9 @@ dependencies {
     // Videos made smaller before they are sent (H.264 and AAC in MP4), on the phone's own codecs.
     implementation("androidx.media3:media3-transformer:1.11.2")
 
+    // The test of AVIF for photos (AvifTest.kt), on the phone's own encoder. No native code, 57 KB.
+    implementation("androidx.heifwriter:heifwriter:1.2.0")
+
     // WebRTC for the Matty plugin's WHEP stream playback (receive-only) and its voice channels
     // (audio both ways, to the plugin), with no ICE servers. The webrtc-sdk
     // build of libwebrtc (M150): kept current, and it has VideoTrack.setShouldReceive, which

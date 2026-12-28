@@ -29,7 +29,8 @@ internal const val BANNER_ASPECT = 3.0
  * [maxWidth] by [maxHeight] and never under [minHeight] high. VillaNET keeps a part that is, in
  * the picture's own pixels, from [lowNum]/[lowDen] to [highNum]/[highDen] times as wide as it is
  * high. A GIF is sent as it is, up to [gifMaxBytes] ([gifTooLarge] says so past that); a still
- * with see-through parts goes as a PNG only where [png] says VillaNET takes one.
+ * keeps its see-through parts only where [png] says VillaNET takes a PNG. As a WebP it is written
+ * at [webpQuality], which looks like the JPEG it takes the place of.
  */
 internal data class PictureShape(
     val aspect: Double,
@@ -43,12 +44,13 @@ internal data class PictureShape(
     val gifMaxBytes: Long,
     val gifTooLarge: String,
     val png: Boolean,
+    val webpQuality: Int,
 )
 
 /** A profile banner: three by one, at most 1500 by 500, a part from 2.5 to 3.5 times as wide as high. */
 internal val BANNER_SHAPE = PictureShape(
     BANNER_ASPECT, BANNER_MAX_WIDTH, BANNER_MAX_HEIGHT, BANNER_MIN_SIDE,
-    5, 2, 7, 2, BANNER_GIF_MAX_BYTES, BANNER_GIF_TOO_LARGE, png = true,
+    5, 2, 7, 2, BANNER_GIF_MAX_BYTES, BANNER_GIF_TOO_LARGE, png = true, webpQuality = 88,
 )
 
 /** A part of a picture as fractions of its own width and height, (x, y) its top left corner. */

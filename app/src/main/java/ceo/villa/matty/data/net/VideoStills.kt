@@ -36,6 +36,9 @@ import java.io.IOException
  */
 data class VideoStill(val fileId: String, val url: String, val refusalPasses: Boolean = false)
 
+/** The most of a file that is fetched for its tile alone, a video's still or a picture without a preview: no more than a thumbnail is worth. */
+const val TILE_MOST_BYTES = 24L * 1024 * 1024
+
 /**
  * The size a video of [width] by [height] shows at, turned by its [rotation] in degrees (a phone
  * held upright records 1920 by 1080 turned 90); null when either side is unknown.
@@ -71,7 +74,7 @@ internal fun measuredOf(size: Pair<Int, Int>?, interrupted: Boolean, starved: Bo
  * Stills for video attachments. Mattermost makes previews for pictures only, so a video's tile in
  * the chat would be blank; the app takes a frame itself. It reads just the parts of the file the
  * decoder asks for (ranged requests through Matty's own HTTP client, with its rules about where
- * the session token may go), never the whole video, and the frame is kept as a JPEG in the image
+ * the session token may go), never the whole video, and the frame is kept as a WebP in the image
  * cache, so each video is read once.
  */
 class VideoStills(private val http: () -> OkHttpClient, private val prefs: SharedPreferences) {
@@ -272,7 +275,7 @@ class VideoStills(private val http: () -> OkHttpClient, private val prefs: Share
                     BitmapFactory.decodeFile(snap.data.toString(), bounds)
                     learn(data.fileId, bounds.outWidth, bounds.outHeight)
                 }
-                return@Fetcher SourceFetchResult(ImageSource(snap.data, cache.fileSystem, key, snap), "image/jpeg", DataSource.DISK)
+                return@Fetcher SourceFetchResult(ImageSource(snap.data, cache.fileSystem, key, snap), "image/webp", DataSource.DISK)
             }
             if (givenUpOn(data.fileId)) throw IOException("No still for this video")
             val frame = gate.withPermit {
@@ -287,7 +290,7 @@ class VideoStills(private val http: () -> OkHttpClient, private val prefs: Share
             learn(data.fileId, frame.width, frame.height)
             cache?.openEditor(key)?.let { editor ->
                 try {
-                    cache.fileSystem.write(editor.data) { frame.compress(Bitmap.CompressFormat.JPEG, 84, outputStream()) }
+                    cache.fileSystem.write(editor.data) { frame.compress(Bitmap.CompressFormat.WEBP_LOSSY, STILL_QUALITY, outputStream()) }
                     editor.commit()
                 } catch (e: Exception) {
                     runCatching { editor.abort() }
@@ -307,9 +310,12 @@ class VideoStills(private val http: () -> OkHttpClient, private val prefs: Share
         /** The latest few hundred are plenty: an older video is simply looked at again when it's next seen. */
         private const val MAX_KEPT = 400
         private const val MAX_EDGE = 960
+        /** Looks like a JPEG of 84. */
+        private const val STILL_QUALITY = 80
         /** A header is a block or two; a long video's index at the end of the file may take a few more. */
         private const val MEASURE_BUDGET = 2L * 1024 * 1024
-        fun cacheKey(still: VideoStill) = "video-still:${still.fileId}"
+        /** Not "video-still:": up to 0.1.43 what was kept under that was a JPEG. */
+        fun cacheKey(still: VideoStill) = "video-still-webp:${still.fileId}"
     }
 }
 
@@ -425,7 +431,7 @@ private class HttpRangeSource(
     private companion object {
         const val BLOCK = 256L * 1024
         const val KEPT = 32
-        const val BUDGET = 24L * 1024 * 1024
+        const val BUDGET = TILE_MOST_BYTES
         /** Eight blocks: fewer than [KEPT], so nothing read is ever fetched twice. */
         const val MATROSKA_BUDGET = 2L * 1024 * 1024
     }

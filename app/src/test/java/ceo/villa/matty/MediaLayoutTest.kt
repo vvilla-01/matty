@@ -2,7 +2,10 @@ package ceo.villa.matty
 
 import android.content.SharedPreferences
 import ceo.villa.matty.data.api.FileInfo
+import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.net.MediaShapes
+import ceo.villa.matty.data.net.TILE_MOST_BYTES
+import ceo.villa.matty.data.net.VideoStill
 import ceo.villa.matty.data.net.VideoStills
 import ceo.villa.matty.data.net.shownSize
 import ceo.villa.matty.data.net.shownSizeOf
@@ -144,6 +147,33 @@ class MediaLayoutTest {
         assertEquals(1f, shapes.shape("x449"))
         shapes.forget()
         assertNull(shapes.shape("x449"))
+    }
+
+    @Test
+    fun aPictureTheServerMadeNoPreviewOfIsDrawnFromTheFile() {
+        val client = MattermostClient("https://chat.example.test", "token", OkHttpClient())
+        fun shows(f: FileInfo) = client.tilePictureUrl(f).removePrefix("https://chat.example.test/api/v4/files/")
+        val avif = FileInfo("a", mimeType = "image/avif", size = 300_000)
+        assertEquals("a", shows(avif))
+        for (mime in listOf("image/heic", "image/webp", "image/JPEG", "image/png")) assertEquals(mime, "a", shows(avif.copy(mimeType = mime)))
+        // What has a preview shows that, as ever, and so does what the phone can't draw or is too much to fetch for a tile.
+        assertEquals("a/preview", shows(avif.copy(hasPreviewImage = true)))
+        for (mime in listOf("image/svg+xml", "image/tiff", "image/vnd.adobe.photoshop", "")) assertEquals(mime, "a/preview", shows(avif.copy(mimeType = mime)))
+        assertEquals("a", shows(avif.copy(size = TILE_MOST_BYTES)))
+        assertEquals("a/preview", shows(avif.copy(size = TILE_MOST_BYTES + 1)))
+        assertEquals("a length nobody gave", "a/preview", shows(avif.copy(size = 0)))
+        // The tile in a message and the chip of one being sent again.
+        assertTrue("else -> repo.client.tilePictureUrl(f)" in File("src/main/java/ceo/villa/matty/ui/chat/MessageParts.kt").readText())
+        assertTrue("Uri.parse(repo.client.tilePictureUrl(f))" in File("src/main/java/ceo/villa/matty/ui/chat/Unsent.kt").readText())
+    }
+
+    @Test
+    fun aVideosStillIsKeptAsAWebpApartFromTheJpegsOfOlderVersions() {
+        assertEquals("video-still-webp:v1", VideoStills.cacheKey(VideoStill("v1", "https://chat.example.test/api/v4/files/v1")))
+        val code = File("src/main/java/ceo/villa/matty/data/net/VideoStills.kt").readText()
+        assertTrue("frame.compress(Bitmap.CompressFormat.WEBP_LOSSY, STILL_QUALITY, outputStream())" in code)
+        assertTrue("ImageSource(snap.data, cache.fileSystem, key, snap), \"image/webp\", DataSource.DISK)" in code)
+        assertFalse("image/jpeg" in code)
     }
 
     @Test

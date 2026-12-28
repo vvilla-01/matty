@@ -9,6 +9,8 @@ import ceo.villa.matty.plugins.villanet.BannerShelf
 import ceo.villa.matty.plugins.villanet.VillaNetApi
 import ceo.villa.matty.plugins.villanet.VnBanner
 import ceo.villa.matty.plugins.villanet.VnBanners
+import ceo.villa.matty.plugins.villanet.VnPictures
+import ceo.villa.matty.plugins.villanet.VnSnapshot
 import ceo.villa.matty.plugins.villanet.bannerCut
 import ceo.villa.matty.plugins.villanet.bannerDecodeScale
 import ceo.villa.matty.plugins.villanet.bannerEntries
@@ -16,8 +18,10 @@ import ceo.villa.matty.plugins.villanet.bannersOffered
 import ceo.villa.matty.plugins.villanet.BANNER_DECODE_MAX_PIXELS
 import ceo.villa.matty.plugins.villanet.BANNER_FLATTEN_COLOR
 import ceo.villa.matty.plugins.villanet.BANNER_MAX_BYTES
+import ceo.villa.matty.plugins.villanet.BANNER_SHAPE
 import ceo.villa.matty.plugins.villanet.hasTransparency
-import ceo.villa.matty.plugins.villanet.sendsAsPng
+import ceo.villa.matty.plugins.villanet.sendsWhole
+import ceo.villa.matty.plugins.villanet.webpTaken
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -33,6 +37,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * Profile banners in the app: when VillaNET is asked about them, who gets the button and what it
@@ -277,15 +282,40 @@ class VillaNetBannersTest {
         assertFalse(hasTransparency(opaque))
         assertTrue(hasTransparency(opaque.copyOf().also { it[7] = 0x00000000 }))
         assertTrue(hasTransparency(opaque.copyOf().also { it[0] = 0x80336699.toInt() }))
-        // A PNG up to VillaNET's 2 MiB is sent as it is; over it, or with nothing see-through, a JPEG.
-        assertTrue(sendsAsPng(true, (2 shl 20)))
-        assertFalse(sendsAsPng(true, (2 shl 20) + 1))
-        assertFalse(sendsAsPng(false, 1000))
+        // Up to VillaNET's 2 MiB it is sent with every pixel kept; over it, or with nothing see-through, not.
+        assertTrue(sendsWhole(true, (2 shl 20)))
+        assertFalse(sendsWhole(true, (2 shl 20) + 1))
+        assertFalse(sendsWhole(false, 1000))
+        assertFalse("nothing came of it", sendsWhole(true, 0))
         assertEquals(2L shl 20, BANNER_MAX_BYTES)
         // Flattened, it is laid on an opaque grey that is not black.
         assertEquals(0xFF, BANNER_FLATTEN_COLOR ushr 24)
         assertTrue((BANNER_FLATTEN_COLOR and 0xFFFFFF) != 0)
     }
+
+    @Test
+    fun aStillGoesAsAWebpOnlyWhereTheServerSaysItTakesOne() {
+        assertFalse("not in touch yet", webpTaken(null))
+        assertFalse("plugin 4.11.1 or older says nothing", webpTaken(VnSnapshot()))
+        assertFalse(webpTaken(VnSnapshot(pictures = VnPictures())))
+        assertFalse("one that takes something else", webpTaken(VnSnapshot(pictures = VnPictures(types = listOf("image/jxl"), avif = true))))
+        assertTrue(webpTaken(VnSnapshot(pictures = VnPictures(types = listOf("image/webp")))))
+        assertTrue(webpTaken(VnSnapshot(pictures = VnPictures(types = listOf("image/jxl", "image/webp")))))
+        assertEquals(88, BANNER_SHAPE.webpQuality)
+        // Both a banner and the picture behind a name ask, each time; whoever doesn't say gets what went before.
+        val plugin = File(main, "VillaNetPlugin.kt").readText()
+        val made = Regex("prepareBanner\\([^\\n]*").findAll(plugin).map { it.value }.toList()
+        assertEquals(2, made.size)
+        made.forEach { assertTrue(it, "webp = webpTaken(_snapshot.value))" in it) }
+        val banners = File(main, "VillaNetBanners.kt").readText()
+        assertTrue("shape: PictureShape = BANNER_SHAPE, webp: Boolean = false): PreparedBanner {" in banners)
+        // To an older plugin, exactly what it was sent before.
+        assertTrue("else drawn.compress(Bitmap.CompressFormat.JPEG, 88, it)" in banners)
+        assertTrue("if (webp) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.PNG" in banners)
+    }
+
+    private val main = generateSequence(File("").absoluteFile) { it.parentFile }
+        .map { File(it, "app/src/main/java/ceo/villa/matty/plugins/villanet") }.first { it.isDirectory }
 
     @Test
     fun aVeryLongPictureIsHeldToABudgetOfPixels() {

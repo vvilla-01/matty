@@ -5,11 +5,14 @@ import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
@@ -26,7 +29,8 @@ import kotlin.math.sqrt
  * own format, losslessly; a video of the MP4 family is cleaned in place; any other picture the
  * phone can read is drawn again from its pixels. A picture or video that can't be cleaned
  * either way doesn't go at all. A video from Photos & videos or a share is first made smaller
- * ([VideoWork]), WebM and Matroska too (as MP4), and a photo from there as well ([PhotoPlans]).
+ * ([VideoWork]), WebM and Matroska too (as MP4), and a photo or a screenshot from there as well
+ * ([PhotoPlans]).
  * A sound file, WebM or Matroska loses its tags and cover art in place ([LooseKind]); a video that
  * can't be followed doesn't go, and a sound that can't goes as it is, which the person is told.
  */
@@ -49,11 +53,16 @@ object OutgoingMedia {
         data object NotCompressed : Outcome
         /**
          * Ready to send, as [mime], [size] bytes, read by [open]. The work lives in a private copy
-         * that [discard] deletes, once it has been sent or isn't wanted any more.
+         * that [discard] deletes, once it has been sent or isn't wanted any more. [compared]: how
+         * its WebP and its AVIF came out, for a photo made both ways ([AvifTest]).
          */
-        class Ready(private val file: File, private val cleaned: Cleaned, val mime: String, val compressed: Boolean = false) : Outcome {
+        class Ready(
+            private val file: File, private val cleaned: Cleaned, val mime: String, val compressed: Boolean = false, val compared: AvifCompared? = null,
+        ) : Outcome {
             val size get() = cleaned.size
             internal fun holds(f: File) = f == file
+            /** The same file, and how it compared. */
+            internal fun with(compared: AvifCompared) = Ready(file, cleaned, mime, compressed, compared)
             fun open(): InputStream {
                 val src = FileSource(file)
                 val stream = cleaned.open(src)
@@ -99,11 +108,12 @@ object OutgoingMedia {
 
     /**
      * Makes the file at [uri] ready to send. [claimedMime] is only a hint, for files whose bytes
-     * don't say. With [photo] at Smaller, a photo is made smaller where that is worth it (a
-     * profile picture asks for none of it). Runs off the main thread; cancellable, and a copy made just as the caller was
-     * cancelled is deleted too; throws when the file can't be read at all.
+     * don't say. What has to be drawn again is written as [drawnAs]. With [photo] at Smaller, a
+     * photo is made smaller and a screenshot written shorter, where that is worth it (a profile
+     * picture asks for neither). Runs off the main thread; cancellable, and a copy made just as
+     * the caller was cancelled is deleted too; throws when the file can't be read at all.
      */
-    suspend fun prepare(context: Context, uri: Uri, claimedMime: String, video: VideoWork? = null, photo: PhotoQuality = PhotoQuality.Original): Outcome = withContextOrDiscard<Outcome>(Dispatchers.IO, { (it as? Outcome.Ready)?.discard() }) {
+    suspend fun prepare(context: Context, uri: Uri, claimedMime: String, video: VideoWork? = null, drawnAs: DrawnAs = DrawnAs.JpegOrPng, photo: PhotoQuality = PhotoQuality.Original): Outcome = withContextOrDiscard<Outcome>(Dispatchers.IO, { (it as? Outcome.Ready)?.discard() }) {
         val cr = context.contentResolver
         val head = cr.openInputStream(uri)?.use { it.readNBytes(MediaKind.HEAD) } ?: throw java.io.IOException("Can't open the file")
         val route = Route.of(head, claimedMime)
@@ -142,11 +152,16 @@ object OutgoingMedia {
             val outcome = made ?: when (val r = copiedRoute) {
                 Route.AsIs -> source(copy).use { cleanLoose(it) }?.let { Outcome.Ready(copy, it.cleaned, it.mime) } ?: uncleaned(copiedHead)
                 is Route.Lossless -> source(copy).use { cleanLossless(r.kind, it) }?.let { c ->
-                    (if (lighter && PhotoPlans.tries(r.kind, c.size)) smallerPhoto(copy, dir, c.size) else null) ?: Outcome.Ready(copy, c, r.kind.mime!!)
-                } ?: redraw(copy, dir, lighter) ?: Outcome.Refused
+                    when {
+                        !lighter -> null
+                        PhotoPlans.tries(r.kind, c.size) -> redraw(copy, dir, drawnAs, smaller = true) { PhotoPlans.keepMade(it, c.size) }
+                        drawnAs != DrawnAs.JpegOrPng && PhotoPlans.triesLossless(r.kind, c.size) -> losslessWebp(copy, dir, c)
+                        else -> null
+                    } ?: Outcome.Ready(copy, c, r.kind.mime!!)
+                } ?: redraw(copy, dir, drawnAs, lighter) ?: Outcome.Refused
                 Route.Movie -> source(copy).use { cleanMovie(it) }?.let { Outcome.Ready(copy, it, movieMime(copiedHead, claimedMime)) }
                     ?: Outcome.Refused
-                is Route.Redraw -> redraw(copy, dir, lighter) ?: if (r.picture) Outcome.Refused else Outcome.AsIs
+                is Route.Redraw -> redraw(copy, dir, drawnAs, lighter) ?: if (r.picture) Outcome.Refused else Outcome.AsIs
             }
             // A picture drawn again lives in a file of its own.
             if (outcome !is Outcome.Ready || !outcome.holds(copy)) copy.delete()
@@ -219,68 +234,120 @@ object OutgoingMedia {
         }
     }
 
-    /** The photo in [copy] made smaller; null when it can't be, or when that saves too little against the [cleaned] bytes it goes as otherwise. */
-    private suspend fun smallerPhoto(copy: File, dir: File, cleaned: Long): Outcome.Ready? {
-        val made = redraw(copy, dir, smaller = true) ?: return null
-        if (PhotoPlans.keepMade(made.size, cleaned)) return made
-        made.discard()
-        return null
-    }
+    /** One at a time: writing one takes several times the picture's own memory. */
+    private val oneLossless = Mutex()
 
     /**
-     * The picture in [file] drawn again from its pixels, upright, as a JPEG (a PNG when it has
-     * see-through parts), carrying nothing but the pixels and their colour profile. An HDR
-     * picture goes as its ordinary picture, without its gain map (the cleaner of a JPEG leaves it
-     * out as well). [smaller]: at the size and quality of [PhotoPlans]. Null when the phone can't
-     * read it.
+     * The PNG in [copy] (a screenshot, say) as a WebP with the very same pixels, in the same
+     * colours; null when something of it would be lost ([pngInWebp]), when it has see-through parts
+     * ([DrawnAs.Webp]), when the phone can't, or when that saves too little against the [cleaned]
+     * PNG it goes as otherwise.
      */
-    private suspend fun redraw(file: File, dir: File, smaller: Boolean = false): Outcome.Ready? {
-        val out = File(dir, UUID.randomUUID().toString())
-        val bitmap = try {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val (fw, fh) = if (smaller) PhotoPlans.fit(info.size.width, info.size.height) else info.size.width to info.size.height
-                val w = fw.toLong()
-                val h = fh.toLong()
-                // A very large picture is sampled down rather than failing for want of memory.
-                if (w * h > REDRAW_MAX_PIXELS) {
-                    val s = sqrt(REDRAW_MAX_PIXELS.toDouble() / (w * h))
-                    decoder.setTargetSize(maxOf(1, (w * s).roundToInt()), maxOf(1, (h * s).roundToInt()))
-                } else if (fw != info.size.width || fh != info.size.height) {
-                    decoder.setTargetSize(fw, fh)
-                }
-                // HDR transfer curves don't belong in an ordinary JPEG.
-                val cs = info.colorSpace
-                if (cs == ColorSpace.get(ColorSpace.Named.BT2020_HLG) || cs == ColorSpace.get(ColorSpace.Named.BT2020_PQ)) {
-                    decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.DISPLAY_P3))
-                }
-            }
-        } catch (e: java.io.IOException) {
-            return null
-        } catch (e: IllegalArgumentException) {
-            return null
-        } catch (e: OutOfMemoryError) {
-            return null
-        }
+    private suspend fun losslessWebp(copy: File, dir: File, cleaned: Cleaned): Outcome.Ready? = oneLossless.withLock {
+        // A WebP is written upright: one that has to be turned is left as it is.
+        if (cleaned.orientation != 1 || !FileSource(copy).use { pngInWebp(it) }) return null
+        val bitmap = decoded(copy) { _, _ -> } ?: return null
         try {
-            currentCoroutineContext().ensureActive()
-            // Otherwise an Ultra HDR picture would be written with its gain map again.
-            bitmap.gainmap = null
-            val png = bitmap.hasAlpha() && seeThrough(bitmap)
-            val written = out.outputStream().use { bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, if (smaller) PhotoPlans.JPEG_QUALITY else 92, it) }
-            if (!written) { out.delete(); return null }
-            return redrawn(out, png)
-        } catch (e: Throwable) {
-            out.delete()
-            throw e
+            val same = bitmap.config == Bitmap.Config.ARGB_8888 &&
+                (bitmap.colorSpace == ColorSpace.get(ColorSpace.Named.SRGB) || bitmap.colorSpace == ColorSpace.get(ColorSpace.Named.DISPLAY_P3))
+            if (same && !(bitmap.hasAlpha() && seeThrough(bitmap))) written(bitmap, dir, Written.LosslessWebp, smaller = true) { PhotoPlans.keepMade(it, cleaned.size) } else null
         } finally {
             bitmap.recycle()
         }
     }
 
-    /** The picture [redraw] wrote to [out], ready to send: upright, as a PNG when [png], else a JPEG. */
-    internal fun redrawn(out: File, png: Boolean) =
-        Outcome.Ready(out, Cleaned(listOf(Piece.Copy(0, out.length())), orientation = 1), if (png) "image/png" else "image/jpeg")
+    /** The picture in [file] read into memory as [ask] sets it; null when the phone can't read it. */
+    private fun decoded(file: File, ask: (ImageDecoder, ImageDecoder.ImageInfo) -> Unit): Bitmap? = try {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            ask(decoder, info)
+        }
+    } catch (e: java.io.IOException) {
+        null
+    } catch (e: IllegalArgumentException) {
+        null
+    } catch (e: OutOfMemoryError) {
+        null
+    }
+
+    /**
+     * The picture in [file] drawn again from its pixels, upright, as [drawnAs] says, carrying
+     * nothing but the pixels and their colour profile. An HDR
+     * picture goes as its ordinary picture, without its gain map (the cleaner of a JPEG leaves it
+     * out as well). [smaller]: at the size and quality of [PhotoPlans]. Null when the phone can't
+     * read it, or when what came out, so many bytes long, isn't [worth] sending.
+     */
+    private suspend fun redraw(file: File, dir: File, drawnAs: DrawnAs, smaller: Boolean, worth: (Long) -> Boolean = { true }): Outcome.Ready? {
+        val bitmap = decoded(file) { decoder, info ->
+            val (fw, fh) = if (smaller) PhotoPlans.fit(info.size.width, info.size.height) else info.size.width to info.size.height
+            val w = fw.toLong()
+            val h = fh.toLong()
+            // A very large picture is sampled down rather than failing for want of memory.
+            if (w * h > REDRAW_MAX_PIXELS) {
+                val s = sqrt(REDRAW_MAX_PIXELS.toDouble() / (w * h))
+                decoder.setTargetSize(maxOf(1, (w * s).roundToInt()), maxOf(1, (h * s).roundToInt()))
+            } else if (fw != info.size.width || fh != info.size.height) {
+                decoder.setTargetSize(fw, fh)
+            }
+            // HDR transfer curves don't belong in an ordinary picture.
+            val cs = info.colorSpace
+            if (cs == ColorSpace.get(ColorSpace.Named.BT2020_HLG) || cs == ColorSpace.get(ColorSpace.Named.BT2020_PQ)) {
+                decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.DISPLAY_P3))
+            }
+        } ?: return null
+        try {
+            currentCoroutineContext().ensureActive()
+            // Otherwise an Ultra HDR picture would be written with its gain map again.
+            bitmap.gainmap = null
+            val seeThrough = bitmap.hasAlpha() && seeThrough(bitmap)
+            val start = SystemClock.elapsedRealtime()
+            val made = written(bitmap, dir, PhotoPlans.writtenAs(drawnAs, bitmap.width, bitmap.height, seeThrough), smaller, worth) ?: return null
+            // At its full size a photo is to look like the original, which no AVIF of Android's does.
+            if (drawnAs != DrawnAs.WebpOrAvif || made.mime != Written.Webp.mime || !smaller) return made
+            return orAvif(made, bitmap, dir, SystemClock.elapsedRealtime() - start)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    /** [bitmap] written to a file of its own in [dir]; null when that failed, or when what came out isn't [worth] sending. */
+    private fun written(bitmap: Bitmap, dir: File, written: Written, smaller: Boolean, worth: (Long) -> Boolean): Outcome.Ready? {
+        val out = File(dir, UUID.randomUUID().toString())
+        val format = when (written) {
+            Written.Jpeg -> Bitmap.CompressFormat.JPEG
+            Written.Png -> Bitmap.CompressFormat.PNG
+            Written.Webp -> Bitmap.CompressFormat.WEBP_LOSSY
+            Written.LosslessWebp -> Bitmap.CompressFormat.WEBP_LOSSLESS
+        }
+        try {
+            val done = out.outputStream().use { bitmap.compress(format, PhotoPlans.quality(written, smaller), it) }
+            if (done && worth(out.length())) return redrawn(out, written.mime)
+            out.delete()
+            return null
+        } catch (e: Throwable) {
+            out.delete()
+            throw e
+        }
+    }
+
+    /** [webp], or the AVIF of the same [bitmap] when that is smaller ([AvifTest]): the other is deleted. */
+    private suspend fun orAvif(webp: Outcome.Ready, bitmap: Bitmap, dir: File, took: Long): Outcome.Ready {
+        val out = File(dir, UUID.randomUUID().toString())
+        try {
+            val c = AvifTest.compare(bitmap, webp.size, took, out) ?: return webp
+            if (c.avifGoes) { webp.discard(); return redrawn(out, "image/avif", c) }
+            out.delete()
+            return webp.with(c)
+        } catch (e: Throwable) {
+            webp.discard()
+            out.delete()
+            throw e
+        }
+    }
+
+    /** The picture drawn again into [out] as [mime], ready to send: upright. */
+    internal fun redrawn(out: File, mime: String, compared: AvifCompared? = null) =
+        Outcome.Ready(out, Cleaned(listOf(Piece.Copy(0, out.length())), orientation = 1), mime, compared = compared)
 
     /** Whether any pixel lets something show through: read a row at a time. */
     private fun seeThrough(b: Bitmap): Boolean {

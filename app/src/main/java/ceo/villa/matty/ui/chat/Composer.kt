@@ -154,7 +154,7 @@ import kotlinx.coroutines.withContext
 
 /** A file being sent: it uploads as soon as it's picked, like Discord. */
 class PendingUpload(val uri: Uri, name: String, mime: String, size: Long) {
-    /** What it goes up as: a picture drawn again to clean it changes type (a HEIC photo goes as a JPEG). */
+    /** What it goes up as: a picture drawn again to clean it changes type (a HEIC photo goes as a WebP). */
     var name by mutableStateOf(name)
     var mime by mutableStateOf(mime)
     /** The size the chip shows: the picked file's, then what is sent once that is ready ([uploadSize]). */
@@ -446,6 +446,8 @@ fun Composer(
         val quality = if (ceo.villa.matty.data.media.compressesVideos(from)) container.settings.value.videoQuality else ceo.villa.matty.data.media.VideoQuality.Original
         val limit = ceo.villa.matty.data.media.maxFileSizeOf(repo.config.value)
         val photo = if (ceo.villa.matty.data.media.compressesPhotos(from)) container.settings.value.photoQuality else ceo.villa.matty.data.media.PhotoQuality.Original
+        // As WebP where the server's previews of one come out right. The test of AVIF: the person's choice, while the server's admin tries it too.
+        val drawnAs = ceo.villa.matty.data.media.photosDrawnAs(webp = container.plugins.takesWebpPhotos(), avif = container.settings.value.avifTest && container.plugins.triesAvif())
         repo.scope.launch {
             for ((i, uri) in uris.withIndex()) {
                 // Look before showing a chip: a file that can't be opened (a recording still being
@@ -495,7 +497,7 @@ fun Composer(
                         val notSent = if (shownName == "file") "That video" else shownName
                         // Removing the chip or leaving the conversation cancels the upload: that isn't a failure.
                         ceo.villa.matty.data.runCatchingCancellable {
-                            val out = ceo.villa.matty.data.media.OutgoingMedia.prepare(appContext, uri, claimedMime, work, photo)
+                            val out = ceo.villa.matty.data.media.OutgoingMedia.prepare(appContext, uri, claimedMime, work, drawnAs, photo)
                             if (!(out is ceo.villa.matty.data.media.OutgoingMedia.Outcome.Ready && out.compressed)) hold?.release()
                             when (out) {
                                 is ceo.villa.matty.data.media.OutgoingMedia.Outcome.TooBig -> {
@@ -544,7 +546,7 @@ fun Composer(
                             else repo.client.uploadFile(channel, up.name, up.mime, size, { cr.openInputStream(uri)!! }) { p -> up.progress = p }
                             ceo.villa.matty.data.media.learnSentShape(info, shown, appContext.container.mediaShapes, appContext.container.videoStills)
                             info
-                        }.onSuccess { up.info = it; up.progress = 1f }
+                        }.onSuccess { up.info = it; up.progress = 1f; ceo.villa.matty.data.media.AvifTest.sent(ready?.compared) }
                             .onFailure { up.failed = true; repo.emitNotice(repo.failureText("Couldn't upload ${up.name}", it)) }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         // Removed, or the session ended: a chip that would wait for ever doesn't stay.

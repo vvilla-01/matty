@@ -275,6 +275,7 @@ class VillaNetLooksTest {
         assertFalse(gifCropPossible(50, 1000, ROW_SHAPE))
         assertEquals(1L shl 20, ROW_SHAPE.gifMaxBytes)
         assertFalse("the row takes no PNG", ROW_SHAPE.png)
+        assertEquals(82, ROW_SHAPE.webpQuality)
     }
 
     @Test

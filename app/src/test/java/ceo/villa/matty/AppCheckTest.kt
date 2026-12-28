@@ -19,6 +19,8 @@ import ceo.villa.matty.verify.causesOf
 import ceo.villa.matty.verify.staleProofKeys
 import kotlinx.coroutines.runBlocking
 import ceo.villa.matty.plugins.villanet.VnAppClaims
+import ceo.villa.matty.plugins.villanet.VnStream
+import ceo.villa.matty.plugins.villanet.adminClipThumbUrl
 import ceo.villa.matty.plugins.villanet.VnAppWord
 import ceo.villa.matty.plugins.villanet.VnAttestRequest
 import ceo.villa.matty.plugins.villanet.appCheckChallenge
@@ -615,6 +617,35 @@ class AppCheckTest {
         answer = 403 to """{"error": "$sentence", "code": "app_unverified"}"""
         load(a.api.bannerUrl("u1", "3"))
         assertEquals(emptyList<String?>(), a.heard.toList())
+    }
+
+    @Test
+    fun onlyStillsAndThumbnailsAreAskedForAsAvifToo() {
+        val asked = ArrayList<String?>()
+        val media = OkHttpClient.Builder().addInterceptor(PluginMediaRefusals.interceptor).addInterceptor { chain ->
+            asked += chain.request().header("Accept")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("-").body("".toResponseBody()).build()
+        }.build()
+        fun load(url: String) = media.newCall(Request.Builder().url(url).build()).execute().close()
+        val a = Answering()
+        val still = a.api.stillUrl(VnStream(handle = "alice"))
+        val stop = a.api.hearMedia()
+        try {
+            load(still)
+            load(a.api.clipThumbUrl("c1", "2"))
+            assertEquals(List(2) { "image/avif,image/webp,*/*" }, asked)
+            asked.clear()
+            // What people sent the plugin comes as it is, and another server is told nothing.
+            load(a.api.bannerUrl("u1", "3"))
+            load(a.api.adminClipThumbUrl("c1", "2"))
+            load("https://elsewhere.example.test/plugins/x/api/v1/stills?handle=alice")
+            assertEquals(List(3) { null }, asked)
+        } finally {
+            stop()
+        }
+        asked.clear()
+        load(still)
+        assertEquals(listOf<String?>(null), asked)
     }
 
     @Test

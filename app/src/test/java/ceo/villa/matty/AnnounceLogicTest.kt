@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.Locale
@@ -245,6 +246,17 @@ class AnnounceLogicTest {
         assertEquals(1536 to 2048, sizeWithin(3072, 4096, 2048))
         assertEquals("never larger", 800 to 600, sizeWithin(800, 600, 2048))
         assertEquals("a strip keeps a side", 720 to 1, sizeWithin(100_000, 5, 720))
+    }
+
+    @Test
+    fun aPhotoMadeToFitIsAWebpAndSaysSo() {
+        val desk = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "app/src/main/java/ceo/villa/matty/plugins/villanet/AnnounceDesk.kt") }.first { it.isFile }.readText()
+        assertTrue("private const val FIT_TYPE = \"image/webp\"" in desk)
+        assertTrue("drawn.compress(Bitmap.CompressFormat.WEBP_LOSSY, FIT_QUALITY, it)" in desk)
+        assertTrue("api.uploadAnnouncePicture(bytes, if (fits) made.mime else FIT_TYPE)" in desk)
+        // A WebP somebody picked may move: that one isn't made a still of.
+        assertTrue("if (info.isAnimated) throw java.io.IOException(" in desk)
     }
 
     // ---- what is sent
