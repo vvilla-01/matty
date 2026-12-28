@@ -94,7 +94,9 @@ object VideoDock {
 class PlayerHold(private val serverId: String) {
     internal var player: ExoPlayer? = null
     internal var given = false
-    internal fun comesBack(url: String): ExoPlayer? = VideoDock.takeBack(serverId, url)
+    /** The player shows something of its own; until then its page keeps the video's still over it. */
+    internal var shows by mutableStateOf(false)
+    internal fun comesBack(url: String): ExoPlayer? = VideoDock.takeBack(serverId, url)?.also { shows = true }
 }
 
 /**

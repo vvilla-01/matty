@@ -162,7 +162,8 @@ ready).
   Mattermost app shows it
 - Full-screen photo viewer: pinch or double-tap to zoom, single tap hides everything but the photo;
   a post's photos and videos open together, to swipe through left and right, its bar saying where
-  you are among them ("2 of 5") and never the file's name
+  you are among them ("2 of 5") and never the file's name. The one you tap grows out of its place in
+  the message, and the one you were at last shrinks back into its own; a video starts once it is there
 
 **Social**
 - Team rail with unread pills and mention badges; Home space for DMs and groups. The tab pill's
@@ -180,7 +181,8 @@ ready).
   mentions first; opening the list marks nothing read. Activity, Threads can be narrowed to unread
   threads
 - Member list grouped Online / Away / Do not disturb / Offline with custom statuses, there the
-  moment the panel opens (it is read ahead and kept, and follows people joining and leaving)
+  moment the panel opens (it is read ahead and kept, and follows people joining and leaving). Above it
+  "Add people" and "Manage members" for those who may, there from the start as well
 - One badge on a picture says both things: its colour is the person's presence, and a mic in it
   means they're in voice (crossed out when muted; crossed headphones when deafened)
 - Profile sheets: everything at the top in one glance (handle, their local time and how far it

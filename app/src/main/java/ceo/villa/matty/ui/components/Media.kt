@@ -83,7 +83,12 @@ fun VideoPlayer(
     val errorTo = androidx.compose.runtime.rememberUpdatedState(onError)
     DisposableEffect(player) {
         val heard = object : Player.Listener {
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) { errorTo.value?.invoke(error) }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) { hold?.shows = true; errorTo.value?.invoke(error) }
+            override fun onRenderedFirstFrame() { hold?.shows = true }
+            // Only sound to play: no frame will ever come.
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY && !player.currentTracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO)) hold?.shows = true
+            }
         }
         player.addListener(heard)
         hold?.player = player

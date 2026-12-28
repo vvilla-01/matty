@@ -189,6 +189,51 @@ class ChannelRightsTest {
         assertTrue("and is asked again the next time", keeper.of(open).known)
     }
 
+    // ---- drawn at once with what the server last said
+
+    /** The member panel's rows came in after its list and pushed it down: what they go by is known before it opens. */
+    @Test fun whatTheServerLastSaidIsKnownWithoutAsking() = runBlocking {
+        assertNull("nothing to go by yet", keeper.last(open))
+        keeper.ask(open).join()
+        assertEquals("asked ahead", 1, asks())
+        assertEquals(ChannelRights(people = true, archive = true), keeper.last(open))
+        keeper.forget()
+        assertEquals("still drawn while it is asked again", ChannelRights(people = true, archive = true), keeper.last(open))
+        assertEquals("looking doesn't ask", 1, asks())
+        permissions["channel_user"] = "[]"
+        assertEquals("the new answer takes its place", ChannelRights(archive = true), keeper.of(open))
+        assertEquals(ChannelRights(archive = true), keeper.last(open))
+        assertNull("of this channel, not of another", keeper.last(open.copy(id = "other")))
+        assertFalse("an archived channel has nothing to manage, whatever was said", keeper.last(open.copy(deleteAt = 1))!!.any)
+        assertFalse("nor has a direct message, which needs no answer", keeper.last(open.copy(id = "d", type = "D"))!!.any)
+    }
+
+    @Test fun whenTheServerDoesNotAnswerWhatItLastSaidHolds() = runBlocking {
+        keeper.of(open)
+        rolesFail = true
+        permissions["team_admin"] = "[]"
+        keeper.forget()
+        assertEquals("the rows stay as they were", ChannelRights(people = true, archive = true), keeper.of(open))
+        assertFalse("a page about them says that it didn't answer", keeper.of(open, fresh = true).known)
+        assertEquals("no answer changes nothing", ChannelRights(people = true, archive = true), keeper.last(open))
+        assertFalse("nor turns anybody away by an old answer", keeper.of(open, orLast = false).known)
+        rolesFail = false
+        assertFalse("and it is asked again the next time", keeper.of(open).archive)
+    }
+
+    private fun source(name: String) = java.io.File("src/main/java/ceo/villa/matty/$name").readText()
+
+    @Test fun theMemberPanelOpensWithItsRows() {
+        assertTrue("an open chat asks ahead", "repo.refreshChannelMembers(ch.id, maxAgeMs = 5 * 60_000L); repo.channelRights.ask(ch) }" in source("ui/chat/ChatScreen.kt"))
+        assertTrue("whoever draws by the rights starts with what was last said", "mutableStateOf(if (fresh) null else ch?.let(repo.channelRights::last))" in source("ui/home/ManageChannelScreen.kt"))
+        // The page that adds people turns away only by an answer the server gave for it.
+        assertTrue("val rights = rememberChannelRights(ch, fresh = true)" in source("ui/home/ChannelPeopleScreens.kt").substringAfter("fun AddPeopleScreen(").substringBefore("ListPage("))
+        val list = source("ui/home/MemberList.kt")
+        assertTrue("the list waits for its rows", "if (l == null || !rightsHeard) { CenteredLoading(); return@Box }" in list)
+        // But never for long: a server that is slow to answer still shows its people.
+        assertTrue("withTimeoutOrNull(RIGHTS_WAIT_MS) { repo.channelRights.ask(ch).join() }" in source("ui/home/ChannelPeopleScreens.kt"))
+    }
+
     @Test fun nothingIsAskedAboutADirectMessage() = runBlocking {
         assertFalse(keeper.of(open.copy(type = "G", teamId = "")).any)
         assertTrue(server.asked.isEmpty())

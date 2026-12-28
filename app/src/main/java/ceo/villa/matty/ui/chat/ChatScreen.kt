@@ -140,9 +140,10 @@ fun ChatScreen(
         return
     }
     // The member panel's list, read ahead once the conversation has settled on screen (not while
-    // hopping through channels), so the panel doesn't open blank even the first time.
+    // hopping through channels), so the panel doesn't open blank even the first time; and what the
+    // reader may do about them, or the rows for that would push the open list down.
     LaunchedEffect(ch.id) {
-        if (!ch.isDirect) { kotlinx.coroutines.delay(1200); repo.refreshChannelMembers(ch.id, maxAgeMs = 5 * 60_000L) }
+        if (!ch.isDirect) { kotlinx.coroutines.delay(1200); repo.refreshChannelMembers(ch.id, maxAgeMs = 5 * 60_000L); repo.channelRights.ask(ch) }
     }
     val timelines by repo.timelines.collectAsState()
     val posts by repo.posts.collectAsState()

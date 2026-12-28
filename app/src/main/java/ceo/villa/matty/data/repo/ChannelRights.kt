@@ -8,6 +8,7 @@ import ceo.villa.matty.data.api.rolesByNames
 import ceo.villa.matty.data.runCatchingCancellable
 import ceo.villa.matty.ui.home.isGuest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -149,16 +150,37 @@ class ChannelRightsKeeper(private val repo: ChatRepository, private val clock: (
         return may
     }
 
+    /** What the server last said the reader may do, by channel (see [last]). */
+    private val said = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+
+    /**
+     * The reader's rights over [ch] by what the server last said of them, without asking: for what
+     * depends on them to be drawn at once with what it was, and not a moment later. Null until it
+     * said so once. It may be out of date (it outlives [forget]), so whoever draws by it asks as
+     * well ([of]); what is allowed the server decides again on every change.
+     */
+    fun last(ch: Channel): ChannelRights? = if (ch.isDmOrGm) channelRights(ch, emptySet()) else said[ch.id]?.let { channelRights(ch, it) }
+
+    /** Asks about [ch] ahead, for [last] to know it. On the session's scope: whoever stops waiting for the answer doesn't stop the question. */
+    fun ask(ch: Channel): Job = repo.scope.launch { of(ch) }
+
     fun forget() {
         stale = true
         deleters.clear()
         _changes.update { it + 1 }
     }
 
-    /** The reader's rights over [ch]; with [fresh], as the server has them now. */
-    suspend fun of(ch: Channel, fresh: Boolean = false): ChannelRights =
+    /**
+     * The reader's rights over [ch]; with [fresh], as the server has them now. When it doesn't
+     * answer, what it last said holds with [orLast]; a page about them says instead that it didn't.
+     */
+    suspend fun of(ch: Channel, fresh: Boolean = false, orLast: Boolean = !fresh): ChannelRights {
         // A direct or group message has nothing to ask about.
-        if (ch.isDmOrGm) channelRights(ch, emptySet()) else channelRights(ch, runCatchingCancellable { permissionsIn(ch, fresh) }.getOrNull())
+        if (ch.isDmOrGm) return channelRights(ch, emptySet())
+        val permissions = runCatchingCancellable { permissionsIn(ch, fresh) }.getOrNull()
+        if (permissions != null) said[ch.id] = permissions
+        return channelRights(ch, permissions ?: if (orLast) said[ch.id] else null)
+    }
 
     private suspend fun permissionsIn(ch: Channel, fresh: Boolean): Set<String>? = asking.withLock {
         val now = clock()

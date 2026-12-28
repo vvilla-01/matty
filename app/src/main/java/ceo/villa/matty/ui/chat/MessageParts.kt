@@ -74,9 +74,16 @@ import ceo.villa.matty.data.emoji.EmojiStore
 import ceo.villa.matty.data.net.Downloader
 import ceo.villa.matty.ui.LocalActions
 import ceo.villa.matty.ui.LocalRepo
+import ceo.villa.matty.ui.components.PictureCorner
+import ceo.villa.matty.ui.components.PictureSpots
 import ceo.villa.matty.ui.components.PillButton
+import ceo.villa.matty.ui.components.PlaceWhileHere
+import ceo.villa.matty.ui.components.PlayArrowSize
+import ceo.villa.matty.ui.components.PlayDisc
+import ceo.villa.matty.ui.components.PlayDiscSize
 import ceo.villa.matty.ui.components.leftBar
 import ceo.villa.matty.ui.components.menuChoiceName
+import ceo.villa.matty.ui.components.pictureSpot
 import ceo.villa.matty.ui.theme.Matty
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
@@ -120,18 +127,25 @@ fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp
     val model = remember(src, settings.autoplayGifs) {
         src?.let { if (isGif) gifRequest(context, it, settings.autoplayGifs) else ImageRequest.Builder(context).data(it).build() }
     }
+    // Full screen it opens out of this very place.
+    val spots = remember { PictureSpots() }
+    PlaceWhileHere(spots, url)
     Box(
         Modifier.widthIn(max = maxWidth).heightIn(max = maxHeight).aspectRatio(ratio.coerceIn(0.5f, 3f), matchHeightConstraintsFirst = ratio < 1f)
-            .clip(RoundedCornerShape(12.dp)).background(Matty.colors.pill)
+            .pictureSpot(spots, url, cropped = contentScale == ContentScale.Crop)
+            .clip(RoundedCornerShape(PictureCorner)).background(Matty.colors.pill)
             .combinedClickable(
                 onClickLabel = if (waits) "Load the picture" else null,
-                onClick = { if (waits) TappedPictures.add(url) else actions.openMedia(url, title = alt) },
+                onClick = { if (waits) TappedPictures.add(url) else actions.openPicture(url, alt, spots) },
                 onLongClick = ceo.villa.matty.ui.LocalMessageLongPress.current,
             ),
     ) {
         if (waits) WaitingPicture(url, Modifier.align(Alignment.Center)) else Icon(Icons.Outlined.Image, null, tint = Matty.colors.textTertiary, modifier = Modifier.align(Alignment.Center))
         // Whole, inside its own shape (a 16:9 box when its size is unknown); any bars are the tile's colour.
-        if (model != null) AsyncImage(model = model, contentDescription = alt.ifBlank { null }, contentScale = contentScale, modifier = Modifier.fillMaxSize())
+        if (model != null) AsyncImage(
+            model = model, contentDescription = alt.ifBlank { null }, contentScale = contentScale, modifier = Modifier.fillMaxSize(),
+            onSuccess = { spots.of(url).painter = it.painter },
+        )
         if (isGif && !waits) {
             Text(
                 "GIF", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
@@ -180,6 +194,8 @@ fun FileAttachments(files: List<FileInfo>) {
     val actions = LocalActions.current
     val media = files.filter { it.isImage || it.isVideo }
     val others = files - media.toSet()
+    // Full screen, each opens out of its own tile and goes back into it.
+    val spots = remember { PictureSpots() }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // A tile opens the post's photos and videos together, at that one, to swipe through.
         // Each at its own shape: the size it measured, a shape learned from the picture itself, a
@@ -197,7 +213,7 @@ fun FileAttachments(files: List<FileInfo>) {
             val f = media.first()
             val shape = remember(f.id, shapesLearned, stillsLearned) { tileShapeOf(f, container.mediaShapes, container.videoStills::aspect) }
             val shown by animateFloatAsState(shape, tween(TILE_RESIZE_MS), label = "tileShape")
-            MediaTile(f, Modifier.widthIn(max = 300.dp).heightIn(max = 380.dp).aspectRatio(shown, matchHeightConstraintsFirst = shown < 1f)) { actions.openGallery(media, 0) }
+            MediaTile(f, Modifier.widthIn(max = 300.dp).heightIn(max = 380.dp).aspectRatio(shown, matchHeightConstraintsFirst = shown < 1f), spots) { actions.openGallery(media, 0, spots) }
         } else if (media.isNotEmpty()) {
             // Two to a row, filling the column (at most 300 dp), each row at one height.
             BoxWithConstraints {
@@ -211,7 +227,7 @@ fun FileAttachments(files: List<FileInfo>) {
                             row.forEach { i ->
                                 val tileWidth by animateFloatAsState(boxes[i].width, tween(TILE_RESIZE_MS), label = "tileWidth")
                                 val tileHeight by animateFloatAsState(boxes[i].height, tween(TILE_RESIZE_MS), label = "tileHeight")
-                                MediaTile(media[i], Modifier.size(tileWidth.dp, tileHeight.dp)) { actions.openGallery(media, i) }
+                                MediaTile(media[i], Modifier.size(tileWidth.dp, tileHeight.dp), spots) { actions.openGallery(media, i, spots) }
                             }
                         }
                     }
@@ -227,7 +243,7 @@ fun FileAttachments(files: List<FileInfo>) {
 private const val TILE_RESIZE_MS = 200
 
 @Composable
-private fun MediaTile(f: FileInfo, modifier: Modifier, onOpen: () -> Unit) {
+private fun MediaTile(f: FileInfo, modifier: Modifier, spots: PictureSpots, onOpen: () -> Unit) {
     val repo = LocalRepo.current
     val context = LocalContext.current
     val shapes = context.container.mediaShapes
@@ -239,7 +255,8 @@ private fun MediaTile(f: FileInfo, modifier: Modifier, onOpen: () -> Unit) {
         f.isVideo && !f.hasPreviewImage -> ceo.villa.matty.data.net.VideoStill(f.id, repo.client.fileUrl(f.id))
         else -> repo.client.filePreviewUrl(f.id)
     }
-    Box(modifier.clip(RoundedCornerShape(12.dp)).background(Matty.colors.pill).combinedClickable(
+    PlaceWhileHere(spots, f.id)
+    Box(modifier.pictureSpot(spots, f.id).clip(RoundedCornerShape(PictureCorner)).background(Matty.colors.pill).combinedClickable(
         onLongClick = ceo.villa.matty.ui.LocalMessageLongPress.current,
         onClick = onOpen,
     )) {
@@ -262,6 +279,7 @@ private fun MediaTile(f: FileInfo, modifier: Modifier, onOpen: () -> Unit) {
         AsyncImage(
             model = model, contentDescription = Downloader.safeName(f.name), contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
             onSuccess = {
+                spots.of(f.id).painter = it.painter
                 if (it.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE) covered = true else arrived = true
                 val image = it.result.image
                 if (f.isVideo && (f.width <= 0 || f.height <= 0)) {
@@ -272,8 +290,8 @@ private fun MediaTile(f: FileInfo, modifier: Modifier, onOpen: () -> Unit) {
             },
         )
         if (f.isVideo) {
-            Box(Modifier.align(Alignment.Center).size(52.dp).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(32.dp))
+            Box(Modifier.align(Alignment.Center).size(PlayDiscSize).background(PlayDisc, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(PlayArrowSize))
             }
         }
     }

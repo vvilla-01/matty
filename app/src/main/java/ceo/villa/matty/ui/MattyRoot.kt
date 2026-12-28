@@ -9,6 +9,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
@@ -269,14 +271,22 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
                 // to the chat beneath, reacting to a post or opening a profile. While any view is open
                 // or opening, this catches what the view itself doesn't handle.
                 if (nav.stack.isNotEmpty()) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
-                AnimatedContent(
-                    nav.top,
-                    transitionSpec = { (fadeIn() + slideInHorizontally { it / 3 }) togetherWith (fadeOut() + slideOutHorizontally { it / 3 }) },
-                    label = "route",
-                ) { route ->
-                    if (route != null) Box(Modifier.fillMaxSize().background(Matty.colors.background)) {
-                        CompositionLocalProvider(LocalPageKept provides remember(route) { nav.pagesKept.of(route) }) { RouteScreen(nav, route) { addingServer = true } }
+                val pictures = nav.top as? Route.Media
+                Box(if (pictures != null) Modifier.clearAndSetSemantics {} else Modifier) {
+                    AnimatedContent(
+                        nav.page,
+                        transitionSpec = { (fadeIn() + slideInHorizontally { it / 3 }) togetherWith (fadeOut() + slideOutHorizontally { it / 3 }) },
+                        label = "route",
+                    ) { route ->
+                        if (route != null) Box(Modifier.fillMaxSize().background(Matty.colors.background)) {
+                            CompositionLocalProvider(LocalPageKept provides remember(route) { nav.pagesKept.of(route) }) { RouteScreen(nav, route) { addingServer = true } }
+                        }
                     }
+                }
+                // Pictures lie over the page they came from, which stays as it is beneath them: they
+                // grow out of their place there and shrink back into it. The view does its own moving.
+                AnimatedContent(pictures, transitionSpec = { EnterTransition.None togetherWith ExitTransition.None using null }, label = "pictures") { media ->
+                    if (media != null) MediaViewer(nav, media.items, media.start, remember(media) { nav.placesOf(media) })
                 }
             }
             BackHandler(enabled = nav.stack.isNotEmpty()) { nav.pop() }
@@ -377,7 +387,8 @@ private fun RouteScreen(nav: Navigator, route: Route, onAddServer: () -> Unit) {
                 EmptyState(Icons.Outlined.Extension, "Plugin not available", "This server isn't running it right now.")
             }
         }
-        is Route.Media -> MediaViewer(nav, route.items, route.start)
+        // Drawn over the page beneath it, not in its place.
+        is Route.Media -> {}
         is Route.ChannelInfo -> ChannelInfoScreen(nav, route.channelId)
         is Route.Pinned -> PinnedScreen(nav, route.channelId)
         Route.NewMessage -> NewMessageScreen(nav)
