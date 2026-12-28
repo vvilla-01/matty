@@ -1819,6 +1819,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
             val a = api?.takeIf { repo === r } ?: throw java.io.IOException("Not attached")
             a.updateBundle(read)
         }
+        override suspend fun mattermostVersion(): String? = runCatchingCancellable { r.client.clientConfig()["Version"] }.getOrNull()
         override suspend fun upload(file: java.io.File, name: String) = r.client.uploadPlugin(file, name)
         override suspend fun runningVersion(): String? {
             // Read as every read of `/access` is, so the line follows it; nothing while the plugin
