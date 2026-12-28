@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.net.Uri
+import ceo.villa.matty.data.media.PhotoPlans
 import ceo.villa.matty.data.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -234,7 +235,7 @@ internal fun bannerDecodeScale(width: Int, height: Int, shape: PictureShape = BA
 /** The most pixels a picked picture is decoded to: 16 million, 64 MB while it is held. */
 internal const val BANNER_DECODE_MAX_PIXELS = 16_000_000L
 
-/** VillaNET's limit for a JPEG or a PNG. */
+/** VillaNET's limit for a still: a JPEG, a PNG or a WebP. */
 internal const val BANNER_MAX_BYTES = 2L shl 20
 
 /**
@@ -246,8 +247,8 @@ internal const val BANNER_FLATTEN_COLOR = 0xFF2E2E2E.toInt()
 /** Whether any of these ARGB pixels lets something show through. */
 internal fun hasTransparency(pixels: IntArray): Boolean = pixels.any { it ushr 24 != 0xFF }
 
-/** Whether a picture with see-through parts, [pngBytes] long as a PNG, is sent as that PNG. */
-internal fun sendsAsPng(transparent: Boolean, pngBytes: Int): Boolean = transparent && pngBytes <= BANNER_MAX_BYTES
+/** Whether a picture with see-through parts, [bytes] long with every pixel kept (as a PNG or a lossless WebP), is sent like that. */
+internal fun sendsWhole(transparent: Boolean, bytes: Int): Boolean = transparent && bytes in 1..BANNER_MAX_BYTES
 
 /** A picked picture made ready to send, or why it can't be. */
 internal sealed interface PreparedBanner {
@@ -256,7 +257,7 @@ internal sealed interface PreparedBanner {
 }
 
 internal const val BANNER_GIF_TOO_LARGE = "That GIF is larger than 8 MB, the most a banner can be."
-internal const val BANNER_UNREADABLE = "That picture can't be read. Try a JPEG, a PNG or a GIF."
+internal const val BANNER_UNREADABLE = "That picture can't be read. Try a JPEG, a PNG, a WebP or a GIF."
 
 /** A banner's GIF as it is sent: losslessly without its metadata, still animated; null when it can't be followed. */
 internal fun cleanBannerGif(bytes: ByteArray): ByteArray? {
@@ -291,10 +292,11 @@ internal fun readBannerGif(cr: ContentResolver, uri: Uri, shape: PictureShape = 
 /**
  * The picture at [uri] as it is sent: a GIF by [readBannerGif]; anything else decoded at a sampled size, turned upright,
  * cut to three by one (about its centre, or about the middle of [crop], the part chosen on the crop screen),
- * scaled to at most 1500 by 500 and written as a JPEG
- * (or a PNG when it has see-through parts and that fits), neither carrying location or camera data. Blocking: run it off the main thread.
+ * scaled to at most 1500 by 500 and written as a WebP where VillaNET takes one ([webp]: see [webpTaken]),
+ * else as a JPEG (or a PNG when it has see-through parts and that fits), none carrying location or camera data.
+ * Blocking: run it off the main thread.
  */
-internal fun prepareBanner(cr: ContentResolver, uri: Uri, crop: CropRect? = null, shape: PictureShape = BANNER_SHAPE): PreparedBanner {
+internal fun prepareBanner(cr: ContentResolver, uri: Uri, crop: CropRect? = null, shape: PictureShape = BANNER_SHAPE, webp: Boolean = false): PreparedBanner {
     readBannerGif(cr, uri, shape)?.let { return it }
     val decoded = try {
         // ImageDecoder applies the photo's EXIF rotation itself.
@@ -316,27 +318,31 @@ internal fun prepareBanner(cr: ContentResolver, uri: Uri, crop: CropRect? = null
     val window = Bitmap.createBitmap(decoded, cut.x, cut.y, cut.cutWidth, cut.cutHeight)
     val sized = if (window.width == cut.outWidth && window.height == cut.outHeight) window
     else Bitmap.createScaledBitmap(window, cut.outWidth, cut.outHeight, true)
-    // A picture with see-through parts (a logo, say) stays see-through as a PNG when that fits
-    // VillaNET's limit. A JPEG has no transparency and would turn those parts black, so when the
-    // PNG is too large it is laid on a neutral grey first.
+    // A picture with see-through parts (a logo, say) stays see-through and sharp, as a lossless WebP
+    // or a PNG, when that fits VillaNET's limit. Too large for that, a WebP still keeps those parts;
+    // a JPEG has no transparency and would turn them black, so it is laid on a neutral grey first.
     val transparent = sized.hasAlpha() && IntArray(sized.width * sized.height).let {
         sized.getPixels(it, 0, sized.width, 0, 0, sized.width, sized.height)
         hasTransparency(it)
     }
     // A shape VillaNET takes no PNG in (the picture behind a name) is laid on the grey at once.
     if (transparent && shape.png) {
-        val png = ByteArrayOutputStream().also { sized.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-        if (sendsAsPng(true, png.size)) {
+        val whole = ByteArrayOutputStream().also {
+            sized.compress(if (webp) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.PNG, PhotoPlans.LOSSLESS_EFFORT, it)
+        }.toByteArray()
+        if (sendsWhole(true, whole.size)) {
             listOf(decoded, window, sized).distinct().forEach { it.recycle() }
-            return PreparedBanner.Ready(png, "image/png")
+            return PreparedBanner.Ready(whole, if (webp) "image/webp" else "image/png")
         }
     }
-    val opaque = if (!transparent) sized else Bitmap.createBitmap(sized.width, sized.height, Bitmap.Config.ARGB_8888).also { flat ->
+    val drawn = if (!transparent || (webp && shape.png)) sized else Bitmap.createBitmap(sized.width, sized.height, Bitmap.Config.ARGB_8888).also { flat ->
         Canvas(flat).apply { drawColor(BANNER_FLATTEN_COLOR); drawBitmap(sized, 0f, 0f, null) }
     }
-    val bytes = ByteArrayOutputStream().also { opaque.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
-    listOf(decoded, window, sized, opaque).distinct().forEach { it.recycle() }
-    return PreparedBanner.Ready(bytes, "image/jpeg")
+    val bytes = ByteArrayOutputStream().also {
+        if (webp) drawn.compress(Bitmap.CompressFormat.WEBP_LOSSY, shape.webpQuality, it) else drawn.compress(Bitmap.CompressFormat.JPEG, 88, it)
+    }.toByteArray()
+    listOf(decoded, window, sized, drawn).distinct().forEach { it.recycle() }
+    return PreparedBanner.Ready(bytes, if (webp) "image/webp" else "image/jpeg")
 }
 
 /** A still picture as it is shown for choosing its part: [bitmap] at a size for the screen, [width] by [height] its own pixels upright. */

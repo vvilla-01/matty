@@ -209,7 +209,7 @@ data class VnLook(
     val chosenBackground: String? = null,
 )
 
-/** The picture behind somebody's name: [v] a fingerprint of it, [type] "jpeg" or "gif", and for a GIF the part that shows. */
+/** The picture behind somebody's name: [v] a fingerprint of it, [type] "jpeg", "webp" or "gif", and for a GIF the part that shows. */
 @Serializable
 data class VnLookPicture(
     val v: String = "",
@@ -536,7 +536,24 @@ data class VnSnapshot(
     val clipTails: List<VnClipTail> = emptyList(),
     /** While the soundboard is on and the voice server answers: when to read `GET /sounds` again. */
     val soundboard: VnSoundboardRef? = null,
+    /** How the server takes pictures: absent from a plugin older than that word (up to 4.11.1). See [webpTaken], [webpPhotosTaken]. */
+    val pictures: VnPictures? = null,
 )
+
+/**
+ * What the snapshot says of pictures: the [types] the picture routes take besides those they always
+ * took, what else [photos] in messages may be there (absent where the plugin can't put Mattermost's
+ * previews of them right), and whether the server's admin is trying [avif] (absent while not). The
+ * plugin makes its own AVIF copies, of stills and clip pictures: nobody ever sends it one.
+ */
+@Serializable
+data class VnPictures(val types: List<String> = emptyList(), val photos: List<String> = emptyList(), val avif: Boolean = false)
+
+/** Whether a still banner, or picture behind a name, may be sent as a WebP to the server that says [s]. */
+internal fun webpTaken(s: VnSnapshot?): Boolean = s?.pictures?.types.orEmpty().contains("image/webp")
+
+/** Whether a photo in a message may be a WebP on the server that says [s]. */
+internal fun webpPhotosTaken(s: VnSnapshot?): Boolean = s?.pictures?.photos.orEmpty().contains("image/webp")
 
 /** The held end of a stream that has stopped ([reason]: "ended" or "dropped"), clippable until [until] (ms). */
 @Serializable
@@ -573,7 +590,7 @@ data class VnBanners(
 @Serializable
 data class VnBanner(
     val v: String = "",
-    /** image/jpeg | image/png | image/gif */
+    /** image/jpeg | image/png | image/webp | image/gif */
     val type: String = "",
     /**
      * From VillaNET 3.8.0, the part that shows, `[x, y, w, h]` in fractions of the picture: read
@@ -1011,10 +1028,15 @@ private val APP_CHECK_EXEMPT = setOf("/access", "/me", "/release", "/app/challen
  */
 internal fun appCheckGated(path: String): Boolean = path.startsWith("/") && path !in APP_CHECK_EXEMPT
 
+/** The routes the plugin answers with its AVIF copy while the server's admin tries AVIF ([VnPictures.avif]), to whoever names that type. */
+private val AVIF_ROUTES = setOf("/stills", "/clips/thumb")
+private const val AVIF_TOO = "image/avif,image/webp,*/*"
+
 /**
  * Hears the app check's refusals of what is loaded with the session outside [VillaNetApi]: the
  * stills, thumbnails, pictures and banners the image loader fetches. Each [VillaNetApi] that
- * listens ([VillaNetApi.hearMedia]) hears those of its own plugin's routes.
+ * listens ([VillaNetApi.hearMedia]) hears those of its own plugin's routes. Stills and thumbnails
+ * are asked for with the word that an AVIF will do as well.
  */
 object PluginMediaRefusals {
     private val listening = java.util.concurrent.CopyOnWriteArrayList<VillaNetApi>()
@@ -1024,7 +1046,10 @@ object PluginMediaRefusals {
 
     /** For the media client: a 403 from a listening plugin's routes is read for the app check. */
     val interceptor = Interceptor { chain ->
-        val response = chain.proceed(chain.request())
+        val asked = chain.request()
+        val response = chain.proceed(
+            if (listening.any { it.owns(asked.url) && it.takesAvif(asked.url) }) asked.newBuilder().header("Accept", AVIF_TOO).build() else asked,
+        )
         if (response.code == 403 && listening.isNotEmpty()) {
             val url = response.request.url
             listening.firstOrNull { it.owns(url) }?.mediaRefused(response.peekBody(4096).string())
@@ -1112,6 +1137,9 @@ class VillaNetApi(
             url.encodedPath.startsWith(own.encodedPath + "/")
     }
 
+    /** Whether [url], one of this plugin's routes, may be answered with an AVIF. */
+    internal fun takesAvif(url: HttpUrl): Boolean = url.encodedPath.removePrefix(apiUrl?.encodedPath.orEmpty()) in AVIF_ROUTES
+
     /**
      * From now on, the refusals of the pictures loaded from this plugin are heard as its own
      * requests' are ([onAppCheck]); the function given back stops that.
@@ -1196,8 +1224,9 @@ class VillaNetApi(
     suspend fun banners(tag: String? = null): Tagged<VnBanners>? = conditional("/banners", tag, VnBanners.serializer())
 
     /**
-     * Makes [bytes] the reader's banner, sent as they are under [type] (image/jpeg, image/png or
-     * image/gif): the server checks them and keeps them unchanged, so a GIF stays animated.
+     * Makes [bytes] the reader's banner, sent as they are under [type] (image/webp where
+     * [webpTaken], image/jpeg, image/png or image/gif): the server checks them and keeps them
+     * unchanged, so a GIF stays animated.
      */
     internal suspend fun setBanner(bytes: ByteArray, type: String, crop: WireCrop? = null): VnBanner =
         // The part that shows (VillaNET 3.8.0), kept with the picture it arrives with.

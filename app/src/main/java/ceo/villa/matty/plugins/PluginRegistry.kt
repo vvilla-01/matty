@@ -275,6 +275,20 @@ interface MattyPlugin {
      */
     fun ongoing(): Ongoing? = null
 
+    /**
+     * Whether this server's admin is trying AVIF for pictures (the Matty plugin, while its setting
+     * for that is on). Only then does Settings offer to send photos as AVIF, and only then does
+     * that take effect ([ceo.villa.matty.data.media.AvifTest]).
+     */
+    val triesAvif: StateFlow<Boolean> get() = NOT_SAID
+
+    /**
+     * Whether a photo in a message may be a WebP on this server: Mattermost's own previews of one
+     * are washed out, and here something puts them right (the Matty plugin, from 4.12.0 on, where
+     * it can). Anywhere else photos go as JPEG ([ceo.villa.matty.data.media.photosDrawnAs]).
+     */
+    val takesWebpPhotos: StateFlow<Boolean> get() = NOT_SAID
+
     /** "Check again" under Verification in Settings: what [checks] says is found out anew, once a tap. */
     fun checkAgain() {}
 
@@ -284,6 +298,8 @@ interface MattyPlugin {
     /** Handle an in-app link such as `/plug/<id>/...`; return panel args to open, or null. */
     fun panelArgsForLink(path: String): Map<String, String>? = null
 }
+
+private val NOT_SAID = MutableStateFlow(false)
 
 /** What a module has going on that ends with its server's session: see [MattyPlugin.ongoing]. */
 data class Ongoing(val voice: Boolean, val watching: Boolean)
@@ -402,6 +418,13 @@ fun personOf(userId: String?): PersonFacts {
     return facts
 }
 
+/** Whether the server on screen tries AVIF ([MattyPlugin.triesAvif]), as it is now. */
+@Composable
+fun avifTried(): Boolean {
+    val plugins by androidx.compose.ui.platform.LocalContext.current.container.plugins.active.collectAsState()
+    return plugins.map { p -> androidx.compose.runtime.key(p.id) { p.triesAvif.collectAsState().value } }.any { it }
+}
+
 /** What [modules] say of when [userId] was last on: the newest answer, null when none says. See [MattyPlugin.lastSeen]. */
 suspend fun lastSeenOf(modules: List<MattyPlugin>, userId: String): Long? = modules.mapNotNull { it.lastSeen(userId) }.maxOrNull()
 
@@ -450,6 +473,12 @@ class PluginRegistry(private val c: AppContainer) {
         _active.value.forEach { it.onDetach() }
         _active.value = emptyList()
     }
+
+    /** Whether the server on screen tries AVIF ([MattyPlugin.triesAvif]), asked once. */
+    fun triesAvif(): Boolean = _active.value.any { it.triesAvif.value }
+
+    /** Whether photos may go as WebP to the server on screen ([MattyPlugin.takesWebpPhotos]), asked once. */
+    fun takesWebpPhotos(): Boolean = _active.value.any { it.takesWebpPhotos.value }
 
     fun onForeground(fg: Boolean) = _active.value.forEach { it.onForeground(fg) }
 

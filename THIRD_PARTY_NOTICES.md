@@ -15,7 +15,7 @@ The parts below are other people's work. They keep their own licences, in the re
 
 | Library | Licence |
 | --- | --- |
-| AndroidX (Core, Activity, Browser, Lifecycle, Compose, Emoji2 and its emoji list, Material 3, Material icons, Media3), © The Android Open Source Project | Apache-2.0 |
+| AndroidX (Core, Activity, Browser, Lifecycle, Compose, Emoji2 and its emoji list, Material 3, Material icons, Media3, HeifWriter), © The Android Open Source Project | Apache-2.0 |
 | Kotlin standard library, kotlinx.coroutines, kotlinx.serialization, © JetBrains s.r.o. and contributors | Apache-2.0 |
 | OkHttp and Okio, © Square, Inc. (OkHttp's public suffix list is under MPL-2.0) | Apache-2.0 |
 | Coil, © Coil Contributors | Apache-2.0 |

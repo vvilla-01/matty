@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ceo.villa.matty.container
+import ceo.villa.matty.data.media.DrawnAs
 import ceo.villa.matty.data.media.OutgoingMedia
 import ceo.villa.matty.data.repo.ChatRepository
 import kotlinx.coroutines.CancellationException
@@ -137,7 +138,7 @@ internal class AnnounceDesk(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
         if (d.busy != null) return
         working(d, place.name, "Couldn't add the picture") { api, _ ->
             val mime = plugin.app.contentResolver.getType(uri).orEmpty()
-            val made = OutgoingMedia.prepare(plugin.app, uri, mime) as? OutgoingMedia.Outcome.Ready
+            val made = OutgoingMedia.prepare(plugin.app, uri, mime, drawnAs = DrawnAs.Webp) as? OutgoingMedia.Outcome.Ready
             if (made == null || !made.mime.startsWith("image/")) {
                 made?.discard()
                 d.trouble = "That picture can't be used here."
@@ -145,10 +146,10 @@ internal class AnnounceDesk(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
             }
             try {
                 val fits = made.size <= pictureMost
-                // Only a photo: a drawing would lose its clear parts, and a moving picture its movement.
-                val bytes = if (fits || made.mime == "image/jpeg") withContext(Dispatchers.IO) { made.bytes().let { if (fits) it else photoToFit(it, pictureMost) } } else null
+                // Only a photo: a drawing would lose its sharp edges, and a moving picture its movement.
+                val bytes = if (fits || made.mime in PHOTO_TYPES) withContext(Dispatchers.IO) { made.bytes().let { if (fits) it else photoToFit(it, pictureMost) } } else null
                 if (bytes == null) { d.trouble = "The picture is larger than 2 MB. Choose a smaller one."; return@working }
-                val url = api.uploadAnnouncePicture(bytes, made.mime)
+                val url = api.uploadAnnouncePicture(bytes, if (fits) made.mime else FIT_TYPE)
                 d.card { place.put(it, url) }
             } finally {
                 made.discard()
@@ -187,12 +188,20 @@ internal fun sizeWithin(width: Int, height: Int, side: Int): Pair<Int, Int> {
     return maxOf(1, (width.toLong() * side / long).toInt()) to maxOf(1, (height.toLong() * side / long).toInt())
 }
 
-/** [photo] drawn again, no larger than [most] bytes; null when it can't be read or made to fit. */
+/** What a photo comes as: a JPEG from the camera, or the WebP Matty made of a HEIC and the like. */
+private val PHOTO_TYPES = setOf("image/jpeg", "image/webp")
+
+/** What [photoToFit] makes, at a quality that looks like a JPEG of 85. Every plugin with announcements takes it. */
+private const val FIT_TYPE = "image/webp"
+private const val FIT_QUALITY = 88
+
+/** [photo] drawn again as a WebP, no larger than [most] bytes; null when it can't be read or made to fit, or when it moves. */
 private fun photoToFit(photo: ByteArray, most: Int): ByteArray? {
     for (side in FIT_SIDES) {
         val drawn = try {
             // Its turn is applied as it is read, so nothing of the old file has to go along.
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(photo))) { decoder, info, _ ->
+                if (info.isAnimated) throw java.io.IOException("It moves")
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 val (w, h) = sizeWithin(info.size.width, info.size.height, side)
                 decoder.setTargetSize(w, h)
@@ -202,7 +211,7 @@ private fun photoToFit(photo: ByteArray, most: Int): ByteArray? {
         } catch (e: OutOfMemoryError) {
             continue
         }
-        val made = ByteArrayOutputStream().also { drawn.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        val made = ByteArrayOutputStream().also { drawn.compress(Bitmap.CompressFormat.WEBP_LOSSY, FIT_QUALITY, it) }.toByteArray()
         drawn.recycle()
         if (made.isNotEmpty() && made.size <= most) return made
     }

@@ -253,7 +253,7 @@ private fun MediaTile(f: FileInfo, modifier: Modifier, spots: PictureSpots, onOp
         f.isGif -> remember(f.id, autoplay) { gifRequest(context, repo.client.fileUrl(f.id), autoplay) }
         // Mattermost makes no preview for a video: a frame of it, taken by the app.
         f.isVideo && !f.hasPreviewImage -> ceo.villa.matty.data.net.VideoStill(f.id, repo.client.fileUrl(f.id))
-        else -> repo.client.filePreviewUrl(f.id)
+        else -> repo.client.tilePictureUrl(f)
     }
     PlaceWhileHere(spots, f.id)
     Box(modifier.pictureSpot(spots, f.id).clip(RoundedCornerShape(PictureCorner)).background(Matty.colors.pill).combinedClickable(

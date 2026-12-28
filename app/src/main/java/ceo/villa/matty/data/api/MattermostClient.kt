@@ -518,6 +518,8 @@ class MattermostClient(
     fun fileUrl(id: String) = "$apiUrl/files/$id"
     fun fileThumbUrl(id: String) = "$apiUrl/files/$id/thumbnail"
     fun filePreviewUrl(id: String) = "$apiUrl/files/$id/preview"
+    /** What the tile of the picture [f] shows: the server's preview of it, or the file where there is none ([FileInfo.tileFromFile]). */
+    fun tilePictureUrl(f: FileInfo) = if (f.tileFromFile) fileUrl(f.id) else filePreviewUrl(f.id)
 
     suspend fun uploadFile(
         channelId: String,

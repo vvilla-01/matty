@@ -322,6 +322,10 @@ class LooseMediaTest {
         (samples.values + ends.keys).forEach { assertTrue(it, MediaNames.isMedia(it)) }
         // Whatever the phone's own list calls it ("oga", say).
         ends.forEach { (mime, end) -> assertEquals(end, MediaNames.extension(mime, "Interview Monday", "oga")) }
+        // A picture Matty made itself, whatever it was before and whether the phone's list knows it.
+        for ((mime, end) in mapOf("image/webp" to "webp", "image/avif" to "avif")) for (phones in listOf(null, end)) {
+            assertEquals(end, MediaNames.extension(mime, "IMG_1.heic", phones))
+        }
         // As before for the rest: the phone's list, then the name's own ending.
         assertEquals("jpg", MediaNames.extension("image/jpeg", "IMG_1.jpeg", "jpeg"))
         assertEquals("heic", MediaNames.extension("image/heic", "a.heic", null))

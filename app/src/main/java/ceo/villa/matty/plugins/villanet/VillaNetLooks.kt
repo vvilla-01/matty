@@ -13,7 +13,7 @@ import kotlinx.serialization.json.buildJsonObject
 // behind it in the member list, an accent for their profile, and a picture behind their name,
 // slightly softened under a scrim. The server makes every colour readable; the app draws what it is given.
 
-/** The picture behind a name: six wide by one high, a still sent as a JPEG of at most 600 by 100, a GIF of at most 1 MB with its part. */
+/** The picture behind a name: six wide by one high, a still sent as a WebP (a JPEG to an older plugin) of at most 600 by 100, a GIF of at most 1 MB with its part. */
 internal const val ROW_ASPECT = 6.0
 
 internal const val ROW_GIF_TOO_LARGE = "That GIF is larger than 1 MB, the most a picture behind your name can be."
@@ -21,7 +21,7 @@ internal const val ROW_GIF_TOO_LARGE = "That GIF is larger than 1 MB, the most a
 /** The row's shape, as VillaNET keeps it: a part from 5 to 7.5 times as wide as it is high. */
 internal val ROW_SHAPE = PictureShape(
     ROW_ASPECT, 600, 100, 16,
-    5, 1, 15, 2, 1L shl 20, ROW_GIF_TOO_LARGE, png = false,
+    5, 1, 15, 2, 1L shl 20, ROW_GIF_TOO_LARGE, png = false, webpQuality = 82,
 )
 
 /** `#rrggbb` as a colour; null for anything else. */

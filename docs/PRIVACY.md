@@ -209,29 +209,33 @@ comes from its bytes, not its name. JPEG, PNG, WebP and GIF are cleaned without 
 picture is exactly the same; the only thing kept is which way up it is (and its colour profile). An
 Ultra HDR photo goes as its ordinary picture, without its HDR gain map, and the hidden video of a
 motion photo stays behind. HEIC, AVIF, DNG and any other picture the phone can read are drawn again
-from their pixels as a JPEG (a PNG when they have see-through parts). MP4, MOV and 3GP videos are
-cleaned in place without re-encoding: their location, maker, XMP and dates are blanked, in a
-recording made in fragments too, and so are the padding some cameras write in and the names of its
-tracks and encoder. What such a video holds beside its picture and sound goes whole: a drone's or an
-action camera's positions, a phone's own readings, what a dashcam writes between the frames, a time
-code, chapters, and subtitles, since some cameras write positions as those. An older mark that a
-video is a 360-degree one goes too. What a camera draws into the picture, or what a camera or an
-encoder writes inside the picture's own stream, stays. A picture or video that can't be cleaned, or
-that the phone hasn't the free space to clean, isn't attached, and Matty says so. A video from the
-photo picker or a share is first made smaller on the phone, as an MP4 (Settings › Chat › Video
-quality; Original skips it). What that writes carries only which way up the video is, none of the
-original's location, maker, XMP or dates, and it is cleaned as above all the same. A WebM or MKV
-video from the photo picker or a share goes as that MP4; one the phone can't read goes as it is,
-without its tags. The copies Matty works on stay in its cache folder only until the upload is over,
-removed or failed; any left behind by a Matty that was stopped are deleted when it next starts.
-Sound files (MP3, AAC, FLAC, WAV, AIFF, OGG), and WebM and MKV videos picked with the file picker,
-lose their tags, dates and cover art too, without a change to what plays. A WebM or MKV keeps its
-subtitles, and one that can't be cleaned isn't attached; a sound file that can't be is attached as
-it is, and Matty says so before you send it. Other formats (AVI, say) and documents (a PDF, say) go
-as they are, with whatever they contain. Your own picture's or video's size and turn are read on the
-phone before it is sent, so its tile has its shape at once; only the shape is kept, as for other
-people's files: a picture's in memory, a video's on the phone with the other videos' shapes, wiped
-at sign-out.
+from their pixels, as a WebP or a JPEG (one with see-through parts as a PNG). What is drawn again
+carries nothing but the picture and its colours.
+A photo from the photo picker or a share is made smaller in the same way, and a PNG from there may
+be written again as a WebP with the same pixels, unless it has see-through parts (Settings › Chat ›
+Photo quality; Original skips both). An AVIF made for the test of that format is drawn from the
+pixels too. MP4, MOV and 3GP videos are cleaned in place without re-encoding: their location, maker,
+XMP and dates are blanked, in a recording made in fragments too, and so are the padding some cameras
+write in and the names of its tracks and encoder. What such a video holds beside its picture and
+sound goes whole: a drone's or an action camera's positions, a phone's own readings, what a dashcam
+writes between the frames, a time code, chapters, and subtitles, since some cameras write positions
+as those. An older mark that a video is a 360-degree one goes too. What a camera draws into the
+picture, or what a camera or an encoder writes inside the picture's own stream, stays. A picture or
+video that can't be cleaned, or that the phone hasn't the free space to clean, isn't attached, and
+Matty says so. A video from the photo picker or a share is first made smaller on the phone, as an
+MP4 (Settings › Chat › Video quality; Original skips it). What that writes carries only which way up
+the video is, none of the original's location, maker, XMP or dates, and it is cleaned as above all
+the same. A WebM or MKV video from the photo picker or a share goes as that MP4; one the phone can't
+read goes as it is, without its tags. The copies Matty works on stay in its cache folder only until
+the upload is over, removed or failed; any left behind by a Matty that was stopped are deleted when
+it next starts. Sound files (MP3, AAC, FLAC, WAV, AIFF, OGG), and WebM and MKV videos picked with
+the file picker, lose their tags, dates and cover art too, without a change to what plays. A WebM or
+MKV keeps its subtitles, and one that can't be cleaned isn't attached; a sound file that can't be is
+attached as it is, and Matty says so before you send it. Other formats (AVI, say) and documents (a
+PDF, say) go as they are, with whatever they contain. Your own picture's or video's size and turn
+are read on the phone before it is sent, so its tile has its shape at once; only the shape is kept,
+as for other people's files: a picture's in memory, a video's on the phone with the other videos'
+shapes, wiped at sign-out.
 
 **The microphone (voice channels).** Matty asks for the microphone the first time you join a
 voice channel unmuted, unmute in one, or tap Record to make a sound for the soundboard (below), and
@@ -291,9 +295,9 @@ anybody signed in to it could load it.
 
 **What a picture behind your name sends.** The same holds for the picture behind your name in the
 member list (a Matty Plugin feature): a still picture is cut on the phone to the part you choose
-and sent as a small JPEG of at most 600 by 100 pixels, without where it was taken or on what; a
-GIF is sent whole with the part to show. Anybody signed in to the server could load it. The colors
-you choose are kept by the plugin with your account.
+and sent as a small WebP (a JPEG to an older plugin) of at most 600 by 100 pixels, without where it
+was taken or on what; a GIF is sent whole with the part to show. Anybody signed in to the server
+could load it. The colors you choose are kept by the plugin with your account.
 
 **Levels.** Only on a server whose Matty Plugin is 4.8.0 or newer and whose admins have levels on.
 Matty sends nothing for them: the plugin works them out on your server from the messages posted

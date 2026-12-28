@@ -72,6 +72,15 @@ interface MattyPlugin {
     fun checkAgain()                                           // "Check again" in Settings, Verification
     fun ongoing(): Ongoing?                                    // what a switch to another server would end
                                                                // (Matty Plugin: a voice channel, a stream)
+    val triesAvif: StateFlow<Boolean>                          // whether the server's admin tries AVIF for
+                                                               // pictures: Settings then offers to send
+                                                               // photos as AVIF (Matty Plugin: the
+                                                               // snapshot's pictures.avif)
+    val takesWebpPhotos: StateFlow<Boolean>                    // whether a photo in a message may be a WebP:
+                                                               // Mattermost's previews of one are washed
+                                                               // out, and something here puts them right
+                                                               // (Matty Plugin: the snapshot's
+                                                               // pictures.photos). If not, photos go as JPEG
     @Composable fun AdminCard(host: PluginHost)                // cards on the Admin page, for system admins
     @Composable fun AdminUserCards(userId: String, host: PluginHost) // and on one person's page there
     @Composable fun adminNews(): AdminNews?                    // whether something waits there, for the dot
@@ -447,13 +456,23 @@ and accounts need 4.11.0. It covers:
   background (`bad_look`), on Save and when a picture is sent over a saved one: the app then sends
   it the shade, and the picture again.
   The picture behind a name is offered only while the snapshot's `looks.pictures` is
-  true, and goes up as a banner does (`POST /api/v1/me/look/picture`: a still JPEG of at most 600
+  true, and goes up as a banner does (`POST /api/v1/me/look/picture`: a still of at most 600
   by 100 cut on the phone, or a GIF of at most 1 MB with `?crop=`; `PUT
   /api/v1/me/look/picture/crop`; `DELETE /api/v1/me/look/picture`). It is loaded from `GET
   /api/v1/look/picture?user=&v=`, softened by a blur of 1 dp (its standard deviation) under a
   scrim of the person's background (black with none) at 0.7, and a GIF there moves only while its row is on screen, Matty is in
   front and **Hold member list pictures still** is off. A system admin has **Remove look** on
   somebody else's profile (`DELETE /api/v1/admin/look?user=`)
+- What pictures are sent as, from the snapshot's `pictures` (plugin 4.12.0): a still banner and a
+  still behind a name go as a WebP while `pictures.types` has `image/webp`, and to a plugin without
+  the word as before, a JPEG (a banner with see-through parts a PNG). `pictures.photos` is for photos
+  in messages, which go to Mattermost: it names `image/webp` where the plugin puts Mattermost's
+  washed-out previews of a WebP photo right, and is the module's `takesWebpPhotos`; without it they go
+  as JPEG. `pictures.avif`, there only
+  while an admin tries AVIF, is the module's `triesAvif`: with it Settings, Chat offers **Send
+  photos as AVIF (test)**, for photos in messages only. Nothing goes to the plugin as AVIF. Stills
+  and clip pictures are asked for with `image/avif` in `Accept`, which the plugin answers with its
+  own AVIF copy during that test, and with what it has otherwise
 - Twitch inside Matty, from plugin 4.6.0 and only while the snapshot says `twitchEmbed` (the
   admins' **Play Twitch streams inside Matty**): a tap on a Twitch live (the live list, a
   profile's card) opens the Twitch screen, a page of the panel's route

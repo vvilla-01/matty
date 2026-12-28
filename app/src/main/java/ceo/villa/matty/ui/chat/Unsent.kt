@@ -74,7 +74,7 @@ internal fun editUnsent(repo: ChatRepository, u: Unsent) {
     val key = "${u.channelId}|${u.rootId}"
     val box = Drafts.uploads(key)
     u.files.filter { f -> box.none { it.info?.id == f.id } }.forEach { f ->
-        box += PendingUpload(Uri.parse(repo.client.filePreviewUrl(f.id)), f.name.ifEmpty { "file" }, f.mimeType, f.size).apply { info = f; progress = 1f }
+        box += PendingUpload(Uri.parse(repo.client.tilePictureUrl(f)), f.name.ifEmpty { "file" }, f.mimeType, f.size).apply { info = f; progress = 1f }
     }
     if (u.message.isNotBlank()) Drafts.append(key, u.message, block = true, own = true)
     repo.removeLocal(u.id)
