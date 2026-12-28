@@ -87,6 +87,7 @@ internal fun VillaNetProfileBanner(plugin: VillaNetPlugin, userId: String, host:
     val c = Matty.colors
     val held by plugin.banners.collectAsState()
     val busy by plugin.bannerBusy.collectAsState()
+    val changing = plugin.changing.collectAsState().value == OwnChange.Banner
     val me by repo.me.collectAsState()
     if (inView) LaunchedEffect(plugin, userId) { plugin.bannersProfileOpen() }
     val banner = held?.people?.get(userId)?.takeIf { it.v.isNotEmpty() }
@@ -158,10 +159,10 @@ internal fun VillaNetProfileBanner(plugin: VillaNetPlugin, userId: String, host:
             Box(
                 Modifier.align(Alignment.TopEnd).padding(10.dp).size(36.dp).clip(CircleShape).background(c.card.copy(alpha = 0.7f))
                     .clickable(enabled = !busy, onClickLabel = label) { menu = true }
-                    .semantics { contentDescription = if (busy) "Changing the banner" else label },
+                    .semantics { contentDescription = if (changing) "Changing the banner" else label },
                 contentAlignment = Alignment.Center,
             ) {
-                if (busy) LoadingIndicator(Modifier.size(24.dp), color = c.textSecondary)
+                if (changing) LoadingIndicator(Modifier.size(24.dp), color = c.textSecondary)
                 else Icon(Icons.Outlined.Edit, null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
             }
         }
@@ -207,11 +208,11 @@ internal fun VillaNetProfileBanner(plugin: VillaNetPlugin, userId: String, host:
 }
 
 /**
- * What lasts as long as the profile [userId] is open (its sheet, or your own You page), composed
- * outside any sheet: the crop screen for one's own banner, and what the profile's opening and
- * closing do to it and to a failure said there. Not in the sheet: Material builds the sheet's
- * window afresh when the screen's density changes, and everything composed in it went with the
- * old one, the part being chosen with it. Your own sheet closed over the You page while a picked
+ * What lasts as long as the profile [userId] is open (its sheet, or your own on the You page or
+ * Your profile), composed outside any sheet: the crop screen for one's own banner, your look's
+ * editor, and what the profile's opening and closing do to them and to a failure said there. Not
+ * in the sheet: Material builds the sheet's window afresh when the screen's density changes, and
+ * everything composed in it went with the old one, the part being chosen with it. Your own sheet closed over the You page while a picked
  * picture is still being read leaves no pick behind: the You page holds your profile open, and
  * the crop screen opens from it when the reading ends, over whatever is shown then.
  */
@@ -240,9 +241,8 @@ internal fun VillaNetProfileOver(plugin: VillaNetPlugin, userId: String, host: P
             if (!plugin.bannerBusy.value && userId == host.repo.myId) plugin.closeLookEditor()
         }
     }
-    // The look editor, under the crop screen it opens for the picture behind one's name.
-    val editing by plugin.lookEditing.collectAsState()
-    if (userId == host.repo.myId) editing?.let { LookEditor(plugin, it) }
+    // The look editor, a sheet over Your profile, which keeps it here for as long as it is open.
+    if (userId == host.repo.myId) LookEditor(plugin)
     cropping?.takeIf { it.showsOn(userId, userId == host.repo.myId, left) }?.let { s ->
         // The picture behind a name is cut six by one, with its row shown as it will be drawn.
         val row = s.shape === ROW_SHAPE
@@ -257,7 +257,8 @@ internal fun VillaNetProfileOver(plugin: VillaNetPlugin, userId: String, host: P
 
 /**
  * Why the last change to this profile's banner failed, in a quiet line: the sheet covers the
- * notice. The You page says it too, under your name, so the line is where the banner is.
+ * notice. The You page and Your profile say it too, beside your name, so the line is where the
+ * banner is.
  */
 @Composable
 internal fun BannerTrouble(plugin: VillaNetPlugin, userId: String, modifier: Modifier = Modifier) {
@@ -266,7 +267,7 @@ internal fun BannerTrouble(plugin: VillaNetPlugin, userId: String, modifier: Mod
     Text(text, color = Matty.colors.destructive, style = MaterialTheme.typography.bodySmall, modifier = modifier)
 }
 
-/** [BannerTrouble] under your name on the You page, with its own space above it. */
+/** [BannerTrouble] beside your name on the You page and Your profile, with its own space above it. */
 @Composable
 internal fun VillaNetProfileBannerNote(plugin: VillaNetPlugin, userId: String) =
     BannerTrouble(plugin, userId, Modifier.padding(top = 8.dp))
