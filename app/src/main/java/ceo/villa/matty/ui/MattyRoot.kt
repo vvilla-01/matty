@@ -94,7 +94,7 @@ import ceo.villa.matty.ui.home.NewMessageScreen
 import ceo.villa.matty.ui.home.PinnedScreen
 import ceo.villa.matty.ui.login.LoginScreen
 import ceo.villa.matty.ui.plugins.InteractiveDialogView
-import ceo.villa.matty.ui.profile.EditProfileScreen
+import ceo.villa.matty.ui.profile.YourProfileScreen
 import ceo.villa.matty.ui.profile.ProfileSheet
 import ceo.villa.matty.ui.settings.LicencesScreen
 import ceo.villa.matty.ui.settings.PluginsScreen
@@ -389,7 +389,7 @@ private fun RouteScreen(nav: Navigator, route: Route, onAddServer: () -> Unit) {
         is Route.ArrangeCategory -> ceo.villa.matty.ui.home.ArrangeCategoryScreen(nav, route.teamId, route.categoryId)
         is Route.AddToCategory -> ceo.villa.matty.ui.home.AddToCategoryScreen(nav, route.teamId, route.categoryId)
         is Route.Teams -> ceo.villa.matty.ui.home.TeamsScreen(nav, route.link)
-        Route.EditProfile -> EditProfileScreen(nav)
+        Route.EditProfile -> YourProfileScreen(nav)
         Route.AddServer -> { nav.pop(); onAddServer() }
         Route.Admin -> ceo.villa.matty.ui.admin.AdminScreen(nav)
         is Route.ManageUser -> ceo.villa.matty.ui.admin.ManageUserScreen(nav, route.userId)

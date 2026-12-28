@@ -58,10 +58,15 @@ class ProfileBandTest {
     }
 
     @Test
-    fun oneCropScreenWhileYourOwnSheetIsOpenOverTheYouPage() {
-        assertTrue("no sheet open", youPageKeepsProfileOver("victor", null))
-        assertTrue("somebody else's sheet", youPageKeepsProfileOver("victor", "alice"))
-        assertFalse("your own sheet keeps it", youPageKeepsProfileOver("victor", "victor"))
+    fun oneCropScreenWhileYourOwnSheetOrYourProfileIsOpenOverTheYouPage() {
+        assertTrue("no sheet open", youPageKeepsProfileOver("victor", null, yourProfile = false))
+        assertTrue("somebody else's sheet", youPageKeepsProfileOver("victor", "alice", yourProfile = false))
+        assertFalse("your own sheet keeps it", youPageKeepsProfileOver("victor", "victor", yourProfile = false))
+        assertFalse("Your profile keeps it", youPageKeepsProfileOver("victor", null, yourProfile = true))
+        // By the same word on both pages, so one of them always does and never two, while Your profile slides away too.
+        val page = code(body(File(main, "ui/profile/YourProfile.kt").readText(), "fun YourProfileScreen("))
+        assertEquals(listOf("if (Route.EditProfile in nav.stack) ProfileOvers(u.id, nav, plugins)"), page.filter { "ProfileOvers(" in it })
+        assertTrue("the band, with whether it is seen", page.any { it.startsWith("ProfileBand(u.id, nav, plugins, inView = nav.top == Route.EditProfile && lifecycle.isAtLeast(Lifecycle.State.STARTED))") })
     }
 
     @Test
@@ -77,7 +82,7 @@ class ProfileBandTest {
         assertTrue("the band, with whether it is seen", youScreen.any { it.startsWith("ProfileBand(u.id, nav, plugins, inView)") })
         assertTrue("seen as youPageInView says", youScreen.any { it.startsWith("val inView = youPageInView(nav.tab == HomeTab.You, nav.stack.size,") })
         val overs = youScreen.filter { "ProfileOvers(" in it }
-        assertEquals("one call, guarded", listOf("if (youPageKeepsProfileOver(u.id, nav.profileUserId)) ProfileOvers(u.id, nav, plugins)"), overs)
+        assertEquals("one call, guarded", listOf("if (youPageKeepsProfileOver(u.id, nav.profileUserId, Route.EditProfile in nav.stack)) ProfileOvers(u.id, nav, plugins)"), overs)
     }
 
     @Test

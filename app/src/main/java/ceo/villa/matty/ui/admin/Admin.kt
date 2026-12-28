@@ -23,7 +23,7 @@ import java.util.Random
 /** The words the admin pages say, as given. */
 object AdminWords {
     const val SERVER_ADMIN = "Server admin"
-    const val YOURSELF = "Your own account is managed in Edit profile and Settings."
+    const val YOURSELF = "Your own account is managed in Your profile and Settings."
     const val BOT = "Bots are managed in System Console, Integrations, Bot Accounts."
     const val SEARCH_HINT = "Search by name, username or email."
     const val DEACTIVATED = "Deactivated"

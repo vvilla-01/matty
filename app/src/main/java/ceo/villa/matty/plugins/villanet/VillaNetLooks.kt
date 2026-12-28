@@ -1,5 +1,8 @@
 package ceo.villa.matty.plugins.villanet
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import ceo.villa.matty.plugins.PersonLook
 import kotlinx.serialization.json.JsonNull
@@ -86,13 +89,11 @@ internal fun previewLook(draft: LookDraft, saved: VnLook?, picture: Boolean): Pe
 }
 
 /**
- * The look the crop screen shows for the picture behind the reader's name: the look being edited
- * ([editing], while the editor is open) or else the saved one ([saved]), in the colours the server
- * saves for it once the picture is used ([deriveLookColors] with a picture). Its background is the
- * scrim's colour, black with none.
+ * The look the crop screen shows for the picture behind the reader's name: the saved one ([saved])
+ * in the colours the server saves for it once the picture is used ([deriveLookColors] with a
+ * picture). Its background is the scrim's colour, black with none.
  */
-internal fun rowCropLook(saved: VnLook?, editing: LookDraft?): PersonLook? =
-    previewLook(editing ?: draftOf(saved), null, picture = true)
+internal fun rowCropLook(saved: VnLook?): PersonLook? = previewLook(draftOf(saved), null, picture = true)
 
 /**
  * Whether a GIF behind a name moves: while its row is on screen ([onScreen]: composed in the
@@ -101,9 +102,22 @@ internal fun rowCropLook(saved: VnLook?, editing: LookDraft?): PersonLook? =
  */
 internal fun namePicturePlays(onScreen: Boolean, inFront: Boolean, holdStill: Boolean): Boolean = onScreen && inFront && !holdStill
 
-/** The swatches the look editor offers: the colorful names' palettes, the light colours first, then the dark. */
+/** The swatches the look editor offers: the colorful names' palettes, the light colours first, then the dark. See [swatches]. */
 internal val LOOK_SWATCHES: List<Color> =
     (ceo.villa.matty.data.repo.NamePalette.dark.toList() + ceo.villa.matty.data.repo.NamePalette.light.toList()).map { Color(it) }
+
+/** The rainbow's order, from the pinkish reds round to the pinks. */
+private fun List<Color>.byHue(): List<Color> = sortedBy { (hueOf(it) + 20f) % 360f }
+
+private val LIGHT_SWATCHES = LOOK_SWATCHES.take(LOOK_SWATCHES.size / 2).byHue()
+private val DARK_SWATCHES = LOOK_SWATCHES.drop(LOOK_SWATCHES.size / 2).byHue()
+
+/**
+ * The swatches offered for this part, in the rainbow's order: the dark ones for the background,
+ * which most often carries white words, and the light ones for the rest, whose lightness the
+ * server fits to each theme anyway. Any other shade is one of [CustomColor]'s.
+ */
+internal val LookPart.swatches: List<Color> get() = if (this == LookPart.Background) DARK_SWATCHES else LIGHT_SWATCHES
 
 /** A colour of [hue] (0 to 360) and [lightness] (0 to 1) at a fixed, clear saturation: the editor's sliders. */
 internal fun hueColor(hue: Float, lightness: Float, saturation: Float = 0.75f): Color =
@@ -127,11 +141,49 @@ internal fun hueOf(color: Color): Float {
 internal fun lightnessOf(color: Color): Float = (maxOf(color.red, color.green, color.blue) + minOf(color.red, color.green, color.blue)) / 2f
 
 /**
+ * The hue and lightness the look editor's two sliders stand at. They move by themselves only when
+ * the colour becomes another than the one they last made ([follow]): a colour written as `#rrggbb`
+ * is rounded, and near black or white it has no hue left, so read back from it they would jump
+ * under the finger.
+ */
+internal class CustomColor(value: String?) {
+    var hue by mutableFloatStateOf(210f)
+        private set
+    var lightness by mutableFloatStateOf(0.5f)
+        private set
+    private var made: String? = null
+
+    init { follow(value) }
+
+    /** The colour chosen is [value] now, picked here or elsewhere. */
+    fun follow(value: String?) {
+        if (value == made) return
+        made = value
+        val color = lookColor(value) ?: return
+        hue = hueOf(color)
+        lightness = lightnessOf(color).coerceIn(CUSTOM_LIGHTNESS)
+    }
+
+    /** A slider was moved: the colour both make now. */
+    fun move(hue: Float = this.hue, lightness: Float = this.lightness): String {
+        this.hue = hue
+        this.lightness = lightness
+        return lookHex(hueColor(hue, lightness)).also { made = it }
+    }
+}
+
+/** How dark and how light the sliders go: short of black and white, where a hue can't be told. */
+internal val CUSTOM_LIGHTNESS = 0.05f..0.95f
+
+/**
  * What TalkBack says for a swatch of the look editor: a plain name from its hue and lightness, and
- * its place among the swatches, since several share a name: "Dark green, 27 of 40". [place] counts
+ * its place among the swatches, since several share a name: "Dark green, 7 of 20". [place] counts
  * from 1.
  */
-internal fun swatchName(color: Color, place: Int, count: Int): String {
+internal fun swatchName(color: Color, place: Int, count: Int): String = "${colorName(color)}, $place of $count"
+
+/** A plain name for [color], from its hue and lightness: "Light blue", "Dark green", "Grey". */
+internal fun colorName(color: Color): String {
     val r = color.red; val g = color.green; val b = color.blue
     val max = maxOf(r, g, b); val min = minOf(r, g, b)
     val light = (max + min) / 2f
@@ -149,16 +201,22 @@ internal fun swatchName(color: Color, place: Int, count: Int): String {
         hue < 290f -> "purple"
         else -> "pink"
     }
-    val name = when {
+    return when {
         light > 0.6f -> "Light $base"
         light < 0.35f -> "Dark $base"
         else -> base.replaceFirstChar { it.uppercase() }
     }
-    return "$name, $place of $count"
 }
 
-/** What the look editor's three colours are called, in its order. */
-internal enum class LookPart(val label: String) { Name("Name color"), Background("Background"), Accent("Profile accent") }
+/** What of theirs somebody is changing on the server, one at a time: their banner, their look, or the picture behind their name. */
+internal enum class OwnChange { Banner, Look, Picture }
+
+/** The look's three colours, in the editor's order: what each is called ([label]), and where it shows ([where]). */
+internal enum class LookPart(val label: String, val where: String) {
+    Name("Name", "The color of your name in chat and the member list."),
+    Background("Background", "Behind your name in the member list."),
+    Accent("Accent", "The top of your profile, the Message button and your level."),
+}
 
 internal fun LookDraft.get(part: LookPart): String? = when (part) {
     LookPart.Name -> name

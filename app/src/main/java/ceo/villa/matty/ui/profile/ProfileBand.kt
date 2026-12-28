@@ -6,7 +6,7 @@ import androidx.compose.ui.unit.dp
 /**
  * How high the band across the top of a profile is for a [width]: three wide by one high on every
  * screen, the shape a banner's part is chosen in, so the part somebody chose is exactly the part
- * that shows. The same on the profile sheet and on the You page.
+ * that shows. The same on the profile sheet, on the You page and on Your profile.
  */
 internal fun bannerBandHeight(width: Dp): Dp = width / 3
 
@@ -18,11 +18,11 @@ internal fun pictureTop(bandHeight: Dp): Dp = bandHeight - PICTURE_OVERLAP
 
 /**
  * Whether the You page of [myId] keeps what plugins hold while a profile is open (VillaNET: the
- * crop screen for the banner). Not while the profile sheet over it shows that same person
- * ([sheetUserId], null with no sheet open): the sheet keeps it then, so there is one crop screen
- * and never two.
+ * crop screen for the banner, and the look editor). Not while the profile sheet over it shows that
+ * same person ([sheetUserId], null with no sheet open), nor while Your profile is open over it
+ * ([yourProfile]): those keep it then, so there is one crop screen and never two.
  */
-internal fun youPageKeepsProfileOver(myId: String, sheetUserId: String?): Boolean = sheetUserId != myId
+internal fun youPageKeepsProfileOver(myId: String, sheetUserId: String?, yourProfile: Boolean): Boolean = sheetUserId != myId && !yourProfile
 
 /**
  * Whether the You page can be seen: its tab is the one shown ([youTab]), no full-screen view
