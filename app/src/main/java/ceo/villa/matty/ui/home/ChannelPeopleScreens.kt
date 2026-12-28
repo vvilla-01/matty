@@ -1,5 +1,6 @@
 package ceo.villa.matty.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +74,7 @@ import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val PEOPLE_PAGE = 60
 /** How long typing rests before a search is asked for. */
@@ -112,7 +115,7 @@ fun AddPeopleScreen(nav: Navigator, channelId: String) {
     val statuses by repo.statuses.collectAsState()
     CloseWhenGone(nav, channelId)
     val ch = channels[channelId] ?: return
-    val rights = rememberChannelRights(ch)
+    val rights = rememberChannelRights(ch, fresh = true)
     var query by rememberSaveable { mutableStateOf("") }
     val people = remember(channelId) { PagedLoad<User>(PEOPLE_PAGE) { it.id } }
     var tries by remember { mutableIntStateOf(0) }
@@ -301,14 +304,37 @@ fun ChannelMembersScreen(nav: Navigator, channelId: String) {
     }
 }
 
-/** At the top of the member panel: adding somebody, and the page to look after everybody. Only for who may. */
+/**
+ * At the top of the member panel: adding somebody, and the page to look after everybody. Only for
+ * who may. The panel opens with them, or without ([rememberRightsHeard]); a row that comes or goes
+ * later, with a role given or taken, moves the list in a short slide instead of a jump.
+ */
 @Composable
-internal fun MemberPanelActions(nav: Navigator, channelId: String) {
+internal fun MemberPanelActions(nav: Navigator, channelId: String) = key(channelId) {
     val channels by nav.repo.channels.collectAsState()
-    val rights = rememberChannelRights(channels[channelId]) ?: return
-    if (!rights.people && !rights.roles) return
+    val rights = rememberChannelRights(channels[channelId])
+    val people = rights?.people == true
     Column(Modifier.padding(horizontal = 8.dp)) {
-        if (rights.people) ActionRow(Icons.Outlined.PersonAdd, "Add people") { nav.push(Route.AddPeople(channelId)) }
-        ActionRow(Icons.Outlined.Groups, "Manage members") { nav.push(Route.ChannelMembers(channelId)) }
+        AnimatedVisibility(people) { ActionRow(Icons.Outlined.PersonAdd, "Add people") { nav.push(Route.AddPeople(channelId)) } }
+        AnimatedVisibility(people || rights?.roles == true) { ActionRow(Icons.Outlined.Groups, "Manage members") { nav.push(Route.ChannelMembers(channelId)) } }
     }
+}
+
+/** How long the member panel waits for the server to say what the reader may do before it shows the list without that. */
+private const val RIGHTS_WAIT_MS = 1_000L
+
+/**
+ * Whether the member panel can show its list: the server has said what the reader may do in
+ * [channelId], or has been given long enough to. Known from before in nearly every case, since a
+ * chat that is opened asks ahead.
+ */
+@Composable
+internal fun rememberRightsHeard(repo: ChatRepository, channelId: String?): Boolean {
+    var heard by remember(repo, channelId) { mutableStateOf(channelId?.let { repo.channels.value[it] }?.let(repo.channelRights::last) != null) }
+    LaunchedEffect(repo, channelId) {
+        if (heard) return@LaunchedEffect
+        channelId?.let { repo.channels.value[it] }?.let { ch -> withTimeoutOrNull(RIGHTS_WAIT_MS) { repo.channelRights.ask(ch).join() } }
+        heard = true
+    }
+    return heard
 }

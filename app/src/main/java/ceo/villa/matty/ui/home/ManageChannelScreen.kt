@@ -49,8 +49,11 @@ import ceo.villa.matty.ui.components.WordsDialog
 import ceo.villa.matty.ui.theme.Matty
 
 /**
- * What the reader may do in [ch]: null until it is known, and asked again when their roles or the
- * kind of channel change. [fresh] asks the server at once, for a page that is about it.
+ * What the reader may do in [ch]: what the server last said at once, so that rows which depend on
+ * it don't push the others down a moment later; null until it said so once. Asked again behind
+ * that, and when their roles or the kind of channel change. [fresh] asks the server at once, for a
+ * page that is about it: that goes by nothing remembered, which might turn somebody away who may
+ * by now, and is null until the answer.
  */
 @Composable
 internal fun rememberChannelRights(ch: Channel?, fresh: Boolean = false): ChannelRights? {
@@ -58,13 +61,13 @@ internal fun rememberChannelRights(ch: Channel?, fresh: Boolean = false): Channe
     val members by repo.members.collectAsState()
     val me by repo.me.collectAsState()
     val changes by repo.channelRights.changes.collectAsState()
-    var rights by remember(ch?.id) { mutableStateOf<ChannelRights?>(null) }
+    var rights by remember(ch?.id) { mutableStateOf(if (fresh) null else ch?.let(repo.channelRights::last)) }
     var asked by remember(ch?.id) { mutableStateOf(false) }
     LaunchedEffect(ch?.id, ch?.type, ch?.name, ch?.deleteAt, members[ch?.id]?.roles, me?.roles, changes) {
         if (ch == null) return@LaunchedEffect
         val now = fresh && !asked
         asked = true
-        rights = repo.channelRights.of(ch, now)
+        rights = repo.channelRights.of(ch, now, orLast = !fresh)
     }
     return rights
 }

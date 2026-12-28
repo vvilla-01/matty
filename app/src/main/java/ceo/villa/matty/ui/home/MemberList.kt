@@ -63,12 +63,14 @@ fun MemberList(
     LaunchedEffect(channelId) {
         if (channelId != null) repo.refreshChannelMembers(channelId, maxAgeMs = 15_000)
     }
+    val rightsHeard = nav == null || rememberRightsHeard(repo, channelId)
     val statuses by repo.statuses.collectAsState()
     val users by repo.users.collectAsState()
     Box(modifier.fillMaxSize().padding(start = 8.dp).statusBarsPadding().padding(top = 8.dp)
         .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(c.card)) {
         val l = channelId?.let { members[it] }
-        if (l == null) { CenteredLoading(); return@Box }
+        // The list and the rows above it for who may look after it come together, never one pushing the other down.
+        if (l == null || !rightsHeard) { CenteredLoading(); return@Box }
         val fresh = l.mapNotNull { users[it] }.filter { it.deleteAt == 0L }
         val groups = listOf(
             "Online" to fresh.filter { statuses[it.id] == "online" },
