@@ -393,7 +393,13 @@ internal class ClipMaker(
         var idle = 0
         repeat(LOST_CLIP_LOOKS) {
             pause(LOST_CLIP_EVERY_MS)
-            runCatchingCancellable { desk.clip(id) }.onSuccess { return it }
+            val clip = runCatchingCancellable { desk.clip(id) }.getOrNull()
+            if (clip != null) {
+                // Where the server shared it was in the answer that was lost, and is still on its draft.
+                // Good to know, and not worth a long wait.
+                val draft = withTimeoutOrNull(LOST_SHARE_WAIT_MS) { runCatchingCancellable { desk.drafts() }.getOrNull() }?.firstOrNull { it.id == id }
+                return clip.copy(sharedTo = draft?.sharedTo, notShared = draft?.notShared == true)
+            }
             val drafts = runCatchingCancellable { desk.drafts() }.getOrNull() ?: return@repeat
             val state = drafts.firstOrNull { it.id == id }?.state
             // Twice, as the publish may still have been on its way to the server the first time.
@@ -448,6 +454,7 @@ internal class ClipMaker(
         private const val LOST_DRAFT_LOOKS = 10
         private const val LOST_CLIP_EVERY_MS = 2_000L
         private const val LOST_CLIP_LOOKS = 30
+        private const val LOST_SHARE_WAIT_MS = 5_000L
         /** The phone knows the server's clock to the second or so. */
         private const val CLOCK_SLACK_MS = 10_000L
     }

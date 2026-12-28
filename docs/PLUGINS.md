@@ -377,6 +377,10 @@ and accounts need 4.11.0. It covers:
   icon and the count, as wide as its content and at least 64 dp; a screen reader hears "Thumbs up,
   N"), sharing to a channel. New keeps the server's order; Top orders by upvotes, then by `top` (1
   before 2 before 3), then newest first, then id
+- A clip the server shares by itself as it is published: while `snapshot.clips.shareNew` is true the
+  editor says so, and the answer's `sharedTo` or `notShared` is said once it is published. When that
+  answer is lost they are read from the published draft in `GET /api/v1/clips/drafts`. The app posts
+  nothing itself, and nothing is gated on the plugin's version
 - The clip viewer: its video has no media3 controller (`VideoControls.PlayPause`), only one round
   play and pause button in the middle, shown while the clip is paused and for 2 s after a tap
   while it plays. At the end the player goes back to `leadMs` and pauses there with the button

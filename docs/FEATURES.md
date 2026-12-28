@@ -340,6 +340,8 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   minutes (or what your server keeps); one that has just ended can still be clipped for a while. The
   editor plays the part you chose round and round while you drag its two handles, or use Start here
   and End here. Close it whenever you like: the draft waits at the top of Clips for up to two hours.
+  If your server shares new clips in the main chat by itself, the editor says so before you publish,
+  and where the clip went after that.
   **Yours** shows the clips you made and those made of your stream; you can delete both, and share
   any clip to any of your conversations
 - **Plans**: plan a stream with a title (the real movie, show or game is found while you type, with

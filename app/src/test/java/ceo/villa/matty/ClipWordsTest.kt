@@ -1,5 +1,6 @@
 package ceo.villa.matty
 
+import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.plugins.villanet.CLIP_MIN_MS
 import ceo.villa.matty.plugins.villanet.CLIP_TITLE_MAX
 import ceo.villa.matty.plugins.villanet.CardGone
@@ -15,6 +16,7 @@ import ceo.villa.matty.plugins.villanet.VnClipsInfo
 import ceo.villa.matty.plugins.villanet.VnDraft
 import ceo.villa.matty.plugins.villanet.VnMedia
 import ceo.villa.matty.plugins.villanet.VnPerson
+import ceo.villa.matty.plugins.villanet.VnSharedTo
 import ceo.villa.matty.plugins.villanet.VnSnapshot
 import ceo.villa.matty.plugins.villanet.VnStream
 import ceo.villa.matty.plugins.villanet.VnTag
@@ -349,6 +351,20 @@ class ClipWordsTest {
         assertEquals("“that jump” is in Clips until 31 Oct.", publishedWords(VnClip(id = "a", title = "that jump"), "31 Oct"))
         assertEquals("Dave's clip is in Clips.", publishedWords(VnClip(id = "a", streamer = dave), null))
         assertEquals("This clip is in Clips.", publishedWords(VnClip(id = "a"), null))
+    }
+
+    @Test
+    fun aPublishedClipSaysWhereTheServerSharedIt() {
+        val jump = VnClip(id = "a", title = "that jump")
+        val town = VnSharedTo(channelName = "Town Square")
+        assertEquals("“that jump” is in Clips until 31 Oct, and shared in Town Square.", publishedWords(jump.copy(sharedTo = town), "31 Oct"))
+        assertEquals("“that jump” is in Clips, and shared in Town Square (Work).", publishedWords(jump.copy(sharedTo = town.copy(teamName = "Work")), null))
+        assertEquals("“that jump” is in Clips until 31 Oct. It couldn't be shared in the main chat.", publishedWords(jump.copy(notShared = true), "31 Oct"))
+        // As the server says it.
+        val told = MattermostJson.decodeFromString<VnClip>("""{"id":"a","title":"that jump","sharedTo":{"postId":"p","channelId":"c","channelName":"Town Square"}}""")
+        assertEquals(town, told.sharedTo)
+        assertTrue(MattermostJson.decodeFromString<VnClipsInfo>("""{"enabled":true,"shareNew":true}""").shareNew)
+        assertFalse("an older plugin", MattermostJson.decodeFromString<VnClipsInfo>("""{"enabled":true}""").shareNew)
     }
 
     @Test
