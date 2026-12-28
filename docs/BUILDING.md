@@ -53,7 +53,7 @@ tools/release/sign-release.sh <key folder> \
 ```
 
 `<key folder>` is a folder of your own outside the tree. The last command verifies what it signed
-and prints the text for AppVerifier. The keys, their passwords and the two lineage files live
+and prints the text for AppVerifier BG. The keys, their passwords and the two lineage files live
 outside the repository and must be backed up: without
 any one of them no update can install over Matty again. A fork signs with keys of its own, and
 its builds do not install over the official ones.
@@ -98,7 +98,8 @@ Matty's releases are signed with two keys together, in Android 17's hybrid signa
 Signature Scheme v3.2): a classical one (RSA 4096) and a post-quantum one (ML-DSA-87). The only
 official downloads are the releases of this repository.
 
-With [AppVerifier](https://github.com/soupslurpr/AppVerifier), share or paste this into it:
+With [AppVerifier BG](https://github.com/RoundSalmon4/AppVerifierBG) (`com.roundsalmon4.appverifier`),
+a fork of AppVerifier, these three lines are what Matty is checked against:
 
 ```
 ceo.villa.matty
@@ -108,7 +109,22 @@ E5:52:50:BE:A6:69:00:39:B7:84:9E:33:B0:49:08:8E:CB:B9:98:D9:F2:0A:AA:8C:7E:B2:DC
 
 The first hash is the RSA certificate, the second the ML-DSA one. Android 17 reads the hybrid
 signature and reports the ML-DSA certificate as the app's signer, with the RSA one before it in
-its history; AppVerifier shows both and checks the last.
+its history. AppVerifier BG compares that whole history with the lines you give it, so give it all
+three.
+
+- **An installed Matty**: share the lines to AppVerifier BG, or copy them and choose **Paste from
+  clipboard** there.
+- **A download, before installing it**: copy the lines, choose **Verify APK File**, pick the APK, then
+  **Compare with clipboard**.
+
+Under "Verification info" it then says SUCCESS for Matty's releases from 0.1.23 on, and FAILURE when
+a hash differs, is missing or is one too many. INVALID HASH FORMAT means the lines were not copied
+whole.
+
+The "Hash" and "User" lines above that are about lists, not about these three lines. "Hash" is the
+list AppVerifier BG was built with, which comes from
+[Privacy Guides' Verified Apps](https://github.com/privacyguides/verified-apps); "User" is the one
+you keep in it yourself. NOT FOUND only means that Matty isn't in that list.
 
 With the Android SDK (build-tools 37 or newer), `apksigner verify --verbose --print-certs
 matty-<version>.apk` says "Verified using v3.2 scheme (APK Signature Scheme v3.2): true" and
