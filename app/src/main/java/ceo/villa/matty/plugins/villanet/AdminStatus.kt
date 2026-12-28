@@ -514,7 +514,8 @@ internal data class AdminPlace(val page: String, val of: String?, val icon: Imag
  */
 internal fun adminPlaceOf(section: String, name: String): AdminPlace? = when (section to name) {
     "push" to "Status" -> placeOf(StatusCard.Push)
-    "voice" to "Talking from Matty" -> placeOf(StatusCard.Voice)
+    // In the Mumble section until the plugin gave it a section of its own.
+    "voice" to "Talking from Matty", "voicetalk" to "Talking from Matty" -> placeOf(StatusCard.Voice)
     "appcheck" to "Results" -> placeOf(StatusCard.AppCheck)
     "airtime" to "Recorded airtime" -> placeOf(StatusCard.Airtime)
     "media" to "Remembered titles" -> placeOf(StatusCard.Media)
