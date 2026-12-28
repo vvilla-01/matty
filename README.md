@@ -63,7 +63,7 @@
 
 <h3 align="center">Verify</h3>
 
-<p align="center">The only official downloads are the releases of this repository.<br>Share or paste this into <a href="https://github.com/soupslurpr/AppVerifier">AppVerifier</a> to check one:</p>
+<p align="center">The only official downloads are the releases of this repository.<br>To check an installed Matty, share or paste these three lines into <a href="https://github.com/RoundSalmon4/AppVerifierBG">AppVerifier BG</a>.<br>To check a download first, copy them, choose Verify APK File there, then Compare with clipboard.</p>
 
 ```
 ceo.villa.matty

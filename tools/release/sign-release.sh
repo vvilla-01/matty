@@ -37,10 +37,11 @@ report="$("$APKSIGNER" verify -Werr --verbose --print-certs "$out")" || die "ver
 grep -q '^Verified using v3.2 scheme (APK Signature Scheme v3.2): true' <<<"$report" \
     || die "no v3.2 hybrid signature in $out"
 
-# The info AppVerifier reads: the package name, then one hash per line. A phone that reads the
-# hybrid block reports ML-DSA as its current signer, one that does not reports RSA; AppVerifier
-# matches the phone's current signer against any line, so both are listed (and not the debug key,
-# which would make anything signed with it match).
+# The info AppVerifier BG reads: the package name, then one hash per line. It wants the lines to be
+# exactly the signing history the phone reports, no hash missing and none too many. In the clean
+# design that is RSA, then ML-DSA, on a phone that reads the hybrid block. In the rotate design the
+# history also holds the debug key, which is not one to publish as Matty's and isn't printed, so
+# AppVerifier BG finds no match there.
 rsa="$(fingerprint "$RSA_KS" matty "$RSA_PASS")"
 pqc="$(fingerprint "$PQC_KS" matty "$PQC_PASS")"
 rsa_apk="$(sed -n 's/^V3.2 Hybrid Classical Signer: .*certificate SHA-256 digest: //p' <<<"$report")"
