@@ -241,6 +241,10 @@ class PluginSettingsTest {
         assertEquals("history" to "settings", adminPlaceOf("history", "Count and confirm")?.let { it.page to it.of })
         assertEquals("status" to "push", adminPlaceOf("push", "Status")?.let { it.page to it.of })
         assertEquals("status" to "updates", adminPlaceOf("updates", "Status")?.let { it.page to it.of })
+        // Talking from Matty was in the Mumble section before it had one of its own.
+        listOf("voice", "voicetalk").forEach { section ->
+            assertEquals("status" to "voice", adminPlaceOf(section, "Talking from Matty")?.let { it.page to it.of })
+        }
         assertNull(adminPlaceOf("origin", "Status"))
         assertEquals("people" to "clips", adminPlaceOf("clips", "Clips on the server")?.let { it.page to it.of })
         // Each service's connections open at its own, not at the first of the three.
