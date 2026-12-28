@@ -695,6 +695,7 @@ private fun Trimming(e: ClipEditing, preview: DraftPreview) {
 private fun EditorWords(plugin: VillaNetPlugin, host: PluginHost, maker: ClipMaker, e: ClipEditing, preview: DraftPreview?) {
     val c = Matty.colors
     val draft = e.draft
+    val snap by plugin.snapshot.collectAsState()
     when (e.step) {
         ClipStep.Cutting, ClipStep.Ready, ClipStep.Publishing -> {
             OutlinedTextField(
@@ -708,6 +709,7 @@ private fun EditorWords(plugin: VillaNetPlugin, host: PluginHost, maker: ClipMak
             if (draft != null && preview != null) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(draftFromLine(draft, ::timeLabel), color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
                 draftNotes(draft).forEach { Text(it, color = c.textSecondary, style = MaterialTheme.typography.bodySmall) }
+                if (snap?.clips?.shareNew == true) Text(SHARES_NEW_CLIP, color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
             }
             if (e.step == ClipStep.Publishing) Text(
                 if (e.slow) "Still working. Longer clips take a moment." else "Publishing ${clipTime(e.trim.lengthMs)} of it.",

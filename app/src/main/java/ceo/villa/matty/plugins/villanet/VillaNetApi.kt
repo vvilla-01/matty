@@ -856,6 +856,8 @@ data class VnClipsInfo(
     val version: String = "",
     /** While the server keeps its 3 most upvoted clips past their time (Matty Plugin 4.7.0 on); absent otherwise. */
     val keepTop: Boolean = false,
+    /** While the server shares every new clip in the main chat by itself, as whoever made it; absent otherwise. */
+    val shareNew: Boolean = false,
 )
 
 @Serializable
@@ -904,6 +906,18 @@ data class VnClip(
     val bytes: Long = 0,
     /** How many people have reported it: only in a system admin's own view of the clips. */
     val reports: Int? = null,
+    /** Where the server shared it by itself as it was published: only in the answer to that. */
+    val sharedTo: VnSharedTo? = null,
+    /** Instead of [sharedTo], when it was to be shared and couldn't be. */
+    val notShared: Boolean = false,
+)
+
+/** The post the server made of a new clip in the main chat. */
+@Serializable
+data class VnSharedTo(
+    val channelName: String = "",
+    /** The channel's team, for somebody in several: each has a channel of that name. */
+    val teamName: String = "",
 )
 
 @Serializable
