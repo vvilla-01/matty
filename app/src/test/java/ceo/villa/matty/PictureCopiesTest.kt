@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.Collections
 
 /** Pictures from other sites, asked for at the server's own copies first: what is asked where, and with whose sign-in. */
@@ -221,8 +222,23 @@ class PictureCopiesTest {
         assertEquals("longer once it is written into another", "from i.example.com", shown("https://i.example.com/?" + "&".repeat(4070)))
         assertEquals(1, asked.size)
         // One that long can cost the connection to the server.
-        for (proxy in listOf(true, false)) assertNull(chat.proxiedImage("$site/api/v4/files/" + "a".repeat(12_000), proxy))
+        for (proxy in listOf(true, false)) for (path in listOf("a".repeat(8_000), "{".repeat(2_700), "\u5b57".repeat(900))) assertNull(chat.proxiedImage("$site/api/v4/files/$path", proxy))
+        assertEquals("from chat.example.test", shown("$site/api/v4/files/" + "a".repeat(7_900)))
         assertEquals("to its own site it is that site's matter", "from i.example.com", shown(long(12_001)))
+    }
+
+    @Test
+    fun whatOnlyEndsAsTheProxysAddressHasNoCopy() {
+        offered()
+        val query = "?url=" + URLEncoder.encode(gif, "UTF-8")
+        for (place in listOf("static", "files", "api/v4/files", "api/v4/users/x/image", "api/v4/brand/image", "plugins/x/public", "plugins/ceo.villa.matty/static", "x")) {
+            for (end in listOf("api/v4/image", "plugins/ceo.villa.matty/api/v1/picture")) {
+                assertEquals("$place/$end", "from chat.example.test", shown("$site/$place/$end$query"))
+                assertEquals("/$place/$end", asked.single().url.encodedPath)
+            }
+        }
+        assertEquals("the copy", shown("$site/api/v4/image$query"))
+        assertEquals("one of two addresses is not chosen here", "from chat.example.test", shown("$site/api/v4/image$query&url=x"))
     }
 
     @Test

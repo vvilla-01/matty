@@ -649,14 +649,17 @@ class MattermostClient(
         val u = url.trim()
         if (!TransportPolicy.isWebAddress(u)) return null
         return when {
-            isSameOrigin(u) -> u.takeIf { it.length <= PictureCopies.LONGEST_HERE }
+            isSameOrigin(u) -> u.takeIf(::fitsHere)
             // The server fetches it, so plain http is the server's to judge.
-            proxyEnabled -> "$apiUrl/image?url=${Uri.encode(u)}".takeIf { it.length <= PictureCopies.LONGEST_HERE }
+            proxyEnabled -> "$apiUrl/image?url=${Uri.encode(u)}".takeIf(::fitsHere)
             // From that site, unless this server has a copy: see PictureCopies.
             TransportPolicy.isAllowed(u) -> copies.marked(u)
             else -> null
         }
     }
+
+    /** Whether [url] is short enough to ask this server for, as long as it is once a request spells it out. */
+    private fun fitsHere(url: String): Boolean = url.toWebUrlOrNull()?.let { it.toString().length <= PictureCopies.LONGEST_HERE } == true
 
     /**
      * Whether the picture at [url] is this server's own, one that is on it: a file, an emoji,
@@ -686,12 +689,14 @@ class MattermostClient(
 
     /**
      * The address on another site that this server is asked for by [url]: by its image proxy, or for
-     * the copy it keeps. Null when [url] asks for neither.
+     * the copy it keeps. Null when [url] asks for neither, as is so of every one that [isOwnPicture]
+     * takes for the server's own, and blank when it doesn't name exactly one address.
      */
     fun behindProxy(url: String): String? {
         val path = pathHere(url) ?: return null
-        if (path.takeLast(PROXY.size) != PROXY && path.takeLast(COPIES.size) != COPIES) return null
-        return url.trim().toWebUrlOrNull()?.queryParameter("url").orEmpty()
+        val base = origin.pathSegments.filter { it.isNotEmpty() }
+        if (path != base + PROXY && path != base + COPIES) return null
+        return url.trim().toWebUrlOrNull()?.queryParameterValues("url")?.singleOrNull().orEmpty()
     }
 
     /**

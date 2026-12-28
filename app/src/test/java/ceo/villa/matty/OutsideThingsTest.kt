@@ -124,6 +124,14 @@ class OutsideThingsTest {
             assertNull(url, client.behindProxy(url))
             assertFalse(url, pictureWaits(url, remote = false, tapped = false, own = client::isOwnPicture))
         }
+        // What only ends as the proxy's address does is the server's own, and stands for no other site.
+        for (own in own.map { it.substringBefore('?') } + "https://chat.example/mm/files" + "https://chat.example/mm/static") for (end in listOf("api/v4/image", "plugins/ceo.villa.matty/api/v1/picture")) {
+            assertNull("$own/$end", client.behindProxy("$own/$end?url=x"))
+        }
+        for (path in listOf("mm/x/api/v4/image", "api/v4/image", "mm/mm/api/v4/image", "mm/api/v4/image/x")) assertNull(path, client.behindProxy("https://chat.example/$path?url=x"))
+        for (query in listOf("", "?", "?url", "?url=", "?url=https://a.example/x;y&url=https://b.example/x", "?url=a&%75rl=b")) {
+            assertEquals("no one address: $query", "", client.behindProxy("https://chat.example/mm/api/v4/image$query"))
+        }
         assertFalse("another site's own path means nothing", client.isOwnPicture("https://other.example/api/v4/files/x"))
         assertNull(client.behindProxy("https://other.example/api/v4/image?url=x"))
         val pictures = source("ui/chat/RemotePictures.kt")

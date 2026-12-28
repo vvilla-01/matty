@@ -85,10 +85,10 @@ class PictureCopies(server: HttpUrl) {
         private const val LONGEST = 4096
 
         /**
-         * The longest address the server is asked for a picture at. The reverse proxy in front of
-         * it closes the whole connection over a longer one, as nginx does past about 12,500.
+         * The longest address the server is asked for a picture at, as it is sent. The reverse
+         * proxy in front of it closes the whole connection over a longer one: nginx does past 8 KB.
          */
-        const val LONGEST_HERE = 12_000
+        const val LONGEST_HERE = 8_000
 
         /** Whether [url] is a message's picture that some server may have a copy of. */
         fun isMarked(url: HttpUrl): Boolean = url.fragment?.startsWith(MARKED) == true
