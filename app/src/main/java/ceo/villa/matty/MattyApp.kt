@@ -208,7 +208,9 @@ class AppContainer(val app: Application) {
 
     @OptIn(coil3.annotation.ExperimentalCoilApi::class) // PicturesOnly is a cache strategy.
     val imageLoader: ImageLoader by lazy {
-        val imageHttp = mediaHttp.newBuilder().cache(imageHttpCache).build()
+        val imageHttp = mediaHttp.newBuilder().cache(imageHttpCache)
+            .apply { interceptors().add(0, ceo.villa.matty.data.net.CopiesFirst { sessions.current.value?.client }) }
+            .build()
         ImageLoader.Builder(app)
             .components {
                 add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }, cacheStrategy = { ceo.villa.matty.data.net.PicturesOnly }))
@@ -725,6 +727,9 @@ class SessionManager(private val c: AppContainer) {
             unsentStore = c.outboxes.of(server.id),
         )
         client.onUnauthorized = { c.appScope.launch { confirmSessionEnded(repo) } }
+        // The first pictures are drawn before the server can say whether it still has copies of them.
+        (if (saved != null) saved.pictureCopies else server.pictureCopies)?.let { client.copies.recalled(ceo.villa.matty.plugins.villanet.pictureRoute(client), it) }
+        client.copies.remember = { except -> c.sessionStore.rememberPictureCopies(server.id, except) }
         repo.appInForeground = foreground
         repo.screenShown = screenShown
         c.sessionStore.setActive(server.id)

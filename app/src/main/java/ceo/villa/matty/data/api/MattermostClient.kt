@@ -104,6 +104,9 @@ class MattermostClient(
     val origin: HttpUrl = baseUrl.toWebUrlOrNull() ?: throw IllegalArgumentException("Not a valid server address")
     val host: String = origin.host
 
+    /** What this server keeps copies of, of the pictures people post from other sites. */
+    val copies = ceo.villa.matty.data.net.PictureCopies(origin)
+
     init {
         // Defence in depth: the UI never builds a client for an unencrypted server, and nothing else may either.
         require(TransportPolicy.isAllowed(origin)) { NetErrors.HTTPS_REQUIRED }
@@ -645,7 +648,8 @@ class MattermostClient(
             isSameOrigin(u) -> u
             // The server fetches it, so plain http is the server's to judge.
             proxyEnabled -> "$apiUrl/image?url=${Uri.encode(u)}"
-            TransportPolicy.isAllowed(u) -> u
+            // From that site, unless this server has a copy: see PictureCopies.
+            TransportPolicy.isAllowed(u) -> copies.marked(u)
             else -> null
         }
     }

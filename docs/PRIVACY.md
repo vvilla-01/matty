@@ -376,9 +376,13 @@ Plugin is out, and to the sites that pictures in messages live on: a picture som
 from another site is loaded from that site, which shows it your address and when you looked
 (never your sign-in). If your server's image proxy is on (System Console › Environment › Image
 Proxy), those pictures come through your server instead, and the other sites see only it; we
-recommend turning it on. YouTube and Spotify links show as cards made from your server's link preview. Their
+recommend turning it on. If your server's Matty Plugin keeps copies of such pictures (4.12.0 or
+newer, off until an admin switches it on), Matty asks your server for its copy first, whether or not
+the image proxy is on. The other site is then asked by your phone only when there is no copy and no
+image proxy, and in the first moments after you sign in, before your server has said that it keeps
+copies. Your server is told the address of the picture you look at, as it is with the image proxy. YouTube and Spotify links show as cards made from your server's link preview. Their
 pictures load as any link preview's picture does: from YouTube's or Spotify's picture servers, or
-through your server when its image proxy is on. Matty opens YouTube or Spotify only when you tap a
+through your server when it has a copy or its image proxy is on. Matty opens YouTube or Spotify only when you tap a
 card, and then in their app if you have it. With push notifications on, the UnifiedPush app you chose, and the push server it uses, carry them
 as above. No analytics, no crash reporting, no third-party SDKs that phone home. Links in messages
 open only if they're web or mail links. Notification actions are bound to the server they came

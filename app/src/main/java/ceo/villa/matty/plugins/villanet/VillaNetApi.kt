@@ -103,6 +103,8 @@ data class VnAccess(
     val everybody: Boolean = false,
     /** What a reader let in by that setting may do besides watching ([CAN_VOTE], [CAN_JOIN]). See [mayDo]. */
     val can: List<String> = emptyList(),
+    /** The copies this server keeps of pictures from other sites (from 4.12.0); null when it keeps none or didn't say. */
+    val pictures: VnPicturesWord? = null,
 ) {
     val canWatch get() = access == "linked" || access == "letIn"
     val linked get() = access == "linked"
@@ -117,6 +119,16 @@ data class VnAccess(
         const val SINCE = "4.0.0"
     }
 }
+
+/**
+ * What `/access` says of the copies this server keeps of pictures from other sites (4.12.0), at
+ * `GET /picture?url=`: [except] is the sites it leaves alone, each with everything under it.
+ */
+@Serializable
+data class VnPicturesWord(val except: List<String> = emptyList())
+
+/** Where the plugin of [client]'s server answers with its copies: see [VnPicturesWord]. */
+internal fun pictureRoute(client: MattermostClient): HttpUrl = "${client.baseUrl}/plugins/$VILLANET_ID/api/v1/picture".toHttpUrl()
 
 /** All the snapshot says of the levels while they are on (4.8.0): a word that moves whenever `GET /levels` would say something else. */
 @Serializable

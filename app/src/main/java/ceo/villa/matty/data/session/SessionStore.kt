@@ -39,6 +39,12 @@ data class SavedServer(
     val appNeed: AppNeed? = null,
     /** What the person calls it on this phone; empty for the server's own [name]. */
     val label: String = "",
+    /**
+     * The sites whose pictures this server last said it keeps no copies of, null when it keeps none
+     * at all (see [ceo.villa.matty.data.net.PictureCopies]): messages are drawn at a start before the
+     * server has been asked, and their pictures would be loaded from the other sites meanwhile.
+     */
+    val pictureCopies: List<String>? = null,
 ) {
     /** What it is called wherever servers are told apart: the person's name for it, else its own. */
     val shownName: String get() = label.ifBlank { name }
@@ -107,6 +113,12 @@ class SessionStore(context: Context) {
     /** What newer Matty [id]'s server now requires (see [AppNeedKeeper]), kept for the next start. */
     fun rememberAppNeed(id: String, need: AppNeed?) {
         val list = _servers.value.map { if (it.id == id) it.copy(appNeed = need) else it }
+        if (list != _servers.value) persist(list)
+    }
+
+    /** What [id]'s server now says of its copies of pictures (see [SavedServer.pictureCopies]), kept for the next start. */
+    fun rememberPictureCopies(id: String, except: List<String>?) {
+        val list = _servers.value.map { if (it.id == id) it.copy(pictureCopies = except) else it }
         if (list != _servers.value) persist(list)
     }
 

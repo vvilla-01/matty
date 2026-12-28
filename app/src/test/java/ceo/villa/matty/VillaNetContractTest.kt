@@ -78,6 +78,7 @@ import ceo.villa.matty.plugins.villanet.ladder
 import ceo.villa.matty.plugins.villanet.topBadgeWords
 import ceo.villa.matty.plugins.villanet.VnError
 import ceo.villa.matty.plugins.villanet.VnPersonFacts
+import ceo.villa.matty.plugins.villanet.VnPicturesWord
 import ceo.villa.matty.plugins.villanet.VnSnapshot
 import ceo.villa.matty.plugins.villanet.VnStream
 import ceo.villa.matty.plugins.villanet.VnSeen
@@ -739,6 +740,14 @@ class VillaNetContractTest {
     }
 
     @Test
+    fun accessSaysWhetherTheServerKeepsCopiesOfPictures() {
+        val on = decoded("access-pictures.json", VnAccess.serializer())
+        assertEquals(VnPicturesWord(listOf("giphy.com")), on.pictures)
+        // While the setting is off, and before 4.12.0, the word is not sent at all: no copy is asked for.
+        assertNull(decoded("access.json", VnAccess.serializer()).pictures)
+    }
+
+    @Test
     fun peopleSeenAnswersWithTheIdAndATime() = runBlocking {
         val seen = decoded("people-seen.json", VnSeen.serializer())
         assertEquals("seenalice00000000000000001", seen.id)
@@ -953,6 +962,9 @@ class VillaNetContractTest {
                 "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
             ),
             "access-last-seen.json" to mapOf(
+                "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
+            ),
+            "access-pictures.json" to mapOf(
                 "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
             ),
             "access-update.json" to mapOf(
