@@ -310,8 +310,24 @@ internal fun draftLine(d: VnDraft, now: Long): String =
 internal fun waitingDrafts(drafts: List<VnDraft>, now: Long): List<VnDraft> =
     drafts.filter { it.state != DRAFT_PUBLISHED && (it.state == DRAFT_PUBLISHING || it.expiresAt == 0L || it.expiresAt > now) }
 
-/** After publishing: "“that jump” is in Clips until 31 Oct." [until] is null for a clip that doesn't say when it goes. */
-internal fun publishedWords(clip: VnClip, until: String?): String = "${clipNamed(clip)} is in Clips" + (until?.let { " until $it." } ?: ".")
+/** In the editor, while the server shares new clips by itself ([VnClipsInfo.shareNew]). */
+internal const val SHARES_NEW_CLIP = "Publishing it also shares it in the main chat, as you."
+
+/**
+ * After publishing: "“that jump” is in Clips until 31 Oct." [until] is null for a clip that doesn't
+ * say when it goes. Where the server shared it by itself is said too, ", and shared in Town Square.",
+ * and so is that it couldn't, which the editor had said it would.
+ */
+internal fun publishedWords(clip: VnClip, until: String?): String = buildString {
+    append(clipNamed(clip)).append(" is in Clips")
+    if (until != null) append(" until ").append(until)
+    clip.sharedTo?.let { to ->
+        append(", and shared in ").append(to.channelName.ifBlank { "the main chat" })
+        if (to.teamName.isNotBlank()) append(" (").append(to.teamName).append(")")
+    }
+    append(".")
+    if (clip.notShared) append(" It couldn't be shared in the main chat.")
+}
 
 // ---- the list ---------------------------------------------------------------------------------------
 
