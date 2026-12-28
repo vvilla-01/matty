@@ -167,7 +167,7 @@ internal fun PluginStatusScreen(plugin: VillaNetPlugin, host: PluginHost, of: St
     }) {
         if (of == STATUS_UPDATES) { key(reads) { AdminUpdateCard(plugin, host, settings = false) }; return@AdminFrame }
         // Opened from the settings, the way back is the way to them.
-        val settings: ((StatusCard) -> Unit)? = if (of == null && settingsOffered(version)) { { host.openAdmin(ADMIN_SETTINGS, it.section) } } else null
+        val settings: ((StatusCard) -> Unit)? = if (of == null && settingsOffered(version)) { { host.openAdmin(ADMIN_SETTINGS, it.settingsAt(version)) } } else null
         val away = remember(plugin.api) { mutableStateMapOf<StatusCard, Boolean>() }
         val at = CardsAt(reads, alone = of != null, away, settings)
         if (away.isNotEmpty()) {

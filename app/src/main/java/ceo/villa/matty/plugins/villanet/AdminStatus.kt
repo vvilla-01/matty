@@ -486,7 +486,7 @@ internal fun forgottenWords(f: VnMediaForgotten): String {
 
 // ---- where things are ----------------------------------------------------------------------------
 
-/** The cards of the status page, by the section of the settings each belongs to. */
+/** The cards of the status page, by the name each is opened with, which is also its section of the settings ([settingsAt]). */
 internal enum class StatusCard(val section: String, val title: String, val icon: ImageVector, val since: String?) {
     Push("push", "Push notifications", Icons.Outlined.NotificationsActive, PUSH_SINCE),
     Voice("voice", "Talking from Matty", Icons.Outlined.Mic, VOICE_SINCE),
@@ -496,6 +496,9 @@ internal enum class StatusCard(val section: String, val title: String, val icon:
 
     /** Whether the plugin at [version] has what this card shows; one whose version isn't known is asked. */
     fun offered(version: String): Boolean = since == null || version.isBlank() || !olderThan(version, since)
+
+    /** The section of the settings that this card's own are in, with the plugin at [version]. */
+    fun settingsAt(version: String): String = if (this == Voice) voiceTalkSection(version).key else section
 }
 
 /** The first plugin whose app check has its results for admins, with the oldest Matty it takes. */
