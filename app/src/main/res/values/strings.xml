@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Matty</string>
+    <!-- What the app is, for apps that show other apps (ApplicationInfo.loadDescription). -->
+    <string name="app_description">A native Android app for your own Mattermost server: its teams, channels and direct messages, and, with Matty Plugin on the server, live streams, clips and voice channels.</string>
 </resources>

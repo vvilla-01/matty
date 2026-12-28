@@ -4,10 +4,11 @@ Scripts (keep beside each other): common.sh, make-keys.sh, make-lineage.sh, sign
 OneSignerLineage.java (only for the clean design). Needs: JDK keytool with ML-DSA (Arch OpenJDK
 21.0.13 has it), openssl, Android build-tools 37.0.0 (BUILD_TOOLS=... to use another).
 
-Once:  make-keys.sh <dir>             then  make-lineage.sh <dir> rotate   (or clean)
+Once:  make-keys.sh <dir>             then  make-lineage.sh <dir> clean   (or rotate)
 Every release: ./gradlew :app:assembleRelease, then
        sign-release.sh <dir> app/build/outputs/apk/release/app-release.apk matty-<version>.apk
-It prints the text to publish for AppVerifier (package name, RSA hash, ML-DSA hash).
+It prints the text to publish for AppVerifier BG (package name, RSA hash, ML-DSA hash).
+That text matches only in the clean design, the one Matty's releases use.
 
 What is in <dir> (mode 700; every file 600):
   matty-rsa.p12          RSA 4096 key + certificate (alias matty)  - the classical signer

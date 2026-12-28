@@ -19,7 +19,7 @@ key_paths() {
     DESIGN_FILE="$1/design"
 }
 
-# SHA-256 of a keystore's certificate as AppVerifier writes it: uppercase hex pairs joined by ":".
+# SHA-256 of a keystore's certificate as AppVerifier BG writes it: uppercase hex pairs joined by ":".
 fingerprint() {  # <keystore> <alias> <password-file>
     keytool -list -v -keystore "$1" -storetype PKCS12 -alias "$2" -storepass:file "$3" \
         | sed -n 's/^[[:space:]]*SHA256: //p' | head -n 1
