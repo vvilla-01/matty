@@ -811,8 +811,11 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
             app = now.app ?: before?.app,
             // An answer that says which plugin it is says whether a newer one is out; a link's doesn't.
             update = if (now.version.isEmpty()) before?.update else now.update,
+            // And whether it keeps copies of pictures.
+            pictures = if (now.version.isEmpty()) before?.pictures else now.pictures,
         )
         _access.value = next
+        offerCopies(next)
         // A VillaNET from before banners (an admin rolled the plugin back) is asked nothing of them.
         if (!bannersOffered(next.version)) {
             bannerShelf?.clear()
@@ -832,6 +835,13 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         if (!next.canWatch) { accountsJob?.cancel(); showAccounts(null, null); shelf?.clear(keepFollowing = true) } else derive()
         seedKept(next)
         features.forEach { it.accessShown(next) }
+    }
+
+    /** Pictures from other sites are asked for at the plugin first while it keeps copies ([CopiesFirst] does the asking). */
+    private fun offerCopies(now: VnAccess) {
+        val client = repo?.client ?: return
+        val word = now.pictures
+        if (word == null) client.copies.withdrawn() else client.copies.offered(pictureRoute(client), word.except)
     }
 
     /**

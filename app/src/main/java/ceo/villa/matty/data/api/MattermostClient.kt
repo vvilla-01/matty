@@ -20,7 +20,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import ceo.villa.matty.data.net.NetErrors
+import ceo.villa.matty.data.net.PictureCopies
 import ceo.villa.matty.data.net.TransportPolicy
+import ceo.villa.matty.plugins.villanet.VILLANET_ID
 import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -103,6 +105,9 @@ class MattermostClient(
     /** The server's exact origin. The session token is only ever sent here. */
     val origin: HttpUrl = baseUrl.toWebUrlOrNull() ?: throw IllegalArgumentException("Not a valid server address")
     val host: String = origin.host
+
+    /** What this server keeps copies of, of the pictures people post from other sites. */
+    val copies = PictureCopies(origin)
 
     init {
         // Defence in depth: the UI never builds a client for an unencrypted server, and nothing else may either.
@@ -636,33 +641,83 @@ class MattermostClient(
      * Where a picture somebody posted is loaded from: the server's own address as it is, another
      * site's through the server's image proxy when one is configured, or straight from that site
      * when the transport policy allows it (https). Null for anything else: a member's post never
-     * makes the phone open a file:, content:, android.resource: or data: address of its own.
+     * makes the phone open a file:, content:, android.resource: or data: address of its own. Nor
+     * for one of this server's that is longer than the reverse proxy in front of it may take: that
+     * can close the connection over it, with everything else that is on its way.
      */
     fun proxiedImage(url: String, proxyEnabled: Boolean): String? {
         val u = url.trim()
         if (!TransportPolicy.isWebAddress(u)) return null
         return when {
-            isSameOrigin(u) -> u
+            isSameOrigin(u) -> u.takeIf(::fitsHere)
             // The server fetches it, so plain http is the server's to judge.
-            proxyEnabled -> "$apiUrl/image?url=${Uri.encode(u)}"
-            TransportPolicy.isAllowed(u) -> u
+            proxyEnabled -> "$apiUrl/image?url=${Uri.encode(u)}".takeIf(::fitsHere)
+            // From that site, unless this server has a copy: see PictureCopies.
+            TransportPolicy.isAllowed(u) -> copies.marked(u)
             else -> null
         }
     }
 
-    /**
-     * Whether the picture at [url] is this server's own. One it fetches from another site for the
-     * reader ("/api/v4/image?url=…") is not, though it comes from the same address: a server with
-     * its image proxy on writes every picture in a post and in a link preview that way.
-     */
-    fun isOwnPicture(url: String): Boolean = isSameOrigin(url.trim()) && behindProxy(url) == null
+    /** Whether [url] is short enough to ask this server for, as long as it is once a request spells it out. */
+    private fun fitsHere(url: String): Boolean = url.toWebUrlOrNull()?.let { it.toString().length <= PictureCopies.LONGEST_HERE } == true
 
-    /** The address the image proxy of this server is asked for by [url]; null when [url] doesn't ask it. */
+    /**
+     * Whether the picture at [url] is this server's own, one that is on it: a file, an emoji,
+     * somebody's or a team's picture, or what it and its plugins came with. Anything else at its
+     * address can be one it fetches from another site for the reader. A server with its image proxy
+     * on writes every picture in a post and in a link preview that way ("/api/v4/image?url=…"), and
+     * the copies it keeps are asked for much the same ([behindProxy]).
+     */
+    fun isOwnPicture(url: String): Boolean {
+        val path = pathHere(url) ?: return false
+        val base = origin.pathSegments.filter { it.isNotEmpty() }
+        if (path.take(base.size) != base) return false
+        val at = path.drop(base.size)
+        return when (at.firstOrNull()) {
+            "files", "static" -> true
+            "api" -> at.getOrNull(1) == "v4" && when (at.getOrNull(2)) {
+                "files" -> true
+                "emoji", "users", "teams" -> at.getOrNull(4) == "image"
+                "brand" -> at.getOrNull(3) == "image"
+                else -> false
+            }
+            // A plugin's own files, and the pictures of announcements.
+            "plugins" -> at.getOrNull(2) == "public" || at.getOrNull(1) == VILLANET_ID && at.getOrNull(2) == "static"
+            else -> false
+        }
+    }
+
+    /**
+     * The address on another site that this server is asked for by [url]: by its image proxy, or for
+     * the copy it keeps. Null when [url] asks for neither, as is so of every one that [isOwnPicture]
+     * takes for the server's own, and blank when it doesn't name exactly one address.
+     */
     fun behindProxy(url: String): String? {
+        val path = pathHere(url) ?: return null
+        val base = origin.pathSegments.filter { it.isNotEmpty() }
+        if (path != base + PROXY && path != base + COPIES) return null
+        return url.trim().toWebUrlOrNull()?.queryParameterValues("url")?.singleOrNull().orEmpty()
+    }
+
+    /**
+     * The path of [url] as this server reads it, null when [url] is another's: decoded, with
+     * doubled slashes as one and "." and ".." resolved, also where the slash beside them is
+     * written "%2F". A server sends such an address on to the plain one, and the app follows.
+     */
+    private fun pathHere(url: String): List<String>? {
         val u = url.trim().toWebUrlOrNull()?.takeIf { TransportPolicy.sameOrigin(it, origin) } ?: return null
-        // The path as the server reads it: decoded, and doubled slashes count as one.
-        if (u.pathSegments.filter { it.isNotEmpty() }.takeLast(3) != listOf("api", "v4", "image")) return null
-        return u.queryParameter("url").orEmpty()
+        val path = ArrayList<String>()
+        for (part in u.pathSegments.flatMap { it.split('/') }) when (part) {
+            "", "." -> {}
+            ".." -> path.removeLastOrNull()
+            else -> path += part
+        }
+        return path
+    }
+
+    private companion object {
+        val PROXY = listOf("api", "v4", "image")
+        val COPIES = listOf("plugins", VILLANET_ID, "api", "v1", "picture")
     }
 
     @Suppress("unused")

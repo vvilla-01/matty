@@ -139,6 +139,8 @@ ready).
   opens. A link whose words name another site always asks
 - **Load pictures from other sites** (Settings › Chat): off, GIFs and pictures that are not on your
   server wait for a tap, and GIF search is turned off
+- GIFs, pictures and link previews from other sites come from your server's own copy where it has one
+  (Matty Plugin 4.12.0, while its admins have copies of pictures on), and load as before where it has none
 - **Even out volume** (Settings › Chat, on from the start): loud passages in live streams, clips and
   chat videos are turned down, never up, to the level Matty on the computer turns them down to. Voice
   and Twitch keep their own volume. A video in chat can go on in a small player while you read on, and pauses when you leave Matty

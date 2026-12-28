@@ -511,7 +511,7 @@ class MediaLinksTest {
     fun theWordsSayWhatHappens() {
         val root = main.parentFile.parentFile.parentFile.parentFile.parentFile.parentFile.parentFile
         val privacy = File(root, "docs/PRIVACY.md").readText().replace(Regex("\\s+"), " ")
-        assertTrue(privacy.contains("YouTube and Spotify links show as cards made from your server's link preview. Their pictures load as any link preview's picture does: from YouTube's or Spotify's picture servers, or through your server when its image proxy is on. Matty opens YouTube or Spotify only when you tap a card, and then in their app if you have it."))
+        assertTrue(privacy.contains("YouTube and Spotify links show as cards made from your server's link preview. Their pictures load as any link preview's picture does: from YouTube's or Spotify's picture servers, or through your server when it has a copy or its image proxy is on. Matty opens YouTube or Spotify only when you tap a card, and then in their app if you have it."))
         val features = File(root, "docs/FEATURES.md").readText().replace(Regex("\\s+"), " ")
         assertTrue(features.contains("YouTube and Spotify links show as cards"))
         assertTrue(features.contains("The card stands in for the link's address when the address is the whole message, a line of its own, or the first or last thing in it; the rest of the message stays as written"))
