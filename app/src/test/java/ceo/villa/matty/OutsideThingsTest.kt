@@ -105,11 +105,22 @@ class OutsideThingsTest {
         val gif = "https://media.giphy.com/media/x/giphy.gif"
         val proxied = "https://chat.example/mm/api/v4/image?url=https%3A%2F%2Fmedia.giphy.com%2Fmedia%2Fx%2Fgiphy.gif"
         assertEquals(gif, client.behindProxy(proxied))
-        for (url in listOf(proxied, " $proxied ", proxied.replace("/api/", "//api/"), proxied.replace("/image", "/im%61ge"), "https://chat.example/mm/api/v4/image")) {
+        val copy = proxied.replace("api/v4/image", "plugins/ceo.villa.matty/api/v1/picture")
+        val dots = listOf(proxied.replace("/image", "/x%2F..%2Fimage"), copy.replace("/picture", "/x%2F..%2Fpicture"), copy.replace("/v1/", "/v1/x/..%2F"), copy.replace("/picture", "/%2E%2F/picture"))
+        for (url in dots + listOf(proxied, " $proxied ", proxied.replace("/api/", "//api/"), proxied.replace("/image", "/im%61ge"), copy, copy.replace("ceo.villa", "ceo%2Evilla"), copy.replace("/api/", "//api/"))) {
+            assertEquals(url, gif, client.behindProxy(url))
             assertTrue(url, pictureWaits(url, remote = false, tapped = false, own = client::isOwnPicture))
         }
+        // Whatever else is at the server's address may lead to another site too.
+        for (path in listOf("mm/api/v4/image", "mm/api/v4/redirect_location?url=x", "mm/api/v4/files%2F..%2Fimage?url=x", "mm/api/v4/users/x/status", "mm/plugins/other/image?url=x", "mm/oauth/complete", "mm/", "", "other/api/v4/files/x", "mm/static/..%2Fapi/v4/image?url=x")) {
+            assertTrue(path, pictureWaits("https://chat.example/$path", remote = false, tapped = false, own = client::isOwnPicture))
+        }
         assertFalse("tapped", pictureWaits(proxied, remote = false, tapped = true, own = client::isOwnPicture))
-        for (url in listOf("https://chat.example/mm/api/v4/files/x/preview", "https://chat.example/mm/api/v4/emoji/x/image", "https://chat.example/mm/api/v4/users/x/image?_=5")) {
+        val own = listOf(
+            "api/v4/files/x/preview", "api/v4/files/x", "api/v4/emoji/x/image", "api/v4/users/x/image?_=5", "api/v4/teams/x/image", "api/v4/brand/image",
+            "files/x/public?h=y", "static/emoji/1f600.png", "plugins/any.thing/public/icon.png", "plugins/ceo.villa.matty/static/announce/0123456789abcdef",
+        ).map { "https://chat.example/mm/$it" }
+        for (url in own) {
             assertNull(url, client.behindProxy(url))
             assertFalse(url, pictureWaits(url, remote = false, tapped = false, own = client::isOwnPicture))
         }

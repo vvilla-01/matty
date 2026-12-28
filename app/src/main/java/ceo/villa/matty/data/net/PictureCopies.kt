@@ -21,7 +21,7 @@ import java.io.IOException
 class PictureCopies(server: HttpUrl) {
     private class Offer(val route: HttpUrl, val except: Set<String>)
 
-    private val mark = "matty-copy=$server"
+    private val mark = "$MARKED$server"
     @Volatile private var offer: Offer? = null
 
     /**
@@ -47,27 +47,51 @@ class PictureCopies(server: HttpUrl) {
         remember(null)
     }
 
-    /** The address to load a message's picture at [url], on another site, from: marked while there may be a copy of it. */
+    /**
+     * The address to load a message's picture at [url], on another site, from: marked while there
+     * may be a copy of it. What stands after the "#" in the message goes either way, or a message
+     * here could name another server.
+     */
     internal fun marked(url: String): String {
-        val address = url.toWebUrlOrNull()
-        return if (address == null || !kept(address)) url else address.newBuilder().fragment(mark).build().toString()
+        val address = url.toWebUrlOrNull() ?: return url
+        return if (kept(address)) address.newBuilder().fragment(mark).build().toString() else url.substringBefore('#')
     }
+
+    /** Whether [url] is marked for another server than this one. */
+    internal fun isAnothers(url: HttpUrl): Boolean = isMarked(url) && url.fragment != mark
 
     /**
      * Where the copy of the picture loaded from [url] is; null when there is none to ask for.
      * [behind] is the address on the other site when [url] asks this server's own image proxy for it.
+     * The server has none of an address longer than [LONGEST].
      */
     internal fun of(url: HttpUrl, behind: String?): HttpUrl? {
         val from = offer ?: return null
         val outside = if (behind != null) behind.toWebUrlOrNull() else url.takeIf { it.fragment == mark }
         if (outside == null || !kept(outside)) return null
-        return from.route.newBuilder().addQueryParameter("url", outside.newBuilder().fragment(null).build().toString()).build()
+        val address = outside.newBuilder().fragment(null).build().toString()
+        if (address.length > LONGEST) return null
+        return from.route.newBuilder().addQueryParameter("url", address).build().takeIf { it.toString().length <= LONGEST_HERE }
     }
 
     /** Whether there are copies, and the site of [url] is not one of those left alone, or under one. */
     private fun kept(url: HttpUrl): Boolean {
         val except = offer?.except ?: return false
         return generateSequence(url.host.lowercase().trimEnd('.')) { it.substringAfter('.', "").ifEmpty { null } }.none { it in except }
+    }
+
+    internal companion object {
+        private const val MARKED = "matty-copy="
+        private const val LONGEST = 4096
+
+        /**
+         * The longest address the server is asked for a picture at. The reverse proxy in front of
+         * it closes the whole connection over a longer one, as nginx does past about 12,500.
+         */
+        const val LONGEST_HERE = 12_000
+
+        /** Whether [url] is a message's picture that some server may have a copy of. */
+        fun isMarked(url: HttpUrl): Boolean = url.fragment?.startsWith(MARKED) == true
     }
 }
 
@@ -81,7 +105,11 @@ class PictureCopies(server: HttpUrl) {
 internal class CopiesFirst(private val client: () -> MattermostClient?) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val asked = chain.request()
-        val copy = copyOf(asked) ?: return chain.proceed(asked)
+        val current = client()
+        // One still waiting from the messages of a server that was left since: it has the copy, and
+        // the site is not asked from here because of that.
+        if (current?.copies?.isAnothers(asked.url) ?: PictureCopies.isMarked(asked.url)) throw IOException("Its server is no longer the one shown")
+        val copy = copyOf(asked, current) ?: return chain.proceed(asked)
         val answer = try {
             chain.proceed(asked.newBuilder().url(copy).removeHeader("If-None-Match").removeHeader("If-Modified-Since").build())
         } catch (e: IOException) {
@@ -94,10 +122,9 @@ internal class CopiesFirst(private val client: () -> MattermostClient?) : Interc
         return chain.proceed(asked)
     }
 
-    private fun copyOf(asked: Request): HttpUrl? {
+    private fun copyOf(asked: Request, c: MattermostClient?): HttpUrl? {
         // A request with a sign-in of its own is another server's: it goes nowhere else.
-        if (asked.method != "GET" || asked.header("Authorization") != null) return null
-        val c = client() ?: return null
+        if (c == null || asked.method != "GET" || asked.header("Authorization") != null) return null
         return c.copies.of(asked.url, c.behindProxy(asked.url.toString()))
     }
 

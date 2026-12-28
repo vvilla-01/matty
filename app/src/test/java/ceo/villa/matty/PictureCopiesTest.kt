@@ -146,10 +146,12 @@ class PictureCopiesTest {
         val addresses = setOf(here, there.proxiedImage(gif, false)!!, gif)
         assertEquals(3, addresses.size)
         assertEquals(setOf(gif), addresses.mapTo(HashSet()) { it.substringBefore('#') })
-        // Loaded once the other server is in front: neither is asked for a copy.
-        current = there
-        assertEquals("from i.example.com", load(here))
-        assertEquals(1, asked.size)
+        // Still waiting when the other server is in front, or none is: nobody is asked.
+        for (next in listOf(there, null)) {
+            current = next
+            assertTrue(runCatching { load(here) }.exceptionOrNull() is IOException)
+            assertEquals(0, asked.size)
+        }
         // A mark in the message itself is replaced.
         assertEquals(here, chat.proxiedImage("$gif#matty-copy=https://other.example.org/", false))
         // One left alone, and one of the server's own, keep the address they had.
@@ -192,11 +194,35 @@ class PictureCopiesTest {
         chat.copies.withdrawn()
         assertEquals("from i.example.com", shown(gif))
         assertEquals(1, asked.size)
-        // Signed out.
+        // It has stopped keeping them since the message was drawn: the mark is still its own.
         offered()
-        current = null
-        assertEquals("from i.example.com", shown(gif))
+        val before = chat.proxiedImage(gif, false)!!
+        chat.copies.withdrawn()
+        assertEquals("from i.example.com", load(before))
         assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun whatAMessageMarksItselfIsNoMark() {
+        val posted = "$gif#matty-copy=https://other.example.org/"
+        assertEquals("no copies here", gif, chat.proxiedImage(posted, false))
+        offered("example.com")
+        assertEquals("left alone", gif, chat.proxiedImage(posted, false))
+        assertEquals("from i.example.com", shown(posted))
+        assertEquals("nothing else about it changes", "https://I.example.com:443/%7ea|b", chat.proxiedImage("https://I.example.com:443/%7ea|b#x", false))
+    }
+
+    @Test
+    fun anAddressNobodyTakesIsNotAskedFor() {
+        offered()
+        fun long(length: Int) = "https://i.example.com/".let { it + "a".repeat(length - it.length) }
+        assertEquals("the copy", shown(long(4096)))
+        assertEquals("from i.example.com", shown(long(4097)))
+        assertEquals("longer once it is written into another", "from i.example.com", shown("https://i.example.com/?" + "&".repeat(4070)))
+        assertEquals(1, asked.size)
+        // One that long can cost the connection to the server.
+        for (proxy in listOf(true, false)) assertNull(chat.proxiedImage("$site/api/v4/files/" + "a".repeat(12_000), proxy))
+        assertEquals("to its own site it is that site's matter", "from i.example.com", shown(long(12_001)))
     }
 
     @Test
