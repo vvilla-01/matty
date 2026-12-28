@@ -172,11 +172,12 @@ interface MattyPlugin {
 
     /**
      * Drawn over the coloured band across the top of a user's profile sheet, and of your own on
-     * the You page, filling [modifier]'s bounds, which are three wide by one high on every screen
-     * (VillaNET: the person's banner, the part of it they chose, and on your own a way to change
-     * it). The band shows wherever this draws nothing. [inView]: whether it can be seen now. The
-     * sheet always can be while it is open; the You page can only while it is the tab shown, with
-     * no full-screen view over it and the app in front.
+     * the You page and Your profile, filling [modifier]'s bounds, which are three wide by one high
+     * on every screen (VillaNET: the person's banner, the part of it they chose, and on your own a
+     * way to change it). The band shows wherever this draws nothing. [inView]: whether it can be
+     * seen now. The sheet always can be while it is open; the You page can only while it is the tab
+     * shown, with no full-screen view over it and the app in front, and Your profile likewise while
+     * no other page is over it.
      */
     @Composable
     fun ProfileBanner(userId: String, host: PluginHost, modifier: Modifier, inView: Boolean) {}
@@ -187,15 +188,15 @@ interface MattyPlugin {
      * sheet). Not inside it: Material builds the sheet's window, and all composed in it, afresh
      * when the screen's density changes, and what was held there went. The You page keeps it for
      * your own for as long as the page is composed (under a full-screen view too), except while
-     * your own profile sheet is open over it.
+     * your own profile sheet or Your profile, which keep it themselves, is open over it.
      */
     @Composable
     fun ProfileOver(userId: String, host: PluginHost) {}
 
     /**
-     * A line under your name on the You page about the banner drawn there by [ProfileBanner], or
-     * nothing (VillaNET: why the last change to it failed). It brings its own space above it. The
-     * profile sheet says the same among its [ProfileExtras].
+     * A line about your banner ([ProfileBanner]), under your name on the You page and over it on
+     * Your profile, or nothing (VillaNET: why the last change to it failed). It brings its own
+     * space above it. The profile sheet says the same among its [ProfileExtras].
      */
     @Composable
     fun ProfileBannerNote(userId: String, host: PluginHost) {}
@@ -214,10 +215,19 @@ interface MattyPlugin {
 
     /**
      * Cards on a user's profile sheet and on your own You page, under who they are (VillaNET: the
-     * rank card while levels are on, and on your own the way to choose your look).
+     * rank card while levels are on).
      */
     @Composable
     fun ProfileCards(userId: String, host: PluginHost) {}
+
+    /**
+     * What a module adds to Your profile, the page where you change your name, your picture and
+     * the rest, under who you are (VillaNET: your look, as others see it, and the ways to change
+     * it). It brings its own space above it. The page also draws your [ProfileBanner] and keeps
+     * your [ProfileOver] while it is open.
+     */
+    @Composable
+    fun YourProfile(host: PluginHost) {}
 
     /**
      * Drawn behind somebody's row in the member list, filling [modifier]'s bounds, when their

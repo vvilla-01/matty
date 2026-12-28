@@ -79,24 +79,30 @@ interface MattyPlugin {
     @Composable fun ProfileExtras(userId: String, host: PluginHost)
     @Composable fun ProfileCards(userId: String, host: PluginHost) // cards under who they are, on a
                                                                // profile sheet and on your You page
-                                                               // (Matty Plugin: the rank card, and on
-                                                               // your own the look editor's row)
+                                                               // (Matty Plugin: the rank card)
+    @Composable fun YourProfile(host: PluginHost)              // what you can change about yourself, on
+                                                               // Your profile under your name and
+                                                               // pictures (Matty Plugin: your look)
     @Composable fun NameBackdrop(userId: String, modifier: Modifier) // behind a member row whose look
                                                                // has a picture (Matty Plugin: it
                                                                // softened under its scrim)
     @Composable fun ProfileBanner(userId: String, host: PluginHost, modifier: Modifier, inView: Boolean)
                                                                // drawn over the 3:1 band at the top of a
-                                                               // profile sheet and of the You page (Matty
-                                                               // Plugin: the person's banner); inView while
-                                                               // it can be seen: the sheet while it is open,
-                                                               // the You page while its tab is on screen
-                                                               // with nothing over it and Matty in front
-    @Composable fun ProfileBannerNote(userId: String, host: PluginHost) // a line under your name on the
-                                                               // You page about that banner (Matty Plugin:
-                                                               // why the last change failed)
+                                                               // profile sheet, of the You page and of Your
+                                                               // profile (Matty Plugin: the person's
+                                                               // banner); inView while it can be seen: the
+                                                               // sheet while it is open, the You page while
+                                                               // its tab is on screen with nothing over it
+                                                               // and Matty in front, and Your profile alike
+    @Composable fun ProfileBannerNote(userId: String, host: PluginHost) // a line about that banner, under
+                                                               // your name on the You page and over it on
+                                                               // Your profile (Matty Plugin: why the last
+                                                               // change failed)
     @Composable fun ProfileOver(userId: String, host: PluginHost) // kept while a profile is open, outside
-                                                               // its sheet, and by the You page while it
-                                                               // is composed (Matty Plugin: the crop screen)
+                                                               // its sheet, and by the You page while it is
+                                                               // composed, or by Your profile while that is
+                                                               // open (Matty Plugin: the crop screen, and on
+                                                               // your own the look editor)
     fun checkOutgoing(text: String): String?                    // block a message, with a reason
     fun panelArgsForLink(path: String): Map<String, String>?   // handle {site}/plug/<id>/...
     @Composable fun Overlay(host: PluginHost)                   // float UI over the app (a popout)
@@ -430,8 +436,9 @@ and accounts need 4.11.0. It covers:
   headers and member rows, and any other account that is neither a bot nor a guest "Lv 0"; a
   profile's rank card asks `GET /api/v1/levels/person?id=` as it opens and whenever the levels
   move while it is open. The Boards tab has a Chat board from `chat` and `chatTotal` in `/boards`,
-  with "Top 10 of 25" under it when it shows fewer than everybody. **Your look** on your own
-  profile sends `PUT /api/v1/me/look` (`DELETE` clears it). Before Save, the preview shows a
+  with "Top 10 of 25" under it when it shows fewer than everybody. **Your look** on Your
+  profile sends `PUT /api/v1/me/look` (`DELETE` clears it: **Reset** sends that, and then the
+  picture's own `DELETE` when there is one). Before Save, the preview shows a
   choice in the colours the server will save, worked out as the plugin's `deriveLook` works them
   out (`VillaNetLookColors.kt`): a background no text could be read on, with a picture over it or
   not, is drawn in the nearest shade where one can (`background`, darker or lighter), and the

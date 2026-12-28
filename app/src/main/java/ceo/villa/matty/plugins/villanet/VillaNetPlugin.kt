@@ -193,6 +193,10 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     private val _bannerBusy = MutableStateFlow(false)
     internal val bannerBusy: StateFlow<Boolean> = _bannerBusy
 
+    /** What the change on its way ([bannerBusy]) is to: that part shows it, the others only wait. Null with none. */
+    private val _changing = MutableStateFlow<OwnChange?>(null)
+    internal val changing: StateFlow<OwnChange?> = _changing
+
     /**
      * Why the last change to a banner failed, and whose banner it was: said on that profile too,
      * since the sheet covers the notice the failure also gives.
@@ -220,12 +224,15 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     private val _unlisted = MutableStateFlow<PersonFacts?>(null)
 
     /**
-     * The look editor's choice while it is open, held here, not by the editor: it is opened from
-     * a profile sheet, whose window Material builds afresh when the screen's density changes.
+     * The look editor's choice while it is open, held here, not by the editor: it is a sheet,
+     * whose window Material builds afresh when the screen's density changes.
      */
     internal val lookEditing = MutableStateFlow<LookDraft?>(null)
 
-    /** Why the last change to the reader's look failed (the server's sentence), said in the editor. */
+    /** Which of the look's colours the editor shows. */
+    internal val lookPart = MutableStateFlow(LookPart.Name)
+
+    /** Why the last change to the reader's look failed (the server's sentence), said in the editor while it is open and under Your look on Your profile otherwise. */
     internal val lookTrouble = MutableStateFlow<String?>(null)
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
@@ -1315,10 +1322,11 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
 
     // ---- the reader's look ----------------------------------------------------------------------
 
-    /** The look editor opens on the reader's look as saved (or nothing). */
-    internal fun editLook() {
+    /** The look editor opens on [part] of the reader's look as saved (or nothing). */
+    internal fun editLook(part: LookPart) {
         if (!looksOn()) return
         lookTrouble.value = null
+        lookPart.value = part
         lookEditing.value = draftOf(_looks.value?.people?.get(repo?.myId.orEmpty()))
     }
 
@@ -1341,12 +1349,15 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         if (lookEditing.value == draft) lookEditing.value = null
     }
 
-    /** Remove in the editor: the reader's colours go (the picture stays until it is removed too). */
-    internal fun clearMyLook() = lookAction(LOOK_REMOVE_FAILED) { a, r ->
+    /** Reset on Your profile: the reader's colours go, and then the picture behind their name, when there is one. */
+    internal fun resetMyLook() = lookAction(LOOK_REMOVE_FAILED) { a, r ->
         a.clearLook()
         if (api !== a) return@lookAction
-        lookShelf?.took { held -> lookTaken(held, r.myId, held?.people?.get(r.myId)?.picture?.let { VnLook(picture = it) }) }
-        lookEditing.value = null
+        val picture = _looks.value?.people?.get(r.myId)?.picture
+        lookShelf?.took { held -> lookTaken(held, r.myId, picture?.let { VnLook(picture = it) }) }
+        if (picture == null) return@lookAction
+        a.removeLookPicture()
+        if (api === a) lookShelf?.took { held -> lookTaken(held, r.myId, null) }
     }
 
     /** A system admin taking [userId]'s look and picture away. */
@@ -1359,10 +1370,15 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
      * A picture picked to go behind the reader's name goes to the crop screen in the row's shape,
      * as a banner's does ([pickedBanner]): a still always, a GIF when it has a part the server keeps.
      */
-    internal fun pickedLookPicture(cr: android.content.ContentResolver, uri: android.net.Uri, screenPixels: Int) = lookAction(LOOK_PICTURE_FAILED) { a, r ->
+    internal fun pickedLookPicture(cr: android.content.ContentResolver, uri: android.net.Uri, screenPixels: Int) = lookAction(LOOK_PICTURE_FAILED, OwnChange.Picture) { a, r ->
         if (!lookPicturesOn()) return@lookAction
+        // A notice too: the page that says it may have been left while the picture was read.
+        fun refused(text: String) {
+            lookTrouble.value = text
+            r.emitNotice(text)
+        }
         when (val gif = withContext(Dispatchers.IO) { readBannerGif(cr, uri, ROW_SHAPE) }) {
-            is PreparedBanner.Refused -> lookTrouble.value = gif.text
+            is PreparedBanner.Refused -> refused(gif.text)
             is PreparedBanner.Ready -> {
                 val size = gifScreenSize(gif.bytes)
                 if (size != null && gifCropPossible(size.first, size.second, ROW_SHAPE)) {
@@ -1374,19 +1390,23 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
             }
             null -> {
                 val preview = withContext(Dispatchers.IO) { decodeBannerPreview(cr, uri, screenPixels, ROW_SHAPE) }
-                if (preview == null) lookTrouble.value = BANNER_UNREADABLE
+                if (preview == null) refused(BANNER_UNREADABLE)
                 else if (api === a) bannerCropping.value = BannerCropSession(r.myId, uri, preview, null, preview.width, preview.height, shape = ROW_SHAPE)
             }
         }
     }
 
     /** Adjust: the reader's GIF behind their name as it is stored, on the crop screen from the part showing now. */
-    internal fun adjustLookPicture() = lookAction(LOOK_PICTURE_FAILED) { a, r ->
+    internal fun adjustLookPicture() = lookAction(LOOK_PICTURE_FAILED, OwnChange.Picture) { a, r ->
         if (!lookPicturesOn()) return@lookAction
         val mine = _looks.value?.people?.get(r.myId)?.picture?.takeIf { it.v.isNotEmpty() && it.type == "gif" } ?: return@lookAction
         val bytes = a.lookPictureBytes(r.myId, mine.v)
         val size = gifScreenSize(bytes)?.takeIf { (w, h) -> gifCropPossible(w, h, ROW_SHAPE) }
-        if (size == null) { lookTrouble.value = BANNER_NOT_ADJUSTABLE; return@lookAction }
+        if (size == null) {
+            lookTrouble.value = BANNER_NOT_ADJUSTABLE
+            r.emitNotice(BANNER_NOT_ADJUSTABLE)
+            return@lookAction
+        }
         if (api === a) bannerCropping.value = BannerCropSession(
             r.myId, null, null, bytes, size.first, size.second, adjusting = true, start = bannerCropOf(mine.crop), v = mine.v, shape = ROW_SHAPE,
         )
@@ -1411,7 +1431,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
                 s.trouble = text
             }
         }
-        lookAction(LOOK_PICTURE_FAILED, onFailure = failed) { a, r ->
+        lookAction(LOOK_PICTURE_FAILED, OwnChange.Picture, onFailure = failed) { a, r ->
             s.trouble = null
             val crop = chosen?.let { wireCrop(it) }
             if (s.gif != null && crop != null && !cropAccepted(crop, s.width, s.height, ROW_SHAPE)) {
@@ -1432,7 +1452,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     }
 
     /** Takes the picture behind the reader's name away. */
-    internal fun removeLookPicture() = lookAction(LOOK_PICTURE_REMOVE_FAILED) { a, r ->
+    internal fun removeLookPicture() = lookAction(LOOK_PICTURE_REMOVE_FAILED, OwnChange.Picture) { a, r ->
         a.removeLookPicture()
         if (api === a) lookShelf?.took { held -> lookTaken(held, r.myId, held?.people?.get(r.myId)?.copy(picture = null)) }
     }
@@ -1446,13 +1466,15 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
 
     /**
      * One change to the reader's look, as [bannerAction] makes one to a banner, and one at a time
-     * with those (a picture on its way is a picture on its way): its failure is said in the editor.
+     * with those (a picture on its way is a picture on its way): its failure is said where the look
+     * is changed ([lookTrouble]). [what]: the part of it that is changed.
      */
-    private fun lookAction(failure: String, onFailure: (String, Exception) -> Unit = { _, _ -> }, work: suspend (VillaNetApi, ChatRepository) -> Unit) {
+    private fun lookAction(failure: String, what: OwnChange = OwnChange.Look, onFailure: (String, Exception) -> Unit = { _, _ -> }, work: suspend (VillaNetApi, ChatRepository) -> Unit) {
         val r = repo ?: return
         val a = api?.takeIf { looksOn() } ?: return
         if (_bannerBusy.value) return
         _bannerBusy.value = true
+        _changing.value = what
         lookTrouble.value = null
         r.launchAction(failure) {
             try {
@@ -1467,6 +1489,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
                 throw e
             } finally {
                 _bannerBusy.value = false
+                _changing.value = null
             }
         }
     }
@@ -1480,6 +1503,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         val a = api?.takeIf { bannersOn() } ?: return
         if (_bannerBusy.value) return
         _bannerBusy.value = true
+        _changing.value = OwnChange.Banner
         bannerTrouble.value = null
         r.launchAction(failure) {
             try {
@@ -1494,6 +1518,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
                 throw e
             } finally {
                 _bannerBusy.value = false
+                _changing.value = null
             }
         }
     }
@@ -1824,6 +1849,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
 
     @Composable
     override fun ProfileCards(userId: String, host: PluginHost) = VillaNetProfileCards(this, userId, host)
+
+    @Composable
+    override fun YourProfile(host: PluginHost) = VillaNetYourLook(this, host)
 
     @Composable
     override fun NameBackdrop(userId: String, modifier: androidx.compose.ui.Modifier) = VillaNetNameBackdrop(this, userId, modifier)

@@ -2363,16 +2363,23 @@ class ChatRepository(
         true
     }
 
-    suspend fun updateProfile(firstName: String, lastName: String, nickname: String, position: String) {
-        val u = client.patchMe(buildJsonObject {
-            put("first_name", firstName); put("last_name", lastName); put("nickname", nickname); put("position", position)
-        })
+    /** Changes what is given of who the reader is. The rest isn't sent, so a copy here that is behind never undoes a change made elsewhere. */
+    suspend fun updateProfile(firstName: String? = null, lastName: String? = null, nickname: String? = null, position: String? = null) {
+        val u = client.patchMe(profilePatch(firstName, lastName, nickname, position))
         me.value = u
         users.update { it + (u.id to u) }
     }
 
     @Suppress("unused")
     private val stringMap = MapSerializer(String.serializer(), String.serializer())
+}
+
+/** The body of `PUT /users/me/patch`, with only what is given: the server leaves the rest as it is. */
+internal fun profilePatch(firstName: String?, lastName: String?, nickname: String?, position: String?): JsonObject = buildJsonObject {
+    firstName?.let { put("first_name", it) }
+    lastName?.let { put("last_name", it) }
+    nickname?.let { put("nickname", it) }
+    position?.let { put("position", it) }
 }
 
 /**

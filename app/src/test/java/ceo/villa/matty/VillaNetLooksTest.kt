@@ -18,8 +18,13 @@ import ceo.villa.matty.plugins.villanet.BANNER_SHAPE
 import ceo.villa.matty.plugins.villanet.CROP_BESIDE_ALIGNMENT
 import ceo.villa.matty.plugins.villanet.CROP_BESIDE_PADDING
 import ceo.villa.matty.plugins.villanet.CROP_PREVIEW_BESIDE_SHARE
+import ceo.villa.matty.plugins.villanet.CUSTOM_LIGHTNESS
 import ceo.villa.matty.plugins.villanet.CropPreviewPlace
+import ceo.villa.matty.plugins.villanet.CustomColor
+import ceo.villa.matty.plugins.villanet.LOOK_SWATCHES
 import ceo.villa.matty.plugins.villanet.LookDraft
+import ceo.villa.matty.plugins.villanet.LookPart
+import ceo.villa.matty.plugins.villanet.ROW_CROP_PREVIEW_HEIGHT
 import ceo.villa.matty.plugins.villanet.ROW_SHAPE
 import ceo.villa.matty.plugins.villanet.VnLook
 import ceo.villa.matty.plugins.villanet.VnLooks
@@ -36,10 +41,10 @@ import ceo.villa.matty.plugins.villanet.gifCropPossible
 import ceo.villa.matty.plugins.villanet.hueColor
 import ceo.villa.matty.plugins.villanet.hueOf
 import ceo.villa.matty.plugins.villanet.lightnessOf
-import ceo.villa.matty.plugins.villanet.lookPicturesOffered
 import ceo.villa.matty.plugins.villanet.lookBody
 import ceo.villa.matty.plugins.villanet.lookColor
 import ceo.villa.matty.plugins.villanet.lookHex
+import ceo.villa.matty.plugins.villanet.lookPicturesOffered
 import ceo.villa.matty.plugins.villanet.middleCrop
 import ceo.villa.matty.plugins.villanet.namePicturePlays
 import ceo.villa.matty.plugins.villanet.namePictureRequest
@@ -48,7 +53,7 @@ import ceo.villa.matty.plugins.villanet.personLooksOf
 import ceo.villa.matty.plugins.villanet.previewLook
 import ceo.villa.matty.plugins.villanet.rowCropLook
 import ceo.villa.matty.plugins.villanet.swatchName
-import ceo.villa.matty.plugins.villanet.LOOK_SWATCHES
+import ceo.villa.matty.plugins.villanet.swatches
 import ceo.villa.matty.ui.home.ROW_TEXT_ON_LIGHT
 import ceo.villa.matty.ui.home.accentButton
 import ceo.villa.matty.ui.home.headerNameColor
@@ -214,26 +219,21 @@ class VillaNetLooksTest {
     fun theCropScreenShowsTheRowAsItWillLookAfterUse() {
         // Alice's look saved without a picture: a light blue name on yellow.
         val saved = VnLook(name = "#78c7ff", nameOnDark = "#78c7ff", nameOnLight = "#00527c", background = "#d7bd44", text = "#111114")
-        val shown = rowCropLook(saved, null)!!
+        val shown = rowCropLook(saved)!!
         // What the server saves for it once the picture is used.
         assertEquals(Color(0xFF78C7FF), shown.nameOnDark)
         assertEquals(Color(0xFF002035), shown.nameOnLight)
         assertEquals(Color(0xFFD7BD44), shown.background)
         assertEquals(Color(0xFF111114), shown.text)
         assertTrue(shown.picture)
-        // With the editor open, the look being edited shows, its background tinting the scrim:
-        // dark teal saved, yellow chosen and not saved.
-        val teal = VnLook(name = "#78c7ff", nameOnDark = "#fcfeff", nameOnLight = "#1970a3", background = "#004557", text = "#ffffff")
-        val yellow = LookDraft(name = "#78c7ff", background = "#d7bd44")
-        assertEquals(shown, rowCropLook(teal, yellow))
-        // The editor's choice as saved shows the server's colours for it over a picture.
-        val tealOverPicture = rowCropLook(teal, draftOf(teal))!!
-        assertEquals(Color(0xFF004557), tealOverPicture.background)
-        assertEquals(Color.White, tealOverPicture.text)
+        val teal = rowCropLook(VnLook(name = "#78c7ff", nameOnDark = "#fcfeff", nameOnLight = "#1970a3", background = "#004557", text = "#ffffff"))!!
+        assertEquals(Color(0xFF004557), teal.background)
+        assertEquals(Color.White, teal.text)
+        assertTrue("with no colours of their own too", rowCropLook(null)!!.picture)
         val ui = source("plugins/villanet/VillaNetLooksUi.kt")
         val crop = body(ui, "internal fun RowCropPreview(")
-        assertTrue("the look being edited", crop.contains("val look = rowCropLook(saved, editing)"))
-        assertTrue("the scrim is its background", crop.contains("PainterBackdrop(painter, session.width, session.height, shown, look?.background ?: Color.Black, m)"))
+        assertTrue(crop.contains("val look = rowCropLook(looks?.people?.get(session.userId))"))
+        assertTrue("the scrim is its background", crop.contains("OwnRow(plugin, look) { m -> PainterBackdrop(painter, session.width, session.height, shown, look?.background ?: Color.Black, m) }"))
     }
 
     @Test
@@ -310,52 +310,140 @@ class VillaNetLooksTest {
         names.forEachIndexed { i, it -> assertFalse(it, it.contains('#') || it.contains(lookHex(LOOK_SWATCHES[i]).drop(1), ignoreCase = true)) }
     }
 
-    /**
-     * TalkBack and touch in the look editor's colours: each swatch a 48 dp target holding its
-     * 28 dp dot, a radio button that says whether it is the colour chosen, named by [swatchName],
-     * all in one group; the sliders named Hue and Lightness with their values in words.
-     */
+    /** A person sees twenty at a time, in the rainbow's order: light ones for a name and an accent, dark ones for what white words stand on. */
     @Test
-    fun theSwatchesAreRadioButtonsWithNamesAndTheSlidersAreNamed() {
-        val choice = body(source("plugins/villanet/VillaNetLooksUi.kt"), "private fun ColorChoice(")
-        assertTrue(choice.contains("FlowRow(Modifier.selectableGroup()"))
-        assertTrue(choice.contains("Modifier.minimumInteractiveComponentSize().size(28.dp)"))
-        assertTrue(choice.contains(".selectable(selected = hex == value, role = Role.RadioButton) { onPick(hex) }"))
-        assertTrue(choice.contains("val name = swatchName(swatch, i + 1, LOOK_SWATCHES.size)"))
-        assertTrue(choice.contains(".semantics { contentDescription = name }"))
-        assertFalse("never the code", choice.contains("contentDescription = hex"))
-        assertTrue(choice.contains("contentDescription = \"Hue\"; stateDescription = \"${'$'}{hue.roundToInt()} degrees\""))
-        assertTrue(choice.contains("contentDescription = \"Lightness\"; stateDescription = \"${'$'}{(light * 100).roundToInt()} percent\""))
+    fun eachPartOffersItsOwnTwentySwatchesInTheRainbowsOrder() {
+        assertEquals(LookPart.Name.swatches, LookPart.Accent.swatches)
+        assertEquals("all of them, each once", LOOK_SWATCHES.toSet(), (LookPart.Name.swatches + LookPart.Background.swatches).toSet())
+        for (part in LookPart.entries) {
+            val offered = part.swatches
+            assertEquals(20, offered.size)
+            val turns = offered.map { (hueOf(it) + 20f) % 360f }
+            assertEquals(part.label, turns.sorted(), turns)
+            assertEquals("no two are the same to choose", 20, offered.map { lookHex(it) }.toSet().size)
+        }
+        // On each of the dark ones the server writes in white, without moving it.
+        LookPart.Background.swatches.forEach { swatch ->
+            val drawn = previewLook(LookDraft(background = lookHex(swatch)), null, picture = false)!!
+            assertEquals(lookHex(swatch), Color.White to swatch, drawn.text to drawn.background)
+        }
+    }
+
+    @Test
+    fun theCustomSlidersKeepTheirPlaceWhileTheyAreMoved() {
+        val custom = CustomColor("#78c7ff")
+        assertEquals(hueOf(Color(0xFF78C7FF)), custom.hue, 0f)
+        // Down to the darkest, where the colour written says next to nothing about its hue, and up again.
+        val hue = custom.hue
+        val darkest = custom.move(lightness = CUSTOM_LIGHTNESS.start)
+        custom.follow(darkest)
+        assertEquals("the hue stays under the finger", hue, custom.hue, 0f)
+        assertEquals(CUSTOM_LIGHTNESS.start, custom.lightness, 0f)
+        assertEquals(lookHex(hueColor(hue, 0.5f)), custom.move(lightness = 0.5f))
+        assertEquals(lookHex(hueColor(120f, 0.5f)), custom.move(hue = 120f))
+        // The red at the far end is the red at the near end: the thumb doesn't jump across.
+        custom.follow(custom.move(hue = 360f))
+        assertEquals(360f, custom.hue, 0f)
+        // Another colour, picked among the swatches: both go to it. None moves nothing.
+        custom.follow("#ffa757")
+        assertEquals(hueOf(Color(0xFFFFA757)), custom.hue, 0f)
+        assertEquals(lightnessOf(Color(0xFFFFA757)), custom.lightness, 0f)
+        custom.follow(null)
+        assertEquals(hueOf(Color(0xFFFFA757)), custom.hue, 0f)
+        // Black and white stand inside the slider's ends.
+        assertEquals(CUSTOM_LIGHTNESS.start, CustomColor("#000000").lightness, 0f)
+        assertEquals(CUSTOM_LIGHTNESS.endInclusive, CustomColor("#ffffff").lightness, 0f)
     }
 
     /**
-     * None is a choice of the same group: a radio button, selected while no colour is chosen, and
-     * spoken by its word.
+     * TalkBack and touch in the look editor's colours: None and each swatch a target 48 dp high,
+     * and at least as wide, a radio button that says whether it is the one chosen, all in one
+     * group; a swatch named by [swatchName], never by its code; the sliders named, with what they
+     * stand at in words.
      */
     @Test
-    fun noneIsARadioButtonOfTheSameGroup() {
-        val choice = body(source("plugins/villanet/VillaNetLooksUi.kt"), "private fun ColorChoice(")
-        val group = choice.substringAfter("FlowRow(Modifier.selectableGroup()", "").substringBefore("LOOK_SWATCHES.forEachIndexed", "")
-        assertTrue(group.contains("ChipPill(\"None\", selected = now == null, role = Role.RadioButton) { onPick(null) }"))
+    fun theSwatchesAreRadioButtonsWithNamesAndTheSlidersAreNamed() {
+        val ui = source("plugins/villanet/VillaNetLookEditorUi.kt")
+        val choice = body(ui, "private fun ColorChoice(")
+        val group = braced(choice, "FlowRow(Modifier.selectableGroup(), maxItemsInEachRow = across)")
+        assertTrue(choice.contains("val across = (maxWidth / 48.dp).toInt().coerceIn(1, 7)"))
+        assertTrue("None is one of the group", group.contains("Swatch(null, \"None\", chosen == null, width) { onPick(null) }"))
+        assertTrue(group.contains("Swatch(color, swatchName(color, i + 1, swatches.size), hex == chosen, width) {"))
+        val swatch = body(ui, "private fun Swatch(")
+        assertTrue(swatch.contains("Modifier.width(width).height(48.dp)"))
+        assertTrue(swatch.contains(".selectable(selected = chosen,") && swatch.contains("role = Role.RadioButton, onClick = onClick)"))
+        assertTrue(swatch.contains(".semantics { contentDescription = name }"))
+        assertTrue(choice.contains("ColorSlider(\"Color\", \"${'$'}{colorName(now)}, ${'$'}{(custom.hue / 3.6f).roundToInt()} percent\", custom.hue, 0f..360f,"))
+        assertTrue(choice.contains("ColorSlider(\"Brightness\", \"${'$'}{(custom.lightness * 100).roundToInt()} percent\", custom.lightness, CUSTOM_LIGHTNESS,"))
+        assertTrue(body(ui, "private fun ColorSlider(").contains(".semantics { contentDescription = name; stateDescription = says }"))
+    }
+
+    /** A chip that is one of a group, as the choices in Settings are: a radio button spoken by its word. */
+    @Test
+    fun aChipOfAGroupIsARadioButton() {
         val pill = body(source("ui/components/Components.kt"), "fun ChipPill(")
         assertTrue(pill.contains("if (role != null) Modifier.selectable(selected = selected, role = role, onClick = onClick) else Modifier.clickable(onClick = onClick)"))
         assertTrue(pill.contains(".then(tap)"))
         assertTrue("spoken by its word", pill.contains("Text(text,"))
     }
 
-    /**
-     * The row that picks which part of the look to change is one group: each part a radio button,
-     * selected while it is the part being changed, and spoken by its word (the dot beside it says
-     * nothing).
-     */
+    /** Your look stands on Your profile, not among the cards of a profile: a round button for each part, which says what is chosen now. */
     @Test
-    fun theLookPartsAreRadioButtonsOfOneGroup() {
-        val editor = body(source("plugins/villanet/VillaNetLooksUi.kt"), "internal fun LookEditor(")
-        val row = braced(editor, "FlowRow(Modifier.selectableGroup(),")
-        assertTrue(row.contains("LookPart.entries.forEach { p ->"))
-        assertTrue(row.contains("ChipPill(p.label, selected = part == p, role = Role.RadioButton, leading = {"))
-        assertTrue(row.contains("}) { part = p }"))
-        assertFalse("the dot says nothing", row.contains("contentDescription"))
+    fun yourLookIsOnYourProfileWithAButtonForEachPart() {
+        assertTrue(source("ui/profile/YourProfile.kt").contains("p.YourProfile(nav)"))
+        assertTrue(source("plugins/villanet/VillaNetPlugin.kt").contains("override fun YourProfile(host: PluginHost) = VillaNetYourLook(this, host)"))
+        assertFalse(source("plugins/villanet/VillaNetLooksUi.kt").contains("Your look"))
+        val ui = source("plugins/villanet/VillaNetLookEditorUi.kt")
+        val look = body(ui, "internal fun VillaNetYourLook(")
+        assertTrue(look.contains("if (outdated != null || snap?.looks == null || !looksOffered(access?.version)) return"))
+        assertTrue("not before the saved look is known, or a save would clear the rest", look.contains("val ready = looks != null && !busy"))
+        assertTrue(look.contains("LookTile(p.label, if (looks == null) \"Not read yet\" else color?.let { colorName(it) } ?: \"None\", ready, m, { plugin.editLook(p) }"))
+        assertTrue(look.contains("LookTile(\"Picture\", if (looks == null) \"Not read yet\" else if (picture == null) \"None\" else \"Chosen\", ready, m, { if (picture == null) pickPicture() else pictureRows = true }"))
+        assertTrue("a bot or a guest has none", look.contains("if (me?.takeIf { !it.isBot && !isGuest(it) } == null) return"))
+        assertTrue(body(ui, "private fun LookTile(").contains("role = Role.Button, onClick = onClick)"))
+        assertTrue("each part once, in the look's order", body(ui, "private fun LookColors(").contains("SegmentedPill(LookPart.entries.map { it.label }, selected = part.ordinal, onSelect = { plugin.lookPart.value = LookPart.entries[it] }"))
+        val pill = body(source("plugins/villanet/VillaNetUi.kt"), "internal fun SegmentedPill(")
+        assertTrue("one group, which says which is chosen", pill.contains(".selectableGroup()") && pill.contains(".selectable(selected = on,") && pill.contains("role = Role.Tab"))
+    }
+
+    /** A look that couldn't be read is asked for again while the page is open, and the page says so: a tile that does nothing isn't drawn as one that does. */
+    @Test
+    fun yourProfileKeepsAskingForALookItCouldNotRead() {
+        val ui = source("plugins/villanet/VillaNetLookEditorUi.kt")
+        val asking = braced(body(ui, "internal fun VillaNetYourLook("), "LaunchedEffect(plugin, looks == null)")
+        assertTrue(asking.contains("while (plugin.looks.value == null) {"))
+        assertEquals("at once, and again after each wait", 2, Regex("""plugin\.peopleLookedAt\(\)""").findAll(asking).count())
+        assertTrue(ui.contains("if (looks == null && waiting) Text(\"Your look couldn't be read yet. Trying again.\""))
+        assertTrue(body(ui, "private fun LookTile(").contains(".alpha(waitingAlpha(enabled || busy))"))
+    }
+
+    /** One change at a time to a banner and a look, which stand on the same page: only the one that is changing turns. */
+    @Test
+    fun onlyThePartThatIsChangingShowsIt() {
+        val plugin = source("plugins/villanet/VillaNetPlugin.kt")
+        assertEquals("set with the lock and cleared with it", 2, Regex("""_bannerBusy\.value = false\n +_changing\.value = null""").findAll(plugin).count())
+        assertTrue(plugin.contains("_bannerBusy.value = true\n        _changing.value = OwnChange.Banner"))
+        assertTrue(plugin.contains("_bannerBusy.value = true\n        _changing.value = what"))
+        for (action in listOf("internal fun pickedLookPicture(", "internal fun adjustLookPicture(", "internal fun removeLookPicture(", "private fun useLookCrop(")) {
+            val from = plugin.indexOf(action)
+            assertTrue(action, from >= 0 && plugin.substring(from, plugin.indexOf(") { a, r ->", from)).contains("OwnChange.Picture"))
+        }
+        assertTrue(source("plugins/villanet/VillaNetLookEditorUi.kt").contains("busy = changing == OwnChange.Picture)"))
+        val banner = body(source("plugins/villanet/VillaNetBannerUi.kt"), "internal fun VillaNetProfileBanner(")
+        assertTrue(banner.contains("if (changing) LoadingIndicator("))
+        assertTrue(banner.contains("contentDescription = if (changing) \"Changing the banner\" else label"))
+    }
+
+    /** Reset asks first, then takes the colours, and the picture when there is one; a failure half way leaves what is still there. */
+    @Test
+    fun resetTakesTheColoursAndThePicture() {
+        val look = body(source("plugins/villanet/VillaNetLookEditorUi.kt"), "internal fun VillaNetYourLook(")
+        assertEquals("only from the question", 1, Regex("""plugin\.resetMyLook\(\)""").findAll(look).count())
+        assertTrue(look.indexOf("ConfirmDialog(") in 0 until look.indexOf("plugin.resetMyLook()"))
+        val plugin = source("plugins/villanet/VillaNetPlugin.kt")
+        val reset = braced(plugin, "internal fun resetMyLook()")
+        val steps = listOf("a.clearLook()", "VnLook(picture = it)", "if (picture == null) return@lookAction", "a.removeLookPicture()", "lookTaken(held, r.myId, null)").map { reset.indexOf(it) }
+        assertTrue("$steps", steps.all { it >= 0 } && steps == steps.sorted())
     }
 
     private fun source(path: String): String = generateSequence(File("").absoluteFile) { it.parentFile }
@@ -469,13 +557,10 @@ class VillaNetLooksTest {
         assertTrue(lookPicturesOffered(on.looks))
         assertFalse(lookPicturesOffered(off.looks))
         assertFalse("looks off", lookPicturesOffered(null))
-        val editor = body(source("plugins/villanet/VillaNetLooksUi.kt"), "internal fun LookEditor(")
-        assertTrue(editor.contains("val picturesOn = lookPicturesOffered(snap?.looks)"))
-        val section = editor.indexOf("if (picturesOn) {")
-        assertTrue("the whole section waits for it", section in 0 until editor.indexOf("\"Picture behind your name\""))
-        assertTrue(section < editor.indexOf("\"Choose a picture\""))
-        assertTrue(section < editor.indexOf("\"Adjust\""))
-        assertTrue(section < editor.indexOf("\"Remove picture\""))
+        val look = body(source("plugins/villanet/VillaNetLookEditorUi.kt"), "internal fun VillaNetYourLook(")
+        assertTrue(look.contains("val picturesOn = lookPicturesOffered(snap?.looks)"))
+        assertTrue("its button waits for it", look.contains("if (picturesOn) add(LookPart.Background.ordinal + 1) { m ->\n                    LookTile(\"Picture\","))
+        assertEquals("and only the button opens the rest", 1, Regex("pictureRows = true").findAll(look).count())
         val plugin = source("plugins/villanet/VillaNetPlugin.kt")
         assertTrue(plugin.contains("internal fun lookPicturesOn(): Boolean = looksOn() && lookPicturesOffered(_snapshot.value?.looks)"))
         for (action in listOf("internal fun pickedLookPicture(", "internal fun adjustLookPicture(")) {
@@ -490,7 +575,16 @@ class VillaNetLooksTest {
         val gap = 12.0
         val beside = 360.0
         val aspect = ROW_SHAPE.aspect
-        // Upright on a 360 by 800 phone: the two rows under the window, which keeps its width.
+        // The row alone, as it is drawn, fits under the window either way up.
+        for ((width, height) in listOf(328.0 to 560.0, 740.0 to 190.0)) {
+            val fit = cropPreviewFit(width, height, ROW_CROP_PREVIEW_HEIGHT.value.toDouble(), gap, least, beside, aspect)
+            assertEquals(CropPreviewPlace.Below, fit.place)
+            assertTrue(cropFrameIn(0.0, 0.0, fit.width, fit.height, aspect).height >= least)
+        }
+        // In a window cut very short it goes beside the crop window, or away.
+        assertEquals(CropPreviewPlace.Beside, cropPreviewFit(740.0, 90.0, ROW_CROP_PREVIEW_HEIGHT.value.toDouble(), gap, least, beside, aspect).place)
+        assertEquals(CropPreviewPlace.Hidden, cropPreviewFit(328.0, 90.0, ROW_CROP_PREVIEW_HEIGHT.value.toDouble(), gap, least, beside, aspect).place)
+        // A preview much higher than the row is fitted too. Upright on a 360 by 800 phone: under the window, which keeps its width.
         val upright = cropPreviewFit(328.0, 560.0, 216.0, gap, least, beside, aspect)
         assertEquals(CropPreviewPlace.Below, upright.place)
         assertTrue(cropFrameIn(0.0, 0.0, upright.width, upright.height, aspect).height >= least)
@@ -500,7 +594,7 @@ class VillaNetLooksTest {
         assertEquals(740.0 * CROP_PREVIEW_BESIDE_SHARE, sideways.previewWidth, 1e-9)
         assertEquals(740.0 - sideways.previewWidth - gap, sideways.width, 1e-9)
         assertTrue(cropFrameIn(0.0, 0.0, sideways.width, sideways.height, aspect).height >= least)
-        // A large font upright on a small phone: under it, scrolled, leaving the window its least.
+        // A higher one still, upright on a small phone: under it, scrolled, leaving the window its least.
         val large = cropPreviewFit(328.0, 400.0, 420.0, gap, least, beside, aspect)
         assertEquals(CropPreviewPlace.Scrolled, large.place)
         assertEquals(400.0 - gap - least, large.previewMost, 1e-9)

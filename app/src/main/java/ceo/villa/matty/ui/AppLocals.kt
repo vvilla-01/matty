@@ -3,6 +3,7 @@ package ceo.villa.matty.ui
 import androidx.compose.runtime.staticCompositionLocalOf
 import ceo.villa.matty.data.api.FileInfo
 import ceo.villa.matty.data.repo.ChatRepository
+import ceo.villa.matty.ui.components.PictureSpots
 
 /** Everything a message, profile or plugin card can ask the app to do. */
 interface ChatActions {
@@ -19,9 +20,13 @@ interface ChatActions {
     /** A long press on a link: where it goes, to copy or open. */
     fun showLink(url: String) {}
     fun openMedia(url: String, isVideo: Boolean = false, title: String = "")
+    /** A message's picture, full screen out of its place [from] there. */
+    fun openPicture(url: String, title: String, from: PictureSpots) = openMedia(url, title = title)
     fun openFile(file: FileInfo)
     /** The post's photos and videos, full screen from [index], to swipe through. */
     fun openGallery(files: List<FileInfo>, index: Int) = openFile(files[index])
+    /** The same, the one tapped coming out of its place among the post's, [from]. */
+    fun openGallery(files: List<FileInfo>, index: Int, from: PictureSpots) = openGallery(files, index)
     fun search(terms: String)
     fun openPlugin(pluginId: String, args: Map<String, String> = emptyMap())
     fun messageUser(userId: String)

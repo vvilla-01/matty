@@ -164,7 +164,8 @@ ready).
   Mattermost app shows it
 - Full-screen photo viewer: pinch or double-tap to zoom, single tap hides everything but the photo;
   a post's photos and videos open together, to swipe through left and right, its bar saying where
-  you are among them ("2 of 5") and never the file's name
+  you are among them ("2 of 5") and never the file's name. The one you tap grows out of its place in
+  the message, and the one you were at last shrinks back into its own; a video starts once it is there
 
 **Social**
 - Team rail with unread pills and mention badges; Home space for DMs and groups. The tab pill's
@@ -182,7 +183,8 @@ ready).
   mentions first; opening the list marks nothing read. Activity, Threads can be narrowed to unread
   threads
 - Member list grouped Online / Away / Do not disturb / Offline with custom statuses, there the
-  moment the panel opens (it is read ahead and kept, and follows people joining and leaving)
+  moment the panel opens (it is read ahead and kept, and follows people joining and leaving). Above it
+  "Add people" and "Manage members" for those who may, there from the start as well
 - One badge on a picture says both things: its colour is the person's presence, and a mic in it
   means they're in voice (crossed out when muted; crossed headphones when deafened)
 - Profile sheets: everything at the top in one glance (handle, their local time and how far it
@@ -190,11 +192,15 @@ ready).
   then Message / Mention. With Matty Plugin 4.6.0 and its admins' **Show when people were last
   on**, "Last online" keeps counting for people who appear offline by choice, whose own time
   Mattermost stops moving; on your own, tap the camera to
-  change your picture, or edit your profile. The You page (the picture on the tab pill) has the
+  change your picture, or **Edit profile**, which opens Your profile. The You page (the picture on the tab pill) has the
   same top as your own profile sheet, banner included, no wider than the sheet; its banner is
   looked at only while the page can be seen and stays in place while a screen opens over the page
   or closes; a GIF holds still once that screen has covered it for a second, and plays again when
   the page is back in view
+- **Your profile**, on the You page: yourself as others see you, where a tap changes any part (the
+  banner, the picture, your name, the line about you), and your look under it (below, with Matty
+  Plugin). Your name, the line about you and the colors of your look each change in a sheet and are
+  saved there; what the server refuses, the sheet says why, with what you chose still there
 - For system admins, **Server admin** on the You page, and **Manage** on somebody else's profile
   sheet. The Admin page has a Matty Plugin card (from Matty Plugin 4.4.0: what runs, what the last
   look on GitHub found, **Check now** while **Look for updates** is on, and the same **Install** as
@@ -262,17 +268,22 @@ ready).
   Plugin 4.8.0, while its admins have them on: "Lv N" after the name of everybody but bots and
   guests in post headers and the member list, a rank card on every profile and your You page with
   the bar to the next level, the rank and the messages that counted, and a Chat board on the
-  Boards tab), your look (from Matty Plugin 4.8.0, while its admins have profile looks on, from
-  **Your look** on your profile: a name color shown to readers with Colorful names on, a
-  background behind your name in the member list, an accent for your profile's band and its
-  Message button, and, where the admins allow pictures, a picture or GIF behind your name, cut
-  six wide by one high on the same crop screen as a banner with your row shown in both themes as
+  Boards tab), your look (from Matty Plugin 4.8.0, while its admins have profile looks on, under
+  **Your look** on Your profile, which shows your row in the member list and a message of yours in
+  the dark and the light theme over a round button for each part, filled with what is chosen: a
+  name color shown to readers with Colorful names on, a background behind your name in the member
+  list, an accent for the top of your profile, its Message button and your level, and, where the
+  admins allow pictures, a picture or GIF behind your name. The three colors share one sheet, with
+  the preview over them following every choice: twenty swatches for each in the order of the
+  rainbow, None, and **Custom color** with a slider for the color and one for its brightness.
+  **Reset** takes all of it off. The picture is cut
+  six wide by one high on the same crop screen as a banner with your row shown as
   it will look, slightly softened under a scrim so the words read and the picture can still be
   made out; every color is taken, and a background no text could be read on is drawn darker or
   lighter, whichever is nearer, which the editor shows before you save; a GIF there moves only
   while its row is on screen and Matty is in front, and **Hold member list pictures still** in
   Settings, Appearance stops them), profile banners across the top
-  of a profile and of your You page, three wide by one high (changed from either one: you drag
+  of a profile and of your You page, three wide by one high (changed from either one, or from Your profile: you drag
   and pinch to choose the part that shows: a still
   picture is cut to it on the phone, and a GIF keeps playing with that part, kept by the
   plugin), voice channels (from Matty Plugin 4.3.0, through the plugin to the server's Mumble

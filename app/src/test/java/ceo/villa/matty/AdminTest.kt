@@ -144,7 +144,7 @@ class AdminTest {
         assertEquals(ManageWhom.Unknown, manageWhom("u-bob", "u-alice", null))
         assertEquals(ManageWhom.Bot, manageWhom("u-bob", "u-alice", bob.copy(isBot = true)))
         assertEquals(ManageWhom.Somebody, manageWhom("u-bob", "u-alice", bob))
-        assertEquals("Your own account is managed in Edit profile and Settings.", AdminWords.YOURSELF)
+        assertEquals("Your own account is managed in Your profile and Settings.", AdminWords.YOURSELF)
         assertEquals("Bots are managed in System Console, Integrations, Bot Accounts.", AdminWords.BOT)
     }
 
