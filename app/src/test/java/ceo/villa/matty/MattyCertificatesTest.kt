@@ -18,13 +18,19 @@ class MattyCertificatesTest {
         assertEquals(MattyCertificates.MLDSA_SHA256, sha256Colons(MattyCertificates.mldsaDer))
     }
 
+    /**
+     * The README and the building guide give the text for AppVerifier BG: the package, then both
+     * certificates and nothing else, because it takes a hash too few or too many for a mismatch.
+     */
     @Test
-    fun theReadmePublishesTheSame() {
-        val readme = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "README.md") }
-            .firstOrNull { it.isFile && it.readText().contains("AppVerifier") }
-        assumeTrue("Matty's README isn't at hand", readme != null)
-        val text = readme!!.readText()
-        assertTrue(text.contains(MattyCertificates.RSA_SHA256))
-        assertTrue(text.contains(MattyCertificates.MLDSA_SHA256))
+    fun theDocsPublishTheSame() {
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "app/src/main").isDirectory }
+        assumeTrue("Matty's README isn't at hand", File(root, "README.md").isFile)
+        val block = "```\nceo.villa.matty\n${MattyCertificates.RSA_SHA256}\n${MattyCertificates.MLDSA_SHA256}\n```\n"
+        for (doc in listOf("README.md", "docs/BUILDING.md")) {
+            val text = File(root, doc).readText()
+            assertTrue("$doc doesn't name AppVerifier BG", "AppVerifier BG" in text)
+            assertTrue("$doc doesn't give the text for AppVerifier BG", block in text)
+        }
     }
 }
