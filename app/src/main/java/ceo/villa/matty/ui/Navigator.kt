@@ -23,6 +23,7 @@ import ceo.villa.matty.data.api.FileInfo
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.admin.PeopleSearchTerm
+import ceo.villa.matty.ui.components.PictureSpots
 import ceo.villa.matty.ui.home.PanelValue
 import ceo.villa.matty.ui.home.inviteInLink
 import kotlinx.coroutines.CoroutineScope
@@ -37,7 +38,10 @@ data class MediaItem(
     val mime: String = "",
     /** A still for a video that isn't the one on screen: anything the image loader shows. */
     val poster: Any? = null,
-)
+) {
+    /** Its place among a message's pictures ([PictureSpots]). */
+    val place: String get() = fileId ?: url
+}
 
 sealed interface Route {
     data class Thread(val rootId: String) : Route
@@ -240,6 +244,14 @@ class Navigator(
     }
 
     val top: Route? get() = stack.lastOrNull()
+    /** The page on top, or right under the pictures that are open over it. */
+    val page: Route? get() = stack.lastOrNull { it !is Route.Media }
+
+    /** The pictures opened last, and where they have their places in the message they came from. */
+    private var opened: Pair<Route.Media, PictureSpots>? = null
+
+    /** Where the pictures of [media] have their places, for them to grow out of; null for some that came from nowhere in sight (the small player). */
+    fun placesOf(media: Route.Media): PictureSpots? = opened?.takeIf { it.first === media }?.second
 
     /** A second tap while a screen is opening doesn't stack another copy of it. */
     fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); pagesKept.keepOnly(stack); stack.add(r) } }
@@ -478,6 +490,17 @@ class Navigator(
     }
 
     override fun openMedia(url: String, isVideo: Boolean, title: String) = push(Route.Media(listOf(MediaItem(url, isVideo, title))))
+
+    override fun openPicture(url: String, title: String, from: PictureSpots) = comingFrom(from) { openMedia(url, title = title) }
+
+    override fun openGallery(files: List<FileInfo>, index: Int, from: PictureSpots) = comingFrom(from) { openGallery(files, index) }
+
+    /** [open] opens pictures out of their places [from], unless they are open already. */
+    private inline fun comingFrom(from: PictureSpots, open: () -> Unit) {
+        val before = top
+        open()
+        (top as? Route.Media)?.takeIf { it !== before }?.let { opened = it to from }
+    }
 
     override fun openGallery(files: List<FileInfo>, index: Int) {
         val media = files.filter { it.isImage || it.isVideo }

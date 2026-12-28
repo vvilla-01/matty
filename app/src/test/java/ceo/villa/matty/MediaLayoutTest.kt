@@ -486,7 +486,7 @@ class MediaLayoutTest {
         assertTrue(parts.any { it.contains("Modifier.widthIn(max = 300.dp).heightIn(max = 380.dp).aspectRatio(shown, matchHeightConstraintsFirst = shown < 1f)") })
         assertTrue(parts.contains("val tileWidth by animateFloatAsState(boxes[i].width, tween(TILE_RESIZE_MS), label = \"tileWidth\")"))
         assertTrue(parts.contains("val tileHeight by animateFloatAsState(boxes[i].height, tween(TILE_RESIZE_MS), label = \"tileHeight\")"))
-        assertTrue(parts.any { it.contains("MediaTile(media[i], Modifier.size(tileWidth.dp, tileHeight.dp))") })
+        assertTrue(parts.any { it.contains("MediaTile(media[i], Modifier.size(tileWidth.dp, tileHeight.dp), spots)") })
         // Other pictures Fit by default; only the link card's thumbnail asks for Crop.
         assertTrue(parts.any { it.startsWith("fun PostMediaImage(") && it.contains("contentScale: ContentScale = ContentScale.Fit") })
         assertEquals(1, parts.count { it.contains("PostMediaImage(") && it.contains("ContentScale.Crop") })
