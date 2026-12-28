@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">Matty</string>
-    <!-- What the app is, for apps that show other apps (ApplicationInfo.loadDescription). -->
-    <string name="app_description">A native Android app for your own Mattermost server: its teams, channels and direct messages, and, with Matty Plugin on the server, live streams, clips and voice channels.</string>
+    <!-- What the app is, for apps that show other apps (ApplicationInfo.loadDescription). Its name sorts after
+         app_name so that app_name keeps the number it had up to 0.1.43: Android remembers these texts by
+         package and number, so an app that looks at two versions of Matty would mix the two up. -->
+    <string name="app_summary">A native Android app for your own Mattermost server: its teams, channels and direct messages, and, with Matty Plugin on the server, live streams, clips and voice channels.</string>
 </resources>
