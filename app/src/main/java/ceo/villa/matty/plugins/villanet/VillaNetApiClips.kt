@@ -55,6 +55,9 @@ data class VnDraft(
     val tag: VnTag? = null,
     /** The clip made of it, once published. */
     val clipId: String = "",
+    /** As [VnClip.sharedTo] and [VnClip.notShared], once published. */
+    val sharedTo: VnSharedTo? = null,
+    val notShared: Boolean = false,
     /** How the stream had stopped, for a [DRAFT_TAIL]: "ended" or "dropped". */
     val tailReason: String = "",
 )

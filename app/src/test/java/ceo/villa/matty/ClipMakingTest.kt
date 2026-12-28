@@ -14,6 +14,7 @@ import ceo.villa.matty.plugins.villanet.VnClip
 import ceo.villa.matty.plugins.villanet.VnDraft
 import ceo.villa.matty.plugins.villanet.VnDrafts
 import ceo.villa.matty.plugins.villanet.VnPerson
+import ceo.villa.matty.plugins.villanet.VnSharedTo
 import ceo.villa.matty.plugins.villanet.clipOffer
 import ceo.villa.matty.plugins.villanet.deleteClip
 import ceo.villa.matty.plugins.villanet.deleteClipAsAdmin
@@ -246,12 +247,27 @@ class ClipMakingTest {
         val e = maker.editing.value!!
         var looks = 0
         desk.onPublish = { throw SocketTimeoutException("timeout") }
-        desk.held = { listOf(draft(state = "publishing")) }
+        val town = VnSharedTo(channelName = "Town Square")
+        desk.held = { listOf(if (looks < 4) draft(state = "publishing") else draft(state = "published").copy(clipId = D1, sharedTo = town)) }
         desk.onClip = { if (++looks < 4) throw refused(VillaNetApi.CLIP_GONE, status = 410) else VnClip(id = D1, title = "found") }
         maker.publish(e)
         assertEquals(ClipStep.Published, e.step)
         assertEquals("found", e.clip!!.title)
+        assertEquals("where it was shared was in the lost answer, and is on the draft", town, e.clip!!.sharedTo)
         assertEquals("published once", 1, desk.asked.count { it.startsWith("publish") })
+    }
+
+    @Test
+    fun aClipThatIsFoundIsPublishedEvenIfTheDraftsCannotBeRead() {
+        cut()
+        val e = maker.editing.value!!
+        desk.onPublish = { throw SocketTimeoutException("timeout") }
+        desk.held = { throw IOException("no connection") }
+        desk.onClip = { VnClip(id = D1, title = "found") }
+        maker.publish(e)
+        assertEquals(ClipStep.Published, e.step)
+        assertNull(e.clip!!.sharedTo)
+        assertFalse("not known, and so not said", e.clip!!.notShared)
     }
 
     @Test
