@@ -148,6 +148,8 @@ internal interface InstallPort {
      * is thrown with the plugin's sentence ([ServerError]).
      */
     suspend fun fetchBundle(read: (InputStream, Long, String?) -> Unit)
+    /** The version of Mattermost as the server says it now; null when it did not answer or names none. */
+    suspend fun mattermostVersion(): String?
     /** Hands [file] to Mattermost under [name] (`POST /api/v4/plugins`, over the one there). */
     suspend fun upload(file: File, name: String)
     /**
@@ -165,7 +167,9 @@ internal interface InstallPort {
  * time: the app leaves its own voice session, fetches the checked bundle from the plugin into a
  * file of its own, hands exactly that file to Mattermost when it is the version the admin was
  * asked about and arrived whole (at least one byte, and as many as the answer said), and waits for the new version to answer, each read of `/access` held to what is
- * left of the wait. Mattermost answers the upload only once the new version runs, so an upload
+ * left of the wait. A bundle that asks for a newer Mattermost than the server's is not handed on
+ * ([bundleMinimum]): Mattermost would take the running plugin away and then refuse the new one.
+ * Mattermost answers the upload only once the new version runs, so an upload
  * that gave no answer waits too, and only a refusal ends the run at once: one in Mattermost's
  * words, or a 4xx without words (a proxy's).
  * A refusal of the bundle by the plugin reads `/access` again, so that the line follows what the
@@ -220,6 +224,12 @@ internal class PluginInstaller(
                 // Only a whole bundle is handed on: at least one byte, and all it said it holds.
                 if (got == 0L || (length >= 0 && got != length)) throw IOException("Not whole")
             }
+            val minimum = withContext(io) { bundleMinimum(f) { wanted?.isActive != false } }
+            if (minimum != null) {
+                // One that cannot be read is not held against the server: Mattermost decides then.
+                val has = port.mattermostVersion()?.trim()?.substringBefore('-')?.takeIf { releaseVersion(it) }
+                if (has != null && olderThan(has, minimum)) throw OldMattermost(minimum)
+            }
             _state.value = InstallState.Installing(version)
             // Mattermost answers only once the new version runs, so an upload that gave no answer
             // may still have installed it: the wait decides. A refusal ends at once: one in
@@ -255,6 +265,8 @@ internal class PluginInstaller(
             throw e
         } catch (e: TooLarge) {
             _state.value = InstallState.Failed(version, TOO_LARGE)
+        } catch (e: OldMattermost) {
+            _state.value = InstallState.Failed(version, needsMattermost(version, e.minimum))
         } catch (e: WrongVersion) {
             withContext(io) { file?.delete() }
             file = null
@@ -289,6 +301,9 @@ internal class PluginInstaller(
     /** The plugin answered with a bundle of another [version] than asked (null: none it says, or one that cannot be read). */
     private class WrongVersion(val version: String?) : IOException("Another version")
 
+    /** The bundle asks for Mattermost [minimum], and the server runs an older one. */
+    private class OldMattermost(val minimum: String) : IOException("Mattermost is too old")
+
     companion object {
         const val GETTING = "Getting the update…"
         const val INSTALLING = "Installing…"
@@ -301,6 +316,8 @@ internal class PluginInstaller(
         fun askTitle(version: String) = "Install Matty Plugin $version?"
         fun askText(server: String) = "$server restarts the plugin, which ends voice through Matty for a few seconds."
         fun readyNow(server: String, version: String) = "$server now has Matty Plugin $version ready. Tap Install again in a minute."
+        /** In the words the plugin itself uses since 4.12.0. */
+        fun needsMattermost(version: String, minimum: String) = "Matty Plugin $version needs Mattermost $minimum or newer. Update Mattermost first."
         fun notRunningYet(server: String, version: String) =
             "$server took Matty Plugin $version but is not running it yet. Look in System Console > Plugins."
 

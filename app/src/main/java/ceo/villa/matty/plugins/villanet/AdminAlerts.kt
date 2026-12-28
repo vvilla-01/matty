@@ -49,19 +49,28 @@ internal data class AdminAlert(
 
 /** The sections of the plugin's settings the alerts point to, by the names they have there and in the System Console. */
 internal enum class AlertSection(val key: String, val title: String) {
-    Access("access", "Access"), Push("push", "Push notifications"), Voice("voice", "Mumble"), Birthdays("birthdays", "Birthdays"),
+    Access("access", "Access"), Push("push", "Push notifications"), Voice("voice", "Mumble"), VoiceTalk("voicetalk", "Talking from Matty"),
+    Birthdays("birthdays", "Birthdays"),
     Airtime("airtime", "Airtime and awards"), Clips("clips", "Clips"), Soundboard("soundboard", "Soundboard"),
     Twitch("twitch", "Twitch"), Steam("steam", "Steam"), Hytale("hytale", "Hytale"),
 }
+
+/** The first version of the plugin that has the settings of Talking from Matty in a section of their own. */
+internal const val VOICE_TALK_SECTION_SINCE = "4.12.0"
+
+/** Where the plugin at [version] has the settings of Talking from Matty: among Mumble's, until they got a section of their own. */
+internal fun voiceTalkSection(version: String): AlertSection =
+    if (version.isNotBlank() && olderThan(version, VOICE_TALK_SECTION_SINCE)) AlertSection.Voice else AlertSection.VoiceTalk
 
 /** Where something is put right on a server whose settings are not to be had from here. */
 internal fun consoleWords(section: AlertSection): String = "Put it right in System Console, Plugins, Matty, ${section.title}."
 
 /**
- * What the plugin tells a system admin needs attention, in the web panel's order and words. A newer
- * version of the plugin is not among them: the Admin page says that on its own card.
+ * What the plugin tells a system admin needs attention, in the web panel's order and words. [version] is the
+ * plugin's, which says where some of its settings are. A newer version of the plugin is not among
+ * them: the Admin page says that on its own card.
  */
-internal fun adminAlerts(me: VnMe?): List<AdminAlert> {
+internal fun adminAlerts(me: VnMe?, version: String = ""): List<AdminAlert> {
     if (me == null || !me.isAdmin) return emptyList()
     fun said(words: String, section: AlertSection, card: StatusCard? = null, lead: String = "", topic: ModerationTopic? = null) =
         asSentence(words).ifEmpty { null }?.let { AdminAlert(if (lead.isEmpty()) it else "$lead: $it", section, card, topic = topic) }
@@ -69,7 +78,7 @@ internal fun adminAlerts(me: VnMe?): List<AdminAlert> {
         releaseAlertOf(me.releaseAlert),
         said(me.pushAlert, AlertSection.Push, StatusCard.Push, "Push notifications need attention"),
         said(me.letInAlert, AlertSection.Access, topic = ModerationTopic.Access),
-        said(me.voiceTalkAlert, AlertSection.Voice, StatusCard.Voice, "Talking from Matty is down"),
+        said(me.voiceTalkAlert, voiceTalkSection(version), StatusCard.Voice, "Talking from Matty is down"),
         said(me.voiceAlert, AlertSection.Voice, null, "The voice server is not answering"),
         said(me.birthdayAlert, AlertSection.Birthdays, null, "The birthday list could not be read, so nobody is being greeted"),
         me.airtimeAlert?.let { a ->
@@ -188,7 +197,8 @@ internal fun adminAlertsNow(plugin: VillaNetPlugin): List<AdminAlert> {
     val self by repo.me.collectAsState()
     val me by plugin.me.collectAsState()
     val older by plugin.attention.older.collectAsState()
-    return if (self?.isSystemAdmin == true) adminAlerts(me ?: older) else emptyList()
+    val access by plugin.access.collectAsState()
+    return if (self?.isSystemAdmin == true) adminAlerts(me ?: older, access?.version.orEmpty()) else emptyList()
 }
 
 /** What the quiet mark beside "Server admin" stands for: trouble first, then a newer version of the plugin. */

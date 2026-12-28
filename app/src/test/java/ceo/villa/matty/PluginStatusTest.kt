@@ -84,11 +84,17 @@ class PluginStatusTest {
             twitch = VnMeTwitch(problem = "Twitch refused the application"),
         ))
         assertEquals(
-            listOf(AlertSection.Push, AlertSection.Access, AlertSection.Voice, AlertSection.Voice, AlertSection.Birthdays, AlertSection.Airtime, AlertSection.Clips, AlertSection.Soundboard, AlertSection.Airtime, null, AlertSection.Twitch),
+            listOf(AlertSection.Push, AlertSection.Access, AlertSection.VoiceTalk, AlertSection.Voice, AlertSection.Birthdays, AlertSection.Airtime, AlertSection.Clips, AlertSection.Soundboard, AlertSection.Airtime, null, AlertSection.Twitch),
             alerts.map { it.section },
         )
         // Reported clips and the list of the let in are dealt with on their own pages, not in the settings.
         assertEquals(listOf(1 to ModerationTopic.Access, 6 to ModerationTopic.Clips), alerts.mapIndexedNotNull { i, a -> a.topic?.let { i to it } })
+        // Until 4.12.0 the settings of Talking from Matty were among Mumble's.
+        assertEquals("voice", adminAlerts(VnMe(isAdmin = true, voiceTalkAlert = "x"), "4.11.1").single().section?.key)
+        assertEquals("voicetalk", adminAlerts(VnMe(isAdmin = true, voiceTalkAlert = "x"), "4.12.0").single().section?.key)
+        assertEquals("voice", adminAlerts(VnMe(isAdmin = true, voiceAlert = "x"), "4.12.0").single().section?.key)
+        assertEquals(listOf("voice", "voicetalk"), listOf("4.11.1", "4.12.0").map { StatusCard.Voice.settingsAt(it) })
+        assertEquals("push", StatusCard.Push.settingsAt("4.12.0"))
         assertEquals("Push notifications need attention: Mattermost pushes to nobody.", alerts[0].text)
         assertEquals("The list could not be read.", alerts[1].text)
         assertEquals("Talking from Matty is down: the port is taken.", alerts[2].text)

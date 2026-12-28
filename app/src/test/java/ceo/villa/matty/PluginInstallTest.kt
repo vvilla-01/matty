@@ -10,6 +10,7 @@ import ceo.villa.matty.plugins.villanet.PluginInstaller
 import ceo.villa.matty.plugins.villanet.UpdateOffer
 import ceo.villa.matty.plugins.villanet.VillaNetApi
 import ceo.villa.matty.plugins.villanet.VillaNetException
+import ceo.villa.matty.plugins.villanet.bundleMinimum
 import ceo.villa.matty.plugins.villanet.removeLeftUpdates
 import ceo.villa.matty.plugins.villanet.updateLineOf
 import kotlinx.coroutines.currentCoroutineContext
@@ -69,6 +70,7 @@ class PluginInstallTest {
         var uploadFails: Exception? = null
         var fetchHeld: CompletableDeferred<Unit>? = null
         var versions: (Int) -> String? = { n -> if (n < 2) "4.4.0" else "4.5.0" }
+        var mattermost: String? = "12.2.0"
         var uploaded: ByteArray? = null
         var uploadedName: String? = null
         var uploadedFile: File? = null
@@ -89,6 +91,7 @@ class PluginInstallTest {
                 override fun read(b: ByteArray, off: Int, len: Int): Int { bodyRead = true; return inner.read(b, off, len) }
             }, length, said)
         }
+        override suspend fun mattermostVersion(): String? { note("mattermost"); return mattermost }
         override suspend fun upload(file: File, name: String) {
             note("upload")
             uploadFails?.let { throw it }
@@ -130,6 +133,65 @@ class PluginInstallTest {
         assertEquals("a file in the app's own folder", port.dir, port.uploadedFile?.parentFile)
         assertFalse("removed at the end", port.uploadedFile!!.exists())
         assertTrue(leftIn(port).isEmpty())
+    }
+
+    /** A bundle as the plugin packs one: its files in one folder, plugin.json after the big ones. */
+    private fun packed(json: String?, before: Int = 100_000): ByteArray {
+        val tar = java.io.ByteArrayOutputStream()
+        fun entry(name: String, type: Char, body: ByteArray) {
+            val head = ByteArray(512)
+            name.toByteArray().copyInto(head)
+            "%07o".format(body.size).toByteArray().copyInto(head, 124)
+            head[156] = type.code.toByte()
+            tar.write(head); tar.write(body); tar.write(ByteArray((512 - body.size % 512) % 512))
+        }
+        entry("ceo.villa.matty/", '5', ByteArray(0))
+        entry("ceo.villa.matty/server/dist/plugin-linux-amd64", '0', ByteArray(before) { (it * 7).toByte() })
+        entry("ceo.villa.matty/webapp/plugin.json", '0', "{\"min_server_version\":\"99.0.0\"}".toByteArray())
+        if (json != null) entry("ceo.villa.matty/plugin.json", '0', json.toByteArray())
+        tar.write(ByteArray(1024))
+        return java.io.ByteArrayOutputStream().also { out -> java.util.zip.GZIPOutputStream(out).use { it.write(tar.toByteArray()) } }.toByteArray()
+    }
+
+    private fun portWith(packed: ByteArray) = FakePort().apply { body = { ByteArrayInputStream(packed) }; length = packed.size.toLong() }
+
+    @Test
+    fun aBundleForANewerMattermostIsNotHandedOn() {
+        val port = portWith(packed("""{"id":"ceo.villa.matty","min_server_version":"12.2.0","version":"4.5.0"}""")).apply { mattermost = "12.1.4" }
+        assertEquals(
+            InstallState.Failed("4.5.0", "Matty Plugin 4.5.0 needs Mattermost 12.2.0 or newer. Update Mattermost first."),
+            run(port).state.value,
+        )
+        assertFalse("the running plugin stays where it is", port.calls.any { it.startsWith("upload") })
+        assertTrue(leftIn(port).isEmpty())
+    }
+
+    @Test
+    fun aBundleThisMattermostTakesIsHandedOnUnchanged() {
+        listOf("12.2.0", "12.10.1", "13.0.0-rc1", "", "of the moment", null).forEach { has ->
+            val bytes = packed("""{"min_server_version":"12.2.0"}""")
+            val port = portWith(bytes).apply { mattermost = has }
+            assertEquals("Mattermost $has", InstallState.Installed("4.5.0"), run(port).state.value)
+            assertArrayEquals(bytes, port.uploaded)
+        }
+    }
+
+    @Test
+    fun aBundleThatNamesNoMattermostIsLeftToMattermost() {
+        val cut = packed("""{"min_server_version":"12.2.0"}""").let { it.copyOf(it.size / 2) }
+        listOf(packed(null), packed("{}"), packed("no json"), packed("""{"min_server_version":"later"}"""), cut).forEach { bytes ->
+            val port = portWith(bytes).apply { mattermost = "11.0.0" }
+            assertEquals(InstallState.Installed("4.5.0"), run(port).state.value)
+            assertFalse("the server isn't asked for nothing", port.calls.any { it.startsWith("mattermost") })
+        }
+    }
+
+    @Test
+    fun onlySoMuchOfABundleIsUnpacked() {
+        val file = tmp.newFile().apply { writeBytes(packed("""{"min_server_version":"12.2.0"}""", before = 3_000_000)) }
+        assertEquals("12.2.0", bundleMinimum(file))
+        assertEquals(null, bundleMinimum(file, limit = 2_000_000))
+        assertTrue(runCatching { bundleMinimum(file) { false } }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
     }
 
     @Test
