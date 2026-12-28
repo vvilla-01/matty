@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -30,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Bookmark
@@ -77,7 +77,6 @@ import androidx.compose.ui.semantics.contentDescription
 import ceo.villa.matty.BuildConfig
 import ceo.villa.matty.container
 import ceo.villa.matty.data.api.User
-import ceo.villa.matty.data.emoji.EmojiStore
 import ceo.villa.matty.plugins.MattyPlugin
 import androidx.compose.ui.unit.Dp
 import ceo.villa.matty.ui.HomeTab
@@ -89,7 +88,6 @@ import ceo.villa.matty.ui.chat.EmojiGlyph
 import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.ChipPill
-import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.MattyDialog
 import ceo.villa.matty.ui.components.PillButton
@@ -121,11 +119,11 @@ private fun Banner(userId: String, height: androidx.compose.ui.unit.Dp = 110.dp)
 /**
  * The band across the top of a profile, and over it what a plugin draws there (VillaNET: the
  * person's banner, and on your own the button that changes it), [bannerBandHeight] high. Then
- * [picture], which is placed [pictureTop] down, over the band's foot. The profile sheet and the
- * You page both draw their top with this. [inView]: whether it can be seen now (see [youPageInView]).
+ * [picture], which is placed [pictureTop] down, over the band's foot. The profile sheet, the You
+ * page and Your profile all draw their top with this. [inView]: whether it can be seen now (see [youPageInView]).
  */
 @Composable
-private fun ProfileBand(userId: String, nav: Navigator, plugins: List<MattyPlugin>, inView: Boolean, picture: @Composable (top: Dp) -> Unit) {
+internal fun ProfileBand(userId: String, nav: Navigator, plugins: List<MattyPlugin>, inView: Boolean, picture: @Composable (top: Dp) -> Unit) {
     androidx.compose.foundation.layout.BoxWithConstraints {
         val bannerHeight = bannerBandHeight(maxWidth)
         Box(Modifier.fillMaxWidth().height(bannerHeight)) {
@@ -141,13 +139,13 @@ private fun ProfileBand(userId: String, nav: Navigator, plugins: List<MattyPlugi
  * any sheet (VillaNET: the crop screen for one's banner).
  */
 @Composable
-private fun ProfileOvers(userId: String, nav: Navigator, plugins: List<MattyPlugin>) {
+internal fun ProfileOvers(userId: String, nav: Navigator, plugins: List<MattyPlugin>) {
     plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileOver(userId, nav) } }
 }
 
-/** Picks a photo and makes it your profile picture (from the You tab and your own profile sheet). */
+/** Picks a photo and makes it your profile picture (from the You tab, your own profile sheet and Your profile). */
 @Composable
-private fun rememberAvatarPicker(onPicked: () -> Unit = {}): () -> Unit {
+internal fun rememberAvatarPicker(onPicked: () -> Unit = {}): () -> Unit {
     val repo = LocalRepo.current
     val ctx = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -185,7 +183,7 @@ private fun rememberAvatarPicker(onPicked: () -> Unit = {}): () -> Unit {
 
 /** The small camera on your own picture: tapping it (or the picture) changes the picture. */
 @Composable
-private fun CameraBadge(modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun CameraBadge(modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = Matty.colors
     Box(
         modifier.size(32.dp).background(c.card, CircleShape).padding(3.dp).clip(CircleShape).background(c.selected)
@@ -202,7 +200,7 @@ private fun CameraBadge(modifier: Modifier = Modifier, onClick: () -> Unit) {
  * outside its circle, and a clip would cut it off (and make it look like part of the photo).
  */
 @Composable
-private fun Modifier.circleClick(radius: androidx.compose.ui.unit.Dp, label: String, onClick: () -> Unit): Modifier =
+internal fun Modifier.circleClick(radius: androidx.compose.ui.unit.Dp, label: String, onClick: () -> Unit): Modifier =
     clickable(
         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
         indication = androidx.compose.material3.ripple(bounded = false, radius = radius),
@@ -342,7 +340,7 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                // Their level (and on your own, the way to choose your look), then the rest.
+                // Their level, then the rest.
                 plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileCards(userId, nav) } }
                 plugins.forEach { p -> p.ProfileExtras(userId, nav) }
             }
@@ -487,10 +485,10 @@ fun YouScreen(nav: Navigator) {
                 }
             }
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Your level, and the way to choose your look.
+                // Your level.
                 plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileCards(u.id, nav) } }
                 MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
-                    ActionRow(Icons.Outlined.Edit, "Edit profile") { nav.push(Route.EditProfile) }
+                    ActionRow(Icons.Outlined.AccountCircle, "Your profile", "How others see you") { nav.push(Route.EditProfile) }
                     ActionRow(Icons.Outlined.Bookmark, "Saved messages") { nav.openActivity(ceo.villa.matty.ui.activity.ActivityPage.SAVED) }
                     ActionRow(Icons.Outlined.Settings, "Settings", "Appearance, chat, notifications, GIFs") { nav.push(Route.Settings) }
                     ActionRow(Icons.Outlined.Extension, "Plugins", "What your server runs, and how Matty supports it") { nav.push(Route.Plugins) }
@@ -509,9 +507,9 @@ fun YouScreen(nav: Navigator) {
         }
     }
     if (statusDialog) CustomStatusDialog(u) { statusDialog = false }
-    // After the page, as after the sheet. While your own profile sheet is open over this page,
-    // the sheet keeps it instead.
-    if (youPageKeepsProfileOver(u.id, nav.profileUserId)) ProfileOvers(u.id, nav, plugins)
+    // After the page, as after the sheet. While your own profile sheet or Your profile is open
+    // over this page, that keeps it instead.
+    if (youPageKeepsProfileOver(u.id, nav.profileUserId, Route.EditProfile in nav.stack)) ProfileOvers(u.id, nav, plugins)
 }
 
 /** When a custom status goes: Mattermost's own words for it, of which it refuses any others, and the ones shown. Nothing at all is never. */
@@ -579,53 +577,4 @@ internal fun expiryFor(duration: String): String? {
         else -> return null
     }
     return DateTimeFormatter.ISO_INSTANT.format(Instant.from(t))
-}
-
-/** What a nickname does here: the server decides which name stands in chat (its TeammateNameDisplay), and not all show nicknames. */
-internal fun nicknameHint(nameDisplay: String?): String = when (nameDisplay) {
-    "username" -> "This server shows usernames in chat, so a nickname isn't seen there."
-    "full_name" -> "This server shows full names in chat, so a nickname isn't seen there."
-    else -> "This is what people see in chat. Leave it empty to use your full name."
-}
-
-@Composable
-fun EditProfileScreen(nav: Navigator) {
-    val repo = LocalRepo.current
-    val c = Matty.colors
-    val me by repo.me.collectAsState()
-    val scope = rememberCoroutineScope()
-    val u = me ?: return
-    var first by remember { mutableStateOf(u.firstName) }
-    var last by remember { mutableStateOf(u.lastName) }
-    var nick by remember { mutableStateOf(u.nickname) }
-    var position by remember { mutableStateOf(u.position) }
-    var busy by remember { mutableStateOf(false) }
-    val fieldColors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.accent, unfocusedBorderColor = c.rim)
-    val config by repo.config.collectAsState()
-    // Above the keyboard: on a short screen it covers the last field and Save, and the page is not long enough to scroll them out.
-    Column(Modifier.fillMaxSize().background(c.background).imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        FloatingTopBar("Edit profile", onBack = { nav.pop() })
-        MattyCard(Modifier.padding(16.dp).fillMaxWidth()) {
-            SectionLabel("Display name")
-            OutlinedTextField(nick, { nick = it.take(64) }, label = { Text("Nickname") }, singleLine = true, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
-            Text(nicknameHint(config["TeammateNameDisplay"]), color = c.textTertiary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(first, { first = it.take(64) }, label = { Text("First name") }, singleLine = true, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.weight(1f))
-                OutlinedTextField(last, { last = it.take(64) }, label = { Text("Last name") }, singleLine = true, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(12.dp))
-            SectionLabel("About me")
-            OutlinedTextField(position, { position = it.take(128) }, label = { Text("A line about you") }, shape = Matty.FieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(16.dp))
-            PillButton("Save", primary = true, loading = busy, modifier = Modifier.fillMaxWidth(), height = 56.dp) {
-                busy = true
-                val f = first.trim(); val l = last.trim(); val n = nick.trim(); val p = position.trim()
-                scope.launch {
-                    if (repo.runAction("Couldn't save your profile") { repo.updateProfile(f, l, n, p) } != null) nav.close(Route.EditProfile)
-                    busy = false
-                }
-            }
-        }
-    }
-    @Suppress("UNUSED_EXPRESSION") EmojiStore
 }

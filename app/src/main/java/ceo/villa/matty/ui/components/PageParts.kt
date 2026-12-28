@@ -26,8 +26,10 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -128,6 +130,18 @@ fun RowsSheet(title: String, subtitle: String? = null, onDismiss: () -> Unit, co
         }
     }
 }
+
+/**
+ * A sheet with something to save. While it is [held] (what was chosen is on its way to the server,
+ * or was taken and the sheet is sliding away) nothing else closes it: not Back, a tap beside it or
+ * a swipe. So what was chosen is still there should the server refuse it.
+ */
+@Composable
+fun SavingSheet(held: Boolean, sheet: SheetState, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(
+    onDismissRequest = onDismiss, sheetState = sheet, sheetGesturesEnabled = !held,
+    properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !held, shouldDismissOnClickOutside = !held),
+    containerColor = Matty.colors.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), content = content,
+)
 
 /**
  * Asks for some words: a name, or something longer ([lines] over 1). [problem] says what is wrong

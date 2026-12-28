@@ -1,12 +1,8 @@
 package ceo.villa.matty.plugins.villanet
 
 import android.graphics.drawable.Animatable
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,29 +13,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DontMemoize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,14 +41,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,18 +58,13 @@ import ceo.villa.matty.plugins.PersonLook
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.Avatar
-import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.MattyDialog
 import ceo.villa.matty.ui.components.nameColor
 import ceo.villa.matty.ui.home.LevelChip
-import ceo.villa.matty.ui.home.headerNameColor
 import ceo.villa.matty.ui.home.isGuest
 import ceo.villa.matty.ui.home.memberRowColors
-import ceo.villa.matty.ui.theme.LocalMattyColors
 import ceo.villa.matty.ui.theme.Matty
-import ceo.villa.matty.ui.theme.Palette
-import ceo.villa.matty.ui.theme.mattyColors
 import coil3.asDrawable
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
@@ -96,14 +72,13 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Scale
-import kotlin.math.roundToInt
 
 // ---- the profile's cards -------------------------------------------------------------------------
 
 /**
  * On a profile sheet and your own You page: the rank card while levels are on (for anybody but a
- * bot or a guest), and while profile looks are on, on your own the way to choose your look, and
- * for a system admin on somebody else's who has one, the way to take it away.
+ * bot or a guest), and while profile looks are on, for a system admin on the profile of somebody
+ * else who has one, the way to take it away. One's own is chosen on Your profile ([VillaNetYourLook]).
  */
 @Composable
 internal fun VillaNetProfileCards(plugin: VillaNetPlugin, userId: String, host: PluginHost) {
@@ -126,12 +101,11 @@ internal fun VillaNetProfileCards(plugin: VillaNetPlugin, userId: String, host: 
     val person = u?.takeIf { !it.isBot && !isGuest(it) }
     val theirLook = looks?.people?.get(userId)
     var confirm by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (levelsOn && person != null) RankCard(plugin, userId, levels?.people?.get(userId) ?: 0, levels?.version.orEmpty(), personLookOf(theirLook ?: VnLook()))
-        if (looksOn && mine && person != null) MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
-            ActionRow(Icons.Outlined.Palette, "Your look", "Name color, background and a picture behind your name") { plugin.editLook() }
-        }
-        if (looksOn && !mine && me?.isSystemAdmin == true && theirLook != null) MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
+    val ranked = levelsOn && person != null
+    val removable = looksOn && !mine && me?.isSystemAdmin == true && theirLook != null
+    if (ranked || removable) Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (ranked) RankCard(plugin, userId, levels?.people?.get(userId) ?: 0, levels?.version.orEmpty(), personLookOf(theirLook ?: VnLook()))
+        if (removable) MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
             ActionRow(Icons.Outlined.Delete, "Remove look", tint = Matty.colors.destructive) { confirm = true }
         }
     }
@@ -272,175 +246,44 @@ private fun PainterBackdrop(painter: Painter, width: Int, height: Int, crop: Cro
     }
 }
 
-// ---- previews of a row ----------------------------------------------------------------------------
+// ---- the reader's own name, as others see it --------------------------------------------------------
 
 /**
- * A member row and a post header of the reader's own, as [look] draws them, in the dark theme or
- * the light one ([dark]), whatever the app's own: [backdrop] behind the row when it has a picture.
+ * The reader's own row of the member list as [look] draws it, for somebody with colorful names on
+ * whatever the reader's own setting, with [backdrop] behind it when it has a picture.
  */
 @Composable
-private fun LookPreview(plugin: VillaNetPlugin, look: PersonLook?, dark: Boolean, backdrop: @Composable (Modifier) -> Unit) {
-    val base = Matty.colors
+internal fun OwnRow(plugin: VillaNetPlugin, look: PersonLook?, backdrop: @Composable (Modifier) -> Unit) {
+    val c = Matty.colors
     val repo = plugin.repo ?: return
     val me by repo.me.collectAsState()
-    val settings by LocalContext.current.container.settings.state.collectAsState()
     val levels by plugin.levels.collectAsState()
     val level = if (plugin.levelsOn()) levels?.people?.get(repo.myId) ?: 0 else null
-    val colors = remember(dark, base.accent) { mattyColors(if (dark) Palette.Oled else Palette.Light, base.accent) }
     val name = repo.nameOf(me)
-    CompositionLocalProvider(LocalMattyColors provides colors) {
-        val c = Matty.colors
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.card).border(1.dp, c.rim, RoundedCornerShape(16.dp)).padding(8.dp)) {
-            val row = memberRowColors(look, settings.colorfulNames, nameColor(repo.myId, c.isDark), c.title, c.textSecondary, c.card)
-            Box(Modifier.fillMaxWidth().clip(Matty.RowShape)) {
-                look?.background?.let { Box(Modifier.matchParentSize().background(it)) }
-                if (look?.picture == true) backdrop(Modifier.matchParentSize())
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(repo.avatarUrl(repo.myId), name, 32.dp, ringColor = look?.background ?: c.card)
-                    Spacer(Modifier.width(10.dp))
-                    Text(name, color = row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    level?.let { LevelChip(it, row.words ?: c.textSecondary) }
-                }
-            }
-            Row(Modifier.fillMaxWidth().background(c.background).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, color = headerNameColor(look, settings.colorfulNames, false, nameColor(repo.myId, c.isDark), c.title, c.background),
-                    style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                level?.let { LevelChip(it, c.textSecondary) }
-            }
+    val colors = memberRowColors(look, true, nameColor(repo.myId, c.isDark), c.title, c.textSecondary, c.pill)
+    Box(Modifier.fillMaxWidth().clip(Matty.RowShape).background(look?.background ?: c.pill)) {
+        if (look?.picture == true) backdrop(Modifier.matchParentSize())
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(repo.avatarUrl(repo.myId), name, 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(name, color = colors.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            level?.let { LevelChip(it, colors.words ?: c.textSecondary) }
         }
     }
 }
 
-/** The two previews, dark and light, side by side where there is room and one over the other where there isn't. */
-@Composable
-private fun LookPreviews(plugin: VillaNetPlugin, look: PersonLook?, backdrop: @Composable (Modifier) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        LookPreview(plugin, look, dark = true, backdrop)
-        LookPreview(plugin, look, dark = false, backdrop)
-    }
-}
-
-/** How high the two previews are taken to stand on the crop screen, until they have been measured there. */
-internal val ROW_CROP_PREVIEW_HEIGHT = 216.dp
+/** How high the row is taken to stand on the crop screen, until it has been measured there. */
+internal val ROW_CROP_PREVIEW_HEIGHT = 52.dp
 
 /**
- * The crop screen's preview for the picture behind the reader's name: their row in both themes,
- * the part showing now softened under the scrim, as the member list draws it with this picture: the
- * look being edited while the editor is open (once it is saved), or else the saved one
- * ([rowCropLook]).
+ * The crop screen's preview for the picture behind the reader's name: their row, with the part
+ * showing now softened under the scrim, as the member list draws it with this picture (the same in
+ * every theme; see [rowCropLook]).
  */
 @Composable
 internal fun RowCropPreview(plugin: VillaNetPlugin, session: BannerCropSession, painter: Painter, shown: CropRect) {
     val looks by plugin.looks.collectAsState()
-    val editing by plugin.lookEditing.collectAsState()
-    val saved = looks?.people?.get(session.userId)
-    val look = rowCropLook(saved, editing)
-    Box(Modifier.padding(horizontal = 8.dp).fillMaxWidth()) {
-        LookPreviews(plugin, look) { m ->
-            PainterBackdrop(painter, session.width, session.height, shown, look?.background ?: Color.Black, m)
-        }
-    }
-}
-
-// ---- the look editor ------------------------------------------------------------------------------
-
-/**
- * The look editor, for the reader's own look: a live preview of their row and a post header in
- * both themes, the three colours (swatches, and any colour by hue and lightness), the picture
- * behind their name (chosen and cut on the crop screen, in the row's shape), and Save. The server
- * makes the colours readable, as the preview shows them before they are saved.
- */
-@Composable
-internal fun LookEditor(plugin: VillaNetPlugin, draft: LookDraft) {
-    val c = Matty.colors
-    val looks by plugin.looks.collectAsState()
-    val busy by plugin.bannerBusy.collectAsState()
-    val trouble by plugin.lookTrouble.collectAsState()
-    val snap by plugin.snapshot.collectAsState()
-    val repo = plugin.repo ?: return
-    val picturesOn = lookPicturesOffered(snap?.looks)
-    val saved = looks?.people?.get(repo.myId)
-    val picture = saved?.picture?.takeIf { it.v.isNotEmpty() }
-    var part by remember { mutableStateOf(LookPart.Name) }
-    val cr = LocalContext.current.contentResolver
-    val conf = LocalConfiguration.current
-    val screenPixels = with(LocalDensity.current) { maxOf(conf.screenWidthDp, conf.screenHeightDp).dp.roundToPx() }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), @DontMemoize { uri ->
-        if (uri != null) plugin.pickedLookPicture(cr, uri, screenPixels)
-    })
-    val edit = { d: LookDraft -> plugin.lookEditing.value = d }
-    MattyDialog("Your look", onDismiss = { if (!busy) plugin.closeLookEditor() }, icon = Icons.Outlined.Palette, actions = {
-        if (saved != null && (saved.name != null || saved.background != null || saved.accent != null)) {
-            TextButton(enabled = !busy, onClick = { plugin.clearMyLook() }) { Text("Remove", color = c.destructive) }
-            Spacer(Modifier.weight(1f))
-        }
-        TextButton(enabled = !busy, onClick = { plugin.closeLookEditor() }) { Text("Cancel") }
-        TextButton(enabled = !busy, onClick = { plugin.saveLook(draft) }) { Text("Save") }
-    }) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val shown = remember(draft, saved, picture != null) { previewLook(draft, saved, picture != null) }
-            LookPreviews(plugin, shown) { m -> VillaNetNameBackdrop(plugin, repo.myId, m, shown?.background ?: Color.Black) }
-            FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LookPart.entries.forEach { p ->
-                    ChipPill(p.label, selected = part == p, role = Role.RadioButton, leading = {
-                        val v = lookColor(draft.get(p))
-                        Box(Modifier.size(14.dp).clip(CircleShape).background(v ?: Color.Transparent).border(1.dp, c.rim, CircleShape))
-                    }) { part = p }
-                }
-            }
-            ColorChoice(draft.get(part), onPick = { hex -> edit(draft.with(part, hex)) })
-            // Only while the server has pictures behind names on: otherwise nothing about them shows.
-            if (picturesOn) {
-                Text("Picture behind your name", color = c.text, style = MaterialTheme.typography.bodyLarge)
-                Column {
-                    ActionRow(Icons.Outlined.Image, "Choose a picture", "Behind your name in the member list. A GIF moves while your name is on screen.", enabled = !busy) {
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }
-                    if (picture?.type == "gif") ActionRow(Icons.Outlined.Crop, "Adjust", "Choose the part that shows", enabled = !busy) { plugin.adjustLookPicture() }
-                    if (picture != null) ActionRow(Icons.Outlined.Delete, "Remove picture", tint = c.destructive, enabled = !busy) { plugin.removeLookPicture() }
-                }
-            }
-            trouble?.let { Text(it, color = c.destructive, style = MaterialTheme.typography.bodySmall) }
-        }
-    }
-}
-
-/**
- * One colour of the look: None, one of [LOOK_SWATCHES], or any colour by hue and lightness. [value] is
- * the colour now (`#rrggbb`, or null for none); [onPick] gets the next.
- */
-@Composable
-private fun ColorChoice(value: String?, onPick: (String?) -> Unit) {
-    val c = Matty.colors
-    val now = lookColor(value)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Each swatch is a 28 dp dot in a 48 dp touch target, so the targets themselves leave the gaps.
-        FlowRow(Modifier.selectableGroup(), itemVerticalAlignment = Alignment.CenterVertically) {
-            ChipPill("None", selected = now == null, role = Role.RadioButton) { onPick(null) }
-            LOOK_SWATCHES.forEachIndexed { i, swatch ->
-                val hex = lookHex(swatch)
-                val name = swatchName(swatch, i + 1, LOOK_SWATCHES.size)
-                Box(
-                    Modifier.minimumInteractiveComponentSize().size(28.dp).clip(CircleShape).background(swatch)
-                        .border(if (hex == value) 3.dp else 1.dp, if (hex == value) c.title else c.rim, CircleShape)
-                        .selectable(selected = hex == value, role = Role.RadioButton) { onPick(hex) }
-                        .semantics { contentDescription = name },
-                )
-            }
-        }
-        // Any colour: the hue and lightness of the one chosen, moved.
-        var hue by remember(value) { mutableStateOf(now?.let { hueOf(it) } ?: 210f) }
-        var light by remember(value) { mutableStateOf(now?.let { lightnessOf(it) } ?: 0.5f) }
-        Text("Hue", color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
-        Slider(
-            value = hue, onValueChange = { hue = it }, valueRange = 0f..360f, onValueChangeFinished = { onPick(lookHex(hueColor(hue, light))) },
-            modifier = Modifier.semantics { contentDescription = "Hue"; stateDescription = "${hue.roundToInt()} degrees" },
-        )
-        Text("Lightness", color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
-        Slider(
-            value = light, onValueChange = { light = it }, valueRange = 0.05f..0.95f, onValueChangeFinished = { onPick(lookHex(hueColor(hue, light))) },
-            modifier = Modifier.semantics { contentDescription = "Lightness"; stateDescription = "${(light * 100).roundToInt()} percent" },
-        )
-    }
+    val look = rowCropLook(looks?.people?.get(session.userId))
+    OwnRow(plugin, look) { m -> PainterBackdrop(painter, session.width, session.height, shown, look?.background ?: Color.Black, m) }
 }

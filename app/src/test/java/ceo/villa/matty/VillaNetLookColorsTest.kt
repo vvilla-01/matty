@@ -135,11 +135,14 @@ class VillaNetLookColorsTest {
         val backdrop = body(ui, "internal fun VillaNetNameBackdrop(")
         assertTrue(backdrop.contains("modifier: Modifier, scrim: Color? = null)"))
         assertTrue(backdrop.contains(".background((scrim ?: lookColor(look.background) ?: Color.Black).copy(alpha = NAME_SCRIM_OPACITY))"))
-        val editor = body(ui, "internal fun LookEditor(")
-        assertTrue(editor.contains("LookPreviews(plugin, shown) { m -> VillaNetNameBackdrop(plugin, repo.myId, m, shown?.background ?: Color.Black) }"))
-        assertTrue("nothing said against a colour", !editor.contains("refusal"))
-        assertTrue(editor.contains("TextButton(enabled = !busy, onClick = { plugin.saveLook(draft) }) { Text(\"Save\") }"))
-        assertTrue(editor.contains("ColorChoice(draft.get(part), onPick = { hex -> edit(draft.with(part, hex)) })"))
+        val sheet = source("plugins/villanet/VillaNetLookEditorUi.kt")
+        assertTrue(body(sheet, "private fun LookPreview(").contains("OwnRow(plugin, look) { m -> VillaNetNameBackdrop(plugin, myId, m, look?.background ?: Color.Black) }"))
+        val editor = body(sheet, "private fun LookColors(")
+        assertTrue("nothing said against a colour", !sheet.contains("refusal"))
+        assertTrue(editor.contains("val shown = remember(draft, saved, picture) { previewLook(draft, saved, picture) }"))
+        assertTrue(editor.contains("ColorChoice(part, draft.get(part), custom.getValue(part), scroll, onPick = { hex -> plugin.lookEditing.value = draft.with(part, hex) })"))
+        assertTrue("one Save for the three, once something is chosen", editor.contains("PillButton(\"Save\", primary = true, enabled = draft != draftOf(saved), loading = busy,"))
+        assertTrue(editor.trimEnd().endsWith("{ plugin.saveLook(draft) }\n    }"))
     }
 
     @Test
@@ -223,8 +226,8 @@ class VillaNetLookColorsTest {
 
     @Test
     fun thePictureRowSaysWhenAGifMovesInAWholeSentence() {
-        val editor = body(source("plugins/villanet/VillaNetLooksUi.kt"), "internal fun LookEditor(")
-        assertTrue(editor.contains("ActionRow(Icons.Outlined.Image, \"Choose a picture\", \"Behind your name in the member list. A GIF moves while your name is on screen.\", enabled = !busy)"))
+        val look = body(source("plugins/villanet/VillaNetLookEditorUi.kt"), "internal fun VillaNetYourLook(")
+        assertTrue(look.contains("RowsSheet(\"Picture behind your name\", \"In the member list. A GIF moves while your name is on screen.\","))
     }
 
     private fun source(path: String): String = generateSequence(File("").absoluteFile) { it.parentFile }
