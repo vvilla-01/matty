@@ -1022,8 +1022,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         val proving = proving()
         val trouble by _proofTrouble.collectAsState()
         return listOfNotNull(
-            found?.let { ceo.villa.matty.plugins.PluginCheck(releaseWords(it), warning = it !is ReleaseVerdict.Signed) },
-            appCheckWords(a?.app, trouble, proving)?.let { (text, warning) -> ceo.villa.matty.plugins.PluginCheck(text, warning) },
+            found?.let(::releaseCheck),
+            appCheck(a?.app, trouble, proving),
         )
     }
 

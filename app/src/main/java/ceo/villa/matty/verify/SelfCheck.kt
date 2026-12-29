@@ -42,13 +42,46 @@ fun selfVerdictOf(debug: Boolean, record: SigningRecord?): SelfVerdict = when {
     else -> SelfVerdict.NotOfficial
 }
 
-/** The line in Settings. */
-fun selfWords(v: SelfVerdict): String = when (v) {
-    SelfVerdict.Official -> "This copy of Matty is the official build: Android says it is signed with Matty's RSA and ML-DSA keys."
-    SelfVerdict.NotOfficial -> "This copy of Matty is not the official build."
-    SelfVerdict.Development -> "This is a development build of Matty, signed with a development key."
-    SelfVerdict.Unreadable -> "Android did not say how this copy of Matty is signed."
+/** The verdict in Settings, as the title beside the seal; null while Android's record is being read. */
+fun selfTitle(v: SelfVerdict?): String = when (v) {
+    SelfVerdict.Official -> "Official build"
+    SelfVerdict.NotOfficial -> "Not the official build"
+    SelfVerdict.Development -> "Development build"
+    SelfVerdict.Unreadable -> "Couldn't be checked"
+    null -> "Checking…"
 }
+
+/** What the verdict rests on, under [selfTitle]. */
+fun selfWords(v: SelfVerdict?): String = when (v) {
+    SelfVerdict.Official -> "Android says this copy of Matty is signed with Matty's RSA and ML-DSA keys."
+    SelfVerdict.NotOfficial -> "Android says this copy of Matty is not signed the way Matty's releases are."
+    SelfVerdict.Development -> "This copy of Matty is signed with a development key. It is not a release."
+    SelfVerdict.Unreadable -> "Android did not say how this copy of Matty is signed."
+    null -> "Reading how this copy of Matty is signed."
+}
+
+/** A certificate Android names for this copy: whose it is, as far as Matty knows it, and its SHA-256 as [sha256Colons] writes it. */
+data class SigningKey(val name: String, val sha256: String)
+
+/**
+ * The certificates of [record] to show, oldest first, as AppVerifier BG and `apksigner` name them:
+ * the whole signing history, or every signer of a copy signed by several. They are what Android
+ * says of this copy, never Matty's own constants, so an altered copy's are the altered one's.
+ */
+fun signingKeys(record: SigningRecord?, debug: Boolean): List<SigningKey> =
+    record?.let { it.history.ifEmpty { it.current } }.orEmpty().map { sha ->
+        SigningKey(
+            when (sha.uppercase()) {
+                MattyCertificates.RSA_SHA256 -> "RSA 4096"
+                MattyCertificates.MLDSA_SHA256 -> "ML-DSA-87"
+                else -> if (debug) "Development key" else "Not Matty's key"
+            },
+            sha.uppercase(),
+        )
+    }
+
+/** A SHA-256 written with colons, eight bytes a line: short enough to compare by eye, and for a narrow phone. */
+fun fingerprintLines(sha256: String): String = sha256.split(':').chunked(8).joinToString("\n") { it.joinToString(":") }
 
 /** The app's check of itself, made once when it starts (off the main thread), and what it read. */
 object SelfCheck {

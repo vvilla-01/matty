@@ -1,5 +1,6 @@
 package ceo.villa.matty.plugins.villanet
 
+import ceo.villa.matty.plugins.PluginCheck
 import ceo.villa.matty.verify.AttestationUnavailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -270,6 +271,12 @@ internal fun appCheckWords(word: VnAppWord?, local: String?, proving: Boolean): 
         }
     }
 }
+
+/** [appCheckWords] as a check: passed only on the server's own word that it verified this Matty. */
+internal fun appCheck(word: VnAppWord?, local: String?, proving: Boolean): PluginCheck? =
+    appCheckWords(word, local, proving)?.let { (text, warning) ->
+        PluginCheck(text, warning, passed = word?.state == APP_VERIFIED, title = "App check")
+    }
 
 /**
  * The app check's word in hand once the server has refused a request `app_unverified`: it holds

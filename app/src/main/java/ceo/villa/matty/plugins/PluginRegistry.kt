@@ -41,8 +41,12 @@ class PluginPanel(
 /** What [MattyPlugin.adminNews] has for a system admin: [says], what the mark stands for, and whether it is [trouble] or only news. */
 data class AdminNews(val says: String, val trouble: Boolean)
 
-/** One line of [MattyPlugin.checks]; [warning] when it says something is not as it should be. */
-data class PluginCheck(val text: String, val warning: Boolean)
+/**
+ * One line of [MattyPlugin.checks]: [text] where it stands alone; [warning] when it says something
+ * is not as it should be, [passed] only when what was checked holds (neither: not known yet).
+ * Settings draws it as a row, what was checked ([title]) over what was found ([detail]).
+ */
+data class PluginCheck(val text: String, val warning: Boolean, val passed: Boolean = false, val title: String = "", val detail: String = text)
 
 /**
  * [MattyPlugin.update]'s line: [text], the page a tap opens ([link]; null when it is only shown),

@@ -104,7 +104,6 @@ import ceo.villa.matty.data.media.VideoQuality
 import ceo.villa.matty.data.media.avifTestWords
 import ceo.villa.matty.plugins.avifTried
 import ceo.villa.matty.ui.theme.accentFor
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What the chosen Video quality does, under its name in Settings. */
@@ -315,20 +314,7 @@ fun SettingsScreen(nav: Navigator) {
             }
 
             // What this copy of Matty says of itself, and what the server's plugins found of it.
-            SectionLabel("Verification")
-            MattyCard(Modifier.fillMaxWidth()) {
-                val self by ceo.villa.matty.verify.SelfCheck.verdict.collectAsState()
-                val official = self == ceo.villa.matty.verify.SelfVerdict.Official
-                Text(self?.let { ceo.villa.matty.verify.selfWords(it) } ?: "Checking how this copy of Matty is signed…",
-                    style = MaterialTheme.typography.bodySmall, color = if (self == null || official || self == ceo.villa.matty.verify.SelfVerdict.Development) c.textSecondary else c.dnd)
-                val plugins by container.plugins.active.collectAsState()
-                plugins.forEach { p ->
-                    p.checks().forEach { line ->
-                        Text(line.text, style = MaterialTheme.typography.bodySmall, color = if (line.warning) c.dnd else c.textSecondary, modifier = Modifier.padding(top = 6.dp))
-                    }
-                }
-                if (plugins.isNotEmpty()) CheckAgain { plugins.forEach { it.checkAgain() } }
-            }
+            Verification(nav)
 
             // What the server requires of the app: information, not switches (its admin sets them).
             val policy by repo.policy.collectAsState()
@@ -342,21 +328,6 @@ fun SettingsScreen(nav: Navigator) {
         }
     }
 }
-
-/**
- * "Check again" under Verification: one try a tap. The lines above say what comes of it as it
- * comes; the button rests a moment meanwhile, so a second tap doesn't start the try over.
- */
-@Composable
-private fun CheckAgain(onCheck: () -> Unit) {
-    var checking by remember { mutableStateOf(false) }
-    if (checking) LaunchedEffect(Unit) { delay(CHECK_REST_MS); checking = false }
-    Row(Modifier.padding(top = 10.dp)) {
-        PillButton(if (checking) "Checking…" else "Check again", enabled = !checking) { checking = true; onCheck() }
-    }
-}
-
-private const val CHECK_REST_MS = 3_000L
 
 /**
  * OLED black or Dim, for the System theme at night: one pill, the chosen half filled, the fill

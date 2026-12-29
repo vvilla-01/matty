@@ -338,8 +338,9 @@ ready).
 - **Checking each other** ([what each check shows, and what it cannot](PLUGINS.md#checking-each-other)):
   the app checks how it is signed itself, verifies that the server's Matty Plugin is a release
   signed with the same two keys as the app (RSA and ML-DSA), and, when the server asks, proves
-  itself to it with the phone's hardware key attestation. Each says what it found in one line
-  in Settings → Verification; the lines about the plugin's release and the app check are also on
+  itself to it with the phone's hardware key attestation. Settings → Verification shows all three,
+  the first under a seal, with the fingerprints of the certificates this copy is signed with, to
+  compare with the published ones; the lines about the plugin's release and the app check are also on
   the Plugins screen and in the panel's menu. When the server's admins change what its check
   accepts, the app proves itself again by itself, and a server that refuses it is shown on every
   tab of the panel with **Try again**

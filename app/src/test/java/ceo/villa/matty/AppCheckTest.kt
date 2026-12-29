@@ -51,7 +51,6 @@ import ceo.villa.matty.verify.MattyCertificates
 import ceo.villa.matty.verify.SelfVerdict
 import ceo.villa.matty.verify.SigningRecord
 import ceo.villa.matty.verify.selfVerdictOf
-import ceo.villa.matty.verify.selfWords
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -768,6 +767,5 @@ class AppCheckTest {
             SigningRecord(listOf(other), listOf(rsa, other), false, false),
             SigningRecord(listOf(ml, rsa), emptyList(), true, false),
         )) assertEquals(record.toString(), SelfVerdict.NotOfficial, selfVerdictOf(false, record))
-        assertEquals("This copy of Matty is not the official build.", selfWords(SelfVerdict.NotOfficial))
     }
 }
