@@ -172,6 +172,9 @@ class Navigator(
     /** What the pages on [stack] hold while another page lies over them. */
     var pagesKept = PagesKept()
         private set
+    /** The buttons in the conversation's header that pages open out of. */
+    var pageButtons = PageButtons()
+        private set
     var tab by mutableStateOf(HomeTab.Home)
     /** The page of Activity that was asked for with [openActivity]; Activity takes it (back to null). */
     var activityAsked by mutableStateOf<Int?>(null)
@@ -197,7 +200,7 @@ class Navigator(
     init { PlaceKept.take(repo)?.let(::goOnFrom) }
 
     /** Where the person is, for [PlaceKept]. */
-    fun kept() = KeptPlace(repo, SharePlace(tab, stack.toList(), railPages.pages, panelShown, profileUserId), channelId, peopleSearch.text, searchKept, pagesKept)
+    fun kept() = KeptPlace(repo, SharePlace(tab, stack.toList(), railPages.pages, panelShown, profileUserId), channelId, peopleSearch.text, searchKept, pagesKept, pageButtons.left())
 
     private fun goOnFrom(k: KeptPlace) {
         channelId = k.channelId
@@ -209,6 +212,7 @@ class Navigator(
         peopleSearch.text = k.peopleSearched
         searchKept = k.search
         pagesKept = k.pages
+        pageButtons = k.buttons
     }
 
     /** A team (null: direct messages) picked in the rail: its list, and the chat back in the main area. */
@@ -259,6 +263,12 @@ class Navigator(
     /** A second tap while a screen is opening doesn't stack another copy of it. */
     fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); pagesKept.keepOnly(stack); stack.add(r) } }
     fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); searchKept.keepOnly(stack); pagesKept.keepOnly(stack); true } else false
+
+    /** [page] as it is on the screen. */
+    val openPage: OpenPage? get() = page?.let { pageButtons.with(it) }
+
+    /** Opens [r] out of the [button] that was pressed for it. */
+    fun pushFrom(button: PageButton, r: Route) { push(r); if (top === r) pageButtons.opened(r, button) }
 
     /** Closes [page] if it is the one on top. What closes a page by itself, or once the server answered, may be late: the reader has gone back already, and the page under it would close too. */
     fun close(page: Route): Boolean = if (top == page) pop() else false

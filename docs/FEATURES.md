@@ -257,7 +257,7 @@ ready).
   once you leave, pull to refresh, one floating header row with the tabs (Live, Clips, Plans,
   Boards), a swipe left or right across the page to the tab beside it (a row that scrolls sideways
   itself, such as who is in voice, goes to its end first), and a red
-  count of who's live on its header button; the
+  count of who's live on its header button, which the panel opens out of and closes back into; the
   bearer-token unlock, the panel's More menu (who you are to the plugin, and **Link my stream**
   for a reader let in, with the same token form as the unlock; from Matty Plugin 4.8.0, "Member"
   when its admins let every member in, who may then upvote clips and join plans, and, while its

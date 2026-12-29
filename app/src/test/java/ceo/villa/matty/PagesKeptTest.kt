@@ -76,7 +76,10 @@ class PagesKeptTest {
         assertTrue("init { PlaceKept.take(repo)?.let(::goOnFrom) }" in navigator)
         // Every field of the place goes in and comes out again.
         val out = navigator.substring(navigator.indexOf("private fun goOnFrom("), navigator.indexOf("\n    }\n", navigator.indexOf("private fun goOnFrom(")))
-        for (part in listOf("k.channelId", "k.place.tab", "k.place.stack", "k.place.railPages", "k.place.profileUserId", "k.place.panel", "k.peopleSearched", "k.search", "k.pages")) assertTrue(part, part in out)
+        for (part in listOf("k.channelId", "k.place.tab", "k.place.stack", "k.place.railPages", "k.place.profileUserId", "k.place.panel", "k.peopleSearched", "k.search", "k.pages", "k.buttons")) assertTrue(part, part in out)
+        // Kotlin makes the fields in the order they are written in: one made after this would be empty again.
+        val taken = navigator.indexOf("init { PlaceKept.take(repo)?.let(::goOnFrom) }")
+        for (field in listOf("var searchKept = ", "var pagesKept = ", "var pageButtons = ")) assertTrue(field, navigator.indexOf(field) in 1 until taken)
         // Taken once, and only by the session it was left in.
         assertTrue("kept.also { kept = null }?.takeIf { it.repo === repo }" in source("ui/PagesKept.kt"))
     }

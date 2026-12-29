@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -677,7 +678,11 @@ private fun ChatHeader(nav: Navigator, channelId: String, showMenu: Boolean, onM
                 // The Matty plugin's: how many people are live right now.
                 val count = p.panelBadge()
                 val title = p.panelTitle()
-                PillIconButton(panel.icon, if (count > 0) "$title, $count live" else title, badge = count) { nav.push(Route.Plugin(p.id)) }
+                // Its screen opens out of the button, and closes back into it.
+                val button = nav.pageButtons.of(p.id)
+                PillIconButton(panel.icon, if (count > 0) "$title, $count live" else title, Modifier.onPlaced { button.at = it }, badge = count) {
+                    nav.pushFrom(button, Route.Plugin(p.id))
+                }
             }
             if (tools.threads) PillIconButton(Icons.Outlined.Forum, "Threads") { nav.openActivity(ceo.villa.matty.ui.activity.ActivityPage.THREADS) }
             PillIconButton(Icons.Outlined.Search, "Search") { nav.push(Route.Search()) }
