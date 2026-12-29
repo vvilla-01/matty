@@ -32,7 +32,8 @@ class SoundsWiringTest {
     fun nothingIsSentBeforeThePhoneHasHeldItToTheServersRules() {
         val codec = File(dir, "SoundCodec.kt").readText()
         val made = codec.substringAfter("internal suspend fun soundPackets(").substringBefore("private fun encodeOpus(")
-        assertTrue("its count, its sizes, its shape and how loud it comes out", "packetTrouble(packets, maxMs) ?: ceilingTrouble(floatsOf(decodeOpus(packets, active))) ?: return@withContext packets" in made)
+        assertTrue("its count, its sizes, its shape and how loud it comes out", "packetTrouble(packets, maxMs) ?: ceilingTrouble(floatsOf(decodeOpus(packets, active))) ?: return packets" in made)
+        assertTrue("the smaller ones too, and only where they sound as good", "made(encoder, rate)?.takeIf { soundsAsGood(it, plain) } } ?: plain" in made)
         val making = File(dir, "SoundMaking.kt").readText()
         val add = making.substringAfter("fun add() {").substringBefore("private fun send(")
         assertTrue(add.indexOf("bench.section(") in 0 until add.indexOf("send(source, name, d.emoji, section)"))

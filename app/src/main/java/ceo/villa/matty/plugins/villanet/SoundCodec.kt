@@ -264,9 +264,10 @@ private fun opusEncoders(): List<MediaCodecInfo> = MediaCodecList(MediaCodecList
     .filter { info -> runCatching { info.getCapabilitiesForType(OPUS).audioCapabilities?.isSampleRateSupported(SOUND_RATE) != false }.getOrDefault(true) }
     .sortedBy { if (constant(it)) 0 else 1 }
 
-private fun constant(info: MediaCodecInfo): Boolean = runCatching {
-    info.getCapabilitiesForType(OPUS).encoderCapabilities?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR) == true
-}.getOrDefault(false)
+private fun constant(info: MediaCodecInfo): Boolean = offers(info, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+
+private fun offers(info: MediaCodecInfo, mode: Int): Boolean =
+    runCatching { info.getCapabilitiesForType(OPUS).encoderCapabilities?.isBitrateModeSupported(mode) == true }.getOrDefault(false)
 
 /** Whether this phone can make sounds at all. Off the main thread. */
 internal fun hasOpusEncoder(): Boolean = runCatching { opusEncoders().isNotEmpty() }.getOrDefault(false)
@@ -274,35 +275,43 @@ internal fun hasOpusEncoder(): Boolean = runCatching { opusEncoders().isNotEmpty
 /**
  * [samples] as the packets the server takes, no longer than [maxMs] allows: encoded, put in the one
  * shape it knows, and held to every rule of its own, the last of them by decoding the packets again
- * and listening as it will. Throws [SoundUnmakeable] with what to tell the reader when no encoder of
- * this phone gets there, before anything is sent.
+ * and listening as it will. Then smaller, where that sounds as good ([SMALLER_RATES]). Throws
+ * [SoundUnmakeable] with what to tell the reader when no encoder of this phone gets there, before
+ * anything is sent.
  */
 internal suspend fun soundPackets(samples: FloatArray, maxMs: Long): List<ByteArray> = withContext(Dispatchers.Default) {
     val context = currentCoroutineContext()
     val active = { context.ensureActive() }
     val encoders = opusEncoders()
     if (encoders.isEmpty()) throw SoundUnmakeable(NO_ENCODER_WORDS)
+    val pcm = shortsOf(samples)
     var trouble: SoundTrouble? = null
-    for (encoder in encoders) {
+    fun made(encoder: MediaCodecInfo, rate: SoundRate): List<ByteArray>? {
         active()
-        trouble = try {
-            val packets = encodeOpus(encoder, shortsOf(samples), active).map { plainFrame(it) ?: it }
-            packetTrouble(packets, maxMs) ?: ceilingTrouble(floatsOf(decodeOpus(packets, active))) ?: return@withContext packets
+        try {
+            val packets = encodeOpus(encoder, rate, pcm, active).map { plainFrame(it) ?: it }
+            trouble = packetTrouble(packets, maxMs) ?: ceilingTrouble(floatsOf(decodeOpus(packets, active))) ?: return packets
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            SoundTrouble.Shape
+            trouble = SoundTrouble.Shape
         }
+        return null
+    }
+    for (encoder in encoders) {
+        val plain = made(encoder, PLAIN_RATE) ?: continue
+        return@withContext SMALLER_RATES.firstNotNullOfOrNull { rate -> made(encoder, rate)?.takeIf { soundsAsGood(it, plain) } } ?: plain
     }
     throw SoundUnmakeable(if (trouble == SoundTrouble.Silent) SILENT_WORDS else WRONG_ENCODER_WORDS)
 }
 
-/** [samples] through [encoder], a frame of 20 ms at a time: Android's own encoder packs what it is given at once into one buffer. */
-private fun encodeOpus(encoder: MediaCodecInfo, samples: ShortArray, active: () -> Unit): List<ByteArray> {
+/** [samples] through [encoder] at [rate], a frame of 20 ms at a time: Android's own encoder packs what it is given at once into one buffer. */
+private fun encodeOpus(encoder: MediaCodecInfo, rate: SoundRate, samples: ShortArray, active: () -> Unit): List<ByteArray> {
     val wanted = packetsFor(samples.size)
+    val mode = if (rate.constant) MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR else MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
     val format = MediaFormat.createAudioFormat(OPUS, SOUND_RATE, 1).apply {
-        setInteger(MediaFormat.KEY_BIT_RATE, SOUND_BIT_RATE)
-        if (constant(encoder)) setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+        setInteger(MediaFormat.KEY_BIT_RATE, rate.bits)
+        if (offers(encoder, mode)) setInteger(MediaFormat.KEY_BITRATE_MODE, mode)
         val best = runCatching { encoder.getCapabilitiesForType(OPUS).encoderCapabilities?.complexityRange?.upper }.getOrNull()
         if (best != null && best > 0) setInteger(MediaFormat.KEY_COMPLEXITY, minOf(10, best))
         setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)

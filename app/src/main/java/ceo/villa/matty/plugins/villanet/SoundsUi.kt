@@ -40,19 +40,28 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -69,6 +78,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.container
 import ceo.villa.matty.plugins.PluginHost
@@ -134,18 +144,38 @@ internal fun SoundsOverlay(plugin: VillaNetPlugin, host: PluginHost) {
 
 // ---- the board ---------------------------------------------------------------------------------
 
-/** What the board is doing now, kept up to date by the clock for as long as something on it runs out by itself. */
+/**
+ * What the board is doing now, kept up to date by the clock for as long as something on it runs out
+ * by itself. It is told again when a word or a tile changes; how far a bar has run between two of
+ * those is [everyFrame]'s, so that the sheet isn't made again for it.
+ */
 @Composable
 private fun phaseNow(s: BoardShown, now: () -> Long): BoardPhase {
-    var at by remember(s.board, s.own, s.heard) { mutableLongStateOf(now()) }
-    LaunchedEffect(s.board, s.own, s.heard) {
+    var at by remember(s.board, s.waits, s.ahead) { mutableLongStateOf(now()) }
+    LaunchedEffect(s.board, s.waits, s.ahead) {
         while (true) {
             at = now()
-            nextChangeAt(s.board, s.own, s.heard, at) ?: break
-            delay(100)
+            delay((nextChangeAt(s.waits, at + s.ahead) ?: break) - at - s.ahead)
         }
     }
-    return boardPhase(s.board, s.own, s.heard, at)
+    return s.phaseAt(at)
+}
+
+/** [share], asked again for every frame while it is on screen. To be read where it is drawn, so that nothing else is done for it. */
+@Composable
+private fun everyFrame(share: () -> Float): FloatState {
+    val latest by rememberUpdatedState(share)
+    val shown = remember { mutableFloatStateOf(share()) }
+    LaunchedEffect(Unit) { while (true) withFrameNanos { shown.floatValue = latest() } }
+    return shown
+}
+
+/** As much as [share] says of what it is on in [color], from where a line of text starts. */
+private fun Modifier.filled(color: Color, round: Boolean = false, share: () -> Float): Modifier = drawBehind {
+    val wide = size.width * share()
+    if (wide <= 0f) return@drawBehind
+    val from = Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - wide else 0f, 0f)
+    drawRoundRect(color, from, Size(wide, size.height), if (round) CornerRadius(size.height / 2) else CornerRadius.Zero)
 }
 
 @Composable
@@ -172,7 +202,7 @@ private fun SoundboardSheet(plugin: VillaNetPlugin, host: PluginHost, desk: Soun
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Soundboard(
-            s, phaseNow(s, sounds::now), name, admin = me?.isSystemAdmin == true,
+            s, phaseNow(s, sounds::now), { s.phaseAt(sounds.now()) }, name, admin = me?.isSystemAdmin == true,
             onPlay = { sound ->
                 if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 sounds.stopListening()
@@ -201,10 +231,10 @@ private fun SoundboardSheet(plugin: VillaNetPlugin, host: PluginHost, desk: Soun
     if (wiping) DeleteAllDialog(onDismiss = { wiping = false }) { wiping = false; desk.removeAll() }
 }
 
-/** The soundboard, whatever it stands at: loading, a list, an empty one, or why it isn't here. */
+/** The soundboard, whatever it stands at: loading, a list, an empty one, or why it isn't here. [phase] is what it is doing, and [live] the same at this very moment, for what moves. */
 @Composable
 private fun Soundboard(
-    s: BoardShown, phase: BoardPhase, name: String, admin: Boolean,
+    s: BoardShown, phase: BoardPhase, live: () -> BoardPhase, name: String, admin: Boolean,
     onPlay: (VnSound) -> Unit, onMenu: (VnSound) -> Unit, onAdd: () -> Unit, onAgain: () -> Unit, onDeleteAll: () -> Unit, onAdmin: () -> Unit,
     fix: Pair<String, () -> Unit>?,
 ) {
@@ -228,7 +258,7 @@ private fun Soundboard(
             // Somebody muted may still add one, the first one too. Out of voice or blocked, the page says why below.
             if (board?.sounds != null && !board.blocked) PillButton("Add", icon = Icons.Outlined.Add, onClick = onAdd)
         }
-        WaitLine(phase)
+        WaitLine(waiting = phase is BoardPhase.Cooldown || phase is BoardPhase.Busy, live)
         s.said?.let { said ->
             Text(said, color = c.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
                 .clip(Matty.RowShape).background(c.pill).padding(horizontal = 14.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite })
@@ -263,7 +293,7 @@ private fun Soundboard(
         ) {
             items(found, key = { it.id }) { sound ->
                 SoundTile(
-                    sound, phase, pressed = s.pressed == sound.id, busy = sound.id in s.busy, waiting = s.pressed != null, menu = sound.mine || admin,
+                    sound, phase, live, pressed = s.pressed == sound.id, busy = sound.id in s.busy, waiting = s.pressed != null, menu = sound.mine || admin,
                     onPlay = { onPlay(sound) }, onMenu = { onMenu(sound) }, modifier = Modifier.animateItem(),
                 )
             }
@@ -288,44 +318,44 @@ internal fun yoursLine(mine: Int, limits: VnSoundLimits?): String =
 
 /** A thin line under the title that empties while a wait goes by. The words beside it say the same, so a screen reader skips it. */
 @Composable
-private fun WaitLine(phase: BoardPhase) {
+private fun WaitLine(waiting: Boolean, live: () -> BoardPhase) {
     val c = Matty.colors
-    val left = when (phase) {
-        is BoardPhase.Cooldown -> phase.left
-        is BoardPhase.Busy -> phase.left
-        else -> 0f
-    }
-    Box(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().height(3.dp).clip(CircleShape).background(if (left > 0f) c.selected else c.card).clearAndSetSemantics {}) {
-        if (left > 0f) Box(Modifier.fillMaxWidth(left).fillMaxHeight().clip(CircleShape).background(c.accent))
-    }
+    val line = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().height(3.dp).clearAndSetSemantics {}
+    // The same height without a line in it, so that nothing below moves.
+    if (!waiting) return Spacer(line)
+    val left = everyFrame { leftOf(live()) }
+    Box(line.clip(CircleShape).background(c.selected).filled(c.accent, round = true) { left.floatValue })
 }
 
 /** One sound of the board: its emoji, its name and how long it is. A tap plays it; the dots, or holding it, open what else can be done with it. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SoundTile(
-    sound: VnSound, phase: BoardPhase, pressed: Boolean, busy: Boolean, waiting: Boolean, menu: Boolean,
+    sound: VnSound, phase: BoardPhase, live: () -> BoardPhase, pressed: Boolean, busy: Boolean, waiting: Boolean, menu: Boolean,
     onPlay: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val c = Matty.colors
-    val playing = (phase as? BoardPhase.Playing)?.takeIf { it.id == sound.id }
-    val live = phase == BoardPhase.Ready && !waiting && !busy
+    val playing = (phase as? BoardPhase.Playing)?.id == sound.id
+    val free = phase == BoardPhase.Ready && !waiting && !busy
     Box(modifier.clip(RoundedCornerShape(16.dp)).background(c.pill)) {
-        if (playing != null) Box(Modifier.matchParentSize()) { Box(Modifier.fillMaxHeight().fillMaxWidth(playing.done).background(c.accent.copy(alpha = 0.28f))) }
+        if (playing) {
+            val played = everyFrame { playedOf(live()) }
+            Box(Modifier.matchParentSize().filled(c.accent.copy(alpha = 0.28f)) { played.floatValue })
+        }
         Column(
             // Held, it opens the menu even while nothing can be played.
             Modifier.fillMaxWidth().heightIn(min = 104.dp)
                 .combinedClickable(
                     onClickLabel = "Play", role = Role.Button, onLongClickLabel = if (menu) "More for ${sound.name}" else null,
-                    onLongClick = if (menu) onMenu else null, onClick = { if (live) onPlay() },
+                    onLongClick = if (menu) onMenu else null, onClick = { if (free) onPlay() },
                 )
                 .semantics {
                     contentDescription = soundTileWords(sound)
                     // Not marked as disabled, which would take the menu of a held tile away with it.
-                    if (playing != null) stateDescription = "Playing" else if (!live) stateDescription = "Can't be played now"
+                    if (playing) stateDescription = "Playing" else if (!free) stateDescription = "Can't be played now"
                 }
                 .padding(horizontal = 6.dp, vertical = 10.dp)
-                .alpha(if (live || playing != null || pressed) 1f else 0.45f),
+                .alpha(if (free || playing || pressed) 1f else 0.45f),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
             Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {

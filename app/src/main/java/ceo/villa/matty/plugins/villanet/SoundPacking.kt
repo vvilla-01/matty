@@ -13,8 +13,19 @@ internal const val SOUND_RATE = 48_000
 /** The samples of one packet: 20 ms. */
 internal const val SOUND_FRAME = 960
 private const val FRAME_MS = 20
-/** What the encoder is asked for: 40 kbit/s, at which a packet is 100 bytes. */
-internal const val SOUND_BIT_RATE = 40_000
+
+/** What an encoder is asked for: so many bits a second, always the same ([constant]) or as the sound needs. */
+internal data class SoundRate(val bits: Int, val constant: Boolean)
+
+/** What Mumble's own client uses too, and always fits: every packet is 100 bytes. */
+internal val PLAIN_RATE = SoundRate(40_000, constant = true)
+
+/**
+ * What a sound is tried at to make it smaller, in this order. A variable bit rate spends bytes where
+ * the sound has something in it; where it starts sharply one packet can be twice the others, and
+ * past the server's 128 bytes the next is tried.
+ */
+internal val SMALLER_RATES = listOf(SoundRate(32_000, constant = false), SoundRate(28_000, constant = false))
 
 private const val PACKETS_LEAST = 13
 private const val PACKET_BYTES_MOST = 128
@@ -80,6 +91,17 @@ internal fun oneMonoFrame(packet: ByteArray): Boolean {
     val toc = packet[0].toInt() and 0xff
     return toc and 3 == 0 && toc and 4 == 0 && toc shr 3 in TWENTY_MS
 }
+
+/** Whether [packet] is coded as speech, wholly or in its lower half (RFC 6716, 3.1), rather than as any sound. */
+private fun speech(packet: ByteArray): Boolean = packet[0].toInt() and 0xff shr 3 < 16
+
+/**
+ * Whether [smaller] can take the place of [plain], the same sound at [PLAIN_RATE]. An encoder codes
+ * more of a sound as speech the fewer bits it has, and a chime comes out rough that way; Android's
+ * can't be told that it has music in front of it. So no more than a twentieth more of it may be.
+ */
+internal fun soundsAsGood(smaller: List<ByteArray>, plain: List<ByteArray>): Boolean =
+    smaller.count(::speech) <= plain.count(::speech) + plain.size / 20
 
 /**
  * [packet] in the one shape the server takes, or null when it can't be. At a constant bit rate an

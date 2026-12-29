@@ -18,38 +18,172 @@ class SoundBoardRulesTest {
     )
     private fun off(why: String) = ready.copy(voice = ready.voice.copy(can = false, why = why))
     private val mine = OwnPlay("1", now, now + 2_000, now + 12_000)
+    private val nothing = Waits()
+    /** The reader's own sound, as its answer told it. */
+    private val pressed = toldPlay(nothing, mine, now)
+    private fun BoardPhase.isAt(board: VnSoundBoard?, waits: Waits, at: Long, why: String = "") = assertEquals(why, this, boardPhase(board, waits, at))
 
     @Test
     fun theWaysTheBoardStandsComeInOrder() {
-        assertEquals("not loaded", BoardPhase.Ready, boardPhase(null, null, null, now))
-        assertEquals(BoardPhase.Ready, boardPhase(ready, null, null, now))
-        assertEquals("an admin's word comes before voice's", BoardPhase.Off("blocked"), boardPhase(off("muted").copy(blocked = true), mine, null, now))
-        assertEquals("muted halfway through", BoardPhase.Off("muted"), boardPhase(off("muted"), mine, null, now))
-        assertEquals(BoardPhase.Off("bot_cannot"), boardPhase(ready.copy(bot = VnSoundBot()), null, null, now))
-        assertEquals("a board that says no more than that", BoardPhase.Off("not_in_voice"), boardPhase(VnSoundBoard(), null, null, now))
-        assertEquals(BoardPhase.Playing("1", 0.5f), boardPhase(ready, mine, BusyHeard(now + 2_000, now), now + 1_000))
-        assertEquals(BoardPhase.Cooldown("1", 1f, 10), boardPhase(ready, mine, null, now + 2_000))
-        assertEquals(BoardPhase.Cooldown("1", 0.05f, 1), boardPhase(ready, mine, null, now + 11_500))
-        assertEquals("then somebody else's", BoardPhase.Busy(0.5f), boardPhase(ready, mine, BusyHeard(now + 13_000, now + 12_000), now + 12_500))
-        assertEquals(BoardPhase.Ready, boardPhase(ready, mine, BusyHeard(now + 13_000, now + 12_000), now + 13_000))
+        BoardPhase.Ready.isAt(null, nothing, now, "not loaded")
+        BoardPhase.Ready.isAt(ready, nothing, now)
+        BoardPhase.Off("blocked").isAt(off("muted").copy(blocked = true), pressed, now, "an admin's word comes before voice's")
+        BoardPhase.Off("muted").isAt(off("muted"), pressed, now, "muted halfway through")
+        BoardPhase.Off("bot_cannot").isAt(ready.copy(bot = VnSoundBot()), nothing, now)
+        BoardPhase.Off("not_in_voice").isAt(VnSoundBoard(), nothing, now, "a board that says no more than that")
+        BoardPhase.Playing("1", 0.5f).isAt(ready, toldBusy(pressed, now + 2_250, now), now + 1_000)
+        BoardPhase.Cooldown("1", 1f, 10).isAt(ready, pressed, now + 2_000)
+        BoardPhase.Cooldown("1", 0.05f, 1).isAt(ready, pressed, now + 11_500)
+        val another = toldBusy(pressed, now + 13_000, now + 12_000)
+        BoardPhase.Busy(0.5f).isAt(ready, another, now + 12_500, "then somebody else's")
+        BoardPhase.Ready.isAt(ready, another, now + 13_000)
     }
 
     @Test
     fun aWaitFromAnotherDeviceIsKnownFromTheBoardAlone() {
-        val waiting = ready.copy(cooldownUntil = now + 4_000)
-        assertEquals(BoardPhase.Cooldown("", 0.4f, 4), boardPhase(waiting, null, null, now))
-        assertEquals("a wait whose length nobody said", BoardPhase.Cooldown("", 0.4f, 4), boardPhase(waiting.copy(limits = null), null, null, now))
-        assertEquals("a sound already playing as the sheet opened", BoardPhase.Busy(1f), boardPhase(ready.copy(busyUntil = now + 3_000), null, null, now))
-        assertEquals("the longer of the two", BoardPhase.Cooldown("1", 1f, 16), boardPhase(ready.copy(cooldownUntil = now + 18_000), mine, null, now + 2_000))
+        val waiting = toldWait(nothing, now + 4_000, now)
+        BoardPhase.Cooldown("", 0.4f, 4).isAt(ready, waiting, now)
+        BoardPhase.Cooldown("", 0.4f, 4).isAt(ready.copy(limits = null), waiting, now, "a wait whose length nobody said")
+        BoardPhase.Busy(1f).isAt(ready, toldBusy(nothing, now + 3_000, now), now, "a sound already playing as the sheet opened")
+        BoardPhase.Cooldown("1", 1f, 16).isAt(ready, toldWait(pressed, now + 18_000, now + 2_000), now + 2_000, "the longer of the two")
     }
 
     @Test
     fun theClockRunsOnlyWhileSomethingRunsOut() {
-        assertNull(nextChangeAt(ready, null, null, now))
-        assertNull(nextChangeAt(null, null, null, now))
-        assertEquals(now + 2_000, nextChangeAt(ready, mine, BusyHeard(now + 5_000, now), now))
-        assertEquals(now + 5_000, nextChangeAt(ready, mine, BusyHeard(now + 5_000, now), now + 2_000))
-        assertNull("all of it over", nextChangeAt(ready, mine, null, now + 12_000))
+        assertNull(nextChangeAt(nothing, now))
+        assertEquals(now + 2_000, nextChangeAt(toldBusy(pressed, now + 2_250, now), now))
+        assertEquals("each second of the wait", now + 3_000, nextChangeAt(pressed, now + 2_000))
+        assertEquals(now + 3_000, nextChangeAt(pressed, now + 2_001))
+        assertEquals("the end of it", now + 12_000, nextChangeAt(pressed, now + 11_000))
+        assertEquals("or somebody's sound before that", now + 2_250, nextChangeAt(toldBusy(pressed, now + 2_250, now), now + 2_000))
+        assertEquals("a wait only the board knows of", now + 500, nextChangeAt(toldWait(nothing, now + 3_500, now), now))
+        assertNull("all of it over", nextChangeAt(pressed, now + 12_000))
+    }
+
+    /** The words are made again as often as they change, and no word is on screen for longer than it is true. */
+    @Test
+    fun everySecondOfAWaitIsShownOnce() {
+        val seen = ArrayList<Int>()
+        var at = now + 2_000
+        while (true) {
+            (boardPhase(ready, pressed, at) as? BoardPhase.Cooldown)?.let { seen += it.seconds }
+            at = nextChangeAt(pressed, at) ?: break
+        }
+        assertEquals((10 downTo 1).toList(), seen)
+        BoardPhase.Ready.isAt(ready, pressed, at)
+    }
+
+    // The phone's clock counts from when it was started, and is nowhere near the server's.
+    private val here = 90_000L
+
+    @Test
+    fun theServersClockIsKnownAsWellAsTheNearestWordOfIt() {
+        val ahead = now - here
+        assertNull("it hasn't told", clockAhead(null, 0, here))
+        assertEquals(ahead - 40, clockAhead(null, now, here + 40))
+        assertEquals("a word that took less", ahead - 5, clockAhead(ahead - 40, now, here + 5))
+        assertEquals("a late one moves nothing", ahead - 5, clockAhead(ahead - 5, now, here + 800))
+        assertEquals("nor does one that doesn't tell", ahead - 5, clockAhead(ahead - 5, 0, here))
+        assertEquals("nor an answer that was as quick", ahead - 5, clockAhead(ahead - 5, now, here + 60, askedAt = here - 60))
+        assertEquals("the server's clock was set back an hour: known by the next answer", ahead - 3_600_020, clockAhead(ahead - 5, now - 3_600_000, here + 20, askedAt = here - 20))
+        assertEquals("and set forward, by the next word", ahead + 3_600_000 - 20, clockAhead(ahead - 5, now + 3_600_000, here + 20))
+    }
+
+    @Test
+    fun aWaitOfASecondLastsASecond() {
+        val own = toldPlay(nothing, OwnPlay("1", now, now + 2_000, now + 3_000), now)
+        val board = ready.copy(limits = ready.limits?.copy(cooldownMs = 1_000))
+        BoardPhase.Playing("1", 0.9995f).isAt(board, own, now + 1_999)
+        BoardPhase.Cooldown("1", 1f, 1).isAt(board, own, now + 2_000)
+        BoardPhase.Cooldown("1", 0.001f, 1).isAt(board, own, now + 2_999)
+        BoardPhase.Ready.isAt(board, own, now + 3_000)
+    }
+
+    @Test
+    fun aSoundStoppedEarlyIsOverThenAndTheWaitRunsFromThere() {
+        val stopped = toldBusy(pressed, now + 750, now + 500)
+        assertEquals(mine.copy(endsAt = now + 500, cooldownUntil = now + 10_500), stopped.own)
+        assertEquals(WaitTold(now + 10_500, now + 500), stopped.wait)
+        assertEquals("as it said when it began", mine, toldBusy(pressed, now + 2_250, now).own)
+        assertEquals("a moment sooner", mine, toldBusy(pressed, now + 2_160, now + 1_910).own)
+        assertEquals("somebody's sound after it", mine, toldBusy(pressed, now + 15_000, now + 12_100).own)
+        assertEquals("one that was over before it", mine, toldBusy(pressed, now, now + 1).own)
+        assertEquals("told that nothing plays", mine, toldBusy(pressed, 0, now + 1).own)
+        assertEquals("somebody else's, as it began: it ends in the middle of this one, but hasn't yet", mine, toldBusy(pressed, now + 1_250, now + 1).own)
+        // From the board, on another device or after a word that never came.
+        val sooner = toldWait(pressed, now + 10_500, now + 700)
+        assertEquals(mine.copy(endsAt = now + 500, cooldownUntil = now + 10_500), sooner.own)
+        assertEquals("the board says the same as the answer did", mine, toldWait(pressed, now + 12_000, now + 700).own)
+        // Up to 4.12.0 the event doesn't say when it was said, and that is taken for a little earlier than it was.
+        assertEquals(stopped.own, toldBusy(pressed, now + 750, now + 480).own)
+        assertEquals("the start of the shortest sound there is", mine, toldBusy(pressed, now + 1_000 + 260 + 250, now + 1_000).own)
+    }
+
+    @Test
+    fun aWaitForASoundFromAnotherDeviceIsOnNoTile() {
+        val later = toldWait(pressed, now + 69_000, now + 60_000)
+        assertNull(later.own)
+        val board = ready.copy(limits = ready.limits?.copy(cooldownMs = 1_000))
+        BoardPhase.Cooldown("", 1f, 9).isAt(board, later, now + 60_000)
+        BoardPhase.Cooldown("", 0.5f, 1).isAt(board, later, now + 68_500)
+        assertEquals("theirs, up to the end of its wait", mine, toldWait(pressed, now + 12_000, now + 11_999).own)
+    }
+
+    /** What is said of a sound can overtake what was said of it before: a word counts by when it was said. */
+    @Test
+    fun theLaterOfTwoWordsCountsWhicheverCameLast() {
+        // A press's answer behind the word that the sound was stopped, and behind a board read since.
+        assertEquals(toldBusy(pressed, now + 750, now + 500), toldPlay(toldBusy(nothing, now + 750, now + 500), mine, now))
+        val behind = toldPlay(toldWait(nothing, now + 10_500, now + 700), mine, now)
+        assertEquals(now + 500 to now + 10_500, behind.own!!.endsAt to behind.wait.until)
+        // The end of the sound before this one, come late.
+        val began = toldBusy(pressed, now + 2_250, now)
+        assertTrue("told already", toldBusy(began, now - 3_000, now - 3_250) === began)
+        // A board asked for before a sound began, come after the word of it.
+        val board = toldWait(toldBusy(began, 0, now - 20), 0, now - 20)
+        assertEquals(began, board)
+        assertEquals("nor does it take a wait away", BoardPhase.Playing("1", 0.05f), boardPhase(ready, board, now + 100))
+    }
+
+    @Test
+    fun aBarRunsOnWhenItsSoundIsHeardOfAgain() {
+        val first = toldBusy(nothing, now + 3_250, now)
+        assertEquals(BusyTold(now + 3_250, now, now), first.busy)
+        assertEquals("it has ended, and the quiet runs", BusyTold(now + 3_255, now, now + 3_005), toldBusy(first, now + 3_255, now + 3_005).busy)
+        assertEquals("stopped early", BusyTold(now + 1_250, now, now + 1_000), toldBusy(first, now + 1_250, now + 1_000).busy)
+        assertEquals("and one much later", BusyTold(now + 9_000, now + 8_000, now + 8_000), toldBusy(first, now + 9_000, now + 8_000).busy)
+        BoardPhase.Ready.isAt(ready, toldBusy(first, 0, now + 1_000), now + 1_000)
+    }
+
+    @Test
+    fun whatABarShows() {
+        assertEquals(0.4f, playedOf(BoardPhase.Playing("1", 0.4f)), 0f)
+        assertEquals("over, until its tile is told", 1f, playedOf(BoardPhase.Cooldown("1", 0.9f, 1)), 0f)
+        assertEquals(0.9f, leftOf(BoardPhase.Cooldown("1", 0.9f, 1)), 0f)
+        assertEquals(0.3f, leftOf(BoardPhase.Busy(0.3f)), 0f)
+        assertEquals(0f, leftOf(BoardPhase.Ready), 0f)
+    }
+
+    /** A player that tells its place every 40 ms, drawn at 60 frames a second. */
+    @Test
+    fun thePlayheadMovesOnEveryFrame() {
+        val place = SoundPlace()
+        assertEquals("not begun yet", 0.0, place.at(0.0, 0), 0.0)
+        var before = 0.0
+        val steps = ArrayList<Double>()
+        for (frame in 1..120) {
+            val ms = frame * 1000.0 / 60
+            val told = (ms / 40).toInt() * 40.0
+            val at = place.at(told, (ms * 1e6).toLong())
+            assertTrue("$ms: $at with the player at $told", at >= before && kotlin.math.abs(at - told) <= 60)
+            if (frame > 30) steps += at - before
+            before = at
+        }
+        assertTrue("never still and never a jump: ${steps.min()} to ${steps.max()}", steps.min() > 13 && steps.max() < 20)
+        // One that has stopped is not run away from.
+        var at = before
+        for (frame in 121..240) at = place.at(2_000.0, (frame * 1e9 / 60).toLong())
+        assertTrue("$at", at in 2_000.0..2_060.0)
     }
 
     @Test
@@ -251,12 +385,15 @@ class SoundBoardRulesTest {
 
     @Test
     fun theEventSaysUntilWhen() {
-        fun until(json: String) = soundUntil(Json.parseToJsonElement(json).jsonObject)
-        assertEquals(5L, until("""{"busyUntil":5}"""))
-        assertEquals(0L, until("""{"busyUntil":0}"""))
-        assertEquals(7L, until("""{"payload":"{\"busyUntil\":7}"}"""))
-        assertNull(until("""{}"""))
-        assertNull(until("""{"payload":"no json"}"""))
-        assertNull(until("""{"busyUntil":null}"""))
+        fun news(json: String) = soundNews(Json.parseToJsonElement(json).jsonObject)
+        assertEquals(SoundNews(5, 3), news("""{"busyUntil":5,"now":3}"""))
+        assertEquals("and until when the reader waits", SoundNews(5, 3, wait = 9), news("""{"busyUntil":5,"cooldownUntil":9,"now":3}"""))
+        assertEquals("who doesn't", SoundNews(5, 3, wait = 0), news("""{"busyUntil":5,"cooldownUntil":0,"now":3}"""))
+        assertEquals("up to 4.12.0", SoundNews(5), news("""{"busyUntil":5}"""))
+        assertEquals(SoundNews(0), news("""{"busyUntil":0}"""))
+        assertEquals(SoundNews(7, 6), news("""{"payload":"{\"busyUntil\":7,\"now\":6}"}"""))
+        assertNull(news("""{}"""))
+        assertNull(news("""{"payload":"no json"}"""))
+        assertNull(news("""{"busyUntil":null}"""))
     }
 }

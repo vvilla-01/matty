@@ -14,7 +14,8 @@ import kotlinx.serialization.json.putJsonObject
 /**
  * `GET /sounds`: the board as the reader sees it just now. [sounds] is null, and [limits] absent,
  * for somebody who is not in voice; [blocked] is an admin's word about the reader, which nothing
- * in voice undoes. Times are the server's clock, in ms, and 0 for none. [v] is the word the
+ * in voice undoes. Times are the server's clock, in ms, and 0 for none; [now] is what that clock
+ * said as the server answered, 0 from one that doesn't tell (4.12.0 and older). [v] is the word the
  * snapshot's `soundboard` carries: another one means the list has changed.
  */
 @Serializable
@@ -23,6 +24,7 @@ data class VnSoundBoard(
     val bot: VnSoundBot = VnSoundBot(),
     val cooldownUntil: Long = 0,
     val busyUntil: Long = 0,
+    val now: Long = 0,
     val v: String = "",
     val blocked: Boolean = false,
     val sounds: List<VnSound>? = null,
@@ -68,9 +70,9 @@ data class VnSoundLimits(
     val cooldownMs: Long = SOUND_COOLDOWN_MS,
 )
 
-/** `POST /sounds/play`: the sound the reader started, on the server's clock. */
+/** `POST /sounds/play`: the sound the reader started, on the server's clock, which said [now] as it answered (0 as for [VnSoundBoard]). */
 @Serializable
-data class VnSoundPlay(val startedAt: Long = 0, val endsAt: Long = 0, val cooldownUntil: Long = 0, val channel: String = "")
+data class VnSoundPlay(val startedAt: Long = 0, val endsAt: Long = 0, val cooldownUntil: Long = 0, val channel: String = "", val now: Long = 0)
 
 @Serializable
 data class VnSoundAdded(val id: String = "")

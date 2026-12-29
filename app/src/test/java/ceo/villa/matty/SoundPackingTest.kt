@@ -7,6 +7,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -99,6 +100,19 @@ class SoundPackingTest {
             assertNull("$i, as the server", ServerRules.parse(s))
             assertNull("$i", readSection(s))
         }
+    }
+
+    /** Android's encoder has 26 packets of a dialog's chime coded as sound at a constant 40 kbit/s, and all of them as speech at a variable 32. */
+    @Test
+    fun aSmallerSoundIsNotARougherOne() {
+        fun packets(sound: Int, speech: Int) = List(sound) { ByteArray(60) { 0xf8.toByte() } } + List(speech) { ByteArray(60) { 0x78 } }
+        assertFalse("the chime", soundsAsGood(packets(0, 26), plain = packets(26, 0)))
+        assertTrue("claps, coded the same either way", soundsAsGood(packets(5, 21), plain = packets(5, 21)))
+        assertTrue("a twentieth more", soundsAsGood(packets(75, 25), plain = packets(80, 20)))
+        assertFalse(soundsAsGood(packets(74, 26), plain = packets(80, 20)))
+        assertTrue("less of it", soundsAsGood(packets(26, 0), plain = packets(0, 26)))
+        assertEquals("what always fits is the constant one", 100, PLAIN_RATE.bits / 8 * 20 / 1_000)
+        assertTrue(PLAIN_RATE.constant && SMALLER_RATES.none { it.constant } && SMALLER_RATES.all { it.bits < PLAIN_RATE.bits })
     }
 
     @Test

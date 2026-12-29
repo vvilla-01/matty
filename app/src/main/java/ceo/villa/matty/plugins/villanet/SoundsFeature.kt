@@ -2,6 +2,7 @@ package ceo.villa.matty.plugins.villanet
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.data.api.WsEvent
@@ -55,8 +56,8 @@ internal class SoundsFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
     /** The sound being fetched to be listened to, by the key it will play under. */
     val fetching: StateFlow<String?> = _fetching
 
-    /** The server's clock: what the board's times are told in. */
-    fun now(): Long = System.currentTimeMillis() + (repo?.client?.clockOffsetMs ?: 0)
+    /** The clock the board's waits run by: this phone's, and the one that nobody can set. */
+    fun now(): Long = SystemClock.elapsedRealtime()
 
     override fun attached(repo: ChatRepository, api: VillaNetApi) {
         val desk = SoundDesk(repo.scope, Port(repo, api))
@@ -96,7 +97,7 @@ internal class SoundsFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
     }
 
     override fun event(name: String, event: WsEvent) {
-        if (name == SOUND_EVENT) soundUntil(event.data)?.let { _desk.value?.heard(it) }
+        if (name == SOUND_EVENT) soundNews(event.data)?.let { _desk.value?.heard(it) }
     }
 
     override fun foreground(on: Boolean) {
@@ -160,6 +161,7 @@ internal class SoundsFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
 
     private inner class Port(private val repo: ChatRepository, private val api: VillaNetApi) : SoundPort {
         override fun now() = this@SoundsFeature.now()
+        override fun serverNow() = System.currentTimeMillis() + repo.client.clockOffsetMs
         override suspend fun board() = open(api).soundBoard()
         override suspend fun play(id: String) = open(api).playSound(id)
         override suspend fun rename(id: String, name: String) = open(api).renameSound(id, name)
@@ -221,12 +223,19 @@ internal class SoundsFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
 /** The plugin's event that a sound started or ended in the reader's channel. It names neither the sound nor who played it. */
 internal const val SOUND_EVENT = "sound"
 
-/** Until when a sound plays, from the event's [data] (0 or a time gone by when it ended); null when it doesn't say. */
-internal fun soundUntil(data: JsonObject): Long? {
-    (data["busyUntil"] as? JsonPrimitive)?.longOrNull?.let { return it }
+/**
+ * What the event told, on the server's clock: [until] when a sound plays (0 or a time gone by when it
+ * ended), what that clock said, 0 when it doesn't say, and until when the reader waits, null when it doesn't say.
+ */
+internal data class SoundNews(val until: Long, val now: Long = 0, val wait: Long? = null)
+
+/** What the event's [data] tells, or null when it doesn't say until when. */
+internal fun soundNews(data: JsonObject): SoundNews? {
+    fun JsonObject.time(name: String): Long? = (this[name] as? JsonPrimitive)?.longOrNull
+    fun of(told: JsonObject): SoundNews? = told.time("busyUntil")?.let { SoundNews(it, told.time("now") ?: 0, told.time("cooldownUntil")) }
+    of(data)?.let { return it }
     val payload = (data["payload"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
-    val inside = runCatching { MattermostJson.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
-    return (inside["busyUntil"] as? JsonPrimitive)?.longOrNull
+    return (runCatching { MattermostJson.parseToJsonElement(payload) as? JsonObject }.getOrNull())?.let(::of)
 }
 
 /** The packets of a stored sound as the server hands them out, or null when that isn't one. */
