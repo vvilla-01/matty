@@ -50,6 +50,13 @@ codes work as always; a
 server that requires two-factor authentication of an account that hasn't set it up gets a
 sentence saying to turn it on in Mattermost on the web.
 
+**Your server's system-wide notification.** Its text and colours come with the settings Matty reads
+from your server anyway, and nothing is asked of any other site to show it: a picture written in it
+is only a link. When you dismiss one, Matty keeps a hash of its text with that server's saved session
+on this phone, so that it stays away at the next start. The text itself is not kept, and the server
+is not told that you dismissed it. The hash goes when Matty reads from the server that the text has
+changed or that the notification is off, and when you sign out.
+
 **Your session, on the device.** Tokens are sealed with an AES-256-GCM key in the Android
 Keystore (in the StrongBox security chip where the phone has one); nothing is backed up or
 transferred to another device. If the server revokes or expires the session, Matty notices,

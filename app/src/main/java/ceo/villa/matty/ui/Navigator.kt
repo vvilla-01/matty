@@ -13,6 +13,7 @@ import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
@@ -185,6 +186,11 @@ class Navigator(
      */
     var channelId by mutableStateOf<String?>(c.sessionStore.lastChannel(repo.server.id))
     var profileUserId by mutableStateOf<String?>(null)
+    /** Whether all of the server's system-wide notification is shown ([SystemWideSheet]). */
+    var notificationOpen by mutableStateOf(false)
+    /** Bumped by every page asked for ([push]), also one that is on top already: what lies over the pages steps aside for both. */
+    var pageAsked by mutableIntStateOf(0)
+        private set
     /** Bumped to ask the panels to slide the chat into view. */
     var showChatSignal by mutableStateOf(0)
     /** A panel the phone's home screen is asked to slide to; the home screen takes it (back to null). */
@@ -261,7 +267,7 @@ class Navigator(
     fun placesOf(media: Route.Media): PictureSpots? = opened?.takeIf { it.first === media }?.second
 
     /** A second tap while a screen is opening doesn't stack another copy of it. */
-    fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); pagesKept.keepOnly(stack); stack.add(r) } }
+    fun push(r: Route) { pageAsked++; if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); pagesKept.keepOnly(stack); stack.add(r) } }
     fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); searchKept.keepOnly(stack); pagesKept.keepOnly(stack); true } else false
 
     /** [page] as it is on the screen. */
@@ -341,10 +347,12 @@ class Navigator(
 
     /**
      * Something asked for from outside the app (a share, a tapped notification) is to be seen: the
-     * profile sheet and what plugins float over the app, which would lie over it, close.
+     * profile sheet, the system-wide notification's and what plugins float over the app, which would
+     * lie over it, close.
      */
     fun clearTheWay() {
         profileUserId = null
+        notificationOpen = false
         c.plugins.active.value.forEach { it.closeOverlays() }
     }
 

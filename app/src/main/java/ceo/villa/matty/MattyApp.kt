@@ -716,9 +716,12 @@ class SessionManager(private val c: AppContainer) {
         val saved = c.sessionStore.servers.value.firstOrNull { it.id == server.id }
         val remembered = saved?.policy ?: server.policy
         val repo = ChatRepository(
-            server.copy(policy = remembered, appNeed = if (saved != null) saved.appNeed else server.appNeed), client, socket, c.settings, scope, c.chatCache(server.id), c.nameColorStore(server.id),
+            server.copy(policy = remembered, appNeed = if (saved != null) saved.appNeed else server.appNeed,
+                dismissedNotification = if (saved != null) saved.dismissedNotification else server.dismissedNotification),
+            client, socket, c.settings, scope, c.chatCache(server.id), c.nameColorStore(server.id),
             rememberPolicy = { policy -> c.sessionStore.rememberPolicy(server.id, policy) },
             rememberAppNeed = { need -> c.sessionStore.rememberAppNeed(server.id, need) },
+            rememberDismissed = { notification -> c.sessionStore.rememberDismissed(server.id, notification) },
             unlockDue = { ceo.villa.matty.ui.lock.AppLock.book.isLocked(server.id, ceo.villa.matty.ui.lock.AppLock.now()) },
             kept = c.keptFiles(server.id),
             preloadPictures = { urls, budget, wanted -> c.preloads.load(urls, budget, wanted) },

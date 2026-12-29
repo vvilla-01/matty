@@ -64,6 +64,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import ceo.villa.matty.container
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.plugins.personOf
+import ceo.villa.matty.ui.TopChrome
 import ceo.villa.matty.ui.chat.timeLabel
 import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.CenteredLoading
@@ -382,7 +383,7 @@ internal fun NewAchievementNote(plugin: VillaNetPlugin, host: PluginHost) {
     // What is drawn as it slides away is what was there.
     val last = remember { arrayOfNulls<Pair<NewStep, VnAchievementKind>>(1) }
     if (step != null && kind != null) last[0] = step to kind
-    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 64.dp, start = 16.dp, end = 16.dp), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 64.dp + TopChrome.barRoom, start = 16.dp, end = 16.dp), contentAlignment = Alignment.TopCenter) {
         AnimatedVisibility(step != null && kind != null, enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
             last[0]?.let { (s, k) ->
                 AchievementPill(VillaNetAwardLogic.coin(k.id, s.tier), stepName(k, s.tier)) {
