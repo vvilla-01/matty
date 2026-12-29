@@ -104,6 +104,12 @@ class SessionStore(context: Context) {
         if (list != _servers.value) persist(list)
     }
 
+    /**
+     * The conversation opened last on server [id], null for none. As it is saved now: the [SavedServer]
+     * a session was started with still says where the person was at that start.
+     */
+    fun lastChannel(id: String): String? = _servers.value.firstOrNull { it.id == id }?.lastChannelId?.ifEmpty { null }
+
     /** What [id]'s server now requires (see [PolicyKeeper]), kept for the next start. */
     fun rememberPolicy(id: String, policy: ServerPolicy) {
         val list = _servers.value.map { if (it.id == id) it.copy(policy = policy) else it }
