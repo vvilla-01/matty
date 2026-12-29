@@ -5,6 +5,9 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,7 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -297,6 +300,8 @@ private fun ClipSources(plugin: VillaNetPlugin, host: PluginHost, d: SoundDraft,
 @Composable
 private fun RecordStep(d: SoundDraft, heard: Boolean, onStart: () -> Unit, onStop: () -> Unit) {
     val c = Matty.colors
+    // The microphone hands over a twentieth of a second at a time: the line runs on evenly between two of them.
+    val far by animateFloatAsState(d.recordedMs / d.maxMs.toFloat(), tween(50, easing = LinearEasing), label = "recorded")
     Column(
         Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -311,7 +316,7 @@ private fun RecordStep(d: SoundDraft, heard: Boolean, onStart: () -> Unit, onSto
             if (d.recording) "${soundSeconds(d.recordedMs)} of ${soundSeconds(d.maxMs)}" else "Up to ${soundSeconds(d.maxMs)}",
             color = c.title, style = MaterialTheme.typography.titleMedium,
         )
-        if (d.recording) LinearProgressIndicator(progress = { d.recordedMs / d.maxMs.toFloat() }, Modifier.fillMaxWidth().clearAndSetSemantics {}, color = c.dnd, trackColor = c.selected)
+        if (d.recording) LinearProgressIndicator(progress = { far }, Modifier.fillMaxWidth().clearAndSetSemantics {}, color = c.dnd, trackColor = c.selected)
         if (heard) Text("You're in voice and not muted, so your channel hears you while you record.", color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
         Trouble(d.trouble)
         if (d.recording) PillButton("Stop", icon = Icons.Filled.Stop, primary = true, onClick = onStop)
@@ -330,7 +335,7 @@ private fun ShapeStep(plugin: VillaNetPlugin, maker: SoundMaker, d: SoundDraft, 
     val mine = playing?.key == DRAFT_KEY
     var readying by remember { mutableStateOf(false) }
     var at by remember { mutableLongStateOf(0) }
-    LaunchedEffect(mine) { while (mine) withFrameMillis { at = sounds.player.positionMs() } }
+    LaunchedEffect(mine) { while (mine) withFrameNanos { at = sounds.player.positionMs(it) } }
     val heard = heardInCall(plugin)
     fun listen() {
         if (mine) return sounds.stopListening()

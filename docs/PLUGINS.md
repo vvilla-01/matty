@@ -524,7 +524,11 @@ and accounts need 4.11.0. It covers:
     making (`/clips/drafts`, `/clips/draft`, `/clips/draft/publish`), plans (`/schedule`, with titles from
     `/media/search`), what is on (`/nowplaying`), and the soundboard (`/sounds`), whose sounds are made
     on the phone (`SoundCodec.kt`, `SoundPacking.kt`): at most 6 seconds of mono Opus at 48 kHz, held
-    to the plugin's own rules before it is sent
+    to the plugin's own rules before it is sent. It is encoded at a variable 36 kbit/s, about a third
+    smaller for most sounds, or at a constant 40 where that gives packets the plugin doesn't take
+    (4.12.0 and older take none over 128 bytes). The plugin's times are moved to the phone's own clock as
+    its answers come (`timeHere`), so that a wait is as long here as there; the bars are drawn from
+    that clock on every frame
 - LIVE rings on streamers' avatars and a "Live on <name> — Watch" row on their profiles
 - The composer guard that refuses a bare Broadcast Box token
 - The three checks below, through `checks()`

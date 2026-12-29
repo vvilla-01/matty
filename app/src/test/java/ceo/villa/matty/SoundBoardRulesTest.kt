@@ -48,8 +48,104 @@ class SoundBoardRulesTest {
         assertNull(nextChangeAt(ready, null, null, now))
         assertNull(nextChangeAt(null, null, null, now))
         assertEquals(now + 2_000, nextChangeAt(ready, mine, BusyHeard(now + 5_000, now), now))
-        assertEquals(now + 5_000, nextChangeAt(ready, mine, BusyHeard(now + 5_000, now), now + 2_000))
+        assertEquals("each second of the wait", now + 3_000, nextChangeAt(ready, mine, null, now + 2_000))
+        assertEquals(now + 3_000, nextChangeAt(ready, mine, null, now + 2_001))
+        assertEquals("the end of it", now + 12_000, nextChangeAt(ready, mine, null, now + 11_000))
+        assertEquals("or somebody's sound before that", now + 2_500, nextChangeAt(ready, mine, BusyHeard(now + 2_500, now), now + 2_000))
+        assertEquals("a wait only the board knows of", now + 500, nextChangeAt(ready.copy(cooldownUntil = now + 3_500), null, null, now))
         assertNull("all of it over", nextChangeAt(ready, mine, null, now + 12_000))
+    }
+
+    /** The words are made again as often as they change, and no word is on screen for longer than it is true. */
+    @Test
+    fun everySecondOfAWaitIsShownOnce() {
+        val seen = ArrayList<Int>()
+        var at = now + 2_000
+        while (true) {
+            (boardPhase(ready, mine, null, at) as? BoardPhase.Cooldown)?.let { seen += it.seconds }
+            at = nextChangeAt(ready, mine, null, at) ?: break
+        }
+        assertEquals((10 downTo 1).toList(), seen)
+        assertEquals(BoardPhase.Ready, boardPhase(ready, mine, null, at))
+    }
+
+    // The phone's clock counts from when it was started, and is nowhere near the server's.
+    private val here = 90_000L
+
+    @Test
+    fun theServersTimesAreMovedToThisPhonesClock() {
+        assertEquals(here + 700, timeHere(now + 700, now, here))
+        assertEquals("over already", here - 700, timeHere(now - 700, now, here))
+        assertEquals("none", 0L, timeHere(0, now, here))
+        val board = boardHere(ready.copy(cooldownUntil = now + 1_000, busyUntil = 0, now = now), now, here)
+        assertEquals(listOf(here + 1_000, 0L), listOf(board.cooldownUntil, board.busyUntil))
+        val answer = VnSoundPlay(now - 4, now + 1_996, now + 2_996, "Lounge", now)
+        assertEquals(OwnPlay("1", here - 4, here + 1_996, here + 2_996), ownPlay("1", answer, here))
+        assertEquals("a server that doesn't tell has only just started it", OwnPlay("1", here, here + 2_000, here + 3_000), ownPlay("1", answer.copy(now = 0), here))
+    }
+
+    @Test
+    fun aWaitOfASecondLastsASecond() {
+        val own = ownPlay("1", VnSoundPlay(now, now + 2_000, now + 3_000, now = now), here)
+        val board = ready.copy(limits = ready.limits?.copy(cooldownMs = 1_000))
+        assertEquals(BoardPhase.Playing("1", 0.9995f), boardPhase(board, own, null, here + 1_999))
+        assertEquals(BoardPhase.Cooldown("1", 1f, 1), boardPhase(board, own, null, here + 2_000))
+        assertEquals(BoardPhase.Cooldown("1", 0.001f, 1), boardPhase(board, own, null, here + 2_999))
+        assertEquals(BoardPhase.Ready, boardPhase(board, own, null, here + 3_000))
+    }
+
+    @Test
+    fun aSoundStoppedEarlyIsOverThenAndTheWaitRunsFromThere() {
+        assertEquals(mine.copy(endsAt = now + 500, cooldownUntil = now + 10_500), cutShort(mine, now + 750))
+        assertEquals("as it said when it began", mine, cutShort(mine, now + 2_250))
+        assertEquals("a moment sooner", mine, cutShort(mine, now + 2_160))
+        assertEquals("somebody's sound after it", mine, cutShort(mine, now + 15_000))
+        assertEquals("one that was over before it", mine, cutShort(mine, now))
+        assertEquals(mine, cutShort(mine, 0))
+        assertNull(cutShort(null, now + 750))
+    }
+
+    @Test
+    fun aBarRunsOnWhenItsSoundIsHeardOfAgain() {
+        val first = BusyHeard(now + 3_250, now)
+        assertEquals(first, busyHeard(null, now + 3_250, now))
+        assertEquals("it has ended, and the quiet runs", BusyHeard(now + 3_255, now), busyHeard(first, now + 3_255, now + 3_005))
+        assertEquals("stopped early", BusyHeard(now + 1_250, now), busyHeard(first, now + 1_250, now + 1_000))
+        assertEquals("another sound, right behind it", BusyHeard(now + 5_000, now + 3_240), busyHeard(first, now + 5_000, now + 3_240))
+        assertEquals("and one much later", BusyHeard(now + 9_000, now + 8_000), busyHeard(first, now + 9_000, now + 8_000))
+        assertNull(busyHeard(first, 0, now + 1_000))
+        assertNull(busyHeard(first, now + 1_000, now + 1_000))
+    }
+
+    @Test
+    fun whatABarShows() {
+        assertEquals(0.4f, playedOf(BoardPhase.Playing("1", 0.4f)), 0f)
+        assertEquals("over, until its tile is told", 1f, playedOf(BoardPhase.Cooldown("1", 0.9f, 1)), 0f)
+        assertEquals(0.9f, leftOf(BoardPhase.Cooldown("1", 0.9f, 1)), 0f)
+        assertEquals(0.3f, leftOf(BoardPhase.Busy(0.3f)), 0f)
+        assertEquals(0f, leftOf(BoardPhase.Ready), 0f)
+    }
+
+    /** A player that tells its place every 40 ms, drawn at 60 frames a second. */
+    @Test
+    fun thePlayheadMovesOnEveryFrame() {
+        val place = SoundPlace()
+        assertEquals("not begun yet", 0.0, place.at(0.0, 0), 0.0)
+        var before = 0.0
+        val steps = ArrayList<Double>()
+        for (frame in 1..120) {
+            val ms = frame * 1000.0 / 60
+            val told = (ms / 40).toInt() * 40.0
+            val at = place.at(told, (ms * 1e6).toLong())
+            assertTrue("$ms: $at with the player at $told", at >= before && kotlin.math.abs(at - told) <= 60)
+            if (frame > 30) steps += at - before
+            before = at
+        }
+        assertTrue("never still and never a jump: ${steps.min()} to ${steps.max()}", steps.min() > 13 && steps.max() < 20)
+        // One that has stopped is not run away from.
+        var at = before
+        for (frame in 121..240) at = place.at(2_000.0, (frame * 1e9 / 60).toLong())
+        assertTrue("$at", at in 2_000.0..2_060.0)
     }
 
     @Test
@@ -251,12 +347,13 @@ class SoundBoardRulesTest {
 
     @Test
     fun theEventSaysUntilWhen() {
-        fun until(json: String) = soundUntil(Json.parseToJsonElement(json).jsonObject)
-        assertEquals(5L, until("""{"busyUntil":5}"""))
-        assertEquals(0L, until("""{"busyUntil":0}"""))
-        assertEquals(7L, until("""{"payload":"{\"busyUntil\":7}"}"""))
-        assertNull(until("""{}"""))
-        assertNull(until("""{"payload":"no json"}"""))
-        assertNull(until("""{"busyUntil":null}"""))
+        fun news(json: String) = soundNews(Json.parseToJsonElement(json).jsonObject)
+        assertEquals(SoundNews(5, 3), news("""{"busyUntil":5,"now":3}"""))
+        assertEquals("a server that doesn't say what time it has", SoundNews(5), news("""{"busyUntil":5}"""))
+        assertEquals(SoundNews(0), news("""{"busyUntil":0}"""))
+        assertEquals(SoundNews(7, 6), news("""{"payload":"{\"busyUntil\":7,\"now\":6}"}"""))
+        assertNull(news("""{}"""))
+        assertNull(news("""{"payload":"no json"}"""))
+        assertNull(news("""{"busyUntil":null}"""))
     }
 }

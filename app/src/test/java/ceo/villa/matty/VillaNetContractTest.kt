@@ -305,7 +305,8 @@ class VillaNetContractTest {
         assertEquals(BoardPhase.Ready, boardPhase(board, null, null, 1))
         assertNull("they may add one", addTrouble(board, "Matty"))
         // What the app assumes until the server says is what the server says.
-        assertEquals(VnSoundLimits(total = 120, left = 15), board.limits)
+        assertEquals("but for a packet's length, which only a newer one tells", VnSoundLimits(total = 120, left = 15, packetBytes = 255), board.limits)
+        assertEquals("the server's clock", 1_790_000_000_000, board.now)
         val out = decoded("sounds-not-in-voice.json", VnSoundBoard.serializer())
         assertNull("no list for somebody who isn't there", out.sounds)
         assertNull(out.limits)

@@ -31,6 +31,31 @@ import kotlin.math.min
 internal data class HeardSound(val key: String, val ms: Long)
 
 /**
+ * Where a sound that plays is, from a player that only tells its place in steps of some tens of
+ * milliseconds: between two of them the clock counts on, held to what the player says, so that
+ * what is drawn of it moves on every frame. It never goes back.
+ */
+internal class SoundPlace {
+    private var shown = 0.0
+    private var frame = 0L
+
+    /** The place in ms as of [now], in nanoseconds, with the player at [told]. */
+    fun at(told: Double, now: Long): Double {
+        val passed = (now - frame) / 1e6
+        frame = now
+        shown = when {
+            told <= 0 -> 0.0
+            shown <= 0 -> told
+            // Ahead of the player by no more than one of its steps: one that has stopped has stopped.
+            else -> maxOf(shown, minOf(shown + passed + (told - shown - passed) * 0.1, told + STEP_MS))
+        }
+        return shown
+    }
+
+    private companion object { const val STEP_MS = 60.0 }
+}
+
+/**
  * Plays a few seconds of sound to the reader alone: a sound being made, or one of the board they
  * want to hear. During a call it comes out where the call does; otherwise as any media, with other
  * apps quiet meanwhile. One at a time, on the main thread.
@@ -47,6 +72,7 @@ internal class SoundPlayer(
     private val _playing = MutableStateFlow<HeardSound?>(null)
     val playing: StateFlow<HeardSound?> = _playing
     private var track: AudioTrack? = null
+    private var place = SoundPlace()
     private var focus: AudioFocusRequest? = null
     private var end: Job? = null
 
@@ -56,8 +82,11 @@ internal class SoundPlayer(
         override fun onReceive(c: Context, i: Intent) { if (i.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) stop(lost) }
     }
 
-    /** Where the sound that plays is, in ms. */
-    fun positionMs(): Long = track?.let { t -> runCatching { t.playbackHeadPosition * 1000L / SOUND_RATE }.getOrNull() } ?: 0
+    /** Where the sound that plays is, in ms, for the frame drawn at [frame], in nanoseconds. */
+    fun positionMs(frame: Long): Long {
+        val told = track?.let { t -> runCatching { t.playbackHeadPosition * 1000.0 / SOUND_RATE }.getOrNull() } ?: return 0
+        return place.at(told, frame).toLong().coerceAtMost(_playing.value?.ms ?: 0)
+    }
 
     /** Plays [samples] from the start, in place of whatever played; false when Android wouldn't. */
     fun play(key: String, samples: ShortArray, scope: CoroutineScope): Boolean {
@@ -93,6 +122,7 @@ internal class SoundPlayer(
             return false
         }
         val ms = samples.size * 1000L / SOUND_RATE
+        place = SoundPlace()
         _playing.value = HeardSound(key, ms)
         end = scope.launch(Dispatchers.Main.immediate) {
             // The player's own position says when it is over; the clock is for a device that never gets there.

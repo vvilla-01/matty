@@ -13,8 +13,10 @@ import kotlinx.coroutines.launch
 
 /** What [SoundDesk] asks of the world: the server's routes, its clock, and the words for a failure. */
 internal interface SoundPort {
-    /** The server's clock, in ms: what every time on the board is told in. */
+    /** This phone's own clock, in ms: what the board's waits run by. */
     fun now(): Long
+    /** What the server's clock says, to a second or so, for a server whose answers about the board don't tell. */
+    fun serverNow(): Long
     suspend fun board(): VnSoundBoard
     suspend fun play(id: String): VnSoundPlay
     suspend fun rename(id: String, name: String)
@@ -29,7 +31,7 @@ internal interface SoundPort {
 /**
  * The board as the sheet shows it. [sounds] is the last list the server gave: it stays, greyed,
  * when the reader has left voice and the server lists no more. [trouble] is why the board couldn't
- * be read, [said] what came of the last press.
+ * be read, [said] what came of the last press. Every time in it is by this phone's clock ([SoundPort.now]).
  */
 internal data class BoardShown(
     val board: VnSoundBoard? = null,
@@ -124,16 +126,20 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
         }
     }
 
-    private fun took(board: VnSoundBoard) {
+    private fun took(answer: VnSoundBoard) {
+        val at = port.now()
+        val board = boardHere(answer, theirClock(answer.now), at)
         _shown.update { was ->
-            // A sound that was announced and has since been cut short: the server's own word is newer.
-            val now = port.now()
             was.copy(
                 board = board, sounds = board.sounds ?: was.sounds, trouble = null,
-                heard = was.heard?.takeIf { it.until > now },
+                // One announced while the board was being read isn't on it.
+                heard = busyHeard(was.heard, board.busyUntil, at) ?: was.heard?.takeIf { it.until > at },
             )
         }
     }
+
+    /** What the server's clock said in an answer that has just come: [told], or for one that doesn't tell, the nearest there is. */
+    private fun theirClock(told: Long): Long = if (told > 0) told else port.serverNow()
 
     // ---- what changes it ----
 
@@ -146,15 +152,16 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
         if (open && (moved || changed) && (moved || _shown.value.board?.v != v)) read()
     }
 
-    /** The plugin said that a sound plays in the reader's channel until [until], or that it has ended ([until] past). */
-    fun heard(until: Long) {
-        val now = port.now()
+    /** The plugin said until when a sound plays in the reader's channel, with the quiet after it, or that it has ended. */
+    fun heard(news: SoundNews) {
+        val at = port.now()
+        val until = timeHere(news.until, theirClock(news.now), at)
+        val before = _shown.value.own
+        val own = cutShort(before, until)
         // The newest word on it: one that was cut short is over sooner than the board said when it was read.
-        if (until > now) _shown.update { it.copy(heard = BusyHeard(until, now), board = it.board?.copy(busyUntil = 0)) }
-        else {
-            _shown.update { it.copy(heard = null) }
-            read()
-        }
+        _shown.update { it.copy(own = own, heard = busyHeard(it.heard, until, at), board = it.board?.copy(busyUntil = 0)) }
+        // Over, or the reader's own stopped early: what the wait is now is the server's to say.
+        if (until <= at || own != before) read()
     }
 
     // ---- what is done with it ----
@@ -167,7 +174,7 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
         work {
             try {
                 val play = port.play(id)
-                _shown.update { it.copy(own = OwnPlay(id, play.startedAt, play.endsAt, play.cooldownUntil)) }
+                _shown.update { it.copy(own = ownPlay(id, play, port.now())) }
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 refused(e)
