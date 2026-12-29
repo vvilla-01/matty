@@ -109,50 +109,55 @@ internal fun PlayingRow(host: PluginHost, groups: List<PlayingGroup>, gutter: Dp
 
 // ---- on a profile ---------------------------------------------------------------------------------------
 
-/** One line of a card on a profile: what it is, a line about it, and what stands at its end. */
+/** One line of [ProfileNow]: what it is, a line about it, and what stands at its end. */
 @Composable
 private fun ProfileLine(icon: ImageVector, title: String, line: String, tint: Color = Matty.colors.title, modifier: Modifier = Modifier, end: (@Composable () -> Unit)? = null) {
     val c = Matty.colors
     Row(modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).background(c.selected, CircleShape), contentAlignment = Alignment.Center) { Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp)) }
+        Box(Modifier.size(38.dp).background(c.selected, CircleShape), contentAlignment = Alignment.Center) { Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp)) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (line.isNotEmpty()) Text(line, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         end?.let { Spacer(Modifier.width(8.dp)); it() }
     }
 }
 
-/** Somebody in voice, on their profile: how they are heard, the channel, and what they are playing; a tap opens the channel. Everybody signed in may see who is in voice. */
-@Composable
-internal fun ProfileVoice(plugin: VillaNetPlugin, userId: String, host: PluginHost) {
-    val snap by plugin.snapshot.collectAsState()
-    val outdated by plugin.outdated.collectAsState()
-    val accounts by plugin.accounts.collectAsState()
-    val v = voiceHere(snap, userId)?.takeIf { outdated == null } ?: return
-    val open = v.channel?.let { id -> Modifier.clickable(onClickLabel = "Voice channel", role = Role.Button) { openVoiceChannel(plugin, host, id) } } ?: Modifier
-    ProfileLine(
-        voiceIcon(v.state), voiceWords(v), voiceDetail(v, steamGameOf(accounts, userId)), tint = Matty.colors.online,
-        modifier = Modifier.clip(Matty.CardShape).background(Matty.colors.pill).then(open).semantics(mergeDescendants = true) {},
-    )
-}
-
 /**
- * The accounts somebody connected, on their profile: Steam (while they aren't in a game, which has a
- * card of its own) and their Hytale username, to copy. Only for a reader who may watch: the server
- * sends them to nobody else, and what was held goes as the lock closes.
+ * Where somebody is just now, in one card on their profile: in voice (a tap opens the channel; everybody
+ * signed in may see who is there), in a game on Steam, or else their Steam account, and their Hytale
+ * username, to copy. The games and accounts are only for a reader who may watch: the server sends them
+ * to nobody else, and what was held goes as the lock closes. No game art: that lives on Steam's
+ * servers, which VillaNET doesn't relay. Nothing at all while there is nothing to say.
  */
 @Composable
-internal fun ProfileAccounts(plugin: VillaNetPlugin, userId: String, host: PluginHost) {
+internal fun ProfileNow(plugin: VillaNetPlugin, userId: String, host: PluginHost) {
     val access by plugin.access.collectAsState()
-    val accounts by plugin.accounts.collectAsState()
-    if (access?.canWatch != true) return
+    val snap by plugin.snapshot.collectAsState()
+    val outdated by plugin.outdated.collectAsState()
+    val held by plugin.accounts.collectAsState()
+    val accounts = held.takeIf { access?.canWatch == true }
+    val voice = voiceHere(snap, userId)?.takeIf { outdated == null }
+    val game = steamGameOf(accounts, userId)
     val steam = steamRowOf(accounts, userId)
     val hytale = hytaleNameOf(accounts, userId)
-    if (steam == null && hytale == null) return
+    if (voice == null && game == null && steam == null && hytale == null) return
     val c = Matty.colors
     Column(Modifier.fillMaxWidth().clip(Matty.CardShape).background(c.pill).padding(vertical = 4.dp)) {
+        if (voice != null) {
+            val open = voice.channel?.let { id -> Modifier.clickable(onClickLabel = "Voice channel", role = Role.Button) { openVoiceChannel(plugin, host, id) } } ?: Modifier
+            // Only the channel: a game they are in has the next line.
+            ProfileLine(voiceIcon(voice.state), voiceWords(voice), voiceDetail(voice, null), tint = c.online, modifier = open.semantics(mergeDescendants = true) {})
+        }
+        if (game != null) {
+            val on = accounts?.people?.get(userId)?.steam
+            val name = on?.name.orEmpty().trim()
+            ProfileLine(
+                Icons.Outlined.SportsEsports, game.ifEmpty { "In a game" }, (if (game.isEmpty()) "On Steam" else "Playing on Steam") + if (name.isEmpty()) "" else " · $name", tint = c.online,
+                end = steamProfileUrl(on?.url.orEmpty())?.let { { SteamPage(host, it, name) } },
+            )
+        }
         if (steam != null) ProfileLine(Icons.Outlined.SportsEsports, steam.name, steam.line, tint = if (steam.online) c.title else c.textTertiary, end = steam.url?.let { { SteamPage(host, it, steam.name) } })
         if (hytale != null) ProfileLine(Icons.Outlined.SportsEsports, hytale, "Hytale username") { CopyName(hytale) }
     }

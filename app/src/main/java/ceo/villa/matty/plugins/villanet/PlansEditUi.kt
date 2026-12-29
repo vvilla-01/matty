@@ -201,7 +201,7 @@ internal fun ProfilePlans(plugin: VillaNetPlugin, userId: String, host: PluginHo
     VillaNetColors {
         val c = Matty.colors
         Column(Modifier.fillMaxWidth().clip(Matty.CardShape).background(c.pill).padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 8.dp)) {
-            Text("STREAMING NEXT", color = c.textSecondary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+            Text("Streaming next", color = c.title, style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(4.dp))
             plans.forEach { p ->
                 val watch = planWatchOf(p, snap?.people.orEmpty(), now)

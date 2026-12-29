@@ -234,12 +234,17 @@ class VillaNetBannersTest {
         // A guest can't have one, but can still take one away.
         assertEquals(emptyList<BannerEntry>(), bannerEntries(mine = true, hasBanner = false, admin = false, guest = true))
         assertEquals(listOf(BannerEntry.RemoveMine), bannerEntries(mine = true, hasBanner = true, admin = false, guest = true))
-        // A system admin on somebody else's profile: only one with a banner.
+        // A system admin on somebody else's profile: only one with a banner, or with a look.
         assertEquals(listOf(BannerEntry.RemoveTheirs), bannerEntries(mine = false, hasBanner = true, admin = true, guest = false))
         assertEquals(emptyList<BannerEntry>(), bannerEntries(mine = false, hasBanner = false, admin = true, guest = false))
+        assertEquals(listOf(BannerEntry.RemoveTheirs, BannerEntry.RemoveTheirLook), bannerEntries(mine = false, hasBanner = true, admin = true, guest = false, hasLook = true))
+        assertEquals(listOf(BannerEntry.RemoveTheirLook), bannerEntries(mine = false, hasBanner = false, admin = true, guest = false, hasLook = true))
+        // One's own look is changed on Your profile, an admin's too.
+        assertEquals(listOf(choose, BannerEntry.RemoveMine), bannerEntries(mine = true, hasBanner = true, admin = true, guest = false, hasLook = true))
         // Anybody else: no button at all.
         assertEquals(emptyList<BannerEntry>(), bannerEntries(mine = false, hasBanner = true, admin = false, guest = false))
         assertEquals(emptyList<BannerEntry>(), bannerEntries(mine = false, hasBanner = false, admin = false, guest = false))
+        assertEquals(emptyList<BannerEntry>(), bannerEntries(mine = false, hasBanner = true, admin = false, guest = false, hasLook = true))
     }
 
     @Test

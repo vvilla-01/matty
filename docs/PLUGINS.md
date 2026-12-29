@@ -88,8 +88,9 @@ interface MattyPlugin {
     @Composable fun adminNews(): AdminNews?                    // whether something waits there, for the dot
                                                                // beside Server admin
     @Composable fun ProfileExtras(userId: String, host: PluginHost)
-    @Composable fun ProfileCards(userId: String, host: PluginHost) // cards under who they are, on a
-                                                               // profile sheet and on your You page
+    @Composable fun ProfileCards(userId: String, host: PluginHost, onSheet: Boolean) // cards under who
+                                                               // they are, on a profile sheet (where
+                                                               // onSheet says so) and on your You page
                                                                // (Matty Plugin: the rank card)
     @Composable fun YourProfile(host: PluginHost)              // what you can change about yourself, on
                                                                // Your profile under your name and
@@ -218,7 +219,7 @@ class PollsPlugin(private val c: AppContainer) : MattyPlugin {
 (id `ceo.villa.matty`), Matty's companion on the server, for live streams. Mattermost lists it as
 "Matty". A server gives it a name of its own (System Console › Plugins › Matty › Name and artwork),
 which the module shows wherever a person reads it (the Plugins screen, the panel's header button
-and title, "Live on Acme TV — Watch", "Acme TV is locked." from a server that named it Acme TV),
+and title, "Live on Acme TV", "Acme TV is locked." from a server that named it Acme TV),
 from `name` in `GET /api/v1/access`, and "Matty" until the server says. Words about the software
 itself (that it is too old, which release it is) say "Matty Plugin" whatever the server calls it.
 This version works with Matty Plugin 4.0.0 or newer (contract revision 4); voice channels need
@@ -463,8 +464,9 @@ and accounts need 4.11.0. It covers:
   /api/v1/me/look/picture/crop`; `DELETE /api/v1/me/look/picture`). It is loaded from `GET
   /api/v1/look/picture?user=&v=`, softened by a blur of 1 dp (its standard deviation) under a
   scrim of the person's background (black with none) at 0.7, and a GIF there moves only while its row is on screen, Matty is in
-  front and **Hold member list pictures still** is off. A system admin has **Remove look** on
-  somebody else's profile (`DELETE /api/v1/admin/look?user=`)
+  front and **Hold member list pictures still** is off. A system admin has **Remove look**
+  behind the ⋯ on the banner of somebody else's profile (`DELETE /api/v1/admin/look?user=`), beside
+  **Remove banner**
 - What pictures are sent as, from the snapshot's `pictures` (plugin 4.12.0): a still banner and a
   still behind a name go as a WebP while `pictures.types` has `image/webp`, and to a plugin without
   the word as before, a JPEG (a banner with see-through parts a PNG). `pictures.photos` is for photos
@@ -530,7 +532,7 @@ and accounts need 4.11.0. It covers:
     (`soundsAsGood`). The plugin's times stay on its own clock, which its answers and events tell
     (`clockAhead`), so that a wait is as long here as there; the bars are drawn from that clock on
     every frame
-- LIVE rings on streamers' avatars and a "Live on <name> — Watch" row on their profiles
+- LIVE rings on streamers' avatars and a "Live on <name>" card with **Watch** on their profiles
 - The composer guard that refuses a bare Broadcast Box token
 - The three checks below, through `checks()`
 - A newer release of the plugin, through `update()` (`plugins/villanet/PluginInstall.kt`), below

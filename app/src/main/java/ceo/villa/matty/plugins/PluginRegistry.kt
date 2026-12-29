@@ -219,10 +219,11 @@ interface MattyPlugin {
 
     /**
      * Cards on a user's profile sheet and on your own You page, under who they are (VillaNET: the
-     * rank card while levels are on).
+     * rank card while levels are on). [onSheet]: on the sheet, whose ground is a card's own colour,
+     * so a card there is drawn a step apart from it.
      */
     @Composable
-    fun ProfileCards(userId: String, host: PluginHost) {}
+    fun ProfileCards(userId: String, host: PluginHost, onSheet: Boolean) {}
 
     /**
      * What a module adds to Your profile, the page where you change your name, your picture and

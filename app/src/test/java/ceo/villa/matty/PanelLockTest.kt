@@ -89,6 +89,8 @@ class PanelLockTest {
     fun accountsAreOnlyShownToAReaderWhoMayWatch() {
         val ui = source("PlayingUi.kt")
         assertTrue("if (access?.canWatch == true) inGameNow(accounts) else emptyMap()" in ui)
-        assertTrue("if (access?.canWatch != true) return" in part(ui, "internal fun ProfileAccounts(", "\n}\n"))
+        val now = part(ui, "internal fun ProfileNow(", "\n}\n")
+        assertTrue("val accounts = held.takeIf { access?.canWatch == true }" in now)
+        assertEquals("nothing reads them past that", 1, Regex("\\bheld\\b").findAll(now.substringAfter("plugin.accounts.collectAsState()")).count())
     }
 }

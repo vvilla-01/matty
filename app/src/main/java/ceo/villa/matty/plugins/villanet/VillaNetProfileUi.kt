@@ -2,14 +2,13 @@ package ceo.villa.matty.plugins.villanet
 
 import androidx.compose.animation.core.snap
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,49 +31,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.theme.Matty
 import ceo.villa.matty.ui.theme.VillaNetRed
-import ceo.villa.matty.ui.theme.VillaNetRedOnBlack
 
 /**
- * Discord's "Playing a game" on a profile: the game they're in on Steam, and their Steam profile.
- * Only while they're in one, and never for a reader VillaNET hasn't let in. No game art: that lives
- * on Steam's servers, which VillaNET doesn't relay.
+ * What somebody is up to, under who they are: on the air, then in voice, in a game and where else
+ * they play in one card, what they plan to stream, and the awards they hold.
  */
-@Composable
-private fun SteamPlayingCard(plugin: VillaNetPlugin, userId: String, host: PluginHost) {
-    val me by plugin.access.collectAsState()
-    val accounts by plugin.accounts.collectAsState()
-    if (me?.canWatch != true) return
-    val game = steamGameOf(accounts, userId) ?: return
-    val steam = accounts?.people?.get(userId)?.steam ?: return
-    val c = Matty.colors
-    val profile = steamProfileUrl(steam.url)
-    Column(Modifier.fillMaxWidth().clip(Matty.CardShape).background(c.pill).padding(14.dp)) {
-        Text("PLAYING A GAME", color = c.textSecondary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(c.selected), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.SportsEsports, null, tint = c.title, modifier = Modifier.size(26.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(game.ifEmpty { "In a game" }, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(if (steam.name.isNotBlank()) "on Steam · ${steam.name}" else "on Steam", color = c.textSecondary,
-                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (profile != null) {
-                Spacer(Modifier.width(8.dp))
-                SteamPage(host, profile, steam.name)
-            }
-        }
-    }
-}
-
 @Composable
 fun VillaNetProfileExtras(plugin: VillaNetPlugin, userId: String, host: PluginHost) {
     val snap by plugin.snapshot.collectAsState()
@@ -82,38 +49,47 @@ fun VillaNetProfileExtras(plugin: VillaNetPlugin, userId: String, host: PluginHo
     // copy is a minute old) and keeps: most profiles open with it already in hand.
     val boards by plugin.boards.collectAsState()
     LaunchedEffect(plugin, userId) { plugin.boardsProfileOpen() }
-    val c = Matty.colors
     // The card that stands for them while they're on the air: the server says which.
     val live = snap?.people?.get(userId)?.live.orEmpty()
     val s = if (live.isEmpty()) null else snap?.streams?.firstOrNull { it.handle == live }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         BannerTrouble(plugin, userId)
-        if (s != null) Column(Modifier.fillMaxWidth().clip(Matty.CardShape).background(LiveRed.copy(alpha = 0.14f))) {
-            Row(
-                // Start the stream, then open the panel; the profile sheet slides away by itself.
-                // Twitch on its own screen when the server allows it (it slides away for that too), else on Twitch.
-                Modifier.fillMaxWidth().clickable { plugin.watching.watchFrom(host, s, inPanel = false) }.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LiveBadge()
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Live on ${plugin.displayName()}", color = c.title, style = MaterialTheme.typography.titleSmall)
-                    Text(profileLiveLine(s, rememberNow()), color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                OnNowCover(plugin, s, Modifier.padding(end = 4.dp))
-                Text("Watch", color = if (c.isDark) VillaNetRedOnBlack else VillaNetRed, style = MaterialTheme.typography.labelLarge)
-            }
-            // Under the row a tap watches from: what a tap in the title opens is its own.
-            FoldedTitle(host, s, Modifier.padding(start = 10.dp, end = 10.dp, bottom = 6.dp))
-            alsoTwitchUrl(s)?.let { page -> AlsoOnTwitch(page) }
-        }
-        ProfileVoice(plugin, userId, host)
+        if (s != null) LiveCard(plugin, s, host)
+        ProfileNow(plugin, userId, host)
         ProfilePlans(plugin, userId, host)
-        SteamPlayingCard(plugin, userId, host)
-        ProfileAccounts(plugin, userId, host)
         // Trophies show whether or not the person is live.
         VillaNetAwardList(boards.boards, userId, plugin.displayName()) { id -> host.repo.avatarUrl(id) }
+    }
+}
+
+/** On the air: a tap anywhere but on the title, the cover or Twitch watches, which the button at its end says. */
+@Composable
+private fun LiveCard(plugin: VillaNetPlugin, s: VnStream, host: PluginHost) {
+    val c = Matty.colors
+    Column(Modifier.fillMaxWidth().clip(Matty.CardShape).background(LiveRed.copy(alpha = 0.14f))) {
+        Row(
+            // Start the stream, then open the panel; the profile sheet slides away by itself.
+            // Twitch on its own screen when the server allows it (it slides away for that too), else on Twitch.
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { plugin.watching.watchFrom(host, s, inPanel = false) }.padding(start = 14.dp, top = 14.dp, end = 14.dp, bottom = if (s.motd.isBlank()) 14.dp else 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                // Large text puts the words under the badge.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    LiveBadge()
+                    Text("Live on ${if (s.isTwitch) "Twitch" else plugin.displayName()}", color = c.title, style = MaterialTheme.typography.titleSmall)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(profileLiveLine(s, rememberNow()), color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            OnNowCover(plugin, s, Modifier.padding(start = 8.dp))
+            Spacer(Modifier.width(10.dp))
+            // The row is what is pressed; this says so.
+            Text("Watch", color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.background(VillaNetRed, CircleShape).padding(horizontal = 16.dp, vertical = 9.dp))
+        }
+        // Under the row a tap watches from: what a tap in the title opens is its own.
+        FoldedTitle(host, s, Modifier.padding(start = 10.dp, end = 10.dp, bottom = 6.dp))
+        alsoTwitchUrl(s)?.let { page -> AlsoOnTwitch(page) }
     }
 }
 

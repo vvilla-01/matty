@@ -489,22 +489,20 @@ class VillaNetContractTest {
         assertTrue(b.allTime.isNotEmpty() && b.month.isNotEmpty() && b.monthLabel.isNotEmpty())
 
         // Bob holds one of everything a profile can show. The rows, their order and their titles
-        // are the server's; the app gives each its figures and nothing more.
-        val rows = VillaNetAwardLogic.rowsFor(b, "u-bob")
+        // are the server's; the app gives each a tile with its figures and nothing more.
+        val tiles = VillaNetAwardLogic.tilesFor(b, "u-bob")
         assertEquals(
-            listOf("Runner-up", "Champion", "Top Snooper", "Best Clipper", "Biggest fan of Dave", "Achievements", "Monthly champion"),
-            rows.map { it.title },
+            listOf("Runner-up", "Champion", "Top Snooper", "Best Clipper", "Biggest fan of Dave", "On the podium 1 month", "Monthly champion", "Monthly runner-up"),
+            tiles.map { it.title },
         )
-        assertEquals("All time · 1h", rows[0].meta)
-        assertEquals("${b.monthLabel} · 10m", rows[1].meta)
-        assertEquals("All time · 25h watching others", rows[2].meta)
-        assertEquals("All time · 12 upvotes on 3 clips", rows[3].meta)
-        assertEquals("25 hours watching", rows[4].meta)
-        assertEquals(listOf("On the podium 1 month"), rows[5].chips.map { it.text })
-        assertEquals(listOf(2 to 1), rows[6].tallies.map { it.rank to it.count })
+        assertEquals(
+            listOf("All time · 1h", "${b.monthLabel} · 10m", "All time · 25h watching others", "All time · 12 upvotes on 3 clips", "25 hours watching", "Achievement"),
+            tiles.take(6).map { it.detail },
+        )
+        assertEquals(List(8) { 1 }, tiles.map { it.count })
         // And who is whose biggest fan, the other way round, from the list.
         assertEquals("Bob Turner", VillaNetAwardLogic.biggestFan(b, "u-dave")?.fan)
-        assertTrue(VillaNetAwardLogic.rowsFor(b, "u-nobody").isEmpty())
+        assertTrue(VillaNetAwardLogic.tilesFor(b, "u-nobody").isEmpty())
     }
 
     @Test

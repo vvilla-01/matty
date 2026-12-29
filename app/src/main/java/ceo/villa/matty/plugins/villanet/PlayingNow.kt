@@ -49,7 +49,7 @@ private val STEAM_PROFILE = Regex("\\Ahttps://steamcommunity\\.com/profiles/[0-9
 internal fun steamProfileUrl(url: String): String? = url.takeIf { STEAM_PROFILE.matches(it) }
 
 /**
- * [userId]'s Steam account while they aren't in a game (that has a card of its own): online, busy
+ * [userId]'s Steam account while they aren't in a game (that has a line of its own): online, busy
  * or away as Steam says. Offline, private and not known read the same, so nothing is said of them.
  */
 internal fun steamRowOf(a: VnAccounts?, userId: String): SteamRow? {
