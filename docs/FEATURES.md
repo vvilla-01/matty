@@ -424,17 +424,18 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   notifications still arrive, and Reply and Mark as read on them still work. A server that also
   asks for an unlock shows its lock first
 - The server's **System-wide notification** (Mattermost's own, which an admin writes in the System
-  Console; licensed servers have it, Mattermost Entry included) shows as a bar at the top of every
-  page, in the admin's colours, and the page moves down for it. It has room for two lines, or one on
-  a phone held sideways. Tap it for the whole text, where links work as they do in a message. Where
-  the admin allows it, the cross on the bar or **Dismiss** below the text puts it away on this phone,
-  also after a restart, until the text changes, Matty sees that the admin switched it off, or you sign
-  out. If it was switched off and on again while Matty was closed, the same text stays away; a changed
-  text shows for everybody. A change by the admin shows at once. With several servers you see the one
-  of the server on screen. Pictures and streams in full screen are shown without it, and it steps
-  aside while you type where the keyboard leaves little room, as on a phone held sideways. A colour
-  Matty cannot read becomes Mattermost's own, and words too close to the bar's colour are black or
-  white. It is not one of the Matty Plugin's announcements, which are posts
+  Console; Mattermost Enterprise Edition has it, also as the free Mattermost Entry, and Team Edition
+  does not) shows as a bar at the top of every page, in the admin's colours, and the page moves down
+  for it. It has room for two lines, or one on a phone held sideways. Tap it for the whole text,
+  where links work as they do in a message. Where the admin allows it, the cross on the bar or
+  **Dismiss** below the text puts it away on this phone, also after a restart, until the text
+  changes, Matty sees that the admin switched it off, or you sign out. If it was switched off and on
+  again while Matty was closed, the same text stays away; a changed text shows for everybody. A
+  change by the admin shows at once. With several servers you see the one of the server on screen.
+  Pictures and streams in full screen are shown without it, and it steps aside while you type where
+  the keyboard leaves little room, as on a phone held sideways. A colour Matty cannot read becomes
+  Mattermost's own, and words too close to the bar's colour are black or white. It is not one of the
+  Matty Plugin's announcements, which are posts
 - Notifications with inline reply and mark-as-read, fed by UnifiedPush (end-to-end encrypted, with no connection kept open; needs Matty Plugin 4.1.0 on the server; Settings → Notifications says how it stands for the server on screen) or, while push does not work for the server, by the live WebSocket; replying from one doesn't make you show as online, and a thread's notification opens that thread, and its Mark as read marks the thread read up to the newest message it showed; with more than one server signed in, each notification says which server it is from. **Show who and what in notifications** (Settings → Notifications), switched off, leaves only that there is a new message, on the lock screen too
 - **Stay connected in the background** (Settings → Notifications) keeps the live WebSocket open while Matty is in the background, only while push does not work for the server, and Android shows a silent notification while it runs. Matty does not stay connected while push works for this server: it stops by itself when push starts working and starts again, the next time Matty is in front, when push stops working; the switch stays as you left it. While push works, notifications in the background follow your Mattermost push preferences. While it runs, **Hide its notification** opens Android's settings for its "Background connection" channel: turning that off hides the notification and Matty stays connected. While Matty stays connected, Mattermost shows you as Away instead of Offline
 - Presence follows Matty: in the background, with no background connection, stream or voice call running, the live WebSocket closes after 15 seconds, so Mattermost shows you Offline; while Matty is open, touching it keeps you Online, and coming back to it shows you Online at once
