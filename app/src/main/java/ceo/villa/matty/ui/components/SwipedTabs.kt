@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.scrollableArea
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -43,6 +44,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -89,13 +91,18 @@ class TabPages(first: Int, val count: Int) {
     /** The page the finger found: one swipe goes to the one beside it and no further. */
     private var from = first
 
-    /** This finger has moved a row that scrolls sideways itself. */
+    /** This finger is on a row that scrolls sideways itself, and what the pages move by comes from there. */
+    private var onRow = false
+
+    /** That row has moved, so the swipe is its own. */
     private var rowMoved = false
 
     /** Counts [goTo], for a page still gliding to its place to know it is no longer wanted. */
     private var jumps = 0
 
-    private val moved = ScrollableState(::drag)
+    // A row that goes while the finger is on it (its stream ended) leaves the finger to the pages,
+    // with all of the way it has come: the swipe is over by then.
+    private val moved = ScrollableState { px -> if (onRow) 0f else drag(px) }
 
     /** The pages under a finger. What a row inside leaves over comes by [Rows] alone, so not by here. */
     internal val scroll: ScrollableState = object : ScrollableState by moved {
@@ -119,6 +126,7 @@ class TabPages(first: Int, val count: Int) {
 
     internal fun touched() {
         from = at.roundToInt()
+        onRow = false
         rowMoved = false
         finger = true
     }
@@ -157,13 +165,22 @@ class TabPages(first: Int, val count: Int) {
      * lifts, so that coming to its end doesn't turn the tab. One that finds the row with nothing
      * left to show that way (or a row that fits) moves the pages, a flick too.
      */
-    internal inner class Rows(rtl: Boolean) : NestedScrollConnection {
+    internal inner class Rows(rtl: Boolean, private val flick: Float) : NestedScrollConnection {
         /** From a finger's way across the screen to the pages' way, and back. */
         private val way = if (rtl) 1f else -1f
 
+        /**
+         * Whether a finger is moving the row. UserInput alone doesn't say so: a row that brings
+         * its chosen chip into view, or that TalkBack or a key scrolls, says it too. And while the
+         * finger has the pages themselves, a row that moves does it by itself. A finger's last move
+         * can come just after it has left, with the pages still where it brought them.
+         */
+        private fun byFinger(source: NestedScrollSource) =
+            source == NestedScrollSource.UserInput && (finger || (onRow && between != null)) && !scroll.isScrollInProgress
+
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
             // The finger turned round: the pages it had moved go back before the row does.
-            if (source != NestedScrollSource.UserInput || between == null) return Offset.Zero
+            if (!byFinger(source) || between == null) return Offset.Zero
             val px = available.x * way
             val back = (from - at) * width
             if (px == 0f || back == 0f || sign(px) != sign(back)) return Offset.Zero
@@ -173,10 +190,18 @@ class TabPages(first: Int, val count: Int) {
         }
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            // A row still gliding by itself ends at its end: only a finger moves the pages.
-            if (source != NestedScrollSource.UserInput) return Offset.Zero
-            if (consumed.x != 0f) rowMoved = finger
-            return if (rowMoved || available.x == 0f) Offset.Zero else Offset(drag(available.x * way) * way, 0f)
+            // A row that moves by itself ends at its end: only a finger moves the pages.
+            if (!byFinger(source) || (consumed.x == 0f && available.x == 0f)) return Offset.Zero
+            onRow = true
+            if (consumed.x != 0f) rowMoved = true
+            return if (rowMoved) Offset.Zero else Offset(drag(available.x * way) * way, 0f)
+        }
+
+        /** Let go with the pages on their way, they get all of the speed: a flick back is theirs, not the row's. */
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            if (between == null || available.x == 0f || !onRow) return Velocity.Zero
+            scroll.scroll { letGo(available.x * way, flick) }
+            return Velocity(available.x, 0f)
         }
     }
 }
@@ -207,11 +232,12 @@ fun SwipedTabs(pages: TabPages, modifier: Modifier = Modifier, page: @Composable
             override suspend fun ScrollScope.performFling(initialVelocity: Float): Float = pages.letGo(initialVelocity, flick)
         }
     }
-    val rows = remember(pages, rtl) { pages.Rows(rtl) }
+    val rows = remember(pages, rtl, flick) { pages.Rows(rtl, flick) }
     val kept = rememberSaveableStateHolder()
     val shown by remember(pages) { derivedStateOf { pages.shown } }
-    // Never left between two tabs: the row under the finger can go with the finger still on it (its
-    // stream ended), and the pages can leave the screen in the middle of a swipe and come back.
+    // Never left between two tabs: the pages can leave the screen in the middle of a swipe (the
+    // header stays), and the row under the finger can go with the finger still on it (its stream ended).
+    DisposableEffect(pages) { onDispose { if (pages.between != null) pages.goTo(pages.open) } }
     LaunchedEffect(pages, flick) {
         snapshotFlow { pages.stray }.collect { stray ->
             if (!stray) return@collect

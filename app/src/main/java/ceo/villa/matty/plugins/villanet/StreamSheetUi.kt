@@ -133,12 +133,14 @@ internal fun titleText(parts: List<TitlePart>, people: Map<String, String>, link
 @Composable
 internal fun FoldedTitle(host: PluginHost, s: VnStream, modifier: Modifier = Modifier) {
     if (s.motd.isBlank()) return
-    var open by rememberSaveable(s.handle) { mutableStateOf(false) }
+    // Which stream's is unfolded, not only that one is: kept while the tab is away, it could meet another stream.
+    var unfolded by rememberSaveable { mutableStateOf<String?>(null) }
+    val open = unfolded == s.handle
     var cut by remember(s.motd) { mutableStateOf(false) }
     val folds = open || cut
     Box(
         modifier.fillMaxWidth().clip(Matty.RowShape)
-            .then(if (folds) Modifier.clickable(onClickLabel = if (open) "Show less" else "Show the whole title") { open = !open } else Modifier)
+            .then(if (folds) Modifier.clickable(onClickLabel = if (open) "Show less" else "Show the whole title") { unfolded = if (open) null else s.handle } else Modifier)
             .padding(horizontal = 4.dp, vertical = 6.dp),
     ) {
         StreamTitle(

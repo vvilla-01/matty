@@ -21,6 +21,7 @@ import ceo.villa.matty.plugins.villanet.durationSaid
 import ceo.villa.matty.plugins.villanet.familySub
 import ceo.villa.matty.plugins.villanet.fanRows
 import ceo.villa.matty.plugins.villanet.highestStep
+import ceo.villa.matty.plugins.villanet.inView
 import ceo.villa.matty.plugins.villanet.hoursBoardSub
 import ceo.villa.matty.plugins.villanet.ladder
 import ceo.villa.matty.plugins.villanet.medalRows
@@ -136,9 +137,21 @@ class BoardRulesTest {
         val ui = panelSource()
         val at = ui.indexOf("private fun BoardTabRow(").also { assertTrue(it >= 0) }
         val row = ui.substring(at, ui.indexOf("\n}\n", at))
-        assertTrue(row.contains("Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).selectableGroup().padding(start = 16.dp, end = 16.dp,"))
-        assertTrue(row.contains("if (chosen == t && width > 0) view.bringIntoView(Rect(-peek, 0f, width + peek, 1f))"))
+        assertTrue(row.contains("Modifier.bleed(16.dp).horizontalScroll(row).selectableGroup().padding(start = 16.dp, end = 16.dp,"))
+        assertTrue(row.contains("inView(row.value, row.viewportSize, start, end, with(density) { TAB_PEEK.roundToPx() }).coerceIn(0, row.maxValue)"))
         // More than the 8dp between two tabs, or it would be the gap alone.
         assertTrue(ui.contains("private val TAB_PEEK = 32.dp"))
+        // A request to be brought into view would move the panel's pages by what the row has no room for.
+        assertTrue("bringIntoView(" !in row)
+    }
+
+    @Test
+    fun theChosenBoardsTabComesIntoViewWithTheStartOfTheNext() {
+        assertEquals("in view already", 0, inView(now = 0, view = 400, start = 16, end = 116, peek = 32).coerceAtLeast(0))
+        assertEquals(200, inView(now = 200, view = 400, start = 240, end = 340, peek = 32))
+        assertEquals("cut off at the end", 132, inView(now = 0, view = 400, start = 400, end = 500, peek = 32))
+        assertEquals("just out by its neighbour's start", 12, inView(now = 0, view = 400, start = 280, end = 380, peek = 32))
+        assertEquals("back again", 68, inView(now = 200, view = 400, start = 100, end = 180, peek = 32))
+        assertTrue("before the first there is nothing", inView(now = 60, view = 400, start = 16, end = 116, peek = 32) < 0)
     }
 }

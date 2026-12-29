@@ -1,13 +1,16 @@
 package ceo.villa.matty
 
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.unit.Velocity
 import ceo.villa.matty.ui.components.TabPages
 import ceo.villa.matty.ui.components.tabReached
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -23,6 +26,7 @@ class SwipedTabsTest {
     private object Frames : MonotonicFrameClock {
         private var t = 0L
         override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
+            yield() // As between two frames on a phone: others get their turn.
             t += 16_000_000L
             return onFrame(t)
         }
@@ -133,6 +137,8 @@ class SwipedTabsTest {
                 a.drag(700f)
                 a.released()
                 val glide = launch { a.letGo(0f, flick) }
+                repeat(5) { yield() }
+                assertTrue("it is on its way: ${a.at}", a.at > 0.7f && a.at < 1f)
                 a.goTo(3)
                 glide.join()
             }
@@ -155,7 +161,7 @@ class SwipedTabsTest {
     @Test
     fun aRowThatMovedKeepsTheSwipe() {
         val a = pages(0)
-        val rows = a.Rows(rtl = false)
+        val rows = a.Rows(rtl = false, flick)
         a.touched()
         assertEquals("the row takes it all", 0f, rows.moved(-200f, took = -200f))
         assertEquals("it came to its end: the tab stays", 0f, rows.moved(-200f, took = -50f))
@@ -168,7 +174,7 @@ class SwipedTabsTest {
     @Test
     fun aRowWithNothingMoreToShowLetsTheTabTurn() {
         val a = pages(0)
-        val rows = a.Rows(rtl = false)
+        val rows = a.Rows(rtl = false, flick)
         a.touched()
         assertEquals(-200f, rows.moved(-200f), 0.01f)
         assertEquals(0.2f, a.between!!, 0.0001f)
@@ -179,7 +185,7 @@ class SwipedTabsTest {
     @Test
     fun turningRoundThePagesGoBackBeforeTheRowDoes() {
         val a = pages(0)
-        val rows = a.Rows(rtl = false)
+        val rows = a.Rows(rtl = false, flick)
         a.touched()
         rows.moved(-200f)
         assertEquals("only as far as they had come", 200f, rows.onPreScroll(Offset(350f, 0f), NestedScrollSource.UserInput).x, 0.01f)
@@ -190,23 +196,79 @@ class SwipedTabsTest {
     }
 
     @Test
+    fun aFlickBackBegunOnARowIsThePagesAndNotTheRows() {
+        val a = pages(0)
+        val rows = a.Rows(rtl = false, flick)
+        a.touched()
+        rows.moved(-800f)
+        a.released()
+        assertEquals("the last move, heard of just after the finger left", 100f, rows.moved(100f), 0.01f)
+        // To the right, back to where it came from: the row could go that way too.
+        assertEquals("all of it", 2000f, runBlocking(Frames) { rows.onPreFling(Velocity(2000f, 0f)) }.x, 0f)
+        assertEquals("though it was past halfway", 0, a.open)
+        assertNull(a.between)
+        a.touched()
+        rows.moved(-200f, took = -200f)
+        a.released()
+        assertEquals("with the pages at rest it is the row's", Velocity.Zero, runBlocking(Frames) { rows.onPreFling(Velocity(-2000f, 0f)) })
+    }
+
+    @Test
+    fun aRowThatGoesUnderTheFingerTakesTheSwipeWithIt() {
+        // Compose hands the finger to the pages then, with all of the way it has come so far.
+        val a = pages(0)
+        val rows = a.Rows(rtl = false, flick)
+        a.touched()
+        rows.moved(-300f)
+        runBlocking(Frames) { a.scroll.scroll(MutatePriority.UserInput) { scrollBy(300f) } }
+        assertEquals("not twice", 0.3f, a.between!!, 0.0001f)
+        a.up()
+        assertEquals(0, a.open)
+        a.touched()
+        runBlocking(Frames) { a.scroll.scroll(MutatePriority.UserInput) { scrollBy(300f) } }
+        assertEquals("the next finger moves them again", 0.3f, a.between!!, 0.0001f)
+    }
+
+    @Test
     fun aRowsOwnGlideNeverTurnsTheTab() {
         val a = pages(0)
-        val rows = a.Rows(rtl = false)
+        val rows = a.Rows(rtl = false, flick)
         a.touched()
         a.released()
         assertEquals(Offset.Zero, rows.onPostScroll(Offset.Zero, Offset(-400f, 0f), NestedScrollSource.SideEffect))
         assertEquals(0f, a.scroll.dispatchRawDelta(400f))
         assertNull(a.between)
+        // Brought into view, or scrolled by TalkBack or a key: that comes as UserInput, without a finger.
+        assertEquals(0f, rows.moved(-400f))
+        assertNull(a.between)
         // Nor does a list that scrolls up and down.
+        a.touched()
         assertEquals(Offset.Zero, rows.onPostScroll(Offset(0f, -40f), Offset(0f, -40f), NestedScrollSource.UserInput))
         assertNull(a.between)
     }
 
     @Test
+    fun aRowThatMovesByItselfUnderASwipeIsNotTheFingers() {
+        // The boards' chips bring the chosen one into view as the page comes in under the finger.
+        val a = pages(2)
+        val rows = a.Rows(rtl = false, flick)
+        a.touched()
+        runBlocking(Frames) {
+            a.scroll.scroll(MutatePriority.UserInput) {
+                scrollBy(200f)
+                assertEquals(0f, rows.moved(48f))
+                assertEquals(0f, rows.moved(-80f, took = -80f))
+            }
+        }
+        assertEquals("the pages stay under the finger", 2.2f, a.between!!, 0.0001f)
+        a.up(2000f)
+        assertEquals("and the flick counts", 3, a.open)
+    }
+
+    @Test
     fun writtenFromRightToLeftTheRowsHandOverTheOtherWay() {
         val a = pages(0)
-        val rows = a.Rows(rtl = true)
+        val rows = a.Rows(rtl = true, flick)
         a.touched()
         assertEquals(200f, rows.moved(200f), 0.01f)
         assertEquals(0.2f, a.between!!, 0.0001f)
@@ -235,5 +297,7 @@ class SwipedTabsTest {
         val panel = panelSource()
         assertTrue("1 -> ClipsTab(plugin, host, open = tab == 1," in panel)
         assertTrue("if (open && newest > 0) plugin.clipMaking.sawClips(newest)" in panel)
+        // And what the dot is about is in view when the tab comes back, however it was left.
+        assertTrue("if (news) { yoursAlone = false; topVoted = false; place.requestScrollToItem(0) }" in panel)
     }
 }
