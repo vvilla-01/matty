@@ -110,8 +110,9 @@ class TabPages(first: Int, val count: Int) {
     private var jumps = 0
 
     // A row that goes while the finger is on it (its stream ended) leaves the finger to the pages,
-    // with all of the way it has come: the swipe is over by then.
-    private val moved = ScrollableState { px -> if (onRow) 0f else drag(px) }
+    // with all of the way it has come: the swipe is over by then. That and Android's back are
+    // swallowed: what is left over would stretch the page, as at the end of a list.
+    private val moved = ScrollableState { px -> if (onRow || forBack) px else drag(px) }
 
     /** The pages under a finger. What a row inside leaves over comes by [Rows] alone, so not by here. */
     internal val scroll: ScrollableState = object : ScrollableState by moved {
@@ -157,7 +158,7 @@ class TabPages(first: Int, val count: Int) {
     internal suspend fun letGo(velocity: Float, flick: Float): Float {
         // A row's own fling that ran out isn't a swipe between the tabs.
         val speed = if (rowMoved || forBack) 0f else velocity
-        if (between == null) return velocity
+        if (between == null) return if (forBack) 0f else velocity
         val start = at
         val to = tabReached(start, speed, flick)
         val jump = jumps

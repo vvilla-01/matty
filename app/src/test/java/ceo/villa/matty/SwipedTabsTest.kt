@@ -174,7 +174,11 @@ class SwipedTabsTest {
         assertEquals(0f, a.drag(-300f))
         assertEquals("nor by a row under it", 0f, a.Rows(rtl = false, flick).moved(300f))
         assertNull(a.between)
-        a.up(-3000f)
+        a.touched(forBack = true)
+        // Nothing left over of it either: that would stretch the page, as at the end of a list.
+        runBlocking(Frames) { a.scroll.scroll(MutatePriority.UserInput) { assertEquals(-300f, scrollBy(-300f)) } }
+        assertNull(a.between)
+        assertEquals(0f, a.up(-3000f))
         assertEquals(1, a.open)
         a.swipe(-600f)
         assertEquals("the next finger moves them again", 0, a.open)
