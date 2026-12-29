@@ -253,8 +253,8 @@ interface MattyPlugin {
     fun closeOverlays() {}
 
     /**
-     * Rows the module adds to a team's channel list, after its categories and before "Browse or
-     * create channels" (VillaNET: the voice channels and who is in them). Called in the list's
+     * Rows the module adds to a team's channel list, after its categories, where the list ends
+     * (VillaNET: the voice channels and who is in them). Called in the list's
      * composition, so the module collects what it needs here; the returned rows are added to the
      * list as they are, their keys starting with the module's [id]. Null adds nothing.
      */

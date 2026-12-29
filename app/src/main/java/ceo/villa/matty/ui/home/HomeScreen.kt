@@ -239,7 +239,7 @@ internal fun homeBack(wide: Boolean, panel: PanelValue, page: RailPage?): HomeBa
 @Composable
 private fun MainPage(nav: Navigator, page: RailPage, onMenu: (() -> Unit)?) {
     when (page) {
-        RailPage.Discover -> BrowseChannelsScreen(nav, inMain = true, onMenu = onMenu)
+        RailPage.Discover -> DiscoverScreen(nav, onMenu)
         RailPage.Plugins -> ceo.villa.matty.ui.settings.PluginsScreen(nav, inMain = true, onMenu = onMenu)
     }
 }

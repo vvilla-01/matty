@@ -57,7 +57,6 @@ sealed interface Route {
     data class ChannelInfo(val channelId: String) : Route
     data class Pinned(val channelId: String) : Route
     data object NewMessage : Route
-    data object BrowseChannels : Route
     /** Changing a channel, putting people in it, and looking after the ones there. */
     data class ManageChannel(val channelId: String) : Route
     data class AddPeople(val channelId: String) : Route

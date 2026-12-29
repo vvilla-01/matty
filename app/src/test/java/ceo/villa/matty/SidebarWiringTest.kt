@@ -42,6 +42,17 @@ class SidebarWiringTest {
         assertTrue("onLongClickLabel = \"More options\"" in sidebar)
     }
 
+    @Test fun findingChannelsAndEditingCategoriesHaveOnePlaceEach() {
+        // Both were rows at the end of the channel list, and the first opened the very page that is on the rail.
+        assertEquals(1, Regex("""RailPage\.Discover\)""").findAll(sidebar).count())
+        assertEquals(1, Regex("""Route\.Categories\(""").findAll(sidebar).count())
+        assertTrue("where there are none, nothing offers to edit them", "if (listed) PillIconButton(Icons.Outlined.Tune, \"Edit categories\"" in sidebar)
+        // The button, its page and what sends people there say the same name.
+        assertTrue("Icon(Icons.Outlined.Explore, \"Discover\"" in sidebar)
+        assertTrue("FloatingTopBar(\"Discover\"" in info)
+        assertTrue("from Discover" in sheets.substringAfter("LEAVE_PUBLIC = ").substringBefore("\n"))
+    }
+
     @Test fun aCategoryIsOfferedTheSortingsItCanHave() {
         assertTrue("cat.sortings.forEach { s ->" in sheets)
         assertFalse("CategorySorting.entries" in sheets)

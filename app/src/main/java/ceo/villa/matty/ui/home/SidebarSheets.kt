@@ -84,7 +84,7 @@ internal fun sortingWords(s: CategorySorting): String = when (s) {
     CategorySorting.Alphabetical -> "A to Z"
 }
 
-internal const val LEAVE_PUBLIC = "You can join again from Browse channels whenever you like."
+internal const val LEAVE_PUBLIC = "You can join again from Discover whenever you like."
 internal const val LEAVE_PRIVATE = "It's private, so somebody in it has to add you before you can come back."
 internal const val LEAVE_GUEST = "Somebody has to add you again before you can come back."
 
