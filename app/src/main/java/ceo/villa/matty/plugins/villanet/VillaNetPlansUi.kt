@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -208,8 +209,11 @@ internal fun PlansTab(plugin: VillaNetPlugin, host: PluginHost, snap: VnSnapshot
     }
     val state = rememberLazyStaggeredGridState()
     val before = (if (linked) 1 else 0) + (if (gone) 1 else 0)
-    // Opened from a plan posted in a chat: that one, scrolled to.
-    LaunchedEffect(highlight) { plans.indexOfFirst { it.id == highlight }.takeIf { it >= 0 }?.let { state.scrollToItem(it + before) } }
+    // Opened from a plan posted in a chat: that one, scrolled to. Once: back from another tab, the list is where it was left.
+    var found by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(highlight) {
+        if (found != highlight) plans.indexOfFirst { it.id == highlight }.takeIf { it >= 0 }?.let { state.scrollToItem(it + before); found = highlight }
+    }
     // One column upright, two side by side when there's room.
     LazyVerticalStaggeredGrid(
         StaggeredGridCells.Adaptive(320.dp), state = state,

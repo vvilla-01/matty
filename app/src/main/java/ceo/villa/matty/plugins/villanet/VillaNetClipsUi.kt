@@ -113,8 +113,9 @@ import kotlinx.coroutines.launch
 
 // ---- clips --------------------------------------------------------------------------------
 
+/** [open]: the tab is the chosen one, not only looking in from the side while a swipe goes past it or turns back. */
 @Composable
-internal fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, top: Dp, bottom: Dp, onOpen: (String) -> Unit) {
+internal fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, open: Boolean, top: Dp, bottom: Dp, onOpen: (String) -> Unit) {
     // The plugin's one copy of the list, which the viewer and the cards in chats share. Coming to
     // this tab reads it only when the clips have changed since it was last read (the snapshot
     // says when), and while the tab is here it's read again whenever they do.
@@ -140,7 +141,7 @@ internal fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, top: Dp, bottom:
     // What was new as the tab opened stays marked while it is open; what it shows is news no more.
     val seenBefore = remember(plugin) { plugin.clipMaking.seen.value }
     val newest = held.clips?.maxOfOrNull { it.createdAt } ?: 0
-    LaunchedEffect(newest) { if (newest > 0) plugin.clipMaking.sawClips(newest) }
+    LaunchedEffect(newest, open) { if (open && newest > 0) plugin.clipMaking.sawClips(newest) }
     val drafts = clipDraftsNow(plugin)
     val tails = clipTailsNow(plugin, snap)
     val waiting = drafts.isNotEmpty() || tails.isNotEmpty()

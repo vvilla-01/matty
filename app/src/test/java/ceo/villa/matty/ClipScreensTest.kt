@@ -145,7 +145,7 @@ class ClipScreensTest {
         val tab = body(panel, "internal fun ClipsTab(")
         assertTrue("only for somebody with a stream", tab.contains("if (linked) ChipPill(\"Yours\", selected = yours, role = Role.Checkbox)"))
         assertTrue(tab.contains("val list = if (yours) yourClips(all.orEmpty()) else all.orEmpty()"))
-        assertTrue("what it shows is news no more", tab.contains("if (newest > 0) plugin.clipMaking.sawClips(newest)"))
+        assertTrue("what it shows is news no more", tab.contains("if (open && newest > 0) plugin.clipMaking.sawClips(newest)"))
         assertTrue("away from the tab only", panel.contains("alsoDotAt = if (clipsNews != null && tab != 1) 1 else -1, alsoDotLabel = clipsNews"))
     }
 
