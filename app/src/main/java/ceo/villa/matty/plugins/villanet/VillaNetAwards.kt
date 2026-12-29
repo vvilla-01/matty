@@ -1,21 +1,26 @@
 package ceo.villa.matty.plugins.villanet
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,6 +45,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -47,11 +54,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ceo.villa.matty.R
 import ceo.villa.matty.plugins.PersonAward
 import ceo.villa.matty.ui.components.Avatar
@@ -66,8 +71,8 @@ import java.util.Locale
  * title is decided by the plugin (its awards_decide.go) and read from GET /boards, so a profile
  * reads the same here as in the browser without the app knowing a single rule about who holds
  * what. (Until VillaNET 3.6.0 the rules were ported here by hand from the web panel, and both
- * worked the record out of the snapshot.) What is left here is the app's own: each row's artwork,
- * and its figures written the reader's way, a duration and a month in their locale.
+ * worked the record out of the snapshot.) What is left here is the app's own: a tile for each award
+ * with its artwork, and its figures written the reader's way, a duration and a month in their locale.
  */
 
 /** The badge art from the plugin's artwork/badges, bundled (the plugin serves no images). */
@@ -76,25 +81,31 @@ sealed interface AwardMark {
     data object Medal : AwardMark
 }
 
-data class AchChip(val mark: AwardMark.Art, val text: String)
-data class Tally(val rank: Int, val count: Int, val a11y: String)
-
-data class AwardRow(
+/**
+ * One award as a profile draws it: a square with its picture, how often they have it in the corner
+ * when that is more than once, and the rest in words under the squares while it is the one picked.
+ */
+data class AwardTile(
+    /** Which it is, whatever becomes of its place, its count or its words. */
+    val key: String,
     val mark: AwardMark,
     val title: String,
-    val meta: String?,
+    /** When and how much: "December · 35h", or the months. */
+    val detail: String?,
     /** 1 gold, 2 silver, 3 bronze; 0 the neutral tint. */
     val tint: Int,
-    val a11y: String,
-    val pill: String? = null,
-    val chips: List<AchChip> = emptyList(),
-    val tallies: List<Tally> = emptyList(),
+    /** All of it, for a screen reader. */
+    val says: String,
+    val count: Int = 1,
+    /** Not an award of theirs: their own biggest fan, whose face stands for the picture. */
+    val fan: FanOf? = null,
 )
 
 data class FanOf(val fanId: String, val fan: String, val hours: Long)
 
 object VillaNetAwardLogic {
     private val TITLES = mapOf(1 to "Champion", 2 to "Runner-up", 3 to "Third place")
+    private val MONTHLY_TITLES = mapOf(2 to "Monthly runner-up", 3 to "Monthly third place")
     private val ALLTIME = mapOf(1 to R.drawable.vn_stream_alltime_1, 2 to R.drawable.vn_stream_alltime_2, 3 to R.drawable.vn_stream_alltime_3)
     private val MONTHLY = mapOf(1 to R.drawable.vn_stream_monthly_1, 2 to R.drawable.vn_stream_monthly_2, 3 to R.drawable.vn_stream_monthly_3)
     private val PAST = mapOf(1 to R.drawable.vn_stream_past_1, 2 to R.drawable.vn_stream_past_2, 3 to R.drawable.vn_stream_past_3)
@@ -156,58 +167,77 @@ object VillaNetAwardLogic {
     fun tallySaid(rank: Int, months: List<String>): String =
         "${TITLES[rank] ?: "Place $rank"} in " + plural(months.size.toLong(), "month") + ": " + months.joinToString { month(it) }
 
-    /** Intl {month:'short', year:'numeric'} equivalent: the locale decides the order ("Aug 2026", "2026年8月"). */
-    private fun month(ym: String): String = runCatching {
+    private fun written(ym: String, skeleton: String, otherwise: String): String = runCatching {
         val loc = Locale.getDefault()
-        val pattern = runCatching { android.text.format.DateFormat.getBestDateTimePattern(loc, "yMMM") }.getOrDefault("MMM yyyy")
+        val pattern = runCatching { android.text.format.DateFormat.getBestDateTimePattern(loc, skeleton) }.getOrDefault(otherwise)
         YearMonth.parse(ym).format(DateTimeFormatter.ofPattern(pattern, loc))
     }.getOrDefault(ym).replace(' ', '\u00A0')
+
+    /** Intl {month:'short', year:'numeric'} equivalent: the locale decides the order ("Aug 2026", "2026年8月"). */
+    private fun month(ym: String): String = written(ym, "yMMM", "MMM yyyy")
+
+    /** The months of a medal: each with its year while there are few, and by year when there are more ("2026: Nov, Oct, Aug, May"). In the order sent, which is newest first. */
+    fun monthsInWords(months: List<String>): String =
+        if (months.size <= 3) months.joinToString { month(it) }
+        else months.groupBy { it.substringBefore('-') }.entries.joinToString("\n") { (year, of) -> "$year: " + of.joinToString { written(it, "LLL", "LLL") } }
 
     /** The podium's artwork for a place; first place for a place the server could not mean. */
     private fun podium(art: Map<Int, Int>, rank: Int) = AwardMark.Art(art[rank] ?: art.getValue(1))
 
     /**
-     * Somebody's record as the boards have it, each row as the profile draws it: nothing for
-     * most people, and nothing until the boards have been read. The rows, their order and their
-     * titles are the server's; a kind this app has never heard of is shown by its title alone.
+     * Somebody's record as the boards have it, a tile for each award: nothing for most people, and
+     * nothing until the boards have been read. What they hold, its order and its titles are the
+     * server's; a kind this app has never heard of is shown by its title alone. Last comes who
+     * *their* biggest fan is, when they have one.
      */
-    fun rowsFor(b: VnBoards?, uid: String): List<AwardRow> = b?.people?.get(uid)?.rows.orEmpty().map(::rowOf)
+    fun tilesFor(b: VnBoards?, uid: String): List<AwardTile> {
+        val rows = b?.people?.get(uid)?.rows.orEmpty()
+        val fans = rows.filter { it.kind == "fan" }
+        return rows.flatMap { r -> if (r.kind == "fan" && fans.size > 1) (if (r === fans[0]) listOf(fanOfMany(fans)) else emptyList()) else tilesOf(r) } +
+            listOfNotNull(biggestFan(b, uid)?.let { fan ->
+                val hours = plural(fan.hours, "hour")
+                AwardTile("own fan", AwardMark.Art(R.drawable.vn_fan_biggest), "Biggest fan", "${fan.fan} · $hours", 1, "Biggest fan: ${fan.fan}, $hours", fan = fan)
+            })
+    }
 
-    private fun rowOf(r: VnAwardRow): AwardRow = when (r.kind) {
+    /** How many awards [tiles] stand for: three months won are three, and their own fan is none of theirs. */
+    fun held(tiles: List<AwardTile>): Int = tiles.sumOf { if (it.fan == null) it.count else 0 }
+
+    private fun tilesOf(r: VnAwardRow): List<AwardTile> = when (r.kind) {
         "board" -> {
             val time = duration(r.seconds) + if (r.doing.isBlank()) "" else " ${r.doing}"
-            when (r.id) {
-                "alltime" -> AwardRow(podium(ALLTIME, r.rank), r.title, "${r.board} · $time", r.rank, "${r.title} for airtime, all time")
-                "month" -> AwardRow(podium(MONTHLY, r.rank), r.title, "${r.board} · $time", r.rank, "${r.title} for airtime this month")
-                else -> AwardRow(AwardMark.Art(R.drawable.vn_snoop_alltime_1), r.title, "${r.board} · $time", r.rank, "${r.title}, all time")
+            val (art, says) = when (r.id) {
+                "alltime" -> podium(ALLTIME, r.rank) to "${r.title} for airtime, all time: $time"
+                "month" -> podium(MONTHLY, r.rank) to "${r.title} for airtime this month: $time"
+                else -> AwardMark.Art(R.drawable.vn_snoop_alltime_1) to "${r.title}, all time: $time"
             }
+            listOf(AwardTile(r.id, art, r.title, "${r.board} · $time", r.rank, says))
         }
-        "clipper" -> AwardRow(AwardMark.Art(R.drawable.vn_clip_best), r.title,
-            "All time · " + plural(r.upvotes.toLong(), "upvote") + " on " + plural(r.clips.toLong(), "clip"), r.rank,
-            "${r.title}, the most upvoted clips of all time")
-        "fan" -> AwardRow(AwardMark.Art(R.drawable.vn_fan_biggest), r.title, plural(r.hours, "hour") + " watching", r.rank, r.title)
-        "achievements" -> {
-            val chips = r.steps.map { AchChip(coin(it.id, it.tier), it.name) }
-            AwardRow(AwardMark.Medal, r.title, null, 0, "${r.title}: " + chips.joinToString { it.text }, chips = chips)
+        "clipper" -> {
+            val score = plural(r.upvotes.toLong(), "upvote") + " on " + plural(r.clips.toLong(), "clip")
+            listOf(AwardTile(r.id, AwardMark.Art(R.drawable.vn_clip_best), r.title, "All time · $score", r.rank, "${r.title}, the most upvoted clips of all time: $score"))
         }
-        "months" -> {
-            val gold = r.gold
-            val tallies = r.tallies.map { t ->
-                Tally(t.rank, t.months.size, tallySaid(t.rank, t.months))
-            }
-            AwardRow(
-                podium(MONTHLY, r.rank), r.title,
-                if (gold.isNotEmpty()) gold.take(3).joinToString(", ") { month(it) } + (if (gold.size > 3) " +${gold.size - 3} more" else "") else null,
-                r.rank,
-                // What a screen reader is told of the row: the months won, then the second and
-                // third places, which are drawn as pictures.
-                (listOf(if (gold.isNotEmpty()) "${r.title}, " + plural(gold.size.toLong(), "month") + ": " + gold.joinToString { month(it) } else r.title) +
-                    tallies.map { it.a11y }).joinToString(". "),
-                pill = if (gold.size >= 2) "×${gold.size}" else null,
-                tallies = tallies,
-            )
+        "fan" -> {
+            val time = plural(r.hours, "hour") + " watching"
+            listOf(AwardTile("fan", AwardMark.Art(R.drawable.vn_fan_biggest), r.title, time, r.rank, "${r.title}: $time"))
         }
-        else -> AwardRow(AwardMark.Medal, r.title, null, r.rank, r.title)
+        "achievements" -> r.steps.map { AwardTile("step ${it.id}", coin(it.id, it.tier), it.name, "Achievement", 0, "Achievement: ${it.name}") }
+        // A medal a place, with the star of a month that is over: this month's has its place there.
+        "months" -> listOfNotNull(
+            if (r.gold.isEmpty()) null
+            else AwardTile("past 1", podium(PAST, 1), r.title, monthsInWords(r.gold), 1, "${r.title}, " + plural(r.gold.size.toLong(), "month") + ": " + r.gold.joinToString { month(it) }, count = r.gold.size),
+        ) + r.tallies.filter { it.months.isNotEmpty() }.map { t ->
+            AwardTile("past ${t.rank}", podium(PAST, t.rank), MONTHLY_TITLES[t.rank] ?: r.title, monthsInWords(t.months), t.rank, tallySaid(t.rank, t.months), count = t.months.size)
+        }
+        else -> listOf(AwardTile(r.id.ifBlank { r.title }, AwardMark.Medal, r.title, null, r.rank, r.title))
+    }
+
+    /** The biggest fan of more than one streamer has one tile for all of them. */
+    private fun fanOfMany(rows: List<VnAwardRow>): AwardTile {
+        val each = rows.map { (it.streamer.ifBlank { it.title }) to plural(it.hours, "hour") }
+        val title = "Biggest fan of ${rows.size} streamers"
+        return AwardTile("fan", AwardMark.Art(R.drawable.vn_fan_biggest), title, each.joinToString("\n") { (who, time) -> "$who · $time" }, 1,
+            "$title: " + each.joinToString(". ") { (who, time) -> "$who, $time" }, count = rows.size)
     }
 
     /** PopoverLive's separate row: who this streamer's biggest fan is. */
@@ -215,15 +245,21 @@ object VillaNetAwardLogic {
         if (b == null || !b.fansOn) null else b.fans.firstOrNull { it.streamerId == uid }?.let { FanOf(it.fanId, it.fan, it.hours) }
 
     fun hoursInWords(h: Long) = plural(h, "hour")
-
-    /** How many of [all] awards a profile opens with: all of a few, or the first three, with the rest a tap away. */
-    fun shownFirst(all: Int): Int = if (all > 4) 3 else all
 }
 
 // ---- drawing ------------------------------------------------------------------------------
 
 private val GOLD = Color(0xFFF2C94C)
 private val INK = Color(0xFF102338)
+
+private val AwardShape = RoundedCornerShape(16.dp)
+
+/** Gold, silver or bronze. */
+private fun metalOf(rank: Int) = when (rank) {
+    2 -> Color(0xFFC7CFD9)
+    3 -> Color(0xFFDB944F)
+    else -> GOLD
+}
 
 private fun tintFor(rank: Int) = when (rank) {
     1 -> Color(0xFFF2C94C).copy(alpha = 0.18f)
@@ -261,103 +297,108 @@ internal fun FanFace(url: String?, name: String, size: Dp = 27.dp) {
     }
 }
 
+/** The least a tile is wide; they grow to fill their row. */
+private val TILE = 52.dp
+private val TILE_GAP = 8.dp
+
+/** How many tiles stand in a row [width] wide. */
+internal fun tilesInARow(width: Dp): Int = ((width + TILE_GAP) / (TILE + TILE_GAP)).toInt().coerceAtLeast(3)
+
 /**
- * The awards on someone's profile, in one card: the first few, and the rest at a tap when there are
- * more. Nothing at all when they have none, and nothing until the boards have been read (the plugin
+ * The awards on someone's profile, in one card: a square for each, and under them what the picked
+ * one is for, the first until another is tapped. Somebody's only award has its words beside it.
+ * Nothing at all when they have none, and nothing until the boards have been read (the plugin
  * asks as the profile opens: [VillaNetPlugin.boardsLookedAt]).
  */
 @Composable
 fun VillaNetAwardList(boards: VnBoards?, userId: String, name: String, avatarUrl: (String) -> String) {
-    val rows = VillaNetAwardLogic.rowsFor(boards, userId)
-    val fan = VillaNetAwardLogic.biggestFan(boards, userId)
-    val all = rows.size + if (fan != null) 1 else 0
-    if (all == 0) return
+    val tiles = remember(boards, userId) { VillaNetAwardLogic.tilesFor(boards, userId) }
+    if (tiles.isEmpty()) return
     val c = Matty.colors
-    var open by rememberSaveable(userId) { mutableStateOf(false) }
-    val first = VillaNetAwardLogic.shownFirst(all)
-    val shown = if (open) all else first
-    Column(Modifier.fillMaxWidth().clip(Matty.CardShape).background(c.pill).padding(top = 14.dp, bottom = if (first < all) 0.dp else 6.dp)) {
-        Row(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp).semantics(mergeDescendants = true) { heading() }) {
+    val held = VillaNetAwardLogic.held(tiles)
+    // By its key, so that the boards can change while one is picked.
+    var picked by rememberSaveable(userId) { mutableStateOf<String?>(null) }
+    val at = tiles.indexOfFirst { it.key == picked }.coerceAtLeast(0)
+    Column(Modifier.fillMaxWidth().clip(Matty.CardShape).background(c.pill).padding(14.dp)) {
+        Row(Modifier.padding(bottom = 10.dp).semantics(mergeDescendants = true) { heading() }) {
             Text("$name awards", style = MaterialTheme.typography.titleSmall, color = c.title, modifier = Modifier.weight(1f))
-            if (all > 1) Text("$all", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            if (held > 1) Text("$held", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
         }
-        rows.take(shown).forEach { r -> AwardRowView(r) }
-        if (fan != null && shown == all) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = "Biggest fan: ${fan.fan}, ${VillaNetAwardLogic.hoursInWords(fan.hours)}" },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { FanFace(avatarUrl(fan.fanId), fan.fan) }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Biggest fan", style = MaterialTheme.typography.titleSmall, color = c.title, maxLines = 1)
-                    // The fan in the colour they chose for their name, when they chose one.
-                    val chosen = chosenNameColor(fan.fanId, c.pill)
-                    Text(
-                        buildAnnotatedString {
-                            if (chosen != null) withStyle(SpanStyle(color = chosen)) { append(fan.fan) } else append(fan.fan)
-                            append(" · " + VillaNetAwardLogic.hoursInWords(fan.hours))
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+        if (tiles.size == 1) Row(
+            Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = tiles[0].says },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AwardSquare(tiles[0], avatarUrl, Modifier.size(TILE + 4.dp))
+            Spacer(Modifier.width(12.dp))
+            AwardWords(tiles[0], Modifier.weight(1f))
+        } else {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val across = tilesInARow(maxWidth)
+                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(TILE_GAP)) {
+                    tiles.chunked(across).forEachIndexed { row, some ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(TILE_GAP)) {
+                            some.forEachIndexed { i, tile ->
+                                val on = row * across + i == at
+                                AwardSquare(
+                                    tile, avatarUrl,
+                                    Modifier.weight(1f).aspectRatio(1f),
+                                    picked = on, onPick = { picked = tile.key },
+                                )
+                            }
+                            repeat(across - some.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
                 }
             }
+            AwardWords(tiles[at], Modifier.fillMaxWidth().padding(top = 12.dp).animateContentSize())
         }
-        if (first < all) Box(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.heightIn(min = 48.dp).padding(horizontal = 14.dp),
-            contentAlignment = Alignment.Center,
-        ) { Text(if (open) "Show fewer" else "Show all $all", style = MaterialTheme.typography.labelLarge, color = c.accent) }
     }
 }
 
+/** An award's picture on gold, silver or bronze, with how often they have it on its corner. */
 @Composable
-private fun AwardRowView(r: AwardRow) {
+private fun AwardSquare(tile: AwardTile, avatarUrl: (String) -> String, modifier: Modifier, picked: Boolean = false, onPick: (() -> Unit)? = null) {
     val c = Matty.colors
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)
-            .semantics(mergeDescendants = true) { contentDescription = r.a11y },
-        verticalAlignment = if (r.chips.isNotEmpty()) Alignment.Top else Alignment.CenterVertically,
-    ) {
-        // Gold, silver or bronze under its picture.
-        Box(Modifier.size(38.dp).background(tintFor(r.tint), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) { Mark(r.mark, 28.dp) }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(r.title, style = MaterialTheme.typography.titleSmall, color = c.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false))
-                if (r.pill != null) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(r.pill, color = INK, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.background(GOLD, RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 1.dp))
-                }
-            }
-            if (r.meta != null || r.tallies.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    if (r.meta != null) Text(r.meta, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-                    r.tallies.forEach { t ->
-                        // Said in the row's own sentence; not read again as a bare "×1".
-                        Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
-                            Mark(AwardMark.Art(if (t.rank == 2) R.drawable.vn_stream_monthly_2 else R.drawable.vn_stream_monthly_3), 16.dp)
-                            Spacer(Modifier.width(3.dp))
-                            Text("×${t.count}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = c.text)
-                        }
-                    }
-                }
-            }
-            if (r.chips.isNotEmpty()) {
-                Spacer(Modifier.padding(top = 4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    r.chips.forEach { chip ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Mark(chip.mark, 24.dp)
-                            Spacer(Modifier.width(5.dp))
-                            Text(chip.text, style = MaterialTheme.typography.bodySmall, color = c.text)
-                        }
-                    }
-                }
-            }
+    Box(modifier) {
+        BoxWithConstraints(
+            Modifier.fillMaxSize().clip(AwardShape).background(tintFor(tile.tint))
+                .then(if (picked) Modifier.border(2.dp, c.accent, AwardShape) else Modifier)
+                .then(if (onPick != null) Modifier.selectable(picked, role = Role.Tab, onClick = onPick).semantics { contentDescription = tile.says } else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            val across = maxWidth
+            if (tile.fan == null) Mark(tile.mark, across * 0.62f)
+            // Without what stands for a missing picture, a letter: the tile says the whole name.
+            else Box(Modifier.clearAndSetSemantics {}) { FanFace(avatarUrl(tile.fan.fanId), tile.fan.fan, across * 0.52f) }
         }
+        if (tile.count > 1) TileCount(tile.count, tile.tint, Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-5).dp))
+    }
+}
+
+/** A number in a circle on a tile's corner, cut out of the card. It keeps its size with larger text, as the tile does; the words say it. */
+@Composable
+private fun TileCount(count: Int, rank: Int, modifier: Modifier) {
+    val digits = with(LocalDensity.current) { 11.dp.toSp() }
+    Box(
+        modifier.background(Matty.colors.pill, CircleShape).padding(2.dp).defaultMinSize(18.dp, 18.dp).background(metalOf(rank), CircleShape).padding(horizontal = 5.dp).clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) { Text(if (count > 99) "99+" else "$count", color = INK, fontSize = digits, lineHeight = digits, fontWeight = FontWeight.Bold, maxLines = 1) }
+}
+
+/** What the picked award is for, and when. */
+@Composable
+private fun AwardWords(tile: AwardTile, modifier: Modifier) {
+    val c = Matty.colors
+    Column(modifier) {
+        Text(tile.title, style = MaterialTheme.typography.titleSmall, color = c.title)
+        val detail = tile.detail ?: return@Column
+        // The fan in the colour they chose for their name, when they chose one.
+        val chosen = tile.fan?.let { chosenNameColor(it.fanId, c.pill) }
+        Text(
+            buildAnnotatedString {
+                if (tile.fan != null && chosen != null) { withStyle(SpanStyle(color = chosen)) { append(tile.fan.fan) }; append(detail.removePrefix(tile.fan.fan)) } else append(detail)
+            },
+            style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
+        )
     }
 }

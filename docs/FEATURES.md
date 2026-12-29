@@ -281,8 +281,8 @@ ready).
   its cached files deleted when the screen closes, and otherwise opened in
   the Twitch app or the browser, native clip and plan cards in chat (a clip pops out right over the chat), LIVE rings on streamers' avatars, a Mumble mic on the avatars of people in voice chat (in chat, the member list, DMs and profiles, beside their presence dot), what people are playing on Steam under their names in the member list and DMs, Discord-style ("Playing ELDEN RING", in place of the plugin's "Live now" badge while they stream it), with the game on their profile, awards and trophies on
   profiles (crowns, monthly medals, Top Snooper, Best Clipper, biggest fans, achievement coins —
-  the same record the web shows, with the plugin's own artwork; of more than four, the first
-  three, and the rest at a tap), levels for chatting (from Matty
+  the same record the web shows, with the plugin's own artwork, each a square tile with a number
+  on its corner when they have it more than once; a tap on one says what it is for, and when), levels for chatting (from Matty
   Plugin 4.8.0, while its admins have them on: "Lv N" after the name of everybody but bots and
   guests in post headers and the member list, a rank card on every profile and your You page with
   their level in a ring that fills on the way to the next, the rank and the messages that counted, and a Chat board on the
