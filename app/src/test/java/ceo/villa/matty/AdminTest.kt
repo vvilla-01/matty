@@ -524,10 +524,10 @@ class AdminTest {
     }
 
     @Test
-    fun theAdminPageAndTheManagePillAreForSystemAdminsOnly() {
+    fun theAdminPageAndTheManageButtonAreForSystemAdminsOnly() {
         val profile = code("ui/profile/Profile.kt")
         val sheet = body(profile, "fun ProfileSheet(")
-        assertTrue(sheet.contains("if (me?.isSystemAdmin == true && u != null && !u.isBot) PillButton(\"Manage\""))
+        assertTrue(sheet.contains("if (me?.isSystemAdmin == true && u != null && !u.isBot) ProfileAction(\"Manage\""))
         assertTrue(sheet.contains("nav.push(Route.ManageUser(userId))"))
         val you = body(profile, "fun YouScreen(")
         assertTrue(you.contains("if (u.isSystemAdmin) ActionRow(Icons.Outlined.AdminPanelSettings, \"Server admin\""))
