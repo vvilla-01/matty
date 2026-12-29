@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,10 +74,10 @@ private fun LiveCard(plugin: VillaNetPlugin, s: VnStream, host: PluginHost) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Large text puts the words under the badge.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     LiveBadge()
-                    Spacer(Modifier.width(8.dp))
-                    Text("Live on ${plugin.displayName()}", color = c.title, style = MaterialTheme.typography.titleSmall)
+                    Text("Live on ${if (s.isTwitch) "Twitch" else plugin.displayName()}", color = c.title, style = MaterialTheme.typography.titleSmall)
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(profileLiveLine(s, rememberNow()), color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)

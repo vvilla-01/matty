@@ -122,7 +122,7 @@ private fun RankCard(plugin: VillaNetPlugin, userId: String, listed: Int, versio
                 // The standing goes under the level when large text leaves no room beside it.
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
                     Text(words.title, color = c.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(end = 12.dp))
-                    if (words.standing.isNotEmpty()) Text(words.standing, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    if (words.standing.isNotEmpty()) Text(words.standing, color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
                 }
                 words.toNext?.let { Text(it, color = c.textSecondary, style = MaterialTheme.typography.bodySmall) }
             }

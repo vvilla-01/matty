@@ -190,7 +190,7 @@ internal fun unlistedFacts(levelsOn: Boolean): PersonFacts? = if (levelsOn) Pers
 
 // ---- the rank card ------------------------------------------------------------------------------
 
-/** The rank card's figures, in words: [title] "Level 3", [progress] 0 to 1, [toNext] and [standing] under the bar. */
+/** The rank card's figures, in words: [title] "Level 3", [progress] 0 to 1, [toNext] and [standing] beside the ring. */
 internal data class RankWords(val title: String, val progress: Float, val toNext: String?, val standing: String)
 
 /**
