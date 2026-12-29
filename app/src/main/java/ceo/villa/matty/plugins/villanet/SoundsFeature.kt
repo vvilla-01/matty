@@ -223,12 +223,16 @@ internal class SoundsFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
 /** The plugin's event that a sound started or ended in the reader's channel. It names neither the sound nor who played it. */
 internal const val SOUND_EVENT = "sound"
 
-/** What the event told, on the server's clock: [until] when a sound plays (0 or a time gone by when it ended), and what that clock said, 0 when it doesn't say. */
-internal data class SoundNews(val until: Long, val now: Long = 0)
+/**
+ * What the event told, on the server's clock: [until] when a sound plays (0 or a time gone by when it
+ * ended), what that clock said, 0 when it doesn't say, and until when the reader waits, null when it doesn't say.
+ */
+internal data class SoundNews(val until: Long, val now: Long = 0, val wait: Long? = null)
 
 /** What the event's [data] tells, or null when it doesn't say until when. */
 internal fun soundNews(data: JsonObject): SoundNews? {
-    fun of(told: JsonObject): SoundNews? = (told["busyUntil"] as? JsonPrimitive)?.longOrNull?.let { SoundNews(it, (told["now"] as? JsonPrimitive)?.longOrNull ?: 0) }
+    fun JsonObject.time(name: String): Long? = (this[name] as? JsonPrimitive)?.longOrNull
+    fun of(told: JsonObject): SoundNews? = told.time("busyUntil")?.let { SoundNews(it, told.time("now") ?: 0, told.time("cooldownUntil")) }
     of(data)?.let { return it }
     val payload = (data["payload"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
     return (runCatching { MattermostJson.parseToJsonElement(payload) as? JsonObject }.getOrNull())?.let(::of)

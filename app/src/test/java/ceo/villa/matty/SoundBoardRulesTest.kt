@@ -87,9 +87,6 @@ class SoundBoardRulesTest {
         assertEquals("nor an answer that was as quick", ahead - 5, clockAhead(ahead - 5, now, here + 60, askedAt = here - 60))
         assertEquals("the server's clock was set back an hour: known by the next answer", ahead - 3_600_020, clockAhead(ahead - 5, now - 3_600_000, here + 20, askedAt = here - 20))
         assertEquals("and set forward, by the next word", ahead + 3_600_000 - 20, clockAhead(ahead - 5, now + 3_600_000, here + 20))
-        // By the Date of an answer, which leaves out what has gone by of the second.
-        assertEquals("nearly a second less", ahead - 5, clockAhead(ahead - 5, now - 900, here + 20, askedAt = here - 20, within = 1_000))
-        assertEquals("an hour isn't", ahead - 3_600_920, clockAhead(ahead - 5, now - 3_600_900, here + 20, askedAt = here - 20, within = 1_000))
     }
 
     @Test
@@ -117,6 +114,19 @@ class SoundBoardRulesTest {
         val sooner = toldWait(pressed, now + 10_500, now + 700)
         assertEquals(mine.copy(endsAt = now + 500, cooldownUntil = now + 10_500), sooner.own)
         assertEquals("the board says the same as the answer did", mine, toldWait(pressed, now + 12_000, now + 700).own)
+        // Up to 4.12.0 the event doesn't say when it was said, and that is taken for a little earlier than it was.
+        assertEquals(stopped.own, toldBusy(pressed, now + 750, now + 480).own)
+        assertEquals("the start of the shortest sound there is", mine, toldBusy(pressed, now + 1_000 + 260 + 250, now + 1_000).own)
+    }
+
+    @Test
+    fun aWaitForASoundFromAnotherDeviceIsOnNoTile() {
+        val later = toldWait(pressed, now + 69_000, now + 60_000)
+        assertNull(later.own)
+        val board = ready.copy(limits = ready.limits?.copy(cooldownMs = 1_000))
+        BoardPhase.Cooldown("", 1f, 9).isAt(board, later, now + 60_000)
+        BoardPhase.Cooldown("", 0.5f, 1).isAt(board, later, now + 68_500)
+        assertEquals("theirs, up to the end of its wait", mine, toldWait(pressed, now + 12_000, now + 11_999).own)
     }
 
     /** What is said of a sound can overtake what was said of it before: a word counts by when it was said. */
@@ -377,7 +387,9 @@ class SoundBoardRulesTest {
     fun theEventSaysUntilWhen() {
         fun news(json: String) = soundNews(Json.parseToJsonElement(json).jsonObject)
         assertEquals(SoundNews(5, 3), news("""{"busyUntil":5,"now":3}"""))
-        assertEquals("a server that doesn't say what time it has", SoundNews(5), news("""{"busyUntil":5}"""))
+        assertEquals("and until when the reader waits", SoundNews(5, 3, wait = 9), news("""{"busyUntil":5,"cooldownUntil":9,"now":3}"""))
+        assertEquals("who doesn't", SoundNews(5, 3, wait = 0), news("""{"busyUntil":5,"cooldownUntil":0,"now":3}"""))
+        assertEquals("up to 4.12.0", SoundNews(5), news("""{"busyUntil":5}"""))
         assertEquals(SoundNews(0), news("""{"busyUntil":0}"""))
         assertEquals(SoundNews(7, 6), news("""{"payload":"{\"busyUntil\":7,\"now\":6}"}"""))
         assertNull(news("""{}"""))

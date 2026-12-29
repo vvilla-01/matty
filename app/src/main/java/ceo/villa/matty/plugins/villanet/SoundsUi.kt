@@ -151,14 +151,14 @@ internal fun SoundsOverlay(plugin: VillaNetPlugin, host: PluginHost) {
  */
 @Composable
 private fun phaseNow(s: BoardShown, now: () -> Long): BoardPhase {
-    var at by remember(s.board, s.waits, s.ahead) { mutableLongStateOf(now() + s.ahead) }
+    var at by remember(s.board, s.waits, s.ahead) { mutableLongStateOf(now()) }
     LaunchedEffect(s.board, s.waits, s.ahead) {
         while (true) {
-            at = now() + s.ahead
-            delay((nextChangeAt(s.waits, at) ?: break) - at)
+            at = now()
+            delay((nextChangeAt(s.waits, at + s.ahead) ?: break) - at - s.ahead)
         }
     }
-    return boardPhase(s.board, s.waits, at)
+    return s.phaseAt(at)
 }
 
 /** [share], asked again for every frame while it is on screen. To be read where it is drawn, so that nothing else is done for it. */
@@ -202,7 +202,7 @@ private fun SoundboardSheet(plugin: VillaNetPlugin, host: PluginHost, desk: Soun
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Soundboard(
-            s, phaseNow(s, sounds::now), { boardPhase(s.board, s.waits, sounds.now() + s.ahead) }, name, admin = me?.isSystemAdmin == true,
+            s, phaseNow(s, sounds::now), { s.phaseAt(sounds.now()) }, name, admin = me?.isSystemAdmin == true,
             onPlay = { sound ->
                 if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 sounds.stopListening()

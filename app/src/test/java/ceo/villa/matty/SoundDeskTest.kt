@@ -60,7 +60,7 @@ class SoundDeskTest {
     private val port = Port()
     private val desk = SoundDesk(scope, port)
     private val s get() = desk.shown.value
-    private fun phase() = boardPhase(s.board, s.waits, clock + s.ahead)
+    private fun phase() = s.phaseAt(clock)
 
     @Test
     fun nothingIsAskedUntilTheSheetOpens() {
@@ -244,7 +244,7 @@ class SoundDeskTest {
             clock += 1
             port.onBoard = { boardOf().copy(cooldownUntil = theirs() + 5_000, busyUntil = theirs() + 3_000, now = told()) }
             desk.read()
-            assertEquals("$tells $off", BoardPhase.Cooldown("2", 0.5f, 5), phase())
+            assertEquals("$tells $off: after a sound from another device", BoardPhase.Cooldown("", 0.5f, 5), phase())
         }
     }
 
@@ -258,6 +258,69 @@ class SoundDeskTest {
         desk.heard(SoundNews(clock + 250, clock))
         assertEquals(BoardPhase.Cooldown("2", 1f, 10), phase())
         assertEquals("what the wait is now is the server's to say", 2, port.boards())
+    }
+
+    /** The plugin tells the reader their own wait with the event, so nothing has to be asked for. */
+    @Test
+    fun aSoundFromAnotherDeviceIsAWaitHereToo() {
+        port.onBoard = { boardOf().copy(now = clock, limits = VnSoundLimits(total = 120, left = 15, cooldownMs = 1_000)) }
+        desk.opened()
+        desk.heard(SoundNews(clock + 2_250, clock, wait = clock + 3_000))
+        assertEquals("it plays, and their wait is after it", BoardPhase.Cooldown("", 1f, 3), phase())
+        clock += 1_000
+        // Stopped after a second of it: they moved to another channel.
+        desk.heard(SoundNews(clock + 250, clock, wait = clock + 1_000))
+        assertEquals(BoardPhase.Cooldown("", 1f, 1), phase())
+        clock += 1_000
+        assertEquals(BoardPhase.Ready, phase())
+        desk.heard(SoundNews(clock + 2_250, clock, wait = 0))
+        assertEquals("somebody else's", BoardPhase.Busy(1f), phase())
+        assertEquals(1, port.boards())
+    }
+
+    @Test
+    fun theTilesStayAsTheyAreUntilAPressIsAnswered() {
+        desk.opened()
+        val answer = CompletableDeferred<VnSoundPlay>()
+        port.onPlay = { answer.await() }
+        desk.play("2")
+        desk.heard(SoundNews(clock + 2_250, clock, wait = clock + 3_000))
+        assertEquals("not that something else plays", BoardPhase.Ready, phase())
+        answer.complete(VnSoundPlay(clock, clock + 2_000, clock + 3_000, now = clock))
+        assertEquals(BoardPhase.Playing("2", 0f), phase())
+    }
+
+    /** Up to 4.12.0 only the start of a sound tells the server's clock: until then Mattermost's answers have to do. */
+    @Test
+    fun aSoundHeardOfBeforeTheFirstBoardIsHereIsKept() {
+        for (low in listOf(0L, 900L, 1_250L)) {
+            desk.clear()
+            ahead = -low
+            val first = CompletableDeferred<VnSoundBoard>()
+            port.onBoard = { first.await() }
+            desk.opened()
+            clock += 100
+            desk.heard(SoundNews(clock + 6_250))
+            clock += 50
+            ahead = -low + 300 // Another of Mattermost's answers came meanwhile.
+            first.complete(boardOf())
+            assertTrue("$low", phase() is BoardPhase.Busy)
+        }
+    }
+
+    @Test
+    fun whatASoundToldOfTheClockIsNotLostToAWorseWord() {
+        port.onBoard = { boardOf().copy(cooldownUntil = clock + 2_900, busyUntil = clock + 2_150) }
+        port.onPlay = { VnSoundPlay(clock, clock + 2_000, clock + 3_000) }
+        ahead = -1_250
+        desk.opened()
+        clock += 5_000
+        desk.play("2")
+        clock += 100
+        desk.read()
+        assertEquals(BoardPhase.Playing("2", 0.05f), phase())
+        clock += 2_900
+        assertEquals(BoardPhase.Ready, phase())
     }
 
     @Test

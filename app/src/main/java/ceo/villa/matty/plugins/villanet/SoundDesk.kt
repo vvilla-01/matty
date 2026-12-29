@@ -46,7 +46,17 @@ internal data class BoardShown(
     val pressed: String? = null,
     /** Sounds being deleted, or changed, by id. */
     val busy: Set<String> = emptySet(),
-)
+) {
+    /**
+     * What the sheet shows when this phone's clock says [now]. The word that a sound has begun gets here
+     * before the answer to the press that began it; until that is here the tiles stay as they are, or
+     * they would say for a moment that something else plays.
+     */
+    fun phaseAt(now: Long): BoardPhase {
+        val phase = boardPhase(board, waits, now + ahead)
+        return if (pressed != null && (phase is BoardPhase.Busy || phase is BoardPhase.Cooldown)) BoardPhase.Ready else phase
+    }
+}
 
 /**
  * Holds the soundboard while its sheet is open: reads it, plays, and follows what changes it. The
@@ -131,8 +141,7 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
     }
 
     private fun took(board: VnSoundBoard, askedAt: Long) {
-        // The Date of an answer is in whole seconds: up to one less than the clock it was read from.
-        if (board.now > 0) hear(board.now, askedAt) else hear(port.serverNow(), askedAt, within = 1_000)
+        if (board.now > 0) hear(board.now, askedAt) else guess()
         // One that doesn't tell when it was said was so when it was asked for: an event since then is newer.
         val said = if (board.now > 0) board.now else theirs(askedAt)
         _shown.update { was ->
@@ -151,13 +160,20 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
      * its clock was known, or before it was set back, would count as later than what is told now: that
      * goes, and the board brings what is still so.
      */
-    private fun hear(now: Long, askedAt: Long? = null, within: Long = 0) {
+    private fun hear(now: Long, askedAt: Long? = null) {
         val before = ahead
-        val next = clockAhead(before, now, port.now(), askedAt, within) ?: return
+        val next = clockAhead(before, now, port.now(), askedAt) ?: return
         ahead = next
         val anew = before == null || next < before - 1_000
         _shown.update { it.copy(ahead = next, waits = if (anew) Waits() else it.waits) }
     }
+
+    /**
+     * A word that doesn't tell the server's clock, as none does up to 4.12.0 but the start of a sound.
+     * Mattermost's own answers have it, in whole seconds and from whenever the last one came: that has to
+     * do until a sound has told better.
+     */
+    private fun guess() { if (ahead == null) hear(port.serverNow()) }
 
     // ---- what changes it ----
 
@@ -170,16 +186,21 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
         if (open && (moved || changed) && (moved || _shown.value.board?.v != v)) read()
     }
 
-    /** The plugin said until when a sound plays in the reader's channel, with the quiet after it, or that it has ended. */
+    /** The plugin said until when a sound plays in the reader's channel, with the quiet after it, or that it has ended; and until when they wait. */
     fun heard(news: SoundNews) {
-        hear(news.now)
+        if (news.now > 0) hear(news.now) else guess()
         val now = theirs(port.now())
+        val said = if (news.now > 0) news.now else now
         val before = _shown.value.waits
-        val after = toldBusy(before, news.until, if (news.now > 0) news.now else now)
+        val after = toldBusy(before, news.until, said)
+        if (news.wait != null) {
+            _shown.update { it.copy(waits = toldWait(after, news.wait, said)) }
+            return
+        }
         // Said before what is known already, and overtaken by it.
         if (after === before) return
         _shown.update { it.copy(waits = after) }
-        // Over, or the reader's own stopped early: what the wait is now is the server's to say.
+        // Up to 4.12.0. Over, or the reader's own stopped early: what the wait is now is the server's to say.
         if (news.until <= now || after.own != before.own) read()
     }
 

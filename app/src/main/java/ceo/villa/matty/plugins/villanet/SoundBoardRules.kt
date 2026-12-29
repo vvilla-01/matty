@@ -36,12 +36,11 @@ internal val DEFAULT_SOUND_EMOJI = VnSoundEmoji(kind = "system", name = "loud_so
  * it took something: so what it says is the least the server can be [ahead], and the highest such
  * word is the nearest. An answer gives a most as well, by when it was asked for ([askedAt]); a word
  * above that is stale (one of the clocks was set) and goes. Told low, a tile is never ready before
- * the server is. [within] is how much later than [now] it may have been, for a clock that is told
- * in whole seconds.
+ * the server is.
  */
-internal fun clockAhead(ahead: Long?, now: Long, at: Long, askedAt: Long? = null, within: Long = 0): Long? = when {
+internal fun clockAhead(ahead: Long?, now: Long, at: Long, askedAt: Long? = null): Long? = when {
     now <= 0 -> ahead
-    ahead == null || askedAt != null && ahead > now + within - askedAt -> now - at
+    ahead == null || askedAt != null && ahead > now - askedAt -> now - at
     else -> max(ahead, now - at)
 }
 
@@ -64,6 +63,12 @@ internal data class Waits(val own: OwnPlay? = null, val wait: WaitTold = WaitTol
 internal const val SOUND_GAP_MS = 250L
 
 /**
+ * How early what is taken for the time of an event can be, when the plugin (up to 4.12.0) doesn't say
+ * it: less than the shortest sound there is, whose start would read as an end otherwise.
+ */
+private const val SAID_EARLY_MS = 240L
+
+/**
  * The reader's own sound, over sooner than its start said: the server stops it when they mute, leave
  * or move while it plays, and the wait counts from there. The word that anybody's sound has ended is
  * one on theirs when it ended in the middle of it; the last tenth of a second is the packets', not a
@@ -73,7 +78,7 @@ private fun cutShort(waits: Waits): Waits {
     val own = waits.own ?: return waits
     val busy = waits.busy
     val ended = busy.until - SOUND_GAP_MS
-    if (ended > busy.said || ended <= own.startedAt || ended > own.endsAt - 100) return waits
+    if (ended > busy.said + SAID_EARLY_MS || ended <= own.startedAt || ended > own.endsAt - 100) return waits
     val cooldownUntil = own.cooldownUntil - (own.endsAt - ended)
     return waits.copy(
         own = own.copy(endsAt = ended, cooldownUntil = cooldownUntil),
@@ -93,12 +98,13 @@ internal fun toldBusy(waits: Waits, until: Long, said: Long): Waits {
 }
 
 /**
- * Until when the reader waits, 0 for not at all: from the board, or a refused press. Sooner than
- * their own sound's wait would end, that sound was stopped early.
+ * Until when the reader waits, 0 for not at all: from the board, the event, or a refused press. Sooner
+ * than their own sound's wait would end, that sound was stopped early. Said after that wait, it is about
+ * another sound, which they started on another device, and theirs goes: the wait is not its tile's.
  */
 internal fun toldWait(waits: Waits, until: Long, said: Long): Waits {
     if (said < waits.wait.said) return waits
-    val own = waits.own
+    val own = waits.own?.takeIf { said < it.cooldownUntil }
     val early = if (own == null) 0 else own.cooldownUntil - max(until, said)
     return waits.copy(
         own = if (own != null && early > 100) own.copy(endsAt = own.endsAt - early, cooldownUntil = own.cooldownUntil - early) else own,
