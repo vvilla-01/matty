@@ -106,6 +106,11 @@ class VillaNetAwardsTest {
         assertNull(VillaNetAwardLogic.biggestFan(boards.copy(fansOn = false), "dave"))
     }
 
+    @Test fun aProfileOpensWithTheFirstFew() {
+        // One more than the first three is shown rather than put behind a tap.
+        assertEquals(listOf(0, 1, 3, 4, 3, 3), listOf(0, 1, 3, 4, 5, 12).map(VillaNetAwardLogic::shownFirst))
+    }
+
     @Test fun formatting() {
         assertEquals("0m", VillaNetAwardLogic.duration(0))
         assertEquals("45s", VillaNetAwardLogic.duration(45))

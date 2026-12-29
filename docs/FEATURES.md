@@ -201,9 +201,10 @@ ready).
   "Add people" and "Manage members" for those who may, there from the start as well
 - One badge on a picture says both things: its colour is the person's presence, and a mic in it
   means they're in voice (crossed out when muted; crossed headphones when deafened)
-- Profile sheets: everything at the top in one glance (handle, their local time and how far it
-  is from yours, about, custom status, and for somebody offline when they were last online),
-  then Message / Mention. With Matty Plugin 4.6.0 and its admins' **Show when people were last
+- Profile sheets: everything at the top in one glance (the banner, or a band in their color; their
+  custom status in a bubble beside their picture; handle, their local time and how far it is from
+  yours, about, and for somebody offline when they were last online), then Message and Mention side
+  by side, with Manage for a system admin. With Matty Plugin 4.6.0 and its admins' **Show when people were last
   on**, "Last online" keeps counting for people who appear offline by choice, whose own time
   Mattermost stops moving; on your own, tap the camera to
   change your picture, or **Edit profile**, which opens Your profile. The You page (the picture on the tab pill) has the
@@ -278,12 +279,13 @@ ready).
   address is its Site URL's host and the reader may watch its streams) played in Twitch's own
   player on a screen of their own inside Matty, full screen when you turn the phone sideways,
   its cached files deleted when the screen closes, and otherwise opened in
-  the Twitch app or the browser, native clip and plan cards in chat (a clip pops out right over the chat), LIVE rings on streamers' avatars, a Mumble mic on the avatars of people in voice chat (in chat, the member list, DMs and profiles, beside their presence dot), what people are playing on Steam under their names in the member list and DMs, Discord-style ("Playing ELDEN RING", in place of the plugin's "Live now" badge while they stream it), with a Playing card on their profile, awards and trophies on
+  the Twitch app or the browser, native clip and plan cards in chat (a clip pops out right over the chat), LIVE rings on streamers' avatars, a Mumble mic on the avatars of people in voice chat (in chat, the member list, DMs and profiles, beside their presence dot), what people are playing on Steam under their names in the member list and DMs, Discord-style ("Playing ELDEN RING", in place of the plugin's "Live now" badge while they stream it), with the game on their profile, awards and trophies on
   profiles (crowns, monthly medals, Top Snooper, Best Clipper, biggest fans, achievement coins —
-  the same record the web shows, with the plugin's own artwork), levels for chatting (from Matty
+  the same record the web shows, with the plugin's own artwork; the first three, and the rest at a
+  tap), levels for chatting (from Matty
   Plugin 4.8.0, while its admins have them on: "Lv N" after the name of everybody but bots and
   guests in post headers and the member list, a rank card on every profile and your You page with
-  the bar to the next level, the rank and the messages that counted, and a Chat board on the
+  their level in a ring that fills on the way to the next, the rank and the messages that counted, and a Chat board on the
   Boards tab), your look (from Matty Plugin 4.8.0, while its admins have profile looks on, under
   **Your look** on Your profile, which shows your row in the member list and a message of yours in
   the dark and the light theme over a round button for each part, filled with what is chosen: a

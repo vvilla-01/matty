@@ -4,14 +4,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,7 +63,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -110,10 +110,9 @@ import kotlinx.coroutines.withContext
 
 @Composable
 private fun Banner(userId: String, height: androidx.compose.ui.unit.Dp = 110.dp) {
-    val c = Matty.colors
     // Their own accent, when they chose one.
     val base = ceo.villa.matty.plugins.personOf(userId).look?.accent ?: nameColor(userId, true)
-    Box(Modifier.fillMaxWidth().height(height).background(Brush.linearGradient(listOf(base.copy(alpha = 0.85f), base.copy(alpha = 0.35f), c.card))))
+    Box(Modifier.fillMaxWidth().height(height).background(bandBrush(base, Matty.colors.isDark)))
 }
 
 /**
@@ -265,11 +264,17 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
                     }
                     if (mine) CameraBadge(Modifier.align(Alignment.TopEnd).padding(top = 4.dp), onClick = pickAvatar)
                 }
+                // Their own status, in the room beside the picture. VillaNET's live badge, held in
+                // its place while they broadcast, is left out: the card below says they're live,
+                // with a way to watch.
+                ceo.villa.matty.ui.home.ownStatus(u, facts)?.let { cs ->
+                    StatusBubble(cs, userId, Modifier.padding(start = 16.dp + 104.dp + 4.dp, end = 16.dp, top = top + PICTURE_OVERLAP + 10.dp))
+                }
             }
             Column(Modifier.padding(horizontal = 16.dp)) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 // Who they are, in one glance: name; handle and their local time; what they say
-                // about themselves; what they're up to. No cards or labels below to dig through.
+                // about themselves. Then what can be done, and what they're up to.
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(repo.nameOf(u), style = MaterialTheme.typography.headlineSmall, color = c.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
                     // The awards they show beside their name.
@@ -300,22 +305,14 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
                         modifier = if (clipped || expanded) Modifier.clickable(onClickLabel = if (expanded) "Show less" else "Show more") { expanded = !expanded } else Modifier,
                     )
                 }
-                // Their own status. VillaNET's live badge, held in its place while they broadcast, is
-                // left out: the card below says they're live, with a way to watch.
-                ceo.villa.matty.ui.home.ownStatus(u, facts)?.let { cs ->
-                    Spacer(Modifier.height(12.dp))
-                    Row(Modifier.clip(RoundedCornerShape(16.dp)).background(c.pill).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (cs.emoji.isNotBlank()) { EmojiGlyph(cs.emoji, 18.dp); Spacer(Modifier.width(6.dp)) }
-                        Text(cs.text, color = c.text, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
                 Spacer(Modifier.height(16.dp))
                 // Your own picture changes from the camera on it; this is for the rest.
                 if (mine) PillButton("Edit profile", icon = Icons.Outlined.Edit, modifier = Modifier.fillMaxWidth()) { nav.push(Route.EditProfile) }
-                else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillButton("Message", icon = Icons.AutoMirrored.Outlined.Chat, primary = true, modifier = Modifier.weight(1f),
+                else Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val tile = Modifier.weight(1f).fillMaxHeight()
+                    ProfileAction("Message", Icons.AutoMirrored.Outlined.Chat, tile, primary = true,
                         colors = ceo.villa.matty.ui.home.accentButton(facts.look, c.isDark)) { actions.messageUser(userId) }
-                    PillButton("Mention", icon = Icons.Outlined.AlternateEmail) {
+                    ProfileAction("Mention", Icons.Outlined.AlternateEmail, tile) {
                         // Into the message box in view: the thread's when a thread is open, else the
                         // channel's (brought into view if the member list or another tab covers it).
                         val thread = (nav.top as? Route.Thread)?.rootId
@@ -332,16 +329,12 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
                         }
                         onDismiss()
                     }
-                }
-                // A system admin manages somebody else's account on a page of its own (opening it hides the sheet).
-                if (!mine) {
-                    if (me?.isSystemAdmin == true && u != null && !u.isBot) PillButton("Manage", icon = Icons.Outlined.AdminPanelSettings, modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) {
-                        nav.push(Route.ManageUser(userId))
-                    }
+                    // A system admin manages somebody else's account on a page of its own (opening it hides the sheet).
+                    if (me?.isSystemAdmin == true && u != null && !u.isBot) ProfileAction("Manage", Icons.Outlined.AdminPanelSettings, tile) { nav.push(Route.ManageUser(userId)) }
                 }
                 Spacer(Modifier.height(12.dp))
                 // Their level, then the rest.
-                plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileCards(userId, nav) } }
+                plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileCards(userId, nav, onSheet = true) } }
                 plugins.forEach { p -> p.ProfileExtras(userId, nav) }
             }
         }
@@ -486,7 +479,7 @@ fun YouScreen(nav: Navigator) {
             }
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Your level.
-                plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileCards(u.id, nav) } }
+                plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileCards(u.id, nav, onSheet = false) } }
                 MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                     ActionRow(Icons.Outlined.AccountCircle, "Your profile", "How others see you") { nav.push(Route.EditProfile) }
                     ActionRow(Icons.Outlined.Bookmark, "Saved messages") { nav.openActivity(ceo.villa.matty.ui.activity.ActivityPage.SAVED) }

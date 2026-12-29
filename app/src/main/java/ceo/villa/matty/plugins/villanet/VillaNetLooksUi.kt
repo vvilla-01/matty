@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,12 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,13 +33,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -56,10 +57,8 @@ import ceo.villa.matty.plugins.NAME_PICTURE_BLUR_DP
 import ceo.villa.matty.plugins.NAME_SCRIM_OPACITY
 import ceo.villa.matty.plugins.PersonLook
 import ceo.villa.matty.plugins.PluginHost
-import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.MattyCard
-import ceo.villa.matty.ui.components.MattyDialog
 import ceo.villa.matty.ui.components.nameColor
 import ceo.villa.matty.ui.home.LevelChip
 import ceo.villa.matty.ui.home.isGuest
@@ -77,80 +76,73 @@ import coil3.size.Scale
 
 /**
  * On a profile sheet and your own You page: the rank card while levels are on (for anybody but a
- * bot or a guest), and while profile looks are on, for a system admin on the profile of somebody
- * else who has one, the way to take it away. One's own is chosen on Your profile ([VillaNetYourLook]).
+ * bot or a guest). A system admin takes somebody else's look away with the button on their banner
+ * ([VillaNetProfileBanner]); one's own is chosen on Your profile ([VillaNetYourLook]).
  */
 @Composable
-internal fun VillaNetProfileCards(plugin: VillaNetPlugin, userId: String, host: PluginHost) {
+internal fun VillaNetProfileCards(plugin: VillaNetPlugin, userId: String, host: PluginHost, onSheet: Boolean) {
     val access by plugin.access.collectAsState()
     val snap by plugin.snapshot.collectAsState()
     val outdated by plugin.outdated.collectAsState()
     val levels by plugin.levels.collectAsState()
     val looks by plugin.looks.collectAsState()
     if (outdated != null) return
-    val repo = host.repo
-    val users by repo.users.collectAsState()
-    val me by repo.me.collectAsState()
+    val users by host.repo.users.collectAsState()
     val u = users[userId]
-    val mine = userId == repo.myId
     val levelsOn = snap?.levels != null && levelsOffered(access?.version)
     val looksOn = snap?.looks != null && looksOffered(access?.version)
     if (!levelsOn && !looksOn) return
     // Something that shows the levels and looks has opened: what is behind is read.
     LaunchedEffect(plugin, userId) { plugin.peopleLookedAt() }
-    val person = u?.takeIf { !it.isBot && !isGuest(it) }
-    val theirLook = looks?.people?.get(userId)
-    var confirm by remember { mutableStateOf(false) }
-    val ranked = levelsOn && person != null
-    val removable = looksOn && !mine && me?.isSystemAdmin == true && theirLook != null
-    if (ranked || removable) Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (ranked) RankCard(plugin, userId, levels?.people?.get(userId) ?: 0, levels?.version.orEmpty(), personLookOf(theirLook ?: VnLook()))
-        if (removable) MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
-            ActionRow(Icons.Outlined.Delete, "Remove look", tint = Matty.colors.destructive) { confirm = true }
-        }
-    }
-    if (confirm) {
-        val c = Matty.colors
-        MattyDialog("Remove look", onDismiss = { confirm = false }, icon = Icons.Outlined.Delete, actions = {
-            TextButton(onClick = { confirm = false }) { Text("Cancel") }
-            TextButton(onClick = {
-                confirm = false
-                plugin.removeLook(userId)
-            }) { Text("Remove", color = c.destructive) }
-        }) {
-            Text("Take ${repo.nameOf(u)}'s colors and picture off their name? They can choose again.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
-        }
-    }
+    if (!levelsOn || u == null || u.isBot || isGuest(u)) return
+    RankCard(plugin, userId, levels?.people?.get(userId) ?: 0, levels?.version.orEmpty(), personLookOf(looks?.people?.get(userId) ?: VnLook()), onSheet)
 }
 
 /**
- * The rank card: their level, a bar to the next, and their rank and counted messages, as the
- * server works them out (`GET /levels/person`), asked as the card opens and whenever the levels
- * change while it is open. Until it answers, the level from the list ([listed]). On their profile
- * the bar is in their accent, when they chose one.
+ * The rank card: their level in a ring that fills on the way to the next, what is left to it, and
+ * their rank and counted messages, as the server works them out (`GET /levels/person`), asked as
+ * the card opens and whenever the levels change while it is open. Until it answers, the level from
+ * the list ([listed]). The ring is in their accent, when they chose one.
  */
 @Composable
-private fun RankCard(plugin: VillaNetPlugin, userId: String, listed: Int, version: String, look: PersonLook?) {
+private fun RankCard(plugin: VillaNetPlugin, userId: String, listed: Int, version: String, look: PersonLook?, onSheet: Boolean) {
     val c = Matty.colors
     var person by remember(userId) { mutableStateOf<VnLevelPerson?>(null) }
     LaunchedEffect(plugin, userId, version) { plugin.levelPerson(userId)?.let { person = it } }
     val words = rankWords(listed, person)
-    val bar = (if (c.isDark) look?.accentOnDark else look?.accentOnLight) ?: c.accent
-    MattyCard(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-        // The standing goes under the level when large text leaves no room beside it.
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(words.title, color = c.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 12.dp))
-            if (words.standing.isNotEmpty()) Text(words.standing, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+    val ring = (if (c.isDark) look?.accentOnDark else look?.accentOnLight) ?: c.accent
+    MattyCard(
+        Modifier.fillMaxWidth().padding(bottom = if (onSheet) 10.dp else 0.dp).semantics(mergeDescendants = true) {},
+        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp), color = if (onSheet) c.pill else c.card,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LevelRing(person?.level ?: listed, words.progress, ring, c.selected)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                // The standing goes under the level when large text leaves no room beside it.
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(words.title, color = c.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(end = 12.dp))
+                    if (words.standing.isNotEmpty()) Text(words.standing, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                }
+                words.toNext?.let { Text(it, color = c.textSecondary, style = MaterialTheme.typography.bodySmall) }
+            }
         }
-        Spacer(Modifier.height(10.dp))
-        LinearProgressIndicator(
-            progress = { words.progress }, color = bar, trackColor = c.selected,
-            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-        )
-        words.toNext?.let {
-            Spacer(Modifier.height(6.dp))
-            Text(it, color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** [level] in a ring filled as far as [progress] says. The number keeps its size with larger text, which the words beside it follow; they say it to a screen reader. */
+@Composable
+private fun LevelRing(level: Int, progress: Float, color: Color, track: Color) {
+    val number = with(LocalDensity.current) { (if (level > 99) 13.dp else 17.dp).toSp() }
+    Box(Modifier.size(48.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val line = Stroke(4.dp.toPx(), cap = StrokeCap.Round)
+            val edge = line.width / 2
+            val room = Size(size.width - line.width, size.height - line.width)
+            drawArc(track, 0f, 360f, false, Offset(edge, edge), room, style = line)
+            if (progress > 0f) drawArc(color, -90f, 360f * progress, false, Offset(edge, edge), room, style = line)
         }
+        Text("$level", color = Matty.colors.title, fontSize = number, lineHeight = number, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

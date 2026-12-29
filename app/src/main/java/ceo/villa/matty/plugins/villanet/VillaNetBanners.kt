@@ -158,22 +158,23 @@ internal class BannerShelf(
 // ---- the button on a profile's banner ------------------------------------------------------
 
 /** What the small button on a profile's banner offers. */
-internal enum class BannerEntry { Choose, Adjust, RemoveMine, RemoveTheirs }
+internal enum class BannerEntry { Choose, Adjust, RemoveMine, RemoveTheirs, RemoveTheirLook }
 
 /**
  * The button's menu, or nothing (and no button): your own profile offers a new picture (unless
  * you are a guest, whom VillaNET refuses) and taking yours away when you have one; a system admin
- * on somebody else's profile who has a banner can take it away; anybody else gets nothing.
+ * on somebody else's profile can take away their banner, and their look ([hasLook]), whichever
+ * they have; anybody else gets nothing.
  * [adjustable] is a banner of yours whose shown part VillaNET keeps (a GIF, from 3.8.0): it can
  * be adjusted without sending it again. A still's other parts never left the phone.
  */
-internal fun bannerEntries(mine: Boolean, hasBanner: Boolean, admin: Boolean, guest: Boolean, adjustable: Boolean = false): List<BannerEntry> = when {
+internal fun bannerEntries(mine: Boolean, hasBanner: Boolean, admin: Boolean, guest: Boolean, adjustable: Boolean = false, hasLook: Boolean = false): List<BannerEntry> = when {
     mine -> listOfNotNull(
         BannerEntry.Choose.takeIf { !guest },
         BannerEntry.Adjust.takeIf { adjustable && hasBanner && !guest },
         BannerEntry.RemoveMine.takeIf { hasBanner },
     )
-    admin && hasBanner -> listOf(BannerEntry.RemoveTheirs)
+    admin -> listOfNotNull(BannerEntry.RemoveTheirs.takeIf { hasBanner }, BannerEntry.RemoveTheirLook.takeIf { hasLook })
     else -> emptyList()
 }
 

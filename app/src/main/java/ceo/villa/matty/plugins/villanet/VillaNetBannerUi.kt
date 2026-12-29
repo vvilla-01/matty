@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
@@ -73,8 +74,8 @@ import kotlin.math.roundToInt
 
 /**
  * The person's banner across the top of their profile, over the coloured band (which shows while
- * it loads, and if it can't), and on your own (or, for a system admin, on a profile with one) the
- * small button that changes it. Nothing at all while this server's VillaNET has no banners. The
+ * it loads, and if it can't), and on your own the small button that changes it, or, for a system
+ * admin on the profile of somebody with a banner or a look, the one that takes either away. Nothing at all while this server's VillaNET has no banners. The
  * banners count as looked at (read, and followed while they stay) only while it is [inView]; what
  * is drawn follows [bannerDrawn], and an animated one moves as [bannerPlays] says.
  */
@@ -94,7 +95,10 @@ internal fun VillaNetProfileBanner(plugin: VillaNetPlugin, userId: String, host:
     val mine = userId == repo.myId
     // A GIF's shown part is kept by VillaNET (3.8.0), so it can be adjusted; a still's other parts never left the phone.
     val adjustable = banner?.type == "image/gif" && bannerCropOffered(access?.version)
-    val entries = bannerEntries(mine, banner != null, me?.isSystemAdmin == true, me?.roles?.split(' ')?.contains("system_guest") == true, adjustable)
+    val looks by plugin.looks.collectAsState()
+    val snap by plugin.snapshot.collectAsState()
+    val hasLook = snap?.looks != null && looksOffered(access?.version) && looks?.people?.get(userId) != null
+    val entries = bannerEntries(mine, banner != null, me?.isSystemAdmin == true, me?.roles?.split(' ')?.contains("system_guest") == true, adjustable, hasLook)
     // A banner stays drawn under a full-screen view coming in or going, so nothing changes while
     // it does; an animated one moves only while it can be seen, and for a moment after, and then
     // holds still under the view. Minimised, nothing is drawn at all.
@@ -108,7 +112,8 @@ internal fun VillaNetProfileBanner(plugin: VillaNetPlugin, userId: String, host:
         }
     }
     var menu by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf(false) }
+    // What an admin asked to take away, and hasn't confirmed yet.
+    var confirm by remember { mutableStateOf<BannerEntry?>(null) }
     val cr = LocalContext.current.contentResolver
     val res = LocalContext.current.resources
     // The picture shown for choosing its part is decoded for the screen's longer side.
@@ -155,7 +160,7 @@ internal fun VillaNetProfileBanner(plugin: VillaNetPlugin, userId: String, host:
             }
         }
         if (entries.isNotEmpty()) {
-            val label = if (mine) "Change banner" else "Remove banner"
+            val label = if (mine) "Change banner" else "Remove " + entries.joinToString(" or ") { removeWords(it) }
             Box(
                 Modifier.align(Alignment.TopEnd).padding(10.dp).size(36.dp).clip(CircleShape).background(c.card.copy(alpha = 0.7f))
                     .clickable(enabled = !busy, onClickLabel = label) { menu = true }
@@ -163,7 +168,7 @@ internal fun VillaNetProfileBanner(plugin: VillaNetPlugin, userId: String, host:
                 contentAlignment = Alignment.Center,
             ) {
                 if (changing) LoadingIndicator(Modifier.size(24.dp), color = c.textSecondary)
-                else Icon(Icons.Outlined.Edit, null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
+                else Icon(if (mine) Icons.Outlined.Edit else Icons.Outlined.MoreHoriz, null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -185,27 +190,31 @@ internal fun VillaNetProfileBanner(plugin: VillaNetPlugin, userId: String, host:
                         menu = false
                         plugin.removeMyBanner()
                     }
-                    BannerEntry.RemoveTheirs -> ActionRow(Icons.Outlined.Delete, "Remove banner", tint = c.destructive) {
+                    BannerEntry.RemoveTheirs, BannerEntry.RemoveTheirLook -> ActionRow(Icons.Outlined.Delete, "Remove ${removeWords(entry)}", tint = c.destructive) {
                         menu = false
-                        confirm = true
+                        confirm = entry
                     }
                 }
             }
         }
     }
-    if (confirm) {
+    confirm?.let { what ->
         val name = repo.nameOf(userId)
-        MattyDialog("Remove banner", onDismiss = { confirm = false }, icon = Icons.Outlined.Delete, actions = {
-            TextButton(onClick = { confirm = false }) { Text("Cancel") }
+        val look = what == BannerEntry.RemoveTheirLook
+        MattyDialog("Remove ${removeWords(what)}", onDismiss = { confirm = null }, icon = Icons.Outlined.Delete, actions = {
+            TextButton(onClick = { confirm = null }) { Text("Cancel") }
             TextButton(onClick = {
-                confirm = false
-                plugin.removeBanner(userId)
+                confirm = null
+                if (look) plugin.removeLook(userId) else plugin.removeBanner(userId)
             }) { Text("Remove", color = c.destructive) }
         }) {
-            Text("Take $name's banner off their profile? They can set another.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+            Text(if (look) "Take $name's colors and picture off their name? They can choose again." else "Take $name's banner off their profile? They can set another.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
         }
     }
 }
+
+/** What of somebody else's an admin takes away with [entry]. */
+private fun removeWords(entry: BannerEntry): String = if (entry == BannerEntry.RemoveTheirLook) "look" else "banner"
 
 /**
  * What lasts as long as the profile [userId] is open (its sheet, or your own on the You page or

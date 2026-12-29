@@ -3,6 +3,7 @@ package ceo.villa.matty.plugins.villanet
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,9 +24,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -32,8 +39,10 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -206,6 +215,9 @@ object VillaNetAwardLogic {
         if (b == null || !b.fansOn) null else b.fans.firstOrNull { it.streamerId == uid }?.let { FanOf(it.fanId, it.fan, it.hours) }
 
     fun hoursInWords(h: Long) = plural(h, "hour")
+
+    /** How many of [all] awards a profile opens with: all of a few, or the first three, with the rest a tap away. */
+    fun shownFirst(all: Int): Int = if (all > 4) 3 else all
 }
 
 // ---- drawing ------------------------------------------------------------------------------
@@ -250,42 +262,53 @@ internal fun FanFace(url: String?, name: String, size: Dp = 27.dp) {
 }
 
 /**
- * The awards on someone's profile; nothing at all when they have none, and nothing until the
- * boards have been read (the plugin asks as the profile opens: [VillaNetPlugin.boardsLookedAt]).
+ * The awards on someone's profile, in one card: the first few, and the rest at a tap when there are
+ * more. Nothing at all when they have none, and nothing until the boards have been read (the plugin
+ * asks as the profile opens: [VillaNetPlugin.boardsLookedAt]).
  */
 @Composable
 fun VillaNetAwardList(boards: VnBoards?, userId: String, name: String, avatarUrl: (String) -> String) {
     val rows = VillaNetAwardLogic.rowsFor(boards, userId)
     val fan = VillaNetAwardLogic.biggestFan(boards, userId)
-    if (rows.isEmpty() && fan == null) return
+    val all = rows.size + if (fan != null) 1 else 0
+    if (all == 0) return
     val c = Matty.colors
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("$name Awards", style = MaterialTheme.typography.labelLarge, color = c.textSecondary, modifier = Modifier.padding(start = 8.dp, top = 4.dp))
-        rows.forEach { r -> AwardRowView(r) }
-        if (fan != null) {
+    var open by rememberSaveable(userId) { mutableStateOf(false) }
+    val first = VillaNetAwardLogic.shownFirst(all)
+    val shown = if (open) all else first
+    Column(Modifier.fillMaxWidth().clip(Matty.CardShape).background(c.pill).padding(top = 14.dp, bottom = if (first < all) 0.dp else 6.dp)) {
+        Row(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp).semantics(mergeDescendants = true) { heading() }) {
+            Text("$name awards", style = MaterialTheme.typography.titleSmall, color = c.title, modifier = Modifier.weight(1f))
+            if (all > 1) Text("$all", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+        }
+        rows.take(shown).forEach { r -> AwardRowView(r) }
+        if (fan != null && shown == all) {
             Row(
-                Modifier.fillMaxWidth().background(GOLD.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)
                     .semantics(mergeDescendants = true) { contentDescription = "Biggest fan: ${fan.fan}, ${VillaNetAwardLogic.hoursInWords(fan.hours)}" },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FanFace(avatarUrl(fan.fanId), fan.fan)
+                Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { FanFace(avatarUrl(fan.fanId), fan.fan) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Biggest fan", style = MaterialTheme.typography.titleSmall, color = c.title, maxLines = 1)
                     // The fan in the colour they chose for their name, when they chose one.
-                    val chosen = chosenNameColor(fan.fanId, c.card)
+                    val chosen = chosenNameColor(fan.fanId, c.pill)
                     Text(
                         buildAnnotatedString {
                             if (chosen != null) withStyle(SpanStyle(color = chosen)) { append(fan.fan) } else append(fan.fan)
                             append(" · " + VillaNetAwardLogic.hoursInWords(fan.hours))
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = c.text.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
+        if (first < all) Box(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.heightIn(min = 48.dp).padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(if (open) "Show fewer" else "Show all $all", style = MaterialTheme.typography.labelLarge, color = c.accent) }
     }
 }
 
@@ -293,12 +316,12 @@ fun VillaNetAwardList(boards: VnBoards?, userId: String, name: String, avatarUrl
 private fun AwardRowView(r: AwardRow) {
     val c = Matty.colors
     Row(
-        Modifier.fillMaxWidth().background(tintFor(r.tint), RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)
             .semantics(mergeDescendants = true) { contentDescription = r.a11y },
         verticalAlignment = if (r.chips.isNotEmpty()) Alignment.Top else Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { Mark(r.mark, 30.dp) }
+        // Gold, silver or bronze under its picture.
+        Box(Modifier.size(38.dp).background(tintFor(r.tint), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) { Mark(r.mark, 28.dp) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -312,7 +335,7 @@ private fun AwardRowView(r: AwardRow) {
             }
             if (r.meta != null || r.tallies.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    if (r.meta != null) Text(r.meta, style = MaterialTheme.typography.bodySmall, color = c.text, modifier = Modifier.alpha(0.7f))
+                    if (r.meta != null) Text(r.meta, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     r.tallies.forEach { t ->
                         // Said in the row's own sentence; not read again as a bare "×1".
                         Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {

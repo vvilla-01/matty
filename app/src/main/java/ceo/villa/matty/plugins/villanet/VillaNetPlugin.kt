@@ -1858,7 +1858,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     override fun ProfileExtras(userId: String, host: PluginHost) = VillaNetProfileExtras(this, userId, host)
 
     @Composable
-    override fun ProfileCards(userId: String, host: PluginHost) = VillaNetProfileCards(this, userId, host)
+    override fun ProfileCards(userId: String, host: PluginHost, onSheet: Boolean) = VillaNetProfileCards(this, userId, host, onSheet)
 
     @Composable
     override fun YourProfile(host: PluginHost) = VillaNetYourLook(this, host)
