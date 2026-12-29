@@ -52,8 +52,8 @@ interface MattyPlugin {
                                                                // (Matty Plugin: the server's is too old)
     @Composable fun checks(): List<PluginCheck>                // what you found when you checked, one line
                                                                // each, on the Plugins screen and in Settings
-                                                               // (there a row: title over detail; set passed
-                                                               // only when what you checked holds)
+                                                               // (there a row under its title, with a green
+                                                               // mark only when passed: what you checked holds)
                                                                // (Matty Plugin: a signed release; this app
                                                                // verified by the server)
     @Composable fun update(): PluginUpdate?                    // a newer release of your plugin, for system
@@ -627,12 +627,14 @@ Server admin.
 
 Three checks, shown together in Settings → Verification: the app's own under a seal, the other two
 a row each with a green, red or grey mark. The second and third are also said, in one line each, on
-the Plugins screen under the plugin and in the panel's menu; the first is said only in
-Settings. Green is only for what was checked and holds (`PluginCheck.passed`); what is not known yet
-is grey. None of them stops anything working, unless the server's admins
-choose to refuse a Matty that fails the third. The certificates they rest on are Matty's own two,
-RSA 4096 and ML-DSA-87, whose digests are under [Verifying Matty](BUILDING.md#verifying-matty)
-(`verify/MattyCertificates.kt`; a test holds them to those digests).
+the Plugins screen under the plugin and in the panel's menu; the first is said only in Settings.
+Green is only for what was checked and holds (`PluginCheck.passed`), as the server stands now: a
+pass given to an earlier version of the app, or a release the server no longer reports, does not
+count. What is not known yet is grey, or red where the server refuses a Matty it has not checked.
+None of them stops anything working, unless the server's admins choose to refuse a Matty that fails
+the third. The certificates they rest on are Matty's own two, RSA 4096 and ML-DSA-87, whose digests
+are under [Verifying Matty](BUILDING.md#verifying-matty) (`verify/MattyCertificates.kt`; a test
+holds them to those digests).
 
 **The app, of itself** (`verify/SelfCheck.kt`). Once at start, the app reads Android's record of
 how it is signed: the official build is signed now with the ML-DSA certificate, with the RSA one

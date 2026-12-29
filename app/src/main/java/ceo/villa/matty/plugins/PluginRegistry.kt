@@ -42,11 +42,11 @@ class PluginPanel(
 data class AdminNews(val says: String, val trouble: Boolean)
 
 /**
- * One line of [MattyPlugin.checks]: [text] where it stands alone; [warning] when it says something
- * is not as it should be, [passed] only when what was checked holds (neither: not known yet).
- * Settings draws it as a row, what was checked ([title]) over what was found ([detail]).
+ * One line of [MattyPlugin.checks]: [text], what was found; [warning] when that is not as it should
+ * be, [passed] only when what was checked holds (neither: not known yet). Settings draws it as a
+ * row with a mark, under [title], which says what was checked.
  */
-data class PluginCheck(val text: String, val warning: Boolean, val passed: Boolean = false, val title: String = "", val detail: String = text)
+data class PluginCheck(val text: String, val warning: Boolean, val passed: Boolean = false, val title: String = "")
 
 /**
  * [MattyPlugin.update]'s line: [text], the page a tap opens ([link]; null when it is only shown),

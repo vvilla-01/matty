@@ -272,11 +272,19 @@ internal fun appCheckWords(word: VnAppWord?, local: String?, proving: Boolean): 
     }
 }
 
-/** [appCheckWords] as a check: passed only on the server's own word that it verified this Matty. */
-internal fun appCheck(word: VnAppWord?, local: String?, proving: Boolean): PluginCheck? =
-    appCheckWords(word, local, proving)?.let { (text, warning) ->
-        PluginCheck(text, warning, passed = word?.state == APP_VERIFIED, title = "App check")
+/**
+ * [appCheckWords] as a check: passed only on the server's own word that it verified this Matty, at
+ * this [versionCode]. A pass given to another version (Matty was updated since) is not this one's,
+ * and [ProofPlan] proves the app again: until then it is said as not checked yet. That is no
+ * warning, as a server that requires the check goes on taking the pass it holds.
+ */
+internal fun appCheck(word: VnAppWord?, local: String?, proving: Boolean, versionCode: Long): PluginCheck? {
+    val older = word?.state == APP_VERIFIED && word.versionCode != versionCode
+    val said = if (older) word?.copy(state = APP_NONE, reason = "", development = false) else word
+    return appCheckWords(said, local, proving)?.let { (text, warning) ->
+        PluginCheck(text, warning && !older, passed = said?.state == APP_VERIFIED, title = "App check")
     }
+}
 
 /**
  * The app check's word in hand once the server has refused a request `app_unverified`: it holds

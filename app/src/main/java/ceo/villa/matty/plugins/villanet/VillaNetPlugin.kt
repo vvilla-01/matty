@@ -1022,8 +1022,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         val proving = proving()
         val trouble by _proofTrouble.collectAsState()
         return listOfNotNull(
-            found?.let(::releaseCheck),
-            appCheck(a?.app, trouble, proving),
+            found?.let { releaseCheck(it, a) },
+            appCheck(a?.app, trouble, proving, ceo.villa.matty.BuildConfig.VERSION_CODE.toLong()),
         )
     }
 

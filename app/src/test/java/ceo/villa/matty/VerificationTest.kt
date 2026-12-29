@@ -1,7 +1,9 @@
 package ceo.villa.matty
 
 import ceo.villa.matty.plugins.villanet.ReleaseVerdict
+import ceo.villa.matty.plugins.villanet.VnAccess
 import ceo.villa.matty.plugins.villanet.VnAppWord
+import ceo.villa.matty.plugins.villanet.VnReleaseWord
 import ceo.villa.matty.plugins.villanet.appCheck
 import ceo.villa.matty.plugins.villanet.appCheckWords
 import ceo.villa.matty.plugins.villanet.releaseCheck
@@ -56,33 +58,48 @@ class VerificationTest {
     }
 
     @Test fun aReleasePassesOnlyWhenItIsSigned() {
-        val signed = releaseCheck(ReleaseVerdict.Signed("4.12.0", "AA"))
-        assertEquals("Matty Plugin 4.12.0" to "Signed release (RSA + ML-DSA)", signed.title to signed.detail)
+        val now = VnAccess(version = "4.12.0", release = VnReleaseWord("signed", "4.12.0"))
+        val verdict = ReleaseVerdict.Signed("4.12.0", "AA")
+        val signed = releaseCheck(verdict, now)!!
+        assertEquals("Plugin release" to "Matty Plugin 4.12.0 · signed release (RSA + ML-DSA)", signed.title to signed.text)
         assertTrue(signed.passed && !signed.warning)
-        // Alone, on the Plugins screen and in the panel's menu, it is still one line.
-        assertEquals("Matty Plugin 4.12.0 · signed release (RSA + ML-DSA)", signed.text)
         for (v in listOf(ReleaseVerdict.Unsigned("4.12.0"), ReleaseVerdict.NotVerified("4.12.0", "the server sent no signatures"))) {
-            val check = releaseCheck(v)
+            val check = releaseCheck(v, now)!!
             assertTrue(v.toString(), check.warning && !check.passed)
             assertEquals(releaseWords(v), check.text)
         }
-        assertEquals("Release not verified: the server sent no signatures", releaseCheck(ReleaseVerdict.NotVerified("4.12.0", "the server sent no signatures")).detail)
+        // Another version there since, or files no longer as signed, and the new release not read yet: no word of the old one.
+        for (since in listOf(now.copy(version = "4.13.0"), now.copy(release = VnReleaseWord("altered", "4.12.0")), now.copy(release = VnReleaseWord("unsigned", "4.12.0")), now.copy(release = null), null))
+            assertNull(since.toString(), releaseCheck(verdict, since))
     }
 
     @Test fun theAppCheckPassesOnlyOnTheServersWord() {
-        val verified = appCheck(VnAppWord("report", "verified"), null, false)!!
+        val verified = appCheck(VnAppWord("report", "verified", versionCode = 45), null, false, 45)!!
         assertTrue(verified.passed && !verified.warning)
-        assertEquals("App check" to "This phone's Matty is verified by this server", verified.title to verified.detail)
+        assertEquals("App check" to "This phone's Matty is verified by this server", verified.title to verified.text)
         // Off: no row at all.
-        assertNull(appCheck(VnAppWord("off", "verified"), null, false))
-        assertNull(appCheck(null, null, false))
+        assertNull(appCheck(VnAppWord("off", "verified", versionCode = 45), null, false, 45))
+        assertNull(appCheck(null, null, false, 45))
         // On its way, not checked yet, and refused: none is drawn as passed, though not all are warnings.
         for (word in listOf(VnAppWord("report", "none"), VnAppWord("require", "none"), VnAppWord("report", "none", "The rules changed."), VnAppWord("report", "unverified", "No."), VnAppWord("require", "unverified"), VnAppWord("report", "")))
             for (proving in listOf(true, false)) for (local in listOf(null, "No key.")) {
-                val check = appCheck(word, local, proving)!!
+                val check = appCheck(word, local, proving, 45)!!
                 assertFalse("$word $proving $local", check.passed)
                 assertEquals(appCheckWords(word, local, proving), check.text to check.warning)
             }
+    }
+
+    /** Matty was updated: the server still holds the pass of the version before, which is not this one's. */
+    @Test fun aPassOfAnotherVersionIsNotThisOnes() {
+        for (check in listOf("report", "require")) for (code in listOf(44L, 0L)) {
+            val held = VnAppWord(check, "verified", versionCode = code)
+            val waiting = appCheck(held, null, false, 45)!!
+            assertEquals("This phone's Matty has not been checked by this server yet", waiting.text)
+            assertFalse("the server still takes it", waiting.passed || waiting.warning)
+            assertEquals("This phone's Matty is being checked by this server", appCheck(held, null, true, 45)!!.text)
+            // Why this phone could not prove the new one is said, where the old pass used to hide it.
+            assertEquals("Not checked by this server yet. No key.", appCheck(held, "No key.", false, 45)!!.text)
+        }
     }
 
     /** Read from the source, as a composable can't run here: the green mark hangs on `passed`, and the seal's on the verdict. */

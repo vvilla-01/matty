@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.outlined.Build
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.HourglassEmpty
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PriorityHigh
 import androidx.compose.material.icons.outlined.QuestionMark
 import androidx.compose.material.icons.outlined.Schedule
@@ -189,7 +189,7 @@ private fun CheckRow(check: PluginCheck) {
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             if (check.title.isNotEmpty()) Text(check.title, style = MaterialTheme.typography.bodyLarge, color = c.text)
-            Text(check.detail, style = MaterialTheme.typography.bodySmall, color = if (check.warning) c.dnd else c.textSecondary)
+            Text(check.text, style = MaterialTheme.typography.bodySmall, color = if (check.warning) c.dnd else c.textSecondary)
         }
     }
 }
@@ -218,7 +218,7 @@ private fun Certificates(keys: List<SigningKey>, packageName: String, onCompare:
                 keys.forEach { Print("${it.name} · SHA-256", fingerprintLines(it.sha256)) }
             }
             Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                ActionRow(Icons.Outlined.OpenInNew, "Check it yourself",
+                ActionRow(Icons.AutoMirrored.Outlined.OpenInNew, "Check it yourself",
                     "A copy can say anything of itself. Compare these with the ones Matty's page publishes, or use AppVerifier BG", onClick = onCompare)
             }
         }
