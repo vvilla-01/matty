@@ -55,7 +55,7 @@ class VillaNetAwardsTest {
         // A coin for each achievement, a medal for each place in months that are over, and last his own fan.
         assertEquals(listOf("Champion", "Streamed 250 hours", "On the podium 3 months", "Monthly champion", "Monthly third place", "Biggest fan"), tiles.map { it.title })
         assertEquals("All time · 412h", tiles[0].detail)
-        assertEquals("Champion for airtime, all time: 412h", tiles[0].says)
+        assertEquals("Champion for airtime, all time: 412 hours", tiles[0].says)
         assertEquals(listOf(1, 0, 0, 1, 3, 1), tiles.map { it.tint })
         assertEquals("Achievement", tiles[1].detail)
         assertEquals("Achievement: Streamed 250 hours", tiles[1].says)
@@ -87,7 +87,7 @@ class VillaNetAwardsTest {
             tiles.take(5).map { it.detail },
         )
         assertEquals(
-            listOf("Third place for airtime, all time: 198h", "Champion for airtime this month: 12h", "Top Snooper, all time: 306h watching others",
+            listOf("Third place for airtime, all time: 198 hours", "Champion for airtime, November 2026: 12 hours", "Top Snooper, all time: 306 hours watching others",
                 "Best Clipper, the most upvoted clips of all time: 142 upvotes on 9 clips", "Biggest fan of Dave: 41 hours watching"),
             tiles.take(5).map { it.says },
         )
@@ -119,6 +119,11 @@ class VillaNetAwardsTest {
         assertEquals("Dave · 41 hours\nErin · 1 hour", tiles[0].detail)
         assertEquals("Biggest fan of 2 streamers: Dave, 41 hours. Erin, 1 hour", tiles[0].says)
         assertEquals(3, VillaNetAwardLogic.held(tiles))
+        // Of many, the first are named. All of them count.
+        val many = tiles("x", VnBoards(people = mapOf("x" to VnRecord((1..30L).map { fan("S$it", 41 - it) })))).single()
+        assertEquals(30, many.count)
+        assertEquals(listOf("S5 · 36 hours", "and 25 more"), many.detail!!.lines().drop(4))
+        assertTrue(many.says.endsWith("S5, 36 hours. and 25 more"))
     }
 
     @Test fun manyMonthsAreWrittenByYear() {
