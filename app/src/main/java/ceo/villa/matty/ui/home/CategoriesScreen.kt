@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.data.api.Channel
 import ceo.villa.matty.data.api.SidebarCategory
@@ -198,12 +199,12 @@ private fun PlacedRow(
 
 /** A conversation's picture in a list: the person's, or the kind of channel it is. */
 @Composable
-private fun ConversationMark(repo: ChatRepository, ch: Channel) {
+internal fun ConversationMark(repo: ChatRepository, ch: Channel, size: Dp = 32.dp) {
     val c = Matty.colors
     val other = ch.otherUserId(repo.myId)
-    if (other != null) Avatar(repo.avatarUrl(other), repo.channelTitle(ch), 32.dp, ringColor = c.card)
-    else Box(Modifier.size(32.dp).background(c.pill, CircleShape), contentAlignment = Alignment.Center) {
-        Icon(when { ch.isGroup -> Icons.Outlined.Groups; ch.isPrivate -> Icons.Outlined.Lock; else -> Icons.Outlined.Tag }, null, tint = c.icon, modifier = Modifier.size(18.dp))
+    if (other != null) Avatar(repo.avatarUrl(other), repo.channelTitle(ch), size, ringColor = c.card)
+    else Box(Modifier.size(size).background(c.pill, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(when { ch.isGroup -> Icons.Outlined.Groups; ch.isPrivate -> Icons.Outlined.Lock; else -> Icons.Outlined.Tag }, if (ch.isPrivate) "Private" else null, tint = c.icon, modifier = Modifier.size(size * 0.56f))
     }
 }
 

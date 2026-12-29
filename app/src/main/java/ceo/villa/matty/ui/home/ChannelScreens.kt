@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
@@ -265,7 +265,7 @@ internal fun browseMatches(ch: Channel, term: String): Boolean =
     term.isEmpty() || ch.displayName.contains(term, true) || ch.name.contains(term, true) || ch.purpose.contains(term, true)
 
 /**
- * What Browse channels lists for [term]: the ones the server [found], and the reader's own on the
+ * What Discover lists for [term]: the ones the server [found], and the reader's own on the
  * team that match, private ones too, which the server's list of open channels leaves out. Those
  * whose name starts with the words come first; an archived one is never there.
  */
@@ -274,11 +274,10 @@ internal fun browsed(found: List<Channel>, mine: Collection<Channel>, teamId: St
         .filter { it.deleteAt == 0L }.distinctBy { it.id }
         .sortedWith(compareByDescending<Channel> { it.displayName.startsWith(term, true) }.thenBy { it.displayName.lowercase() })
 
+/** The rail's Discover: the team's channels to look through, join or open, a new one, and other teams. */
 @Composable
-fun BrowseChannelsScreen(
+fun DiscoverScreen(
     nav: Navigator,
-    /** In the main area, beside the side bar (the rail and Back to leave it), not a page of its own. */
-    inMain: Boolean = false,
     /** On a phone, the way back to the side bar, as the chat's menu button. */
     onMenu: (() -> Unit)? = null,
 ) {
@@ -307,8 +306,7 @@ fun BrowseChannelsScreen(
     }
     PageColumn(Modifier.fillMaxSize().background(c.background)) {
         item {
-            FloatingTopBar("Channels", subtitle = teams.firstOrNull { it.id == teamId }?.displayName,
-                onBack = if (inMain) null else ({ nav.pop() }), leading = onMenu?.let { { MainPageMenu(it) } })
+            FloatingTopBar("Discover", subtitle = teams.firstOrNull { it.id == teamId }?.displayName, leading = onMenu?.let { { MainPageMenu(it) } })
         }
         if (teamId != null) item(key = "search") { SearchBox(query, "Search channels") { query = it } }
         item {
@@ -316,7 +314,7 @@ fun BrowseChannelsScreen(
                 creating = false
                 if (ch != null) { repo.channels.value = repo.channels.value + (ch.id to ch); repo.launchSafe { repo.loadTeam(teamId) }; nav.openChannel(ch.id) }
             }) else FlowRow(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (teamId != null) PillButton("Create a channel", icon = Icons.Outlined.Add, primary = true) { creating = true }
+                if (teamId != null) PillButton("New channel", icon = Icons.Outlined.Add, primary = true) { creating = true }
                 PillButton("Other teams", icon = Icons.Outlined.Groups) { nav.push(Route.Teams()) }
             }
         }
@@ -329,6 +327,7 @@ fun BrowseChannelsScreen(
             // While the server is still asked for these words: the ones that match among those held.
             val term = browseTerm(query)
             val shown = if (term.isEmpty()) l.filter { it.deleteAt == 0L } else browsed(if (asked == term) l else l.filter { browseMatches(it, term) }, mine.values, teamId, term)
+            if (shown.isNotEmpty()) item(key = "channels") { SectionLabel("Channels", Modifier.padding(start = 16.dp)) }
             if (shown.isEmpty() && asked == term && !list.more) item { EmptyState(Icons.Outlined.Tag, if (term.isEmpty()) "No open channels here" else "No channel matches") }
             items(shown, key = { it.id }) { ch ->
                 val joined = mine.containsKey(ch.id)
@@ -341,14 +340,19 @@ fun BrowseChannelsScreen(
                             if (done != null) nav.openChannel(ch.id)
                         }
                     }
-                }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (ch.isPrivate) Icons.Outlined.Lock else Icons.Outlined.Tag, if (ch.isPrivate) "Private" else null, tint = c.textSecondary)
+                }.heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ConversationMark(repo, ch, 40.dp)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(ch.displayName, style = MaterialTheme.typography.bodyLarge, color = c.title)
                         if (ch.purpose.isNotBlank()) Text(ch.purpose, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(if (joined) "Joined" else if (joining == ch.id) "Joining…" else "Join", color = if (joined) c.textTertiary else c.accent, style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.width(12.dp))
+                    if (joined) Text("Joined", color = c.textTertiary, style = MaterialTheme.typography.labelLarge)
+                    // Drawn as a button; the row is what is pressed.
+                    else Box(Modifier.heightIn(min = 36.dp).background(c.selected, CircleShape).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                        Text(if (joining == ch.id) "Joining…" else "Join", color = c.title, style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
             if (list.more) item(key = "more") { MoreRow(list) { list.next(why) { page -> repo.client.publicChannels(teamId, page, BROWSE_PAGE) } } }
