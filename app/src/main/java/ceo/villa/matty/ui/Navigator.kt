@@ -176,8 +176,12 @@ class Navigator(
     var tab by mutableStateOf(HomeTab.Home)
     /** The page of Activity that was asked for with [openActivity]; Activity takes it (back to null). */
     var activityAsked by mutableStateOf<Int?>(null)
-    /** Selected channel per team id ("" = Home / DMs). */
-    var channelId by mutableStateOf<String?>(repo.server.lastChannelId.ifEmpty { null })
+    /**
+     * The conversation selected: at first the one opened last. That is asked of the store, not of [repo]'s
+     * own server, which is as old as the session: the session goes on while Matty is closed in the
+     * background, and the navigator made when it is opened again would go back to where it began.
+     */
+    var channelId by mutableStateOf<String?>(c.sessionStore.lastChannel(repo.server.id))
     var profileUserId by mutableStateOf<String?>(null)
     /** Bumped to ask the panels to slide the chat into view. */
     var showChatSignal by mutableStateOf(0)
