@@ -52,6 +52,8 @@ interface MattyPlugin {
                                                                // (Matty Plugin: the server's is too old)
     @Composable fun checks(): List<PluginCheck>                // what you found when you checked, one line
                                                                // each, on the Plugins screen and in Settings
+                                                               // (there a row under its title, with a green
+                                                               // mark only when passed: what you checked holds)
                                                                // (Matty Plugin: a signed release; this app
                                                                // verified by the server)
     @Composable fun update(): PluginUpdate?                    // a newer release of your plugin, for system
@@ -623,21 +625,27 @@ Server admin.
 
 ### Checking each other
 
-Three checks, each said in one line in Settings → Verification. The second and third are also
-said on the Plugins screen under the plugin and in the panel's menu; the first is said only in
-Settings. None of them stops anything working, unless the server's admins
-choose to refuse a Matty that fails the third. The certificates they rest on are Matty's own two,
-RSA 4096 and ML-DSA-87, whose digests are under [Verifying Matty](BUILDING.md#verifying-matty)
-(`verify/MattyCertificates.kt`; a test holds them to those digests).
+Three checks, shown together in Settings → Verification: the app's own under a seal, the other two
+a row each with a green, red or grey mark. The second and third are also said, in one line each, on
+the Plugins screen under the plugin and in the panel's menu; the first is said only in Settings.
+Green is only for what was checked and holds (`PluginCheck.passed`), as the server stands now: a
+pass given to an earlier version of the app, or a release the server no longer reports, does not
+count. What is not known yet is grey, or red where the server refuses a Matty it has not checked.
+None of them stops anything working, unless the server's admins choose to refuse a Matty that fails
+the third. The certificates they rest on are Matty's own two, RSA 4096 and ML-DSA-87, whose digests
+are under [Verifying Matty](BUILDING.md#verifying-matty) (`verify/MattyCertificates.kt`; a test
+holds them to those digests).
 
 **The app, of itself** (`verify/SelfCheck.kt`). Once at start, the app reads Android's record of
 how it is signed: the official build is signed now with the ML-DSA certificate, with the RSA one
-before it in its history, and nothing else. Settings → Verification says "This copy of Matty is
-the official build: Android says it is signed with Matty's RSA and ML-DSA keys." or "This copy of
-Matty is not the official build."; a debug build says "This is a development build of Matty,
-signed with a development key." It is the app's own word about itself, so it catches a copy that
-was repackaged carelessly and nothing more. It is the one place the post-quantum signer is looked
-at from the app's side.
+before it in its history, and nothing else. The seal in Settings → Verification says "Official
+build", "Not the official build", "Development build" (a debug build) or "Couldn't be checked"
+(Android gave no record), and under it what that rests on. "Certificate fingerprints" there opens the
+certificates Android names for this copy, never the app's own constants, so an altered copy shows the
+altered one's; "Check it yourself" opens the page that publishes the real ones. It is the app's own
+word about itself, so it catches a copy that was repackaged carelessly and nothing more, and the page
+says so beside the fingerprints. It is the one place the post-quantum signer is looked at from the
+app's side.
 
 **The plugin's release** (`VillaNetRelease.kt`, `verify/ReleaseSignatures.kt`). A release of Matty
 Plugin is signed with the same two keys: its bundle carries a manifest of its files (each one's

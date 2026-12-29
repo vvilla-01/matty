@@ -1,5 +1,6 @@
 package ceo.villa.matty.plugins.villanet
 
+import ceo.villa.matty.plugins.PluginCheck
 import ceo.villa.matty.verify.AttestationUnavailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -268,6 +269,20 @@ internal fun appCheckWords(word: VnAppWord?, local: String?, proving: Boolean): 
                 else -> "This phone's Matty has not been checked by this server yet" to required
             }
         }
+    }
+}
+
+/**
+ * [appCheckWords] as a check: passed only on the server's own word that it verified this Matty, at
+ * this [versionCode]. A pass given to another version (Matty was updated since) is not this one's,
+ * and [ProofPlan] proves the app again: until then it is said as not checked yet. That is no
+ * warning, as a server that requires the check goes on taking the pass it holds.
+ */
+internal fun appCheck(word: VnAppWord?, local: String?, proving: Boolean, versionCode: Long): PluginCheck? {
+    val older = word?.state == APP_VERIFIED && word.versionCode != versionCode
+    val said = if (older) word?.copy(state = APP_NONE, reason = "", development = false) else word
+    return appCheckWords(said, local, proving)?.let { (text, warning) ->
+        PluginCheck(text, warning && !older, passed = said?.state == APP_VERIFIED, title = "App check")
     }
 }
 

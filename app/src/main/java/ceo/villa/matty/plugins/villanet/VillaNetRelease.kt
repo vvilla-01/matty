@@ -1,5 +1,6 @@
 package ceo.villa.matty.plugins.villanet
 
+import ceo.villa.matty.plugins.PluginCheck
 import ceo.villa.matty.verify.ReleasePins
 import ceo.villa.matty.verify.releaseSignatureProblems
 import ceo.villa.matty.verify.sha256Colons
@@ -138,4 +139,15 @@ internal fun releaseWords(v: ReleaseVerdict): String = when (v) {
     is ReleaseVerdict.Signed -> "Matty Plugin ${v.version} · signed release (RSA + ML-DSA)"
     is ReleaseVerdict.Unsigned -> "Matty Plugin ${v.version} · not a signed release"
     is ReleaseVerdict.NotVerified -> "Matty Plugin ${v.version} · release not verified: ${v.reason}"
+}
+
+/**
+ * [v] as a check, passed for a release whose two signatures verify and nothing less. Null once
+ * [now], what the server says of itself, is of another version, or no longer calls its release
+ * signed: [v] then says nothing of what is there now, which has yet to be looked at.
+ */
+internal fun releaseCheck(v: ReleaseVerdict, now: VnAccess?): PluginCheck? {
+    val signed = v is ReleaseVerdict.Signed
+    if (now?.version != v.version || (signed && now.release?.state != RELEASE_SIGNED)) return null
+    return PluginCheck(releaseWords(v), warning = !signed, passed = signed, title = "Plugin release")
 }

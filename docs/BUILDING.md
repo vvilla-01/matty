@@ -135,7 +135,7 @@ install over them: uninstall the old one first.
 
 Matty also looks at itself: once at start, a release build reads Android's record of its signing
 certificates, and Settings → Verification says whether it is the official build (the ML-DSA
-certificate signing now, the RSA one before it). That is the app's own word, so it catches a
-careless repackaging and nothing more; a debug build says it is a development build. For what the
-app checks of a server's Matty Plugin, and how it proves itself to a server on Android's word,
-see [Checking each other](PLUGINS.md#checking-each-other).
+certificate signing now, the RSA one before it) and shows those certificates' fingerprints. That is
+the app's own word, so it catches a careless repackaging and nothing more; a debug build says it is
+a development build. For what the app checks of a server's Matty Plugin, and how it proves itself to
+a server on Android's word, see [Checking each other](PLUGINS.md#checking-each-other).
