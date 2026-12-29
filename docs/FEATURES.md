@@ -183,14 +183,16 @@ ready).
 - Team rail with unread pills and mention badges; Home space for DMs and groups. The tab pill's
   Messages button jumps to it, and Home goes back to your first server's channels
 - Categories as on the web and in Matty Plasma, folded or not on all your devices: hold one to
-  rename it, sort it, move it or delete it (its conversations stay), or open the Categories page to
-  make new ones, put them in order by dragging, add several conversations at once and arrange them
-  by hand. Hold a channel or conversation to make it a favorite, move it, mute it or leave it
+  rename it, sort it, move it or delete it (its conversations stay), or open the Categories page,
+  from the button beside the team's name, to make new ones, put them in order by dragging, add
+  several conversations at once and arrange them by hand. Hold a channel or conversation to make it
+  a favorite, move it, mute it or leave it
 - Look after a channel from its info page, as far as your roles allow: its name, purpose, header
   and address, adding and removing people, making somebody a channel admin, making it private or
   public, and archiving it. Matty asks first where something is taken away
-- Search in Browse channels by name, address or purpose, your own private channels included, and
-  join other teams on your server from a list or with an invitation link
+- Discover, the compass on the rail: every channel you can join or open, with a search by name,
+  address or purpose, your own private channels included; new channels, and other teams on your
+  server to join from a list or with an invitation link
 - **Unread on every server**: Activity, Unread lists what waits on every server you are signed in to,
   mentions first; opening the list marks nothing read. Activity, Threads can be narrowed to unread
   threads

@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -50,16 +51,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -103,6 +103,7 @@ import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
 import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.CountBadge
+import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.theme.Matty
 import coil3.compose.SubcomposeAsyncImage
 
@@ -162,7 +163,7 @@ fun ServerRail(nav: Navigator, modifier: Modifier = Modifier) {
         item(key = RailDiscover) {
             RailItem(selected = selected == RailDiscover, unread = false, mentions = 0, onClick = { nav.openRailPage(RailPage.Discover) }) { _ ->
                 Box(Modifier.fillMaxSize().background(c.pill), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Explore, "Browse channels", tint = c.online)
+                    Icon(Icons.Outlined.Explore, "Discover", tint = c.online)
                 }
             }
         }
@@ -319,9 +320,14 @@ private fun TeamSidebar(nav: Navigator, teamId: String) {
     val sections = plugins.mapNotNull { p -> androidx.compose.runtime.key(p.id) { p.sidebarSection(nav, teamId) } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + ceo.villa.matty.ui.BottomChrome.listSpace)) {
         item {
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp)) {
-                Text(team?.displayName.orEmpty(), style = MaterialTheme.typography.titleLarge, color = c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(repo.siteName, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            // As tall without the button (a server without categories, or before they are read) as with it.
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 8.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(team?.displayName.orEmpty(), style = MaterialTheme.typography.titleLarge, color = c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(repo.siteName, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                }
+                // Beside the team's name, as in Matty Plasma.
+                if (listed) PillIconButton(Icons.Outlined.Tune, "Edit categories", tint = c.textSecondary) { nav.push(Route.Categories(teamId)) }
             }
             SearchPill("Search ${team?.displayName.orEmpty()}") { nav.push(Route.Search()) }
             ceo.villa.matty.ui.chat.UnsentNote(nav)
@@ -364,14 +370,6 @@ private fun TeamSidebar(nav: Navigator, teamId: String) {
             }
         }
         for (section in sections) section(this)
-        item {
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 14.dp)) {
-                SidebarRow(icon = { Icon(Icons.Outlined.Add, null, tint = c.textSecondary, modifier = Modifier.size(20.dp)) },
-                    name = "Browse channels", unread = false, mentions = 0, selected = false, muted = false) { nav.push(Route.BrowseChannels) }
-                if (listed) SidebarRow(icon = { Icon(Icons.Outlined.Folder, null, tint = c.textSecondary, modifier = Modifier.size(20.dp)) },
-                    name = "Edit categories", unread = false, mentions = 0, selected = false, muted = false) { nav.push(Route.Categories(teamId)) }
-            }
-        }
     }
     categoryHeld?.let { id -> CategoryMenu(nav, teamId, id, unseen = remember(all, categories) { unseenCategories(all, categories) }) { categoryHeld = null } }
     conversationHeld?.let { id -> ConversationMenu(nav, id) { conversationHeld = null } }
