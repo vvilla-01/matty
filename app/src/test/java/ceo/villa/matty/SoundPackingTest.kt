@@ -7,6 +7,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -25,8 +26,7 @@ class SoundPackingTest {
         const val MAX_SECTION = 40_000
         const val MIN_PACKETS = 13
         const val MAX_PACKETS = 6_000 / 20 + 1
-        const val MAX_PACKET = 255
-        const val MEAN_PACKET = 128
+        const val MAX_PACKET = 128
         val twentyMs = setOf(1, 5, 9, 13, 15, 19, 23, 27, 31)
 
         fun parse(section: ByteArray): List<ByteArray>? {
@@ -49,7 +49,7 @@ class SoundPackingTest {
             return toc and 3 == 0 && toc and 4 == 0 && toc shr 3 in twentyMs
         }
 
-        fun takes(section: ByteArray): Boolean = parse(section)?.let { p -> p.all(::tocOk) && p.sumOf { it.size } <= MEAN_PACKET * p.size } == true
+        fun takes(section: ByteArray): Boolean = parse(section)?.all(::tocOk) == true
     }
 
     private val real: Map<String, List<ByteArray>> by lazy {
@@ -93,27 +93,26 @@ class SoundPackingTest {
             ok.copyOf().also { it[1] = 50 }, ok.copyOf().also { it[1] = 52 }, ok.copyOf().also { it[0] = 9 },
             ok.copyOf().also { it[2] = 1 }, ok.copyOf().also { it[2] = 0; it[3] = 0 },
             packetSection(real.getValue("tone1s").take(12)), packetSection(List(302) { ByteArray(100) { 0x78 } }),
-            packetSection(List(13) { ByteArray(1_276) { 0x78 } }), packetSection(List(301) { ByteArray(200) { 0x78 } }),
+            packetSection(List(13) { ByteArray(129) { 0x78 } }), packetSection(List(301) { ByteArray(200) { 0x78 } }),
         )
         assertNotNull(readSection(ok))
         spoiled.forEachIndexed { i, s ->
             assertNull("$i, as the server", ServerRules.parse(s))
             assertNull("$i", readSection(s))
         }
-        assertNotNull("a later server may take longer ones, and they can be played", readSection(packetSection(List(13) { ByteArray(1_275) { 0x78 } })))
     }
 
-    /** A sound as Chromium encodes it at a variable 36 kbit/s, from the server's own tests: its sharpest moment takes more than 128 bytes. */
+    /** Android's encoder has 26 packets of a dialog's chime coded as sound at a constant 40 kbit/s, and all of them as speech at a variable 32. */
     @Test
-    fun aVariableBitRateIsForAServerThatTakesIt() {
-        val packets = Json.parseToJsonElement(javaClass.classLoader!!.getResource("sounds/variable.json")!!.readText()).jsonObject
-            .getValue("packets").jsonArray.map { Base64.getDecoder().decode(it.jsonPrimitive.content) }
-        assertTrue(packets.maxOf { it.size } in 129..255)
-        assertNull(packetTrouble(packets, packetBytes = 255))
-        assertEquals("4.12.0 and older", SoundTrouble.Size, packetTrouble(packets))
-        assertTrue(ServerRules.takes(packetSection(packets)))
-        assertEquals(packets.size, storedPackets(packetSection(packets))?.size)
-        assertEquals("the smaller way first, then the one that always fits", listOf(false, true), SOUND_RATES.map { it.constant })
+    fun aSmallerSoundIsNotARougherOne() {
+        fun packets(sound: Int, speech: Int) = List(sound) { ByteArray(60) { 0xf8.toByte() } } + List(speech) { ByteArray(60) { 0x78 } }
+        assertFalse("the chime", soundsAsGood(packets(0, 26), plain = packets(26, 0)))
+        assertTrue("claps, coded the same either way", soundsAsGood(packets(5, 21), plain = packets(5, 21)))
+        assertTrue("a twentieth more", soundsAsGood(packets(75, 25), plain = packets(80, 20)))
+        assertFalse(soundsAsGood(packets(74, 26), plain = packets(80, 20)))
+        assertTrue("less of it", soundsAsGood(packets(26, 0), plain = packets(0, 26)))
+        assertEquals("what always fits is the constant one", 100, PLAIN_RATE.bits / 8 * 20 / 1_000)
+        assertTrue(PLAIN_RATE.constant && SMALLER_RATES.none { it.constant } && SMALLER_RATES.all { it.bits < PLAIN_RATE.bits })
     }
 
     @Test
@@ -156,10 +155,6 @@ class SoundPackingTest {
         assertEquals("165 bytes, as at a variable bit rate", SoundTrouble.Size, packetTrouble(good.drop(1) + ByteArray(165) { good[0][0] }))
         assertEquals(SoundTrouble.Size, packetTrouble(good + ByteArray(0)))
         assertEquals("all of them together", SoundTrouble.Size, packetTrouble(List(301) { ByteArray(128) { 0xf8.toByte() } } + good.take(20), maxMs = 7_000))
-        fun some(vararg sizes: Pair<Int, Int>) = sizes.flatMap { (n, bytes) -> List(n) { ByteArray(bytes) { 0xf8.toByte() } } }
-        assertNull("255, and 128 on average", packetTrouble(some(10 to 255, 10 to 1), packetBytes = 255))
-        assertEquals("over it on average", SoundTrouble.Size, packetTrouble(some(11 to 255, 10 to 1), packetBytes = 255))
-        assertEquals(SoundTrouble.Size, packetTrouble(some(1 to 256, 19 to 1), packetBytes = 255))
         assertEquals("10 ms", SoundTrouble.Shape, packetTrouble(good.map { p -> p.copyOf().also { it[0] = 0xf0.toByte() } }))
         assertNull(packetTrouble(List(301) { good[0] }))
         assertEquals("128 bytes each still fit", null, packetTrouble(List(301) { ByteArray(128) { 0xf8.toByte() } }))

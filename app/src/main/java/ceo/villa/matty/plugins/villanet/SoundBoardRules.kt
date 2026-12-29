@@ -25,56 +25,92 @@ internal val DEFAULT_SOUND_EMOJI = VnSoundEmoji(kind = "system", name = "loud_so
 
 // ---- what the board is doing -------------------------------------------------------------------
 
-/** The sound the reader started, as the server answered it, on this phone's clock ([ownPlay]). */
-internal data class OwnPlay(val id: String, val startedAt: Long, val endsAt: Long, val cooldownUntil: Long)
-
-/** Somebody's sound, as the plugin's event or the board told of it: until when, and since when this phone knows, which is where its bar starts. */
-internal data class BusyHeard(val until: Long, val heardAt: Long)
-
 // The server tells every time by its own clock, and a phone's can be seconds from it: read as it
 // stands, a wait of a second would last as long as the two differ. So the server says what time it
-// has with each answer, and its times are moved to this phone's clock by when the answer came.
+// has with everything it tells. That time is what the phone's clock is held against ([clockAhead]);
+// the times themselves are kept as they were told, and no word is made into another one.
 
 /**
- * [time], one of the server's, on this phone's clock: the server's said [serverNow] in an answer
- * that came at [at] here. What the answer took to get here is left in, so that a tile is never
- * ready before the server is. 0 stays none.
+ * How far the server's clock is ahead of this phone's, after a word that came at [at] and said
+ * [now] of it, 0 for one that doesn't tell. What a word took to get here can't be known, only that
+ * it took something: so what it says is the least the server can be [ahead], and the highest such
+ * word is the nearest. An answer gives a most as well, by when it was asked for ([askedAt]); a word
+ * above that is stale (one of the clocks was set) and goes. Told low, a tile is never ready before
+ * the server is. [within] is how much later than [now] it may have been, for a clock that is told
+ * in whole seconds.
  */
-internal fun timeHere(time: Long, serverNow: Long, at: Long): Long = if (time > 0) time - serverNow + at else 0
-
-/** The board with its times on this phone's clock, as [timeHere]. */
-internal fun boardHere(board: VnSoundBoard, serverNow: Long, at: Long): VnSoundBoard =
-    board.copy(cooldownUntil = timeHere(board.cooldownUntil, serverNow, at), busyUntil = timeHere(board.busyUntil, serverNow, at), now = at)
-
-/** The reader's own sound from the answer to their press, which came at [at]: a server that doesn't say what time it has started it a few milliseconds before it answered. */
-internal fun ownPlay(id: String, play: VnSoundPlay, at: Long): OwnPlay {
-    val now = if (play.now > 0) play.now else play.startedAt
-    return OwnPlay(id, timeHere(play.startedAt, now, at), timeHere(play.endsAt, now, at), timeHere(play.cooldownUntil, now, at))
+internal fun clockAhead(ahead: Long?, now: Long, at: Long, askedAt: Long? = null, within: Long = 0): Long? = when {
+    now <= 0 -> ahead
+    ahead == null || askedAt != null && ahead > now + within - askedAt -> now - at
+    else -> max(ahead, now - at)
 }
 
-/** The quiet after every sound, which is part of what the plugin's event tells. */
+/** The sound the reader started, as the server answered it. */
+internal data class OwnPlay(val id: String, val startedAt: Long, val endsAt: Long, val cooldownUntil: Long)
+
+/** Until when the reader waits, whichever device their sound came from, by a word that was [said] then. */
+internal data class WaitTold(val until: Long = 0, val said: Long = 0)
+
+/** Until when anybody's sound plays, with the quiet after it, by a word that was [said] then; its bar runs from [from], when this phone first heard of that sound. */
+internal data class BusyTold(val until: Long = 0, val from: Long = 0, val said: Long = 0)
+
+/**
+ * What the server has told of who may play when, every time by its clock. Of two words on the same
+ * thing the one it said later counts, whichever got here last.
+ */
+internal data class Waits(val own: OwnPlay? = null, val wait: WaitTold = WaitTold(), val busy: BusyTold = BusyTold())
+
+/** The quiet after every sound, which is part of what the plugin tells. */
 internal const val SOUND_GAP_MS = 250L
 
 /**
- * [own] once the plugin's event has told that the next sound may start at [until]: as it is, or, when
- * the server stopped it early (the reader muted, left or moved while it played), over at that
- * moment, with the wait counted from there. A tenth of a second is the network's, not a sound cut short.
+ * The reader's own sound, over sooner than its start said: the server stops it when they mute, leave
+ * or move while it plays, and the wait counts from there. The word that anybody's sound has ended is
+ * one on theirs when it ended in the middle of it; the last tenth of a second is the packets', not a
+ * sound cut short.
  */
-internal fun cutShort(own: OwnPlay?, until: Long): OwnPlay? {
-    val ended = until - SOUND_GAP_MS
-    if (own == null || ended <= own.startedAt || ended > own.endsAt - 100) return own
-    return own.copy(endsAt = ended, cooldownUntil = ended + (own.cooldownUntil - own.endsAt))
+private fun cutShort(waits: Waits): Waits {
+    val own = waits.own ?: return waits
+    val busy = waits.busy
+    val ended = busy.until - SOUND_GAP_MS
+    if (ended > busy.said || ended <= own.startedAt || ended > own.endsAt - 100) return waits
+    val cooldownUntil = own.cooldownUntil - (own.endsAt - ended)
+    return waits.copy(
+        own = own.copy(endsAt = ended, cooldownUntil = cooldownUntil),
+        wait = if (waits.wait.said > busy.said) waits.wait else WaitTold(cooldownUntil, busy.said),
+    )
 }
 
 /**
- * That a sound plays until [until], told at [at], or null when it is over. A later word on the sound
- * [before] was about, that it has ended or was stopped early, leaves where its bar started as it
- * was: the bar runs on and doesn't fill up again. Another sound would be longer than that by more than the quiet.
+ * That a sound plays until [until], or has ended: from the plugin's event, or the board. A later word
+ * on the sound known of (it has ended, or was stopped early) leaves where its bar runs from, so the
+ * bar runs on and doesn't fill up again; another sound can't start before the quiet after that one is over.
  */
-internal fun busyHeard(before: BusyHeard?, until: Long, at: Long): BusyHeard? = when {
-    until <= at -> null
-    before != null && before.until > at && until < before.until + SOUND_GAP_MS -> BusyHeard(until, before.heardAt)
-    else -> BusyHeard(until, at)
+internal fun toldBusy(waits: Waits, until: Long, said: Long): Waits {
+    val before = waits.busy
+    if (said < before.said) return waits
+    return cutShort(waits.copy(busy = BusyTold(until, if (before.until > said) before.from else said, said)))
+}
+
+/**
+ * Until when the reader waits, 0 for not at all: from the board, or a refused press. Sooner than
+ * their own sound's wait would end, that sound was stopped early.
+ */
+internal fun toldWait(waits: Waits, until: Long, said: Long): Waits {
+    if (said < waits.wait.said) return waits
+    val own = waits.own
+    val early = if (own == null) 0 else own.cooldownUntil - max(until, said)
+    return waits.copy(
+        own = if (own != null && early > 100) own.copy(endsAt = own.endsAt - early, cooldownUntil = own.cooldownUntil - early) else own,
+        wait = WaitTold(until, said),
+    )
+}
+
+/** The reader's own sound has started. What the server has said since of the wait, or of its having ended, may have got here first. */
+internal fun toldPlay(waits: Waits, own: OwnPlay, said: Long): Waits {
+    val since = waits.wait
+    val started = cutShort(waits.copy(own = own, wait = WaitTold(own.cooldownUntil, said)))
+    return if (since.said > said) toldWait(started, since.until, since.said) else started
 }
 
 /** What every tile is doing now. Shares run from 0 to 1: [Playing.done] of the reader's own sound, `left` of a wait. */
@@ -92,29 +128,26 @@ private fun share(value: Double): Float = value.coerceIn(0.0, 1.0).toFloat()
 /**
  * In order: an admin's word about the reader, which nothing in voice undoes; then what voice says
  * (muted, gone, the plugin unable to play), because nothing can play; then the reader's own sound
- * while it plays; then their wait; then somebody else's sound.
+ * while it plays; then their wait; then somebody else's sound. [now] is the server's clock.
  */
-internal fun boardPhase(board: VnSoundBoard?, own: OwnPlay?, busy: BusyHeard?, now: Long): BoardPhase {
+internal fun boardPhase(board: VnSoundBoard?, waits: Waits, now: Long): BoardPhase {
     if (board == null) return BoardPhase.Ready
     if (board.blocked) return BoardPhase.Off(WHY_BLOCKED)
     if (board.voice.why.isNotEmpty()) return BoardPhase.Off(board.voice.why)
     if (!board.voice.`in`) return BoardPhase.Off(WHY_NOT_IN_VOICE)
     if (!board.bot.ok) return BoardPhase.Off(WHY_BOT_CANNOT)
+    val (own, wait, busy) = waits
     if (own != null && now < own.endsAt) {
         val length = max(1L, own.endsAt - own.startedAt)
         return BoardPhase.Playing(own.id, share((now - own.startedAt) / length.toDouble()))
     }
-    val coolUntil = max(board.cooldownUntil, own?.cooldownUntil ?: 0)
-    if (now < coolUntil) {
-        val wait = if (own != null && own.cooldownUntil >= coolUntil) own.cooldownUntil - own.endsAt
+    if (now < wait.until) {
+        val whole = if (own != null && own.cooldownUntil >= wait.until) own.cooldownUntil - own.endsAt
         else board.limits?.cooldownMs?.takeIf { it > 0 } ?: SOUND_COOLDOWN_MS
-        return BoardPhase.Cooldown(own?.id.orEmpty(), share((coolUntil - now) / max(1L, wait).toDouble()), ceil((coolUntil - now) / 1000.0).toInt())
+        val left = wait.until - now
+        return BoardPhase.Cooldown(own?.id.orEmpty(), share(left / max(1L, whole).toDouble()), ceil(left / 1000.0).toInt())
     }
-    val busyUntil = max(board.busyUntil, busy?.until ?: 0)
-    if (now < busyUntil) {
-        val from = if (busy != null && busy.until >= busyUntil) busy.heardAt else now
-        return BoardPhase.Busy(share((busyUntil - now) / max(1L, busyUntil - from).toDouble()))
-    }
+    if (now < busy.until) return BoardPhase.Busy(share((busy.until - now) / max(1L, busy.until - busy.from).toDouble()))
     return BoardPhase.Ready
 }
 
@@ -123,10 +156,10 @@ internal fun boardPhase(board: VnSoundBoard?, own: OwnPlay?, busy: BusyHeard?, n
  * news from the server: at the end of a sound or a wait, and as each second of a wait goes by. How
  * far a bar has run is no such change: it moves on every frame.
  */
-internal fun nextChangeAt(board: VnSoundBoard?, own: OwnPlay?, busy: BusyHeard?, now: Long): Long? {
-    val coolUntil = max(board?.cooldownUntil ?: 0, own?.cooldownUntil ?: 0)
-    val second = if (coolUntil > now && now >= (own?.endsAt ?: 0)) coolUntil - (coolUntil - now - 1) / 1000 * 1000 else null
-    return listOfNotNull(own?.endsAt, second, coolUntil, board?.busyUntil, busy?.until).filter { it > now }.minOrNull()
+internal fun nextChangeAt(waits: Waits, now: Long): Long? {
+    val (own, wait, busy) = waits
+    val second = if (wait.until > now && now >= (own?.endsAt ?: 0)) wait.until - (wait.until - now - 1) / 1000 * 1000 else null
+    return listOfNotNull(own?.endsAt, second, wait.until, busy.until).filter { it > now }.minOrNull()
 }
 
 /** How much of the reader's own sound has played: all of it once it is over. */

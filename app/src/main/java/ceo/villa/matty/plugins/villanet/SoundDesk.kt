@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 internal interface SoundPort {
     /** This phone's own clock, in ms: what the board's waits run by. */
     fun now(): Long
-    /** What the server's clock says, to a second or so, for a server whose answers about the board don't tell. */
+    /** What the server's clock said in its latest answer, or up to a second less, for one whose answers about the board don't tell. */
     fun serverNow(): Long
     suspend fun board(): VnSoundBoard
     suspend fun play(id: String): VnSoundPlay
@@ -31,13 +31,14 @@ internal interface SoundPort {
 /**
  * The board as the sheet shows it. [sounds] is the last list the server gave: it stays, greyed,
  * when the reader has left voice and the server lists no more. [trouble] is why the board couldn't
- * be read, [said] what came of the last press. Every time in it is by this phone's clock ([SoundPort.now]).
+ * be read, [said] what came of the last press. Every time in it is by the server's clock, which is
+ * [ahead] of this phone's ([SoundPort.now]) by so much.
  */
 internal data class BoardShown(
     val board: VnSoundBoard? = null,
     val sounds: List<VnSound> = emptyList(),
-    val own: OwnPlay? = null,
-    val heard: BusyHeard? = null,
+    val waits: Waits = Waits(),
+    val ahead: Long = 0,
     val loading: Boolean = false,
     val trouble: String? = null,
     val said: String? = null,
@@ -69,6 +70,8 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
     private var version: String? = null
     private var place: String? = null
     private var quiet: Job? = null
+    /** How far the server's clock is ahead of this phone's, as far as it has told. */
+    private var ahead: Long? = null
 
     fun opened() {
         if (open) return
@@ -93,6 +96,7 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
         open = false
         version = null
         place = null
+        ahead = null
         _shown.value = BoardShown()
     }
 
@@ -112,13 +116,13 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
             do {
                 again = false
                 try {
-                    val board = port.board()
-                    took(board)
+                    val askedAt = port.now()
+                    took(port.board(), askedAt)
                 } catch (e: Exception) {
                     currentCoroutineContext().ensureActive()
                     val words = port.words("Couldn't load the soundboard", e)
                     // The board has been switched off: nothing of the old one can be pressed any more.
-                    if (codeOf(e) == "off") _shown.update { BoardShown(trouble = words) }
+                    if (codeOf(e) == "off") _shown.update { BoardShown(trouble = words, ahead = it.ahead) }
                     else _shown.update { it.copy(trouble = words) }
                 }
             } while (again && open)
@@ -126,20 +130,34 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
         }
     }
 
-    private fun took(answer: VnSoundBoard) {
-        val at = port.now()
-        val board = boardHere(answer, theirClock(answer.now), at)
+    private fun took(board: VnSoundBoard, askedAt: Long) {
+        // The Date of an answer is in whole seconds: up to one less than the clock it was read from.
+        if (board.now > 0) hear(board.now, askedAt) else hear(port.serverNow(), askedAt, within = 1_000)
+        // One that doesn't tell when it was said was so when it was asked for: an event since then is newer.
+        val said = if (board.now > 0) board.now else theirs(askedAt)
         _shown.update { was ->
             was.copy(
                 board = board, sounds = board.sounds ?: was.sounds, trouble = null,
-                // One announced while the board was being read isn't on it.
-                heard = busyHeard(was.heard, board.busyUntil, at) ?: was.heard?.takeIf { it.until > at },
+                waits = toldWait(toldBusy(was.waits, board.busyUntil, said), board.cooldownUntil, said),
             )
         }
     }
 
-    /** What the server's clock said in an answer that has just come: [told], or for one that doesn't tell, the nearest there is. */
-    private fun theirClock(told: Long): Long = if (told > 0) told else port.serverNow()
+    /** What the server's clock says when this phone's says [at]. */
+    private fun theirs(at: Long): Long = at + (ahead ?: (port.serverNow() - port.now()))
+
+    /**
+     * Takes in that the server's clock said [now] in a word that has just come. What was told before
+     * its clock was known, or before it was set back, would count as later than what is told now: that
+     * goes, and the board brings what is still so.
+     */
+    private fun hear(now: Long, askedAt: Long? = null, within: Long = 0) {
+        val before = ahead
+        val next = clockAhead(before, now, port.now(), askedAt, within) ?: return
+        ahead = next
+        val anew = before == null || next < before - 1_000
+        _shown.update { it.copy(ahead = next, waits = if (anew) Waits() else it.waits) }
+    }
 
     // ---- what changes it ----
 
@@ -154,14 +172,15 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
 
     /** The plugin said until when a sound plays in the reader's channel, with the quiet after it, or that it has ended. */
     fun heard(news: SoundNews) {
-        val at = port.now()
-        val until = timeHere(news.until, theirClock(news.now), at)
-        val before = _shown.value.own
-        val own = cutShort(before, until)
-        // The newest word on it: one that was cut short is over sooner than the board said when it was read.
-        _shown.update { it.copy(own = own, heard = busyHeard(it.heard, until, at), board = it.board?.copy(busyUntil = 0)) }
+        hear(news.now)
+        val now = theirs(port.now())
+        val before = _shown.value.waits
+        val after = toldBusy(before, news.until, if (news.now > 0) news.now else now)
+        // Said before what is known already, and overtaken by it.
+        if (after === before) return
+        _shown.update { it.copy(waits = after) }
         // Over, or the reader's own stopped early: what the wait is now is the server's to say.
-        if (until <= at || own != before) read()
+        if (news.until <= now || after.own != before.own) read()
     }
 
     // ---- what is done with it ----
@@ -169,12 +188,16 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
     /** Plays [id] into the reader's channel, unless something is in the way already. */
     fun play(id: String) {
         val s = _shown.value
-        if (s.pressed != null || s.board == null || boardPhase(s.board, s.own, s.heard, port.now()) != BoardPhase.Ready) return
+        if (s.pressed != null || s.board == null || boardPhase(s.board, s.waits, theirs(port.now())) != BoardPhase.Ready) return
         _shown.update { it.copy(pressed = id, said = null) }
         work {
             try {
+                val askedAt = port.now()
                 val play = port.play(id)
-                _shown.update { it.copy(own = ownPlay(id, play, port.now())) }
+                // One that doesn't say what time it has started the sound a few milliseconds before it answered.
+                val now = if (play.now > 0) play.now else play.startedAt
+                hear(now, askedAt)
+                _shown.update { it.copy(waits = toldPlay(it.waits, OwnPlay(id, play.startedAt, play.endsAt, play.cooldownUntil), now)) }
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 refused(e)
@@ -185,11 +208,11 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
     }
 
     private fun refused(e: Exception) {
-        val now = port.now()
+        val now = theirs(port.now())
         val wait = (e as? VillaNetException)?.retryAfterMs ?: 0
         when (codeOf(e)) {
-            "cooldown" -> if (wait > 0) _shown.update { it.copy(board = it.board?.copy(cooldownUntil = now + wait)) }
-            "busy" -> if (wait > 0) _shown.update { it.copy(heard = BusyHeard(now + wait, now)) }
+            "cooldown" -> if (wait > 0) _shown.update { it.copy(waits = toldWait(it.waits, now + wait, now)) }
+            "busy" -> if (wait > 0) _shown.update { it.copy(waits = toldBusy(it.waits, now + wait, now)) }
         }
         say(soundWaitWords(codeOf(e), wait)?.takeIf { wait > 0 } ?: port.words("Couldn't play the sound", e))
         // Whatever it was, the board as it stood was wrong about it.

@@ -60,7 +60,7 @@ class SoundDeskTest {
     private val port = Port()
     private val desk = SoundDesk(scope, port)
     private val s get() = desk.shown.value
-    private fun phase() = boardPhase(s.board, s.own, s.heard, clock)
+    private fun phase() = boardPhase(s.board, s.waits, clock + s.ahead)
 
     @Test
     fun nothingIsAskedUntilTheSheetOpens() {
@@ -184,12 +184,13 @@ class SoundDeskTest {
         assertEquals(BoardPhase.Cooldown("", 0.42f, 5), phase())
         assertEquals(2, port.boards())
         clock += 5_000
-        port.onBoard = { boardOf() }
+        port.onBoard = { boardOf().copy(busyUntil = clock + 1_000) }
         port.onPlay = { throw refused("busy", "Another sound is playing. Try again in a moment.", wait = 1_000) }
         desk.play("1")
         assertEquals("the server's own sentence", "Another sound is playing. Try again in a moment.", s.said)
         assertEquals(BoardPhase.Busy(1f), phase())
         clock += 1_000
+        port.onBoard = { boardOf() }
         port.onPlay = { throw refused("moved", "You moved.") }
         desk.play("1")
         assertEquals("You moved.", s.said)
@@ -240,6 +241,7 @@ class SoundDeskTest {
             assertEquals("$tells $off", BoardPhase.Ready, phase())
             desk.heard(SoundNews(theirs() + 4_000, told()))
             assertEquals("$tells $off", BoardPhase.Busy(1f), phase())
+            clock += 1
             port.onBoard = { boardOf().copy(cooldownUntil = theirs() + 5_000, busyUntil = theirs() + 3_000, now = told()) }
             desk.read()
             assertEquals("$tells $off", BoardPhase.Cooldown("2", 0.5f, 5), phase())
@@ -271,6 +273,68 @@ class SoundDeskTest {
         assertEquals("already playing as the sheet opened", BoardPhase.Busy(1f), phase())
         clock += 1_500
         assertEquals("and it runs out all the same", BoardPhase.Busy(0.5f), phase())
+    }
+
+    /** The answers and the events come by two ways, and either can be held up. */
+    @Test
+    fun aWordHeldUpOnItsWayChangesNothing() {
+        ahead = 7_200_000L
+        fun theirs() = clock + ahead
+        var wait = 0L
+        port.onBoard = { boardOf().copy(now = theirs(), cooldownUntil = wait) }
+        desk.opened()
+        // The end of somebody's sound, told 900 ms ago and here only after the reader's own has begun.
+        val end = SoundNews(theirs() + 250, theirs())
+        clock += 900
+        port.onPlay = { VnSoundPlay(theirs(), theirs() + 2_000, theirs() + 3_000, now = theirs()).also { wait = it.cooldownUntil } }
+        desk.play("2")
+        val began = SoundNews(theirs() + 2_250, theirs())
+        clock += 100
+        desk.heard(end)
+        desk.heard(began)
+        assertEquals("not cut short by the one before it", BoardPhase.Playing("2", 0.05f), phase())
+        // A slow answer about the board doesn't make the wait longer than it is.
+        clock += 1_900
+        assertEquals(BoardPhase.Cooldown("2", 1f, 1), phase())
+        val said = theirs()
+        port.onBoard = { clock += 400; boardOf().copy(now = said, cooldownUntil = wait) }
+        desk.read()
+        assertEquals(BoardPhase.Cooldown("2", 0.6f, 1), phase())
+        clock += 600
+        assertEquals(BoardPhase.Ready, phase())
+    }
+
+    @Test
+    fun aSoundStoppedBeforeItsOwnAnswerIsHereIsOver() {
+        val answer = CompletableDeferred<VnSoundPlay>()
+        var board = boardOf().copy(now = clock)
+        port.onBoard = { board }
+        desk.opened()
+        port.onPlay = { answer.await() }
+        val began = clock + 20
+        desk.play("2")
+        clock += 300
+        // The reader was muted at once: the server stopped the sound, and this got here first.
+        board = boardOf().copy(now = clock, cooldownUntil = clock + 1_000)
+        desk.heard(SoundNews(clock + 250, clock))
+        clock += 50
+        answer.complete(VnSoundPlay(began, began + 2_000, began + 3_000, now = began))
+        assertEquals(BoardPhase.Cooldown("2", 0.95f, 1), phase())
+        clock += 950
+        assertEquals(BoardPhase.Ready, phase())
+    }
+
+    @Test
+    fun aServerWhoseClockIsSetBackIsBelievedAgain() {
+        port.onBoard = { boardOf().copy(now = clock + ahead, busyUntil = clock + ahead + 5_000) }
+        desk.opened()
+        assertTrue(phase() is BoardPhase.Busy)
+        ahead = -3_600_000L
+        port.onBoard = { boardOf().copy(now = clock + ahead) }
+        desk.read()
+        assertEquals("what it told before is no word of a later time", BoardPhase.Ready, phase())
+        desk.heard(SoundNews(clock + ahead + 2_000, clock + ahead))
+        assertEquals(BoardPhase.Busy(1f), phase())
     }
 
     @Test

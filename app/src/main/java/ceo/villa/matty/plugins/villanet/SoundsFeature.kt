@@ -210,8 +210,7 @@ internal class SoundsFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
             }
         }
 
-        override suspend fun section(samples: FloatArray, maxMs: Long): ByteArray =
-            packetSection(soundPackets(samples, maxMs, desk.shown.value.board?.limits?.packetBytes ?: PACKET_BYTES_MEAN))
+        override suspend fun section(samples: FloatArray, maxMs: Long): ByteArray = packetSection(soundPackets(samples, maxMs))
         override suspend fun add(name: String, emoji: VnSoundEmoji, section: ByteArray) { open(api).addSound(name, emoji, section) }
         override fun ownKnown() = desk.shown.value.sounds.filter { it.mine }.mapTo(HashSet()) { it.id }
         override suspend fun ownCalled(name: String) = open(api).soundBoard().sounds.orEmpty().filter { it.mine && it.name == name }.mapTo(HashSet()) { it.id }

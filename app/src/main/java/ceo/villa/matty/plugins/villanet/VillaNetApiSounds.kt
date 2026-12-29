@@ -59,10 +59,7 @@ data class VnSound(
 @Serializable
 data class VnSoundEmoji(val kind: String = "", val name: String = "", val unified: String = "", val id: String = "")
 
-/**
- * What the server allows: a sound's length, how many each person and the board may have, how many
- * the reader may still add ([left]), and the most bytes of one of a sound's packets.
- */
+/** What the server allows: a sound's length, how many each person and the board may have, and how many the reader may still add ([left]). */
 @Serializable
 data class VnSoundLimits(
     val maxMs: Long = SOUND_MAX_MS,
@@ -71,7 +68,6 @@ data class VnSoundLimits(
     val name: Int = SOUND_NAME_MOST,
     val left: Int = 0,
     val cooldownMs: Long = SOUND_COOLDOWN_MS,
-    val packetBytes: Int = PACKET_BYTES_MEAN,
 )
 
 /** `POST /sounds/play`: the sound the reader started, on the server's clock, which said [now] as it answered (0 as for [VnSoundBoard]). */

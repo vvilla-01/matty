@@ -273,29 +273,34 @@ private fun offers(info: MediaCodecInfo, mode: Int): Boolean =
 internal fun hasOpusEncoder(): Boolean = runCatching { opusEncoders().isNotEmpty() }.getOrDefault(false)
 
 /**
- * [samples] as the packets the server takes, no longer than [maxMs] allows and none over
- * [packetBytes]: encoded, put in the one shape it knows, and held to every rule of its own, the last
- * of them by decoding the packets again and listening as it will. The smaller way to encode comes
- * first ([SOUND_RATES]). Throws [SoundUnmakeable] with what to tell the reader when no encoder of
- * this phone gets there, before anything is sent.
+ * [samples] as the packets the server takes, no longer than [maxMs] allows: encoded, put in the one
+ * shape it knows, and held to every rule of its own, the last of them by decoding the packets again
+ * and listening as it will. Then smaller, where that sounds as good ([SMALLER_RATES]). Throws
+ * [SoundUnmakeable] with what to tell the reader when no encoder of this phone gets there, before
+ * anything is sent.
  */
-internal suspend fun soundPackets(samples: FloatArray, maxMs: Long, packetBytes: Int): List<ByteArray> = withContext(Dispatchers.Default) {
+internal suspend fun soundPackets(samples: FloatArray, maxMs: Long): List<ByteArray> = withContext(Dispatchers.Default) {
     val context = currentCoroutineContext()
     val active = { context.ensureActive() }
     val encoders = opusEncoders()
     if (encoders.isEmpty()) throw SoundUnmakeable(NO_ENCODER_WORDS)
-    var trouble: SoundTrouble? = null
     val pcm = shortsOf(samples)
-    for (encoder in encoders) for (rate in SOUND_RATES) {
+    var trouble: SoundTrouble? = null
+    fun made(encoder: MediaCodecInfo, rate: SoundRate): List<ByteArray>? {
         active()
-        trouble = try {
+        try {
             val packets = encodeOpus(encoder, rate, pcm, active).map { plainFrame(it) ?: it }
-            packetTrouble(packets, maxMs, packetBytes) ?: ceilingTrouble(floatsOf(decodeOpus(packets, active))) ?: return@withContext packets
+            trouble = packetTrouble(packets, maxMs) ?: ceilingTrouble(floatsOf(decodeOpus(packets, active))) ?: return packets
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            SoundTrouble.Shape
+            trouble = SoundTrouble.Shape
         }
+        return null
+    }
+    for (encoder in encoders) {
+        val plain = made(encoder, PLAIN_RATE) ?: continue
+        return@withContext SMALLER_RATES.firstNotNullOfOrNull { rate -> made(encoder, rate)?.takeIf { soundsAsGood(it, plain) } } ?: plain
     }
     throw SoundUnmakeable(if (trouble == SoundTrouble.Silent) SILENT_WORDS else WRONG_ENCODER_WORDS)
 }

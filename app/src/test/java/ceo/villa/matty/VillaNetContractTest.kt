@@ -13,6 +13,7 @@ import ceo.villa.matty.plugins.villanet.BoardPhase
 import ceo.villa.matty.plugins.villanet.VnSoundBoard
 import ceo.villa.matty.plugins.villanet.VnSoundEmoji
 import ceo.villa.matty.plugins.villanet.VnSoundLimits
+import ceo.villa.matty.plugins.villanet.Waits
 import ceo.villa.matty.plugins.villanet.addTrouble
 import ceo.villa.matty.plugins.villanet.boardPhase
 import ceo.villa.matty.plugins.villanet.VnAppConnect
@@ -302,15 +303,15 @@ class VillaNetContractTest {
         assertEquals(listOf("Doorbell", "Sad trombone"), board.sounds?.map { it.name })
         assertEquals(listOf(true, false), board.sounds?.map { it.mine })
         assertEquals(VnSoundEmoji("custom", "trombone", id = "tromboneemoji0000000000000"), board.sounds?.get(1)?.emoji)
-        assertEquals(BoardPhase.Ready, boardPhase(board, null, null, 1))
+        assertEquals(BoardPhase.Ready, boardPhase(board, Waits(), 1))
         assertNull("they may add one", addTrouble(board, "Matty"))
         // What the app assumes until the server says is what the server says.
-        assertEquals("but for a packet's length, which only a newer one tells", VnSoundLimits(total = 120, left = 15, packetBytes = 255), board.limits)
+        assertEquals(VnSoundLimits(total = 120, left = 15), board.limits)
         assertEquals("the server's clock", 1_790_000_000_000, board.now)
         val out = decoded("sounds-not-in-voice.json", VnSoundBoard.serializer())
         assertNull("no list for somebody who isn't there", out.sounds)
         assertNull(out.limits)
-        assertEquals(BoardPhase.Off("not_in_voice"), boardPhase(out, null, null, 1))
+        assertEquals(BoardPhase.Off("not_in_voice"), boardPhase(out, Waits(), 1))
         assertEquals("Join a voice channel to add sounds.", addTrouble(out, "Matty"))
     }
 

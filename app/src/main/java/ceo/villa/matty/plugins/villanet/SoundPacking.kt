@@ -8,11 +8,6 @@ import kotlin.math.min
 // (its sounds_check.go): one Opus frame of 20 ms to a packet, mono, at 48 kHz, each packet with its
 // length before it. The same rules are held here, so that a phone whose encoder does otherwise is
 // told so before anything is sent.
-//
-// How many bytes a packet may have is the server's to say. Encoded at a variable bit rate a sound is
-// about a third smaller for the same quality: its loud moments take more than a constant rate
-// gives them, and the rest much less. A server that takes no more than 128 bytes (4.12.0 and older)
-// refuses such a moment, and a sound that has one is encoded at a constant rate, as for it before.
 
 internal const val SOUND_RATE = 48_000
 /** The samples of one packet: 20 ms. */
@@ -22,14 +17,18 @@ private const val FRAME_MS = 20
 /** What an encoder is asked for: so many bits a second, always the same ([constant]) or as the sound needs. */
 internal data class SoundRate(val bits: Int, val constant: Boolean)
 
-/** The two ways to encode a sound, in the order they are tried. At a constant 40 kbit/s every packet is 100 bytes, which always fits. */
-internal val SOUND_RATES = listOf(SoundRate(36_000, constant = false), SoundRate(40_000, constant = true))
+/** What Mumble's own client uses too, and always fits: every packet is 100 bytes. */
+internal val PLAIN_RATE = SoundRate(40_000, constant = true)
+
+/**
+ * What a sound is tried at to make it smaller, in this order. A variable bit rate spends bytes where
+ * the sound has something in it; where it starts sharply one packet can be twice the others, and
+ * past the server's 128 bytes the next is tried.
+ */
+internal val SMALLER_RATES = listOf(SoundRate(32_000, constant = false), SoundRate(28_000, constant = false))
 
 private const val PACKETS_LEAST = 13
-/** The most bytes a sound's packets may have on average, which is also the most of any one of them for a server that says nothing else. */
-internal const val PACKET_BYTES_MEAN = 128
-/** The longest frame of 20 ms that Opus knows (RFC 6716, 3.4): what is read back is played however long its packets are. */
-private const val PACKET_BYTES_READ = 1_275
+private const val PACKET_BYTES_MOST = 128
 private const val SECTION_BYTES_MOST = 40_000
 /** The most packets of 100 bytes that fit in a section: what a server that allows longer sounds can still be sent. */
 private const val PACKETS_FIT = (SECTION_BYTES_MOST - 2) / 102
@@ -76,7 +75,7 @@ internal fun readSection(section: ByteArray, maxMs: Long = SOUND_MAX_MS): List<B
         if (at + 2 > section.size) return null
         val length = number(at)
         at += 2
-        if (length < 1 || length > PACKET_BYTES_READ || at + length > section.size) return null
+        if (length < 1 || length > PACKET_BYTES_MOST || at + length > section.size) return null
         packets += section.copyOfRange(at, at + length)
         at += length
     }
@@ -92,6 +91,17 @@ internal fun oneMonoFrame(packet: ByteArray): Boolean {
     val toc = packet[0].toInt() and 0xff
     return toc and 3 == 0 && toc and 4 == 0 && toc shr 3 in TWENTY_MS
 }
+
+/** Whether [packet] is coded as speech, wholly or in its lower half (RFC 6716, 3.1), rather than as any sound. */
+private fun speech(packet: ByteArray): Boolean = packet[0].toInt() and 0xff shr 3 < 16
+
+/**
+ * Whether [smaller] can take the place of [plain], the same sound at [PLAIN_RATE]. An encoder codes
+ * more of a sound as speech the fewer bits it has, and a chime comes out rough that way; Android's
+ * can't be told that it has music in front of it. So no more than a twentieth more of it may be.
+ */
+internal fun soundsAsGood(smaller: List<ByteArray>, plain: List<ByteArray>): Boolean =
+    smaller.count(::speech) <= plain.count(::speech) + plain.size / 20
 
 /**
  * [packet] in the one shape the server takes, or null when it can't be. At a constant bit rate an
@@ -124,16 +134,12 @@ internal fun plainFrame(packet: ByteArray): ByteArray? {
     return plain.takeIf(::oneMonoFrame)
 }
 
-/** What a server that takes packets of [packetBytes] at most would find wrong with [packets] before it listens to them, or null. */
-internal fun packetTrouble(packets: List<ByteArray>, maxMs: Long = SOUND_MAX_MS, packetBytes: Int = PACKET_BYTES_MEAN): SoundTrouble? {
-    val bytes = packets.sumOf { it.size }
-    return when {
-        packets.size < PACKETS_LEAST || packets.size > mostPackets(maxMs) -> SoundTrouble.Count
-        packets.any { it.isEmpty() || it.size > packetBytes } -> SoundTrouble.Size
-        bytes > PACKET_BYTES_MEAN * packets.size || 2 + 2 * packets.size + bytes > SECTION_BYTES_MOST -> SoundTrouble.Size
-        packets.any { !oneMonoFrame(it) } -> SoundTrouble.Shape
-        else -> null
-    }
+/** What the server would find wrong with [packets] before it listens to them, or null. */
+internal fun packetTrouble(packets: List<ByteArray>, maxMs: Long = SOUND_MAX_MS): SoundTrouble? = when {
+    packets.size < PACKETS_LEAST || packets.size > mostPackets(maxMs) -> SoundTrouble.Count
+    packets.any { it.isEmpty() || it.size > PACKET_BYTES_MOST } || 2 + packets.sumOf { 2 + it.size } > SECTION_BYTES_MOST -> SoundTrouble.Size
+    packets.any { !oneMonoFrame(it) } -> SoundTrouble.Shape
+    else -> null
 }
 
 // What the server allows of how loud a sound is once decoded, K-weighted and without gates: as a
