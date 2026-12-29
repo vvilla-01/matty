@@ -45,6 +45,12 @@ data class SavedServer(
      * server has been asked, and their pictures would be loaded from the other sites meanwhile.
      */
     val pictureCopies: List<String>? = null,
+    /**
+     * The system-wide notification the person dismissed here, null for none: a hash of its text
+     * (see [SystemWideNotification.markOf]), so it stays away at the next start and is not kept itself.
+     * Gone at sign-out, as in Mattermost.
+     */
+    val dismissedNotification: String? = null,
 ) {
     /** What it is called wherever servers are told apart: the person's name for it, else its own. */
     val shownName: String get() = label.ifBlank { name }
@@ -125,6 +131,12 @@ class SessionStore(context: Context) {
     /** What [id]'s server now says of its copies of pictures (see [SavedServer.pictureCopies]), kept for the next start. */
     fun rememberPictureCopies(id: String, except: List<String>?) {
         val list = _servers.value.map { if (it.id == id) it.copy(pictureCopies = except) else it }
+        if (list != _servers.value) persist(list)
+    }
+
+    /** Which system-wide notification was dismissed on [id]'s server (see [SystemWideKeeper]), kept for the next start. */
+    fun rememberDismissed(id: String, notification: String?) {
+        val list = _servers.value.map { if (it.id == id) it.copy(dismissedNotification = notification) else it }
         if (list != _servers.value) persist(list)
     }
 

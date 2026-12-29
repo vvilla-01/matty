@@ -60,6 +60,7 @@ import ceo.villa.matty.data.net.toWebUrlOrNull
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
+import ceo.villa.matty.ui.TakesWholeScreen
 import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.FloatingTopBar
@@ -369,7 +370,9 @@ internal fun TwitchScreen(plugin: VillaNetPlugin, host: PluginHost, login: Strin
 
     val conf = LocalConfiguration.current
     val sideways = conf.screenWidthDp > conf.screenHeightDp
-    // Sideways, the player fills the screen: the system bars step aside (a swipe brings them back).
+    // Sideways, the player fills the screen: the system bars step aside (a swipe brings them back),
+    // and so does the server's system-wide notification.
+    if (sideways) TakesWholeScreen()
     val activity = context as? Activity
     DisposableEffect(sideways) {
         val bars = activity?.window?.let { w -> WindowCompat.getInsetsController(w, w.decorView) }

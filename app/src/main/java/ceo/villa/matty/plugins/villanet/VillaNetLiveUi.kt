@@ -949,6 +949,8 @@ internal fun FullscreenPlayer(plugin: VillaNetPlugin, host: PluginHost, snap: Vn
     val now = rememberNow()
     val (auto, visible, canHide) = rememberAutoHide(state == WhepState.Playing)
     val activity = LocalContext.current as? android.app.Activity
+    // The page it is drawn in reaches up under the server's system-wide notification, which isn't there meanwhile.
+    ceo.villa.matty.ui.TakesWholeScreen()
     DisposableEffect(activity) {
         val ctl = activity?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, w.decorView) }
         ctl?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

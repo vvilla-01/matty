@@ -31,6 +31,7 @@ import ceo.villa.matty.data.session.AppNeed
 import ceo.villa.matty.data.session.AppNeedKeeper
 import ceo.villa.matty.data.session.PolicyKeeper
 import ceo.villa.matty.data.session.ServerPolicy
+import ceo.villa.matty.data.session.SystemWideKeeper
 import ceo.villa.matty.data.session.TwoFactor
 import ceo.villa.matty.ui.chat.JUMP_MAX
 import ceo.villa.matty.ui.chat.JUMP_PAGE
@@ -125,6 +126,8 @@ class ChatRepository(
     rememberPolicy: (ServerPolicy) -> Unit = {},
     /** Keeps what newer Matty the server now requires (see [appNeed]) with its saved session. */
     rememberAppNeed: (AppNeed?) -> Unit = {},
+    /** Keeps which system-wide notification was dismissed (see [systemWide]) with its saved session. */
+    rememberDismissed: (String?) -> Unit = {},
     /**
      * Whether this server would be locked if it asked for the unlock (ui.lock.Unlocks): read when
      * it does ask, as the lock may come up after the moment it matters (see [readingChannel]).
@@ -171,6 +174,9 @@ class ChatRepository(
      */
     val appNeeds = AppNeedKeeper(server.appNeed, ceo.villa.matty.BuildConfig.VERSION_NAME, rememberAppNeed)
     val appNeed: StateFlow<AppNeed?> = appNeeds.need
+
+    /** The admin's system-wide notification, which every page of this server makes room for. Known before [ready]. */
+    val systemWide = SystemWideKeeper(server.dismissedNotification, rememberDismissed)
     val teams = MutableStateFlow<List<Team>>(emptyList())
     val teamUnreads = MutableStateFlow<Map<String, TeamUnread>>(emptyMap())
     /** null means the Home (direct messages) space is selected. */
@@ -493,11 +499,26 @@ class ChatRepository(
 
     /**
      * The server's client config, read from its own origin with this session's token. What it
-     * requires of the app is taken from the answer; a read that fails throws and changes nothing.
+     * requires of the app, and its system-wide notification, are taken from the answer; a read that
+     * fails throws and changes nothing.
      */
     private suspend fun readConfig(): Map<String, String> {
         val ticket = policyKeeper.asking()
-        return client.clientConfig().also { policyKeeper.answered(ticket, it) }
+        val shown = systemWide.asking()
+        return client.clientConfig().also { policyKeeper.answered(ticket, it); systemWide.answered(shown, it) }
+    }
+
+    /**
+     * The config read once more on a fresh connection, where the first request may still fail as
+     * [resync] says: left at that, a system-wide notification that is over would stay until the next one.
+     */
+    private suspend fun rereadConfig() {
+        for (wait in listOf(2_000L, 10_000L)) {
+            val failure = runCatchingCancellable { readConfig() }.exceptionOrNull() ?: return
+            if (!startTriedAgain(failure)) return
+            startWait(wait)
+        }
+        readConfig()
     }
 
     /** What was told of a channel by an event, as the number of the last one: [loadTeam] sees what came while its answer was on its way. */
@@ -606,7 +627,7 @@ class ChatRepository(
         // A plugin may have been updated or switched off while the connection was away.
         refreshPlugins()
         // So may the config (and what it requires of the app): its config_changed is not replayed.
-        launchSafe { readConfig() }
+        launchSafe { rereadConfig() }
         // What was saved, hidden or set elsewhere meanwhile: its events are not replayed either.
         val prefs = scope.async { runCatchingCancellable { rereadPreferences() } }
         // The first requests on a network that has only just come back may still fail. Left at that, a
@@ -2158,9 +2179,11 @@ class ChatRepository(
                 threadModeMayChange { config.value = obj.mapValues { (_, v) -> (v as? JsonPrimitive)?.content ?: v.toString() } }
                 // What it now requires: more at once; less only once a read of its own says so.
                 policyKeeper.pushed(config.value)
+                systemWide.pushed(config.value)
                 launchSafe { readConfig() }
             }
-            // Requirements arrive with a licence (Mattermost's own app reads the config again too).
+            // Requirements arrive with a licence, and so does the system-wide notification (Mattermost's
+            // own app reads the config again too).
             "license_changed" -> launchSafe { readConfig() }
         }
     }

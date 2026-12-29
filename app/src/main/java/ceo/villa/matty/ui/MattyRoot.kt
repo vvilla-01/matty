@@ -261,25 +261,28 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
                 label = "share room",
             )
             Box(Modifier.fillMaxSize().padding(top = shareRoom)) {
-                // While a full-screen view is open, screen readers mustn't read the home screen beneath it.
-                Box(if (nav.stack.isNotEmpty()) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
-                    HomeScreen(nav)
-                }
-                // A full-screen view hides the home screen but doesn't stop touches reaching it: a
-                // touch goes to the topmost layer with something tappable under the finger, so a tap
-                // on a bare part of the view (around "Nobody is live", between the tab chips) went on
-                // to the chat beneath, reacting to a post or opening a profile. While any view is open
-                // or opening, this catches what the view itself doesn't handle.
-                if (nav.stack.isNotEmpty()) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
                 val pictures = nav.top as? Route.Media
-                Box(if (pictures != null) Modifier.clearAndSetSemantics {} else Modifier) {
-                    AnimatedContent(
-                        nav.page,
-                        transitionSpec = { (fadeIn() + slideInHorizontally { it / 3 }) togetherWith (fadeOut() + slideOutHorizontally { it / 3 }) },
-                        label = "route",
-                    ) { route ->
-                        if (route != null) Box(Modifier.fillMaxSize().background(Matty.colors.background)) {
-                            CompositionLocalProvider(LocalPageKept provides remember(route) { nav.pagesKept.of(route) }) { RouteScreen(nav, route) { addingServer = true } }
+                // Below the admin's system-wide notification, which every page makes room for in the same way.
+                SystemWideRoom(nav, covered = pictures != null) {
+                    // While a full-screen view is open, screen readers mustn't read the home screen beneath it.
+                    Box(if (nav.stack.isNotEmpty()) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+                        HomeScreen(nav)
+                    }
+                    // A full-screen view hides the home screen but doesn't stop touches reaching it: a
+                    // touch goes to the topmost layer with something tappable under the finger, so a tap
+                    // on a bare part of the view (around "Nobody is live", between the tab chips) went on
+                    // to the chat beneath, reacting to a post or opening a profile. While any view is open
+                    // or opening, this catches what the view itself doesn't handle.
+                    if (nav.stack.isNotEmpty()) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
+                    Box(if (pictures != null) Modifier.clearAndSetSemantics {} else Modifier) {
+                        AnimatedContent(
+                            nav.page,
+                            transitionSpec = { (fadeIn() + slideInHorizontally { it / 3 }) togetherWith (fadeOut() + slideOutHorizontally { it / 3 }) },
+                            label = "route",
+                        ) { route ->
+                            if (route != null) Box(Modifier.fillMaxSize().background(Matty.colors.background)) {
+                                CompositionLocalProvider(LocalPageKept provides remember(route) { nav.pagesKept.of(route) }) { RouteScreen(nav, route) { addingServer = true } }
+                            }
                         }
                     }
                 }
@@ -322,6 +325,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
                 androidx.compose.ui.unit.IntOffset(0, -maxOf(resting, typing))
             })
         }
+        SystemWideSheet(nav)
         nav.profileUserId?.let { uid -> ProfileSheet(nav, uid) { nav.profileUserId = null } }
         // What plugins float over the app (VillaNET's clip popout).
         val plugins by container.plugins.active.collectAsState()
