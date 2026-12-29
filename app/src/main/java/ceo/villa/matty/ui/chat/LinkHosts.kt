@@ -124,8 +124,11 @@ internal fun ChatActions.openShown(text: String, url: String) {
     if (elsewhere != null) confirmUrl(url, elsewhere) else openUrl(url)
 }
 
-/** The words a link shows, as plain text, for [linkTextNamesAnotherHost]. */
-internal fun shownText(children: List<MdInline>): String = buildString {
+/**
+ * The words a link shows, as plain text, for [linkTextNamesAnotherHost]; and those of a whole line, for
+ * a screen reader, with [emoji] naming what stands for one.
+ */
+internal fun shownText(children: List<MdInline>, emoji: (name: String) -> String = { ":$it:" }): String = buildString {
     fun walk(list: List<MdInline>) {
         for (el in list) when (el) {
             is MdInline.Text -> append(el.text)
@@ -137,7 +140,7 @@ internal fun shownText(children: List<MdInline>): String = buildString {
             is MdInline.Mention -> append('@').append(el.name)
             is MdInline.ChannelLink -> append('~').append(el.name)
             is MdInline.Hashtag -> append('#').append(el.tag)
-            is MdInline.Emoji -> append(':').append(el.name).append(':')
+            is MdInline.Emoji -> append(emoji(el.name))
             MdInline.LineBreak -> append(' ')
         }
     }

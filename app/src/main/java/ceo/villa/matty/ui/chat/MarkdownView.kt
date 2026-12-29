@@ -165,7 +165,10 @@ private fun MdBlockView(b: MdBlock, style: TextStyle, color: Color, images: Map<
 }
 
 @Composable
-private fun InlineText(inlines: List<MdInline>, style: TextStyle, color: Color, edited: Boolean, maxLines: Int = Int.MAX_VALUE, modifier: Modifier = Modifier, interactive: Boolean = true) {
+private fun InlineText(
+    inlines: List<MdInline>, style: TextStyle, color: Color, edited: Boolean, maxLines: Int = Int.MAX_VALUE, modifier: Modifier = Modifier, interactive: Boolean = true,
+    lit: Boolean = true, ownGround: Boolean = false,
+) {
     val repo = LocalRepo.current
     val actions = LocalActions.current
     val colors = Matty.colors
@@ -181,8 +184,9 @@ private fun InlineText(inlines: List<MdInline>, style: TextStyle, color: Color, 
     }
     val fontPx = with(LocalDensity.current) { (if (style.fontSize.isSp) style.fontSize else 16.sp).toPx() }
     val spaceEm = spaceEm(style, fontPx)
-    val built = remember(inlines, myName, customs, colors, edited, interactive, drawn, spaceEm) {
-        buildInline(inlines, colors, myName, customs, actions, edited, interactive, drawn, spaceEm)
+    val ink = if (ownGround) color else null
+    val built = remember(inlines, myName, customs, colors, edited, interactive, drawn, spaceEm, lit, ink) {
+        buildInline(inlines, colors, myName, customs, actions, edited, interactive, drawn, spaceEm, lit, ink)
     }
     val inline = remember(built.second, customs) {
         built.second.associate { p ->
@@ -498,9 +502,13 @@ fun InlineMarkdown(
     text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE,
     /** False where the text sits on something tappable (the header pill): styled, but taps go through. */
     interactive: Boolean = true,
+    /** False where a mention calls nobody (a server's own notification): it is not lit up, for the reader either. */
+    lit: Boolean = true,
+    /** On a ground that isn't the theme's, where its colours may not be readable: everything is written in [color], and a line tells a link. */
+    ownGround: Boolean = false,
 ) {
     val inlines = remember(text) { Markdown.parseInlines(text) }
-    InlineText(inlines, style, color, edited = false, maxLines = maxLines, modifier = modifier, interactive = interactive)
+    InlineText(inlines, style, color, edited = false, maxLines = maxLines, modifier = modifier, interactive = interactive, lit = lit, ownGround = ownGround)
 }
 
 internal fun buildInline(
@@ -514,11 +522,16 @@ internal fun buildInline(
     mentions: Map<String, Mentions.Drawn> = emptyMap(),
     /** A space's own width in ems of the text, which the room beside a chip is scaled from. */
     spaceEm: Float = TypicalSpaceEm,
+    /** Whether a mention or a channel is lit up; if not, it is coloured as a link and no more. */
+    lit: Boolean = true,
+    /** The one colour everything is written in, on a ground that isn't the theme's; null for the theme's own. */
+    ink: Color? = null,
 ): Pair<AnnotatedString, Set<EmojiPicture>> {
-    val linkStyle = TextLinkStyles(SpanStyle(color = c.link))
+    val linkStyle = TextLinkStyles(if (ink != null) SpanStyle(color = ink, textDecoration = TextDecoration.Underline) else SpanStyle(color = c.link))
+    val quiet = TextLinkStyles(SpanStyle(color = ink ?: c.link))
     // Their tints are chips drawn behind the words (see InlineText), not a span's square background.
-    val mentionStyle = TextLinkStyles(SpanStyle(color = c.accent, fontWeight = FontWeight.Medium))
-    val selfMention = TextLinkStyles(SpanStyle(color = c.title, fontWeight = FontWeight.SemiBold))
+    val mentionStyle = if (lit) TextLinkStyles(SpanStyle(color = c.accent, fontWeight = FontWeight.Medium)) else quiet
+    val selfMention = if (lit) TextLinkStyles(SpanStyle(color = c.title, fontWeight = FontWeight.SemiBold)) else quiet
     // Inline `code` in VillaNET's code colours too.
     val code = CodeTheme.of(c.isDark)
     // [rooms]: the room each custom emoji's picture leaves for a chip beside it, by where its text starts.
@@ -534,7 +547,7 @@ internal fun buildInline(
                 else withStyle(styles.style ?: SpanStyle()) { body() }
             }
             fun chip(kind: String, body: () -> Unit) {
-                if (chips++ >= MOST_CHIPS) return body()
+                if (!lit || chips++ >= MOST_CHIPS) return body()
                 pushStringAnnotation(ChipTag, kind)
                 body()
                 pop()
@@ -547,7 +560,7 @@ internal fun buildInline(
                     is MdInline.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { walk(el.children) }
                     is MdInline.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { walk(el.children) }
                     is MdInline.Strike -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { walk(el.children) }
-                    is MdInline.Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = code.inlineBackground, fontSize = 0.9.em, color = code.inlineText)) {
+                    is MdInline.Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = ink?.copy(alpha = 0.12f) ?: code.inlineBackground, fontSize = 0.9.em, color = ink ?: code.inlineText)) {
                         append(" "); append(el.code); append(" ")
                     }
                     is MdInline.Link -> if (inLink) walk(el.children) else {
@@ -564,7 +577,8 @@ internal fun buildInline(
                     is MdInline.Mention -> {
                         val special = el.name in Mentions.special
                         // @here/@channel/@all have nobody to open: styled, never a dead tap target.
-                        if (special) chip(ChipSelf) { withStyle(selfMention.style ?: SpanStyle()) { append("@"); append(el.name) } }
+                        if (special && !lit) { append("@"); append(el.name) }
+                        else if (special) chip(ChipSelf) { withStyle(selfMention.style ?: SpanStyle()) { append("@"); append(el.name) } }
                         else {
                             // Somebody known by their name, still opened and told apart as me by username.
                             val d = mentions[el.name] ?: Mentions.Drawn(null, el.name, "")
