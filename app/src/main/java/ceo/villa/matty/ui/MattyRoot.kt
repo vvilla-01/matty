@@ -90,7 +90,6 @@ import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.components.MediaViewer
 import ceo.villa.matty.ui.components.PillButton
-import ceo.villa.matty.ui.home.BrowseChannelsScreen
 import ceo.villa.matty.ui.home.ChannelInfoScreen
 import ceo.villa.matty.ui.home.HomeScreen
 import ceo.villa.matty.ui.home.NewMessageScreen
@@ -397,7 +396,6 @@ private fun RouteScreen(nav: Navigator, route: Route, onAddServer: () -> Unit) {
         is Route.ChannelInfo -> ChannelInfoScreen(nav, route.channelId)
         is Route.Pinned -> PinnedScreen(nav, route.channelId)
         Route.NewMessage -> NewMessageScreen(nav)
-        Route.BrowseChannels -> BrowseChannelsScreen(nav)
         is Route.ManageChannel -> ceo.villa.matty.ui.home.ManageChannelScreen(nav, route.channelId)
         is Route.AddPeople -> ceo.villa.matty.ui.home.AddPeopleScreen(nav, route.channelId)
         is Route.ChannelMembers -> ceo.villa.matty.ui.home.ChannelMembersScreen(nav, route.channelId)
