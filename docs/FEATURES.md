@@ -190,9 +190,9 @@ ready).
 - Look after a channel from its info page, as far as your roles allow: its name, purpose, header
   and address, adding and removing people, making somebody a channel admin, making it private or
   public, and archiving it. Matty asks first where something is taken away
-- Discover, the compass on the rail: every channel you can join or open, with a search by name,
-  address or purpose, your own private channels included; new channels, and other teams on your
-  server to join from a list or with an invitation link
+- Discover, the compass on the rail: the team's open channels, to join or open, with a search by
+  name, address or purpose that finds your own private channels too; a new channel, and other teams
+  on your server to join from a list or with an invitation link
 - **Unread on every server**: Activity, Unread lists what waits on every server you are signed in to,
   mentions first; opening the list marks nothing read. Activity, Threads can be narrowed to unread
   threads

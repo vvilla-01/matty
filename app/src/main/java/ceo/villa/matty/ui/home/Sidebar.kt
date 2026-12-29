@@ -36,11 +36,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -88,6 +91,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.R
 import ceo.villa.matty.container
@@ -283,6 +287,15 @@ fun ChannelSidebar(nav: Navigator, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * What a list of this panel keeps free at its end, so that its last row scrolls clear of the tab
+ * pill: the pill's own 78dp over the navigation bar (three buttons are taller than the gesture
+ * bar), a gap, and whatever floats above the pill.
+ */
+@Composable
+private fun roomForTabs(): Dp =
+    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 94.dp + ceo.villa.matty.ui.BottomChrome.listSpace
+
 @Composable
 private fun SearchPill(text: String, onClick: () -> Unit) {
     val c = Matty.colors
@@ -318,7 +331,7 @@ private fun TeamSidebar(nav: Navigator, teamId: String) {
     // What the server's modules add after the categories (VillaNET: its voice channels), each asked under its own key.
     val plugins by LocalContext.current.container.plugins.active.collectAsState()
     val sections = plugins.mapNotNull { p -> androidx.compose.runtime.key(p.id) { p.sidebarSection(nav, teamId) } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + ceo.villa.matty.ui.BottomChrome.listSpace)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = roomForTabs())) {
         item {
             // As tall without the button (a server without categories, or before they are read) as with it.
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 8.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -491,7 +504,7 @@ fun DmSidebar(nav: Navigator) {
         channels.values.filter { it.isDmOrGm }.sortedByDescending { it.lastPostAt }.partition { isFavorite(cats, it) }
     }
     var held by remember { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + ceo.villa.matty.ui.BottomChrome.listSpace)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = roomForTabs())) {
         item {
             Text("Direct messages", style = MaterialTheme.typography.titleLarge, color = c.title,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp))
