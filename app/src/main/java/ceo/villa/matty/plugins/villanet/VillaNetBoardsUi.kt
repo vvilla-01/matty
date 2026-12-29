@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -43,7 +41,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -53,7 +51,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -151,18 +148,34 @@ internal fun BoardsTab(
  */
 @Composable
 private fun BoardTabRow(tabs: List<BoardTab>, chosen: BoardTab, onChoose: (BoardTab) -> Unit) {
-    val peek = with(LocalDensity.current) { TAB_PEEK.toPx() }
+    val row = rememberScrollState()
+    val widths = remember { mutableStateMapOf<BoardTab, Int>() }
+    val density = LocalDensity.current
+    val start = with(density) { 16.dp.roundToPx() + tabs.takeWhile { it != chosen }.sumOf { (widths[it] ?: 0) + 8.dp.roundToPx() } }
+    val end = start + (widths[chosen] ?: 0)
+    // By the row's own state, not a BringIntoViewRequester: that offers what the row has no room for
+    // to what is around it, as a finger's scroll does, and around it a swipe turns the panel's tabs.
+    LaunchedEffect(start, end, row.viewportSize) {
+        if (row.viewportSize > 0 && chosen in widths) {
+            val to = inView(row.value, row.viewportSize, start, end, with(density) { TAB_PEEK.roundToPx() }).coerceIn(0, row.maxValue)
+            if (to != row.value) row.animateScrollTo(to)
+        }
+    }
     Row(
-        Modifier.bleed(16.dp).horizontalScroll(rememberScrollState()).selectableGroup().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
+        Modifier.bleed(16.dp).horizontalScroll(row).selectableGroup().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         tabs.forEach { t ->
-            val view = remember { BringIntoViewRequester() }
-            var width by remember { mutableIntStateOf(0) }
-            LaunchedEffect(chosen == t, width) { if (chosen == t && width > 0) view.bringIntoView(Rect(-peek, 0f, width + peek, 1f)) }
-            Box(Modifier.bringIntoViewRequester(view).onSizeChanged { width = it.width }) { ChipPill(t.label, selected = chosen == t, role = Role.Tab) { onChoose(t) } }
+            Box(Modifier.onSizeChanged { widths[t] = it.width }) { ChipPill(t.label, selected = chosen == t, role = Role.Tab) { onChoose(t) } }
         }
     }
+}
+
+/** How far a row that shows [view] pixels from [now] on has to be scrolled to show what lies at [start] to [end], and [peek] on either side. */
+internal fun inView(now: Int, view: Int, start: Int, end: Int, peek: Int): Int = when {
+    start - peek < now -> start - peek
+    end + peek > now + view -> end + peek - view
+    else -> now
 }
 
 /** How much of the tabs beside the chosen one is in view with it. */

@@ -139,7 +139,7 @@ import org.webrtc.SurfaceViewRenderer
 /**
  * Browsing: a feed of streams (a grid on a wide window). Watching: the stream pinned at the top
  * with what else is on under it, or, on a wide window, the stream on the left and the rest beside
- * it. The picture itself never scrolls, moves or animates.
+ * it. The picture itself never scrolls, moves or animates, but with the whole tab as a swipe turns it.
  */
 @Composable
 internal fun LiveTab(

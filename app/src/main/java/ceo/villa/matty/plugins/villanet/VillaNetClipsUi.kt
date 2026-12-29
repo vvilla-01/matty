@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -113,8 +114,9 @@ import kotlinx.coroutines.launch
 
 // ---- clips --------------------------------------------------------------------------------
 
+/** [open]: the tab is the chosen one, not only looking in from the side while a swipe goes past it or turns back. */
 @Composable
-internal fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, top: Dp, bottom: Dp, onOpen: (String) -> Unit) {
+internal fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, open: Boolean, top: Dp, bottom: Dp, onOpen: (String) -> Unit) {
     // The plugin's one copy of the list, which the viewer and the cards in chats share. Coming to
     // this tab reads it only when the clips have changed since it was last read (the snapshot
     // says when), and while the tab is here it's read again whenever they do.
@@ -127,12 +129,20 @@ internal fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, top: Dp, bottom:
     val linked = access?.linked == true
     var yoursAlone by rememberSaveable { mutableStateOf(false) }
     val yours = yoursAlone && linked
+    val place = rememberLazyListState()
     // Sent here by the clip editor, to every clip or to the reader's own.
     val asked by plugin.clipMaking.clipsAsked.collectAsState()
     LaunchedEffect(asked) {
-        asked?.let { yoursAlone = it == ClipsAsked.Yours; plugin.clipMaking.clipsAsked.value = null }
+        asked?.let {
+            yoursAlone = it == ClipsAsked.Yours; topVoted = false
+            place.requestScrollToItem(0)
+            plugin.clipMaking.clipsAsked.value = null
+        }
     }
+    // The tab comes back as it was left, unless there is a dot on it: what that is about is at the top of New.
+    val news = clipsTabNews(plugin) != null
     DisposableEffect(plugin) {
+        if (news) { yoursAlone = false; topVoted = false; place.requestScrollToItem(0) }
         plugin.clipsShown(true)
         plugin.clipMaking.clipsOpened()
         onDispose { plugin.clipsShown(false) }
@@ -140,7 +150,7 @@ internal fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, top: Dp, bottom:
     // What was new as the tab opened stays marked while it is open; what it shows is news no more.
     val seenBefore = remember(plugin) { plugin.clipMaking.seen.value }
     val newest = held.clips?.maxOfOrNull { it.createdAt } ?: 0
-    LaunchedEffect(newest) { if (newest > 0) plugin.clipMaking.sawClips(newest) }
+    LaunchedEffect(newest, open) { if (open && newest > 0) plugin.clipMaking.sawClips(newest) }
     val drafts = clipDraftsNow(plugin)
     val tails = clipTailsNow(plugin, snap)
     val waiting = drafts.isNotEmpty() || tails.isNotEmpty()
@@ -171,6 +181,7 @@ internal fun ClipsTab(plugin: VillaNetPlugin, host: PluginHost, top: Dp, bottom:
         val cols = ((maxWidth - 32.dp + gap) / (minTile + gap)).toInt().coerceIn(1, 6)
         val rows = remember(sorted, cols) { sorted.chunked(cols) }
         LazyColumn(
+            state = place,
             contentPadding = PaddingValues(start = 16.dp, top = top, end = 16.dp, bottom = bottom),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {

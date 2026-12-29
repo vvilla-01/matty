@@ -43,6 +43,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.role
@@ -119,11 +122,14 @@ import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.Pill
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.PillIconButton
+import ceo.villa.matty.ui.components.SwipedTabs
+import ceo.villa.matty.ui.components.rememberTabPages
 import ceo.villa.matty.ui.theme.Matty
 import ceo.villa.matty.ui.theme.VillaNetRed
 import ceo.villa.matty.ui.theme.VillaNetRedOnBlack
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 internal val LiveRed = Color(0xFFFF3B47)
 internal val VideoShape = RoundedCornerShape(20.dp)
@@ -193,7 +199,8 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
     }
     // Back from the app's own lock, which had taken the panel off the screen: where it was.
     val before = remember { plugin.watching.placeBefore(args) }
-    var tab by rememberSaveable { mutableStateOf(before?.tab ?: if (args.containsKey("clip")) 1 else if (args.containsKey("plan")) 2 else 0) }
+    val pages = rememberTabPages(before?.tab ?: if (args.containsKey("clip")) 1 else if (args.containsKey("plan")) 2 else 0, tabIcons.size)
+    var tab by pages
     var openClip by remember { mutableStateOf(if (before != null) before.clip else args["clip"]) }
     // A stream started from a plan, or from a profile over the panel, plays on the Live tab.
     LaunchedEffect(plugin) { plugin.plans.toLive.collect { tab = 0 } }
@@ -296,18 +303,21 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
                 PanelPage.Refused -> SnapshotPending(plugin, snapError, tabIcons[tab.coerceIn(tabIcons.indices)], headerH)
                 PanelPage.NotSetUp -> PanelMessage(Icons.Outlined.Lock, "$name is not set up yet", "An admin sets the Broadcast Box URL in the System Console.", top = headerH)
                 PanelPage.Locked -> LockScreen(plugin, clip = openClip != null, top = headerH, bottom = navBottom + 16.dp)
-                PanelPage.Tabs -> when (tab) {
-                    0 -> LiveTab(
-                        plugin, host, snap, snapError,
-                        shown = watched ?: ended, ended = watched == null && ended != null,
-                        side = landscape && wide, top = headerH, navBottom = navBottom,
-                        videoElsewhere = fullscreen,
-                        onFullscreen = { enterFullscreen() },
-                        onCloseEnded = { plugin.watching.closeEnded() },
-                    )
-                    1 -> ClipsTab(plugin, host, top = headerH, bottom = bottom) { openClip = it }
-                    2 -> PlansTab(plugin, host, snap, snapError, highlight = args["plan"], top = headerH, bottom = bottom)
-                    3 -> BoardsTab(plugin, host, snap, snapError, top = headerH, bottom = bottom) { openClip = it }
+                // A swipe across the page goes to the tab beside it, as its button does.
+                PanelPage.Tabs -> SwipedTabs(pages) { page ->
+                    when (page) {
+                        0 -> LiveTab(
+                            plugin, host, snap, snapError,
+                            shown = watched ?: ended, ended = watched == null && ended != null,
+                            side = landscape && wide, top = headerH, navBottom = navBottom,
+                            videoElsewhere = fullscreen,
+                            onFullscreen = { enterFullscreen() },
+                            onCloseEnded = { plugin.watching.closeEnded() },
+                        )
+                        1 -> ClipsTab(plugin, host, open = tab == 1, top = headerH, bottom = bottom) { openClip = it }
+                        2 -> PlansTab(plugin, host, snap, snapError, highlight = args["plan"], top = headerH, bottom = bottom)
+                        3 -> BoardsTab(plugin, host, snap, snapError, top = headerH, bottom = bottom) { openClip = it }
+                    }
                 }
             }
             // Another tab while a stream plays: a pill to get back to it (or stop it), so its
@@ -320,7 +330,7 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
                 (watched ?: lastWatched)?.let { s -> MiniPlayer(plugin, host, s, onOpen = { tab = 0 }) }
             }
             VillaNetHeader(
-                plugin, host, me, tabsVisible = tabsVisible, tab = tab, onTab = { tab = it },
+                plugin, host, me, tabsVisible = tabsVisible, tab = tab, onTab = { tab = it }, between = { pages.between },
                 liveCount = liveCount(snap), wide = wide, compactHeight = compactHeight, onBack = onClose,
             )
         }
@@ -338,7 +348,7 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
 /** One floating row: back, the tabs (or the name, before there are any), and the menu. */
 @Composable
 private fun VillaNetHeader(
-    plugin: VillaNetPlugin, host: PluginHost, me: VnAccess?, tabsVisible: Boolean, tab: Int, onTab: (Int) -> Unit,
+    plugin: VillaNetPlugin, host: PluginHost, me: VnAccess?, tabsVisible: Boolean, tab: Int, onTab: (Int) -> Unit, between: () -> Float?,
     liveCount: Int, wide: Boolean, compactHeight: Boolean, onBack: () -> Unit,
 ) {
     val c = Matty.colors
@@ -367,7 +377,7 @@ private fun VillaNetHeader(
                 SegmentedPill(
                     labels = listOf("Live", "Clips", "Plans", "Boards"),
                     icons = tabIcons,
-                    selected = tab, onSelect = onTab,
+                    selected = tab, onSelect = onTab, between = between,
                     // Someone's live and you're elsewhere: a dot on Live.
                     dotAt = if (liveCount > 0 && tab != 0) 0 else -1,
                     dotLabel = "Live, $liveCount live now",
@@ -415,6 +425,8 @@ internal fun SegmentedPill(
     icons: List<ImageVector>? = null, dotAt: Int = -1, dotLabel: String? = null,
     /** A second dot, for another reason than the first's. */
     alsoDotAt: Int = -1, alsoDotLabel: String? = null,
+    /** While a swipe is between two segments' pages, where it is (1.5: halfway from the second to the third): the bubble goes with it. */
+    between: () -> Float? = { null },
 ) {
     val c = Matty.colors
     val measurer = rememberTextMeasurer()
@@ -440,8 +452,17 @@ internal fun SegmentedPill(
         val left = remember { Animatable(offsets[sel], Dp.VectorConverter) }
         val right = remember { Animatable(offsets[sel + 1], Dp.VectorConverter) }
         val shownSel = remember { intArrayOf(sel) }
-        LaunchedEffect(sel, offsets) {
-            if (sel == shownSel[0]) {
+        val where by rememberUpdatedState(between)
+        val swiped by remember { derivedStateOf { where() != null } }
+        // The segment whose page fills most of the window lights up.
+        val lit by remember(sel) { derivedStateOf { where()?.roundToInt() ?: sel } }
+        LaunchedEffect(sel, offsets, swiped) {
+            if (swiped) snapshotFlow { where() }.collect { at ->
+                if (at == null) return@collect
+                val i = at.toInt().coerceIn(0, n - 1)
+                val next = (i + 1).coerceAtMost(n - 1)
+                left.snapTo(lerp(offsets[i], offsets[next], at - i)); right.snapTo(lerp(offsets[i + 1], offsets[next + 1], at - i))
+            } else if (sel == shownSel[0]) {
                 // Widths changed (rotation, text size): the bubble just goes there.
                 left.snapTo(offsets[sel]); right.snapTo(offsets[sel + 1])
             } else {
@@ -469,7 +490,7 @@ internal fun SegmentedPill(
         ) {
             labels.forEachIndexed { i, label ->
                 val on = i == sel
-                val tint by animateColorAsState(if (on) c.title else c.textSecondary, label = "segment")
+                val tint by animateColorAsState(if (i == lit) c.title else c.textSecondary, label = "segment")
                 Box(
                     Modifier.width(widths[i]).fillMaxHeight()
                         .selectable(selected = on, interactionSource = null, indication = null, role = Role.Tab) { onSelect(i) }
