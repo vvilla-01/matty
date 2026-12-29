@@ -66,6 +66,7 @@ fun rememberListOnPage(name: String = "list"): LazyListState {
 class KeptPlace(
     val repo: ChatRepository, val place: SharePlace, val channelId: String?,
     val peopleSearched: String, val search: ceo.villa.matty.ui.chat.SearchKept, val pages: PagesKept,
+    val buttons: PageButtons,
 )
 
 /**

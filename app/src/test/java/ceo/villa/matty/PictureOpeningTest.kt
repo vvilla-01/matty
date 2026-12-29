@@ -107,7 +107,7 @@ class PictureOpeningTest {
         assertTrue("screen readers read only the pictures", root.contains("Box(if (pictures != null) Modifier.clearAndSetSemantics {} else Modifier) {"))
         val nav = source("ui/Navigator.kt")
         assertTrue(nav.contains("val page: Route? get() = stack.lastOrNull { it !is Route.Media }"))
-        assertTrue(nav.contains("val openPage: OpenPage? get() = page?.let(pageButtons::with)"))
+        assertTrue(nav.contains("val openPage: OpenPage? get() = page?.let { pageButtons.with(it) }"))
         // Opened from elsewhere (the small player), they don't come out of the last message's places.
         assertTrue(nav.contains("fun placesOf(media: Route.Media): PictureSpots? = opened?.takeIf { it.first === media }?.second"))
         assertTrue(source("ui/FloatingBar.kt").contains("nav.push(Route.Media(played.items, played.index))"))

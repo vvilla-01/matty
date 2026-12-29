@@ -30,11 +30,13 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -65,20 +67,21 @@ class PageButton {
     /** Its place, for as long as it is on a screen. */
     internal var at: LayoutCoordinates? = null
     private var seen: Rect? = null
-    private var seenOn: IntSize? = null
+    /** How wide the pages were then: once the phone is turned, the place says nothing. A share's banner only makes them shorter. */
+    private var seenOn = 0
 
     /**
      * Where a page that is being laid over [stage] sees the button now; out of sight (the conversation
-     * was slid away meanwhile), where it was last. Null when it was never seen on a screen of this shape.
+     * was slid away meanwhile), where it was last. Null when that was on a screen of another shape, or never.
      */
     internal fun on(stage: LayoutCoordinates): Rect? {
         val page = stage.size
         val here = at?.takeIf { it.isAttached && it.findRootCoordinates() === stage.findRootCoordinates() }
         if (here != null && stage.localBoundingBoxOf(here).overlaps(Rect(Offset.Zero, page.toSize()))) {
             seen = stage.localBoundingBoxOf(here, clipBounds = false)
-            seenOn = page
+            seenOn = page.width
         }
-        return seen?.takeIf { seenOn == page }
+        return seen?.takeIf { seenOn == page.width }
     }
 }
 
@@ -100,6 +103,9 @@ class PageButtons {
     /** [page], the very entry on the stack, was opened with [button]. */
     fun opened(page: Route, button: PageButton) { opened = page to button }
 
+    /** These, for the next activity. The last one's screen isn't held on to. */
+    fun left() = apply { buttons.values.forEach { it.at = null } }
+
     /** [page] with the button it was opened with. */
     fun with(page: Route) = OpenPage(page, opened?.takeIf { it.first === page }?.second)
 }
@@ -120,7 +126,7 @@ internal class PageWay(private val page: OpenPage) {
 
 /** A page on its way between its button and the full screen: the part of the screen it has, how round that is, and how the page lies in it. */
 internal class PageWindow(val window: Rect, corner: Float, page: Size) {
-    /** The page is as wide as its window, and as high at least. */
+    /** The page covers its window: as wide and as high as that, at least. */
     val scale = maxOf(window.width / page.width, window.height / page.height)
     /** Where its top left corner lies: at the window's, in the middle when it is wider. */
     val at = Offset(window.center.x - page.width * scale / 2f, window.top)
@@ -133,13 +139,16 @@ internal fun pageWindow(button: Rect, page: Size, t: Float) =
     PageWindow(lerp(button, Rect(Offset.Zero, page), t), minOf(button.width, button.height) / 2f * (1f - t * t * t), page)
 
 /** How much of the window can be seen [t] of the way: it comes up over the button, and goes again to leave it there. */
-internal fun windowAlpha(t: Float): Float = (t / TURNING).coerceIn(0f, 1f)
+private fun windowAlpha(t: Float): Float = (t / TURNING).coerceIn(0f, 1f)
 
-/** How much of the button's colour lies over the page [t] of the way. */
-internal fun coverAlpha(t: Float): Float = 1f - ((t - COVERED) / (SHOWN - COVERED)).coerceIn(0f, 1f)
+/** How much of the button's colour is in the window [t] of the way: at first there is nothing else in it. */
+internal fun coverAlpha(t: Float): Float = windowAlpha(t) * (1f - ((t - COVERED) / (SHOWN - COVERED)).coerceIn(0f, 1f))
+
+/** Whether the page can be seen behind that colour, [t] of the way. */
+internal fun pageShows(t: Float): Boolean = t > COVERED
 
 /** How much of the window's edge is drawn [t] of the way. */
-internal fun edgeAlpha(t: Float): Float = ((1f - t) / (1f - EDGE_GOES)).coerceIn(0f, 1f)
+internal fun edgeAlpha(t: Float): Float = windowAlpha(t) * ((1f - t) / (1f - EDGE_GOES)).coerceIn(0f, 1f)
 
 private class Cut(private val to: RoundRect) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = Outline.Rounded(to)
@@ -155,12 +164,11 @@ private fun GraphicsLayerScope.inWindow(button: Rect?, t: Float) {
     scaleY = w.scale
     translationX = w.at.x
     translationY = w.at.y
-    alpha = windowAlpha(t)
     clip = true
     shape = Cut(w.cut)
 }
 
-/** What lies over the page in its window: the button's [colour] until the page has come through, and the window's [edge]. */
+/** What lies over the page in its window: the button's [colour] until the page has come through it, and the window's [edge]. */
 private fun DrawScope.overWindow(button: Rect?, t: Float, colour: Color, edge: Color) {
     if (t >= 1f || button == null || size.isEmpty()) return
     drawRect(colour, alpha = coverAlpha(t))
@@ -170,28 +178,50 @@ private fun DrawScope.overWindow(button: Rect?, t: Float, colour: Color, edge: C
 }
 
 /**
+ * For a page that is going back into its button. It takes no more touches: what a finger finds there
+ * looks like the button by then, not like whatever the page has in that place. [down] gets where one
+ * comes down.
+ */
+private fun Modifier.leaving(down: (Offset) -> Unit) = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach {
+            if (it.changedToDown()) down(it.position)
+            it.consume()
+        }
+    }
+}
+
+/**
  * [page] as one of [pages]. Opened with a button, it grows out of that button until it fills the
  * screen, and shrinks back into it when it closes. On the way to and from other pages it stays
- * whole, and moves as those do; so does a page without a button.
+ * whole, and moves as those do; so does a page without a button. [again]: the button was pressed
+ * while the page was still going back into it.
  *
- * It is drawn smaller, not laid out anew, so it does the same whatever it shows. Nothing but the
- * window's first and last moments goes through an alpha: a stream is shown through a hole in the page.
+ * It is drawn smaller, not laid out anew, so it does the same whatever it shows. The page itself goes
+ * through no alpha: a stream is shown through a hole in it, and that would show through the window too.
  */
 @Composable
-internal fun AnimatedVisibilityScope.PageFromButton(pages: Transition<OpenPage?>, page: OpenPage, content: @Composable BoxScope.() -> Unit) {
+internal fun AnimatedVisibilityScope.PageFromButton(pages: Transition<OpenPage?>, page: OpenPage, again: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     val toButton = remember { PageWay(page) }.leadsToButton(pages.segment.initialState, pages.segment.targetState)
     // How far it is open. It changes with every frame: read it only to draw.
     val open = transition.animateFloat(
         { tween(if (targetState == EnterExitState.Visible) OPEN_MS else CLOSE_MS, easing = Growing) }, label = "open",
     ) { if (it == EnterExitState.Visible || !toButton) 1f else 0f }
     val moving by remember(open) { derivedStateOf { open.value < 1f } }
+    val shows by remember(open) { derivedStateOf { pageShows(open.value) } }
     val stage = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val inside = remember { arrayOfNulls<LayoutCoordinates>(1) }
     fun place(): Rect? = stage[0]?.takeIf { it.isAttached }?.let { page.button?.on(it) }
+    fun touched(at: Offset) {
+        val on = inside[0]?.takeIf { it.isAttached }?.let { stage[0]?.localPositionOf(it, at) } ?: return
+        if (pages.targetState == null && place()?.contains(on) == true) again()
+    }
+    val leaving = toButton && transition.targetState != EnterExitState.Visible
     val c = Matty.colors
     Box(Modifier.fillMaxSize().onPlaced { stage[0] = it }) {
         if (moving) Box(Modifier.fillMaxSize().graphicsLayer { alpha = SHADE * open.value }.background(Color.Black))
-        Box(Modifier.fillMaxSize().graphicsLayer { inWindow(place(), open.value) }.background(c.background)) {
-            content()
+        Box(Modifier.fillMaxSize().graphicsLayer { inWindow(place(), open.value) }.onPlaced { inside[0] = it }.then(if (leaving) Modifier.leaving(::touched) else Modifier)) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (shows || place() == null) 1f else 0f }.background(c.background), content = content)
             // In a layer of its own: the page beneath isn't drawn again for every frame of it.
             if (moving) Box(Modifier.fillMaxSize().graphicsLayer().drawBehind { overWindow(place(), open.value, c.pill, c.rim) })
         }

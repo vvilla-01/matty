@@ -173,6 +173,9 @@ class Navigator(
     /** What the pages on [stack] hold while another page lies over them. */
     var pagesKept = PagesKept()
         private set
+    /** The buttons in the conversation's header that pages open out of. */
+    var pageButtons = PageButtons()
+        private set
     var tab by mutableStateOf(HomeTab.Home)
     /** The page of Activity that was asked for with [openActivity]; Activity takes it (back to null). */
     var activityAsked by mutableStateOf<Int?>(null)
@@ -198,7 +201,7 @@ class Navigator(
     init { PlaceKept.take(repo)?.let(::goOnFrom) }
 
     /** Where the person is, for [PlaceKept]. */
-    fun kept() = KeptPlace(repo, SharePlace(tab, stack.toList(), railPages.pages, panelShown, profileUserId), channelId, peopleSearch.text, searchKept, pagesKept)
+    fun kept() = KeptPlace(repo, SharePlace(tab, stack.toList(), railPages.pages, panelShown, profileUserId), channelId, peopleSearch.text, searchKept, pagesKept, pageButtons.left())
 
     private fun goOnFrom(k: KeptPlace) {
         channelId = k.channelId
@@ -210,6 +213,7 @@ class Navigator(
         peopleSearch.text = k.peopleSearched
         searchKept = k.search
         pagesKept = k.pages
+        pageButtons = k.buttons
     }
 
     /** A team (null: direct messages) picked in the rail: its list, and the chat back in the main area. */
@@ -261,10 +265,8 @@ class Navigator(
     fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); pagesKept.keepOnly(stack); stack.add(r) } }
     fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); searchKept.keepOnly(stack); pagesKept.keepOnly(stack); true } else false
 
-    /** The buttons in the conversation's header that pages open out of. */
-    val pageButtons = PageButtons()
     /** [page] as it is on the screen. */
-    val openPage: OpenPage? get() = page?.let(pageButtons::with)
+    val openPage: OpenPage? get() = page?.let { pageButtons.with(it) }
 
     /** Opens [r] out of the [button] that was pressed for it. */
     fun pushFrom(button: PageButton, r: Route) { push(r); if (top === r) pageButtons.opened(r, button) }

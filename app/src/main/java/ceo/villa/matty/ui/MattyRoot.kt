@@ -282,7 +282,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
                             else (fadeIn() + slideInHorizontally { it / 3 }) togetherWith (fadeOut() + slideOutHorizontally { it / 3 })
                         },
                     ) { page ->
-                        if (page != null) PageFromButton(pages, page) {
+                        if (page != null) PageFromButton(pages, page, again = { page.button?.let { nav.pushFrom(it, page.route) } }) {
                             val route = page.route
                             CompositionLocalProvider(LocalPageKept provides remember(route) { nav.pagesKept.of(route) }) { RouteScreen(nav, route) { addingServer = true } }
                         }

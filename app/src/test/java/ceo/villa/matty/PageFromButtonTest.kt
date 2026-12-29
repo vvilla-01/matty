@@ -15,8 +15,8 @@ import ceo.villa.matty.ui.Route
 import ceo.villa.matty.ui.buttonBetween
 import ceo.villa.matty.ui.coverAlpha
 import ceo.villa.matty.ui.edgeAlpha
+import ceo.villa.matty.ui.pageShows
 import ceo.villa.matty.ui.pageWindow
-import ceo.villa.matty.ui.windowAlpha
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -72,16 +72,22 @@ class PageFromButtonTest {
     }
 
     @Test fun itComesUpOverTheButtonInTheButtonsColour() {
-        assertEquals("the button itself is seen until it opens", 0f, windowAlpha(0f), 0f)
-        assertEquals("then a window nothing shows through", 1f, windowAlpha(0.05f), 0.001f)
-        assertEquals("one that has nothing of the page in it yet", 1f, coverAlpha(0.05f), 0f)
-        assertEquals("and then has it whole", 0f, coverAlpha(0.45f), 0.001f)
-        assertEquals("with an edge", 1f, edgeAlpha(0.5f), 0f)
-        assertEquals("that isn't left round the screen", 0f, edgeAlpha(1f), 0f)
-        for (step in 1..100) {
-            assertTrue(windowAlpha(step / 100f) >= windowAlpha((step - 1) / 100f))
-            assertTrue(coverAlpha(step / 100f) <= coverAlpha((step - 1) / 100f))
-        }
+        assertEquals("the button itself is seen until it opens", 0f, coverAlpha(0f), 0f)
+        assertEquals("then a window nothing shows through", 1f, coverAlpha(0.05f), 0.001f)
+        assertEquals("and then the page, whole", 0f, coverAlpha(0.45f), 0.001f)
+        assertEquals("the window's edge comes up with it", 0f, edgeAlpha(0f), 0f)
+        assertEquals(1f, edgeAlpha(0.5f), 0f)
+        assertEquals("and isn't left round the screen", 0f, edgeAlpha(1f), 0f)
+    }
+
+    /** A stream is shown through a hole in the page. It would show through a window that isn't solid as well, whatever colour lies over the page. */
+    @Test fun thePageIsOnlyThereWhileTheWindowIsSolid() {
+        assertFalse(pageShows(0f))
+        assertTrue(pageShows(1f))
+        val steps = (0..1000).map { it / 1000f }
+        for (t in steps) if (pageShows(t)) assertTrue("$t", t >= 0.05f)
+        // It is there from the moment the colour begins to go.
+        for (t in steps) if (t > 0.05f && coverAlpha(t) < 0.999f) assertTrue("$t", pageShows(t))
     }
 
     // ---- which page, and which way ----
@@ -125,6 +131,20 @@ class PageFromButtonTest {
         assertFalse(way.leadsToButton(settings, panel))
         assertTrue(way.leadsToButton(panel, null))
         assertTrue("another opened meanwhile: it goes on shrinking", way.leadsToButton(null, settings))
+    }
+
+    /** Android makes the activity again under the running app (another language), and with it everything that draws. */
+    @Test fun thePageIsStillTheButtonsInTheNextActivity() {
+        val buttons = PageButtons()
+        val pressed = Route.Plugin("p")
+        buttons.of("p").at = screen
+        buttons.opened(pressed, buttons.of("p"))
+        val before = buttons.with(pressed)
+        val after = buttons.left().with(pressed)
+        // Compose finds what a page saved (its open tab, say) by this number.
+        assertEquals(before.hashCode(), after.hashCode())
+        assertEquals(before, after)
+        assertNull("the last activity's screen isn't held", after.button!!.at)
     }
 
     // ---- where the button is ----
@@ -174,6 +194,8 @@ class PageFromButtonTest {
         assertRect(button.translate(250f, 0f), b.on(screen)!!)
         b.at = Placed(button, screen).apply { isAttached = false }
         assertRect(button.translate(250f, 0f), b.on(screen)!!)
+        // A share's banner makes the pages shorter, and changes nothing about where it was in them.
+        assertRect(button.translate(250f, 0f), b.on(Placed(Rect(0f, 64f, 1000f, 2000f)))!!)
         // What was true of the phone held upright says nothing once it is turned.
         assertNull(b.on(Placed(Rect(0f, 0f, 2000f, 1000f))))
     }
@@ -201,6 +223,20 @@ class PageFromButtonTest {
         val root = source("ui/MattyRoot.kt")
         assertTrue(root.contains("if (buttonBetween(initialState, targetState) != null) EnterTransition.None togetherWith ExitTransition.None using null\n"))
         assertTrue("every other page as before", root.contains("else (fadeIn() + slideInHorizontally { it / 3 }) togetherWith (fadeOut() + slideOutHorizontally { it / 3 })\n"))
-        assertTrue(root.contains("if (page != null) PageFromButton(pages, page) {"))
+        assertTrue(root.contains("if (page != null) PageFromButton(pages, page, again = { page.button?.let { nav.pushFrom(it, page.route) } }) {"))
+        val page = source("ui/PageFromButton.kt")
+        assertTrue(page.contains("val toButton = remember { PageWay(page) }.leadsToButton(pages.segment.initialState, pages.segment.targetState)\n"))
+        assertTrue("nothing of its own for any other page", page.contains("{ if (it == EnterExitState.Visible || !toButton) 1f else 0f }"))
+    }
+
+    /** What looks like the button has the page beneath it still, made small: a tap there started the stream that lay in that place. */
+    @Test fun aPageGoingBackIntoItsButtonTakesNoTouches() {
+        val page = source("ui/PageFromButton.kt")
+        assertTrue(page.contains("val leaving = toButton && transition.targetState != EnterExitState.Visible\n"))
+        assertTrue(page.contains(".then(if (leaving) Modifier.leaving(::touched) else Modifier)"))
+        val leaving = page.substringAfter("private fun Modifier.leaving(").substringBefore("\n}\n")
+        assertTrue("before anything in the page gets them", leaving.contains("awaitPointerEvent(PointerEventPass.Initial)") && leaving.contains("it.consume()"))
+        // On the button itself it opens the page again, but not over another one that was opened since.
+        assertTrue(page.contains("if (pages.targetState == null && place()?.contains(on) == true) again()"))
     }
 }
