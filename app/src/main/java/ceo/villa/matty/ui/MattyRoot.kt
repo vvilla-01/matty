@@ -12,6 +12,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.mutableIntStateOf
@@ -273,12 +274,16 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
                 if (nav.stack.isNotEmpty()) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
                 val pictures = nav.top as? Route.Media
                 Box(if (pictures != null) Modifier.clearAndSetSemantics {} else Modifier) {
-                    AnimatedContent(
-                        nav.page,
-                        transitionSpec = { (fadeIn() + slideInHorizontally { it / 3 }) togetherWith (fadeOut() + slideOutHorizontally { it / 3 }) },
-                        label = "route",
-                    ) { route ->
-                        if (route != null) Box(Modifier.fillMaxSize().background(Matty.colors.background)) {
+                    val pages = updateTransition(nav.openPage, label = "route")
+                    pages.AnimatedContent(
+                        // A page opened with a button in the header does its own moving, out of that button and back into it.
+                        transitionSpec = {
+                            if (buttonBetween(initialState, targetState) != null) EnterTransition.None togetherWith ExitTransition.None using null
+                            else (fadeIn() + slideInHorizontally { it / 3 }) togetherWith (fadeOut() + slideOutHorizontally { it / 3 })
+                        },
+                    ) { page ->
+                        if (page != null) PageFromButton(pages, page) {
+                            val route = page.route
                             CompositionLocalProvider(LocalPageKept provides remember(route) { nav.pagesKept.of(route) }) { RouteScreen(nav, route) { addingServer = true } }
                         }
                     }

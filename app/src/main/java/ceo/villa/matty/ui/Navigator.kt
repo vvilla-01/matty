@@ -261,6 +261,14 @@ class Navigator(
     fun push(r: Route) { if (stack.lastOrNull() != r) { peopleSearch.pushing(r, stack); pagesKept.keepOnly(stack); stack.add(r) } }
     fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); searchKept.keepOnly(stack); pagesKept.keepOnly(stack); true } else false
 
+    /** The buttons in the conversation's header that pages open out of. */
+    val pageButtons = PageButtons()
+    /** [page] as it is on the screen. */
+    val openPage: OpenPage? get() = page?.let(pageButtons::with)
+
+    /** Opens [r] out of the [button] that was pressed for it. */
+    fun pushFrom(button: PageButton, r: Route) { push(r); if (top === r) pageButtons.opened(r, button) }
+
     /** Closes [page] if it is the one on top. What closes a page by itself, or once the server answered, may be late: the reader has gone back already, and the page under it would close too. */
     fun close(page: Route): Boolean = if (top == page) pop() else false
 
