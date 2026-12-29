@@ -1,5 +1,6 @@
 package ceo.villa.matty
 
+import android.content.Intent
 import ceo.villa.matty.data.session.SavedServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,12 +56,25 @@ class StartPathsTest {
     fun anActivityMadeAgainStartsWithTheTapThatBroughtItBack() {
         val text = source("MainActivity.kt")
         // Its old intent is not a tap: onCreate leaves the start to what follows it.
-        assertTrue("if (savedInstanceState == null) container.sessions.ensureActive(startServer(intent))" in body(text, "override fun onCreate("))
+        val made = body(text, "override fun onCreate(")
+        assertTrue("val asked = asksNow(intent.flags, madeAgain = savedInstanceState != null)" in made)
+        assertTrue("if (savedInstanceState == null) container.sessions.ensureActive(if (asked) startServer(intent) else null)" in made)
+        assertTrue("if (asked) pendingIntent.value = intent" in made)
         val newIntent = body(text, "override fun onNewIntent(")
         val at = newIntent.indexOf("container.sessions.ensureActive(startServer(intent))")
         assertTrue("a tap names its server", at >= 0)
         assertTrue("before the screens act on it", at < newIntent.indexOf("pendingIntent.value = intent"))
         assertTrue("otherwise the active one, before anything is drawn", "container.sessions.ensureActive()" in body(text, "override fun onResume()"))
+    }
+
+    @Test
+    fun aTapIsNotActedOnAgainFromTheAppSwitcher() {
+        // What Notifier puts on a tap, and what Android adds when it hands the same intent over again.
+        val tap = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        assertTrue(MainActivity.asksNow(tap, madeAgain = false))
+        assertTrue("opened from the home screen", MainActivity.asksNow(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED, madeAgain = false))
+        assertFalse(MainActivity.asksNow(tap or Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY, madeAgain = false))
+        assertFalse("an activity made again", MainActivity.asksNow(tap, madeAgain = true))
     }
 
     @Test

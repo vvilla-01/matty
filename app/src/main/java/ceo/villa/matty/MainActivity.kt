@@ -32,7 +32,8 @@ class MainActivity : ComponentActivity() {
         // connected (and shown online) first. An activity made again is handed its old intent:
         // a tap that brought it back arrives in onNewIntent, and onResume starts the active one
         // otherwise; both come before anything is drawn.
-        if (savedInstanceState == null) container.sessions.ensureActive(startServer(intent))
+        val asked = asksNow(intent.flags, madeAgain = savedInstanceState != null)
+        if (savedInstanceState == null) container.sessions.ensureActive(if (asked) startServer(intent) else null)
         // From the first frame, in Matty's theme (the stored one), not the phone's.
         val systemDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -67,8 +68,9 @@ class MainActivity : ComponentActivity() {
         }
         // The launch intent is acted on once. An activity the system makes again after taking the
         // process is handed the same intent: its tap or share was dealt with before, and a share
-        // that was waiting behind one server's lock must not land on the server shown now.
-        if (savedInstanceState == null) pendingIntent.value = intent
+        // that was waiting behind one server's lock must not land on the server shown now. Nor is it
+        // acted on when Matty was closed since and is opened from the app switcher.
+        if (asked) pendingIntent.value = intent
         setContent {
             val settings by container.settings.state.collectAsState()
             MattyTheme(settings.theme, settings.accent, settings.systemDim) {
@@ -125,6 +127,14 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_SERVER_ID = "server_id"
         /** [IntentKey]: an OPEN_CHANNEL without it is taken as the app simply being opened. */
         const val EXTRA_KEY = "ceo.villa.matty.KEY"
+
+        /**
+         * Whether the intent a new activity is handed, with these [flags], asks for something now. Not in an
+         * activity [madeAgain], and not from the app switcher after Matty was closed: Android then hands over
+         * the intent that first opened it, and a notification tapped long ago would open its conversation
+         * again, in place of the one opened last.
+         */
+        fun asksNow(flags: Int, madeAgain: Boolean): Boolean = !madeAgain && flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
 
         /**
          * The server a launch intent asks to start with: only one of Matty's own notifications
