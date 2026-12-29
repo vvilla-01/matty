@@ -6,12 +6,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
 import ceo.villa.matty.ui.components.TabPages
+import ceo.villa.matty.ui.components.startsBack
 import ceo.villa.matty.ui.components.tabReached
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -154,6 +156,37 @@ class SwipedTabsTest {
         assertEquals(0f, a.drag(300f))
         a.up(3000f)
         assertEquals(1, a.open)
+    }
+
+    @Test
+    fun aSwipeFromTheEdgeIsAndroidsBackAndMovesNothing() {
+        // 24 dp on both sides of a phone with gestures, nothing on one with buttons.
+        assertTrue(startsBack(0f, 1080, 63, 63))
+        assertTrue(startsBack(62f, 1080, 63, 63))
+        assertFalse(startsBack(63f, 1080, 63, 63))
+        assertFalse(startsBack(1016f, 1080, 63, 63))
+        assertTrue(startsBack(1017f, 1080, 63, 63))
+        assertFalse(startsBack(0f, 1080, 0, 0))
+        assertFalse(startsBack(1079f, 1080, 0, 0))
+
+        val a = pages(1)
+        a.touched(forBack = true)
+        assertEquals(0f, a.drag(-300f))
+        assertEquals("nor by a row under it", 0f, a.Rows(rtl = false, flick).moved(300f))
+        assertNull(a.between)
+        a.up(-3000f)
+        assertEquals(1, a.open)
+        a.swipe(-600f)
+        assertEquals("the next finger moves them again", 0, a.open)
+
+        // On pages still on their way it lets them come to rest, at the nearer one.
+        val b = pages(1)
+        b.touched()
+        b.drag(300f)
+        b.touched(forBack = true)
+        b.up(3000f)
+        assertEquals(1, b.open)
+        assertNull(b.between)
     }
 
     // ---- rows that scroll sideways themselves ----

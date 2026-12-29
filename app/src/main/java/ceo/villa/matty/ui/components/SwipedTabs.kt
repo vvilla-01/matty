@@ -12,8 +12,10 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.scrollableArea
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,7 +41,11 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
@@ -97,6 +103,9 @@ class TabPages(first: Int, val count: Int) {
     /** That row has moved, so the swipe is its own. */
     private var rowMoved = false
 
+    /** This finger came down where Android's back begins: the pages stay out of its way. */
+    private var forBack = false
+
     /** Counts [goTo], for a page still gliding to its place to know it is no longer wanted. */
     private var jumps = 0
 
@@ -124,7 +133,9 @@ class TabPages(first: Int, val count: Int) {
         open = tab
     }
 
-    internal fun touched() {
+    /** A finger came down; [forBack] when it did so where a swipe is Android's back. */
+    internal fun touched(forBack: Boolean = false) {
+        this.forBack = forBack
         from = at.roundToInt()
         onRow = false
         rowMoved = false
@@ -135,7 +146,7 @@ class TabPages(first: Int, val count: Int) {
 
     /** Moves the pages by [px], toward the next tab when positive. Returns how much of it they took. */
     internal fun drag(px: Float): Float {
-        if (width <= 0f) return 0f
+        if (width <= 0f || forBack) return 0f
         val before = at
         val wanted = before + px / width
         at = wanted.coerceIn((from - 1).coerceAtLeast(0).toFloat(), (from + 1).coerceAtMost(count - 1).toFloat())
@@ -145,7 +156,7 @@ class TabPages(first: Int, val count: Int) {
     /** The finger left at [velocity] pixels a second: on to the tab beside it, or back. Returns the speed that wasn't used. */
     internal suspend fun letGo(velocity: Float, flick: Float): Float {
         // A row's own fling that ran out isn't a swipe between the tabs.
-        val speed = if (rowMoved) 0f else velocity
+        val speed = if (rowMoved || forBack) 0f else velocity
         if (between == null) return velocity
         val start = at
         val to = tabReached(start, speed, flick)
@@ -213,6 +224,13 @@ internal fun tabReached(at: Float, velocity: Float, flick: Float): Int = when {
     else -> at.roundToInt()
 }
 
+/**
+ * Whether a finger that comes down at [x], in a window [width] wide, starts Android's back: within
+ * [left] or [right] of the edges, both 0 for someone with buttons for it. Android takes such a
+ * swipe for itself, but only once it has begun, and until then the pages would move along.
+ */
+internal fun startsBack(x: Float, width: Int, left: Int, right: Int): Boolean = x < left || x >= width - right
+
 /** [TabPages] for [count] tabs, at [first] to begin with; the open one outlives a rotation. */
 @Composable
 fun rememberTabPages(first: Int, count: Int): TabPages =
@@ -225,7 +243,10 @@ fun rememberTabPages(first: Int, count: Int): TabPages =
  */
 @Composable
 fun SwipedTabs(pages: TabPages, modifier: Modifier = Modifier, page: @Composable (Int) -> Unit) {
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val direction = LocalLayoutDirection.current
+    val rtl = direction == LayoutDirection.Rtl
+    val gestures = WindowInsets.systemGestures
+    val here = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val flick = with(LocalDensity.current) { FLICK.toPx() }
     val letGo = remember(pages, flick) {
         object : FlingBehavior {
@@ -250,10 +271,17 @@ fun SwipedTabs(pages: TabPages, modifier: Modifier = Modifier, page: @Composable
     Box(
         modifier.fillMaxSize()
             .onSizeChanged { pages.width = it.width.toFloat() }
-            .pointerInput(pages) {
+            .onPlaced { here[0] = it }
+            .pointerInput(pages, gestures, direction) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    pages.touched()
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val box = here[0]?.takeIf { it.isAttached }
+                    pages.touched(
+                        forBack = box != null && startsBack(
+                            box.positionInRoot().x + down.position.x, box.findRootCoordinates().size.width,
+                            gestures.getLeft(this, direction), gestures.getRight(this, direction),
+                        ),
+                    )
                     try {
                         while (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }) { /* until the last finger lifts */ }
                     } finally {
