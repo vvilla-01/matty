@@ -178,7 +178,7 @@ class SystemWideBarTest {
         assertEquals(1, Regex("""SystemWideRoom\(""").findAll(root).count())
         val session = body(root, "private fun Session(")
         val room = body(session, "SystemWideRoom(nav, covered = pictures != null)")
-        inOrder(room, "HomeScreen(nav)", "nav.page,", "RouteScreen(nav, route)")
+        inOrder(room, "HomeScreen(nav)", "updateTransition(nav.openPage, ", "RouteScreen(nav, route)")
         assertFalse("the picture viewer has the whole screen", "MediaViewer" in room)
         inOrder(session, "SystemWideRoom(nav, covered = pictures != null)", "MediaViewer", "SystemWideSheet(nav)")
         // The bar and the pages are measured together: no page is drawn first and moved after.
