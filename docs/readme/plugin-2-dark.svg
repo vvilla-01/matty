@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="360" height="72" viewBox="0 0 360 72">
   <g fill="none" stroke="#f0f6fc" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <g transform="translate(46 9) scale(1.16667)"><circle cx="9.5" cy="17" r="3.5"/><path d="M13 17V4h5v4h-5"/></g>
-    <g transform="translate(166 9) scale(1.16667)"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g>
-    <g transform="translate(286 9) scale(1.16667)"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.3 0 2.1-.9 2.1-1.9 0-1.3-1-1.7-1-2.8 0-.9.7-1.5 1.7-1.5H17a3.5 3.5 0 0 0 3.5-3.5c0-4-3.8-7.3-8.5-7.3Z"/><path d="M7.7 12v.01M9.5 8.2v.01M14 7.5v.01" stroke-width="2.2"/></g>
+    <g transform="translate(46 9) scale(1.16667)"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g>
+    <g transform="translate(166 9) scale(1.16667)"><circle cx="9.5" cy="17" r="3.5"/><path d="M13 17V4h5v4h-5"/></g>
+    <g transform="translate(286 9) scale(1.16667)"><circle cx="12" cy="9" r="5.5"/><path d="m8.5 13.5-1.5 7 5-2.5 5 2.5-1.5-7"/></g>
   </g>
   <g fill="#f0f6fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans',Helvetica,Arial,sans-serif" font-size="14" text-anchor="middle">
-    <text x="60" y="60.2">Soundboard</text>
-    <text x="180" y="60.2">Voice channels</text>
-    <text x="300" y="60.2">Profile looks</text>
+    <text x="60" y="60.2">Voice channels</text>
+    <text x="180" y="60.2">Soundboard</text>
+    <text x="300" y="60.2">Achievements</text>
   </g>
 </svg>
