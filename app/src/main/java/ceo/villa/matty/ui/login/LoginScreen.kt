@@ -97,6 +97,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import ceo.villa.matty.R
 import ceo.villa.matty.container
 import ceo.villa.matty.data.api.ApiException
+import ceo.villa.matty.data.api.MATTY_AGENT_MARK
 import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.localNetworkWords
@@ -517,6 +518,8 @@ private fun SsoStep(s: Step.Sso, onBack: () -> Unit) {
                     settings.javaScriptCanOpenWindowsAutomatically = false
                     settings.setGeolocationEnabled(false)
                     settings.safeBrowsingEnabled = true
+                    // The session is made by this web view, not by Matty's own requests: named as theirs are.
+                    settings.userAgentString = "${settings.userAgentString} $MATTY_AGENT_MARK"
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                             // Never the site before this one, also where the address can't be read.

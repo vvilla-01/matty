@@ -1,8 +1,10 @@
 package ceo.villa.matty.ui.admin
 
+import ceo.villa.matty.data.api.MATTY_BROWSER
 import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.api.ServerError
 import ceo.villa.matty.data.api.Session
+import ceo.villa.matty.data.api.SessionProps
 import ceo.villa.matty.data.api.User
 import ceo.villa.matty.plugins.villanet.oneParagraph
 import androidx.compose.runtime.Stable
@@ -140,16 +142,28 @@ fun withoutAdminPages(stack: List<Route>): List<Route> = stack.filterNot { it is
 fun sessionSignsOut(s: Session): Boolean = s.props.type != "UserAccessToken"
 
 /**
- * A session's device, as the server noted it: "Matty on Android" for Matty (Mattermost takes its
- * agent for a desktop app), else the os and the browser without its version, or "Unknown device".
+ * A session's device, as the server noted it: the os, then the browser without its version
+ * ("Windows 10 · Chrome") or Matty ("Android · Matty", "Linux · Matty"), or "Unknown device".
  */
 fun sessionDeviceWords(s: Session): String {
     if (!sessionSignsOut(s)) return "Personal access token"
     val os = s.props.os.trim()
-    val browser = s.props.browser.substringBefore('/').trim()
-    if (os == "Android" && browser == "Desktop App") return "Matty on Android"
+    val browser = if (madeByMatty(s.props)) "Matty" else s.props.browser.substringBefore('/').trim()
     val known = listOf(os, browser).filter { it.isNotEmpty() && it != "Unknown" }
     return if (known.isEmpty()) "Unknown device" else known.joinToString(" · ")
+}
+
+/**
+ * Whether a session was made by Matty. It says so itself ([MATTY_BROWSER]), except where somebody
+ * signed in with an older one, whose session stays: Mattermost noted Matty 0.1.45 and older as a desktop
+ * app, which nothing else on Android is, and Matty Plasma 0.43.0 and older as a browser on Linux
+ * that it knows neither the name nor the version of. An older one's GitLab sign-in reads as Chrome's:
+ * nothing in it says otherwise.
+ */
+private fun madeByMatty(p: SessionProps): Boolean = when (p.os.trim()) {
+    "Android" -> p.browser.substringBefore('/').trim() == "Desktop App"
+    "Linux" -> p.browser == MATTY_BROWSER || p.browser == "Unknown/0.0"
+    else -> p.browser == MATTY_BROWSER
 }
 
 /** The symbols Make one draws from: ones every keyboard has and the server counts. */
