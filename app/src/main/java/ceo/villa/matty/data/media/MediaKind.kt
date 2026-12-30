@@ -70,6 +70,18 @@ enum class MediaKind(val mime: String?) {
     }
 }
 
+/** The type a picture that starts with [head] is saved under; null for what is no picture, and for one no phone shows. */
+fun pictureMime(head: ByteArray): String? {
+    val kind = MediaKind.of(head)
+    if (kind != MediaKind.OtherPicture) return kind.mime
+    fun text(from: Int, n: Int) = if (from + n <= head.size) String(head, from, n, Charsets.ISO_8859_1) else ""
+    return when {
+        text(4, 4) == "ftyp" -> if (text(8, 4).startsWith("avi")) "image/avif" else "image/heic"
+        text(0, 2) == "BM" -> "image/bmp"
+        else -> null
+    }
+}
+
 /** How a file the person picked is made ready to go up. */
 sealed interface Route {
     /** Not a picture or a video this can see: it goes as it is, as every document does. */

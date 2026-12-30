@@ -174,10 +174,13 @@ ready).
 - In the box, an emoji's `:name:` shows as the emoji itself, a server's custom emoji as its
   picture, as soon as its closing colon is there; the message still sends the name, so every
   Mattermost app shows it
-- Full-screen photo viewer: pinch or double-tap to zoom, single tap hides everything but the photo;
-  a post's photos and videos open together, to swipe through left and right, its bar saying where
-  you are among them ("2 of 5") and never the file's name. The one you tap grows out of its place in
-  the message, and the one you were at last shrinks back into its own; a video starts once it is there
+- Full-screen photo viewer: pinch or double-tap to zoom (a double tap zooms in on the spot you tapped,
+  and out again, with a slight bounce), single tap hides everything but the photo; a post's photos and
+  videos open together, to swipe through left and right, dots at the bottom saying where you are among
+  them. The one you tap grows out of its place in the message, and the one you were at last shrinks
+  back into its own; a video starts once it is there
+- **Download** in that viewer saves to Downloads/Matty: attachments, and also GIFs and pictures from
+  other sites, as the file they are shown from (a GIF your server keeps as WebP is saved as WebP)
 
 **Social**
 - Team rail with unread pills and mention badges; Home space for DMs and groups. The tab pill's

@@ -30,7 +30,7 @@ import ceo.villa.matty.ui.home.inviteInLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** One photo or video in the media viewer. [fileId] marks a Mattermost attachment (it can be saved). */
+/** One photo or video in the media viewer. [fileId] marks a Mattermost attachment. */
 data class MediaItem(
     val url: String,
     val video: Boolean,
@@ -556,6 +556,17 @@ class Navigator(
             ceo.villa.matty.data.runCatchingCancellable { c.downloader.saveAttachment(repo.client, fileId, name, mime) }
                 .onSuccess { repo.emitNotice("Saved $safe to Downloads/Matty") }
                 .onFailure { repo.emitNotice(repo.failureText("Couldn't download $safe", it)) }
+        }
+    }
+
+    /** Saves a picture or GIF in a message that is no attachment, as it is shown from [address], to Downloads/Matty, on an explicit tap. */
+    fun downloadPicture(address: String) {
+        val what = if (ceo.villa.matty.ui.chat.looksGif(address)) "GIF" else "picture"
+        repo.emitNotice("Downloading the $what…")
+        scope.launch {
+            ceo.villa.matty.data.runCatchingCancellable { c.downloader.savePicture(c.imageLoader, address) }
+                .onSuccess { repo.emitNotice("Saved the $what to Downloads/Matty") }
+                .onFailure { repo.emitNotice(repo.failureText("Couldn't download the $what", it)) }
         }
     }
 

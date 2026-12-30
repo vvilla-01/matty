@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
@@ -45,9 +46,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,7 +69,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.core.view.WindowCompat
@@ -79,7 +79,10 @@ import ceo.villa.matty.ui.MediaItem
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.theme.Matty
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** How long a picture takes to the full screen, and back into its message. */
 private const val OPEN_MS = 320
@@ -88,17 +91,40 @@ private const val CLOSE_MS = 260
 /** Off quickly, and slowly into place. */
 private val Settling = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
-/** One page's picture as it lies there now: what is drawn once the full one is in, how far it is zoomed, and moved. */
+/** One page's picture as it lies there now: what is drawn once the full one is in, and how far it is zoomed and moved. */
 private class PageView {
     var picture by mutableStateOf<Painter?>(null)
-    var scale by mutableFloatStateOf(1f)
-    var offset by mutableStateOf(Offset.Zero)
+    var zoom by mutableStateOf(Zoom())
+    /** Where a double tap is taking it; null while it lies still or follows the fingers. */
+    var goal by mutableStateOf<Zoom?>(null)
+    private var way: Job? = null
+
+    /** Zoomed in, or on the way there: not while it goes back to fitting the page. */
+    val near: Boolean get() = (goal ?: zoom).scale > 1f
+
+    /** It lies at [zoom] at once. */
+    fun lay(zoom: Zoom) { way?.cancel(); goal = null; this.zoom = zoom }
+
+    /** It goes to [to], with a little bounce at the end. */
+    fun go(to: Zoom, scope: CoroutineScope) {
+        way?.cancel()
+        val from = zoom
+        goal = to
+        way = scope.launch {
+            // The goal is read every time: a finger may move it meanwhile.
+            animate(0f, 1f, animationSpec = ZoomBounce) { t, _ -> zoom = zoomBetween(from, goal ?: to, t) }
+            // To the very end: at 1.0000001 the page would stay locked against swiping.
+            zoom = goal ?: to
+            goal = null
+        }
+    }
 }
 
 /**
  * Full-screen photos and videos. A post's media opens together at the one tapped, and a swipe
- * left or right moves through the rest. Photos pinch or double-tap to zoom (a zoomed photo pans
- * instead of swiping on); a single tap hides everything but the picture.
+ * left or right moves through the rest, the dots at the bottom saying where you are. Photos pinch or
+ * double-tap to zoom (a zoomed photo pans instead of swiping on); a single tap hides everything but
+ * the picture.
  *
  * The picture tapped grows out of its place [from] its message, over the page that is on, and the
  * one shown last shrinks back into its own ([PictureFlight]). One without a place in sight fades.
@@ -128,7 +154,7 @@ fun AnimatedVisibilityScope.MediaViewer(nav: Navigator, items: List<MediaItem>, 
         val full = view.picture?.takeIf { drawable(it.intrinsicSize) }?.let { p -> size?.let { Drawn(p, pictureIn(p.intrinsicSize, Rect(Offset.Zero, it)).size) } }
         if (docked) null else from?.flight(items[page].place, full) { rect, whole ->
             // Let go in the middle of a swipe, it leaves from where the swipe had it.
-            zoomedIn(rect, whole, view.scale, view.offset).translate(pager.getOffsetDistanceInPages(page) * whole.width, 0f)
+            zoomedIn(rect, whole, view.zoom.scale, view.zoom.offset).translate(pager.getOffsetDistanceInPages(page) * whole.width, 0f)
         }
     }
     // On its way, the picture is drawn by itself over the pages, and is gone from its message.
@@ -214,49 +240,46 @@ fun AnimatedVisibilityScope.MediaViewer(nav: Navigator, items: List<MediaItem>, 
             with(flight) { draw(open.value, stage[0], tile, play.takeIf { items[pager.currentPage.coerceIn(0, items.lastIndex)].video }) }
         }
         val current = items[pager.currentPage.coerceIn(0, items.lastIndex)]
-        val onServer = repo.client.isSameOrigin(current.url)
         // The bars come once the picture is nearly there, and go before it.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((open.value - 0.5f) * 2f).coerceIn(0f, 1f) }) {
             AnimatedVisibility(chrome, modifier = Modifier.align(Alignment.TopStart),
                 enter = fadeIn() + slideInVertically { -it / 2 }, exit = fadeOut() + slideOutVertically { -it / 2 }) {
-                // No file name: it says nothing here (the download and TalkBack keep it).
-                FloatingTopBar(
-                    viewerTitle(pager.currentPage, items.size),
-                    onBack = ::leave,
-                    overPicture = true,
-                ) {
-                    Pill {
-                        val hold = playerHold
-                        if (current.video && hold != null) PillIconButton(Icons.Outlined.PictureInPictureAlt, "Keep playing in a small player") {
+                // No title: the dots say where you are, and a file name says nothing here (the download and TalkBack keep it).
+                FloatingTopBar("", onBack = ::leave, overPicture = true) {
+                    val hold = playerHold.takeIf { current.video }
+                    val fileId = current.fileId
+                    // A picture that is no attachment (a GIF from the picker) is saved as it is shown, from where it is loaded.
+                    val shownFrom = if (fileId == null && !current.video) repo.client.proxiedImage(current.url, repo.imageProxyEnabled) else null
+                    val elsewhere = fileId == null && !repo.client.isSameOrigin(current.url)
+                    // Never a pill with no button in it: that is a short upright bar, which looks like a scroll bar.
+                    if (hold != null || fileId != null || shownFrom != null || elsewhere) Pill {
+                        if (hold != null) PillIconButton(Icons.Outlined.PictureInPictureAlt, "Keep playing in a small player") {
                             // The page at rest is the one that plays, also halfway to the next.
                             if (VideoDock.take(repo.server.id, items, pager.settledPage, hold)) { docked = true; leave() }
                         }
-                        // Only real Mattermost attachments can be saved with your session; anything else opens in the browser.
-                        val fileId = current.fileId
                         if (fileId != null) PillIconButton(Icons.Outlined.Download, "Download") {
                             nav.downloadAttachment(fileId, current.title.ifBlank { "matty-file" }, current.mime)
-                        } else if (!onServer) PillIconButton(Icons.Outlined.OpenInBrowser, "Open in browser") { nav.openUrl(current.url) }
+                        } else if (shownFrom != null) PillIconButton(Icons.Outlined.Download, "Download") { nav.downloadPicture(shownFrom) }
+                        if (elsewhere) PillIconButton(Icons.Outlined.OpenInBrowser, "Open in browser") { nav.openUrl(current.url) }
                     }
                 }
             }
             if (items.size > 1) {
-                // Not over a video, whose own controls (and seek bar) live down there.
-                AnimatedVisibility(chrome && !current.video, modifier = Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-                    PageDots(items.size, pager.currentPage)
+                AnimatedVisibility(chrome, modifier = Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+                    // Over a video they stand above its own controls: the seek bar's line is 76 dp up.
+                    val up by animateDpAsState(if (current.video) 88.dp else 18.dp, label = "dots")
+                    PageDots(items.size, pager.currentPage, Modifier.navigationBarsPadding().padding(bottom = up))
                 }
             }
         }
     }
 }
 
-/** The viewer's title: where you are among several ("2 of 5"), nothing for one. */
-internal fun viewerTitle(page: Int, count: Int): String = if (count > 1) "${page.coerceIn(0, count - 1) + 1} of $count" else ""
-
-/** Where you are in the post's photos, MarkOut-style: the current one stretched into a pill. */
+/** Where you are in the post's photos and videos, MarkOut-style: the current one stretched into a pill. */
 @Composable
-private fun PageDots(count: Int, current: Int) {
+private fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
     Row(
-        Modifier.navigationBarsPadding().padding(bottom = 18.dp).background(OverPicture, RoundedCornerShape(12.dp))
+        modifier.background(OverPicture, RoundedCornerShape(12.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .semantics { contentDescription = "${current + 1} of $count" },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -316,15 +339,11 @@ private fun ZoomablePhoto(
 ) {
     val repo = LocalRepo.current
     // Swiped away: back to fitting the screen for when it comes round again.
-    LaunchedEffect(onScreen) { if (!onScreen) { view.scale = 1f; view.offset = Offset.Zero } }
-    val isZoomed = view.scale > 1f
-    LaunchedEffect(isZoomed, onScreen) { if (onScreen) onZoomed(isZoomed) }
+    LaunchedEffect(onScreen) { if (!onScreen) view.lay(Zoom()) }
+    val near by remember(view) { derivedStateOf { view.near } }
+    LaunchedEffect(near, onScreen) { if (onScreen) onZoomed(near) }
+    val scope = rememberCoroutineScope()
 
-    fun clamp(o: Offset, s: Float, size: IntSize): Offset {
-        val maxX = (s - 1f) * size.width / 2f
-        val maxY = (s - 1f) * size.height / 2f
-        return Offset(o.x.coerceIn(-maxX, maxX), o.y.coerceIn(-maxY, maxY))
-    }
     // The message's own picture, until the full one has faded in over it: the screen is never empty meanwhile.
     val before = remember(spot) { spot?.drawn() }
     var covered by remember { mutableStateOf(false) }
@@ -347,34 +366,30 @@ private fun ZoomablePhoto(
                         val event = awaitPointerEvent()
                         val fingers = event.changes.count { it.pressed }
                         if (fingers >= 2 && !pagerMoving() && event.changes.any { it.positionChanged() }) pinched = true
-                        if (pinched || view.scale > 1f) {
-                            val s = (view.scale * event.calculateZoom()).coerceIn(1f, 6f)
-                            view.offset = if (s == 1f) Offset.Zero else clamp(view.offset + event.calculatePan(), s, size)
-                            view.scale = s
+                        if (pinched || view.near) {
+                            val goal = view.goal
+                            // A finger on a photo still zooming in moves where it is going; two take it over.
+                            if (goal != null && !pinched) view.goal = Zoom(goal.scale, goal.offset + event.calculatePan()).within(size.toSize())
+                            else {
+                                val s = (view.zoom.scale * event.calculateZoom()).coerceIn(1f, MOST_ZOOM)
+                                view.lay(Zoom(s, view.zoom.offset + event.calculatePan()).within(size.toSize()))
+                            }
                             event.changes.forEach { if (pinched || it.positionChanged()) it.consume() }
                         }
                     } while (event.changes.any { it.pressed })
                     // A pinch let go just short of fitting the screen looks unzoomed: settle it there,
                     // or the page would stay locked against swiping at an invisible 1.0-something.
-                    if (view.scale < 1.1f) { view.scale = 1f; view.offset = Offset.Zero }
+                    if (pinched && view.zoom.scale < 1.1f) view.lay(Zoom())
                 }
             }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { onTap() },
-                    onDoubleTap = { at ->
-                        if (view.scale > 1f) { view.scale = 1f; view.offset = Offset.Zero }
-                        else {
-                            // Zoom in on the spot tapped, not the middle.
-                            val s = 2.5f
-                            val center = Offset(size.width / 2f, size.height / 2f)
-                            view.offset = clamp((center - at) * (s - 1f), s, size)
-                            view.scale = s
-                        }
-                    },
+                    // In on the spot tapped, not the middle; out again also from halfway in.
+                    onDoubleTap = { at -> view.go(if (view.near) Zoom() else view.zoom.around(at, TAP_ZOOM, size.toSize()), scope) },
                 )
             }
-            .graphicsLayer { scaleX = view.scale; scaleY = view.scale; translationX = view.offset.x; translationY = view.offset.y }
+            .graphicsLayer { scaleX = view.zoom.scale; scaleY = scaleX; translationX = view.zoom.offset.x; translationY = view.zoom.offset.y }
             .drawBehind { if (!covered) before?.let { picture(it, it.on(size)) } },
     )
 }
