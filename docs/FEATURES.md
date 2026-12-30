@@ -227,8 +227,8 @@ ready).
   look on GitHub found, **Check now** while **Look for updates** is on, and the same **Install** as
   the Plugins hub) and People, a search over every account, deactivated ones too. A person's page,
   read fresh from the server each time, shows their sign-in method, two-factor and role, and
-  offers: sign out one device or everywhere (personal access tokens are left to the System
-  Console), send a reset email or set a new password (typed, or made on the phone to the server's
+  offers: sign out one device ("Windows 10 · Chrome", "Android · Matty", "Linux · Matty") or
+  everywhere (personal access tokens are left to the System Console), send a reset email or set a new password (typed, or made on the phone to the server's
   rules, then optionally signing them out everywhere), turn off two-factor, deactivate or
   reactivate, make or remove system admin, and remove them from a team. Every action asks first
   and goes straight to the server, which checks it; never for your own account or a bot, and
