@@ -676,6 +676,13 @@ private fun TableBlock(b: MdBlock.Table, style: TextStyle, color: Color) {
     }
 }
 
+/** The [words] a reply quotes from [post], for the line above it: all of them, without what [post] quotes itself. */
+fun quotedPreview(words: String, post: Post, repo: ChatRepository): String {
+    val (own, quoted) = ownAndQuoted(words)
+    if (spotifySnippet(words) != null) return plainPreview(post, repo)
+    return Markdown.plain(own.ifBlank { quoted }, whole = true) { EmojiStore.unicode(it) }.ifBlank { plainPreview(post, repo) }.let { readable(it, 1_000) }
+}
+
 /** One-line plain text for previews, notifications and reply quotes. */
 fun plainPreview(post: Post, repo: ChatRepository): String {
     // The card the message is drawn as, not the code behind it.

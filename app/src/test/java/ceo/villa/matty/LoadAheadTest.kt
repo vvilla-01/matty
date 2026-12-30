@@ -42,6 +42,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -87,6 +88,8 @@ class LoadAheadTest {
     /** While set for a channel, its page waits for the latch before it is answered. */
     @Volatile private var hold: Pair<String, CountDownLatch>? = null
     @Volatile private var holding: CountDownLatch? = null
+    /** While the teams are read. */
+    @Volatile private var onTeams: () -> Unit = {}
 
     private val http = OkHttpClient.Builder().addInterceptor { chain ->
         val req = chain.request()
@@ -100,6 +103,7 @@ class LoadAheadTest {
                 val page = if (req.url.queryParameter("before") != null) PostList() else pages[channel] ?: PostList()
                 MattermostJson.encodeToString(PostList.serializer(), page)
             }
+            path.endsWith("/users/me/teams") -> "[]".also { onTeams() }
             path.endsWith("/users/ids") || path.endsWith("/users/status/ids") || path.endsWith("/users/usernames") -> "[]"
             else -> "{}"
         }
@@ -700,6 +704,55 @@ class LoadAheadTest {
         assertNotNull("the next older page, right after: ${postsAsked()}", withTimeoutOrNull(5_000) {
             while (postsAsked().none { "before=" in it }) kotlinx.coroutines.delay(10); true
         })
+    }
+
+    @Test
+    fun whatIsKeptSaysWhereMessagesMayBeMissing() = runBlocking {
+        val c = id("chan")
+        val r = repo()
+        r.channels.value = mapOf(c to Channel(id = c, lastPostAt = 200))
+        // The connection was lost after the first; the second came by itself on the next one.
+        val kept = ChatCache.Snapshot(collapsed = false, posts = page(c, 100, 200).ordered(), users = emptyList(), hasMoreOlder = false, watermark = 100, savedAt = 1, gap = 100)
+        cache.write(c, kept)
+        val release = CountDownLatch(1)
+        holding = CountDownLatch(1)
+        hold = c to release
+        val opening = launch(Dispatchers.IO) { r.openChannel(c) }
+        assertTrue(holding!!.await(5, TimeUnit.SECONDS))
+        assertEquals(mapOf(c to 100L), r.gaps.value)
+        // Kept again, still not knowing what was missed.
+        val live = page(c, 300).ordered().first()
+        r.handle(WsEvent("posted", buildJsonObject { put("post", MattermostJson.encodeToString(Post.serializer(), live)) }, buildJsonObject { put("channel_id", c) }, 3))
+        assertNotNull(withTimeoutOrNull(5_000) { while (cache.read(c)?.posts?.size != 3) kotlinx.coroutines.delay(20); true })
+        assertEquals(100L, cache.read(c)!!.gap)
+        pages[c] = page(c, 150)
+        release.countDown()
+        withTimeout(10_000) { opening.join() }
+        assertEquals(emptyMap<String, Long>(), r.gaps.value)
+        assertEquals(listOf(300L, 200L, 150L, 100L), r.timelines.value[c]!!.order.map { r.posts.value[it]!!.createAt })
+        assertNotNull(withTimeoutOrNull(5_000) { while (cache.read(c)?.posts?.size != 4) kotlinx.coroutines.delay(20); true })
+        assertNull(cache.read(c)!!.gap)
+    }
+
+    @Test
+    fun whatIsDeletedWhileMattyCatchesUpDoesNotComeBackFromTheDisk() = runBlocking {
+        val (c, other) = id("chan") to id("other")
+        val r = repo()
+        r.channels.value = listOf(c, other).associateWith { Channel(id = it, lastPostAt = 300) }
+        pages[c] = page(c, 100, 200, 300)
+        r.openChannel(c)
+        r.openChannel(other)
+        assertNotNull(withTimeoutOrNull(5_000) { while (cache.read(c)?.posts?.size != 3) kotlinx.coroutines.delay(20); true })
+        val gone = pages[c]!!.ordered()[1].copy(deleteAt = 400, updateAt = 400)
+        // Told of before the list is dropped, too late for what is kept to be written again.
+        onTeams = { r.handle(WsEvent("post_deleted", buildJsonObject { put("post", MattermostJson.encodeToString(Post.serializer(), gone)) }, buildJsonObject { put("channel_id", c) }, 3)) }
+        r.resync()
+        assertNull(r.timelines.value[c])
+        assertEquals(3, cache.read(c)!!.posts.size)
+        pages[c] = PostList(order = listOf(gone.id), posts = mapOf(gone.id to gone))
+        r.openChannel(c)
+        assertEquals(listOf(300L, 100L), r.timelines.value[c]!!.order.map { r.posts.value[it]!!.createAt })
+        assertNotNull(withTimeoutOrNull(5_000) { while (cache.read(c)?.posts?.size != 2) kotlinx.coroutines.delay(20); true })
     }
 
     // ---- the people in what is kept ----

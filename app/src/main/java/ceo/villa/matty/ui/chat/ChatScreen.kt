@@ -151,9 +151,16 @@ fun ChatScreen(
     val users by repo.users.collectAsState()
     val sendStates by repo.sendStates.collectAsState()
     val timeline = timelines[ch.id]
-    val rows = remember(timeline, posts, sendStates) {
+    val quotes = remember(ch.id) { Quotes() }
+    val wholeThreads by repo.wholeThreads.collectAsState()
+    val gaps by repo.gaps.collectAsState()
+    val rows = remember(timeline, posts, sendStates, wholeThreads, gaps[ch.id]) {
         val list = timeline?.order.orEmpty().mapNotNull { posts[it] }.filter { it.deleteAt == 0L }
-        buildRows(list, timeline?.lastViewedAt ?: 0, repo.myId, sendStates, inThread = false, unreadFrom = timeline?.unreadFrom)
+        val quoting = list.filter { it.rootId.isNotEmpty() && '>' in it.message }.mapTo(HashSet()) { it.rootId }
+        // The list is one stretch up to the newest message, or to a gap: a thread that begins in it is all there.
+        val begun = if (quoting.isEmpty()) emptySet() else list.mapTo(HashSet()) { it.id }
+        quotes.read(posts.values, quoting, whole = quoting.associateWith { maxOf(wholeThreads[it] ?: 0L, if (it in begun) gaps[ch.id] ?: UP_TO_NOW else 0L) })
+        buildRows(list, timeline?.lastViewedAt ?: 0, repo.myId, sendStates, inThread = false, unreadFrom = timeline?.unreadFrom, quotes = quotes)
     }
     val title = repo.channelTitle(ch)
     var picker by remember { mutableStateOf<Pair<PickerMode, (String) -> Unit>?>(null) }

@@ -49,8 +49,11 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ceo.villa.matty.container
@@ -79,6 +82,8 @@ data class MessageRowInfo(
     val newDivider: Boolean,
     val sendState: SendState?,
     val inThread: Boolean,
+    /** In a channel, what a reply quotes; null when it quotes nothing. */
+    val quoted: QuotedIn? = null,
 )
 
 fun dayLabel(ms: Long): String {
@@ -124,20 +129,25 @@ fun sameDay(a: Long, b: Long): Boolean {
 }
 
 /** Builds row info for a newest-first list of posts (reverse layout). */
-fun buildRows(posts: List<Post>, lastViewedAt: Long, myId: String, sendStates: Map<String, SendState>, inThread: Boolean, unreadFrom: String? = null): List<MessageRowInfo> {
+fun buildRows(posts: List<Post>, lastViewedAt: Long, myId: String, sendStates: Map<String, SendState>, inThread: Boolean, unreadFrom: String? = null, quotes: Quotes? = null): List<MessageRowInfo> {
     val out = ArrayList<MessageRowInfo>(posts.size)
     // Find the oldest unread post from someone else, for the "NEW" divider: or the one it was marked unread from.
     val firstNew = if (unreadFrom != null && posts.any { it.id == unreadFrom }) unreadFrom else if (lastViewedAt > 0) posts.lastOrNull { it.createAt > lastViewedAt && it.userId != myId && !it.isSystem }?.id else null
+    fun quotedBy(p: Post?) = if (inThread || p == null) null else quotes?.of(p)
+    var next = quotedBy(posts.firstOrNull())
     for (i in posts.indices) {
         val p = posts[i]
         val older = posts.getOrNull(i + 1)
+        val quoted = next
+        next = quotedBy(older)
         val newDay = older == null || !sameDay(older.createAt, p.createAt)
-        val grouped = older != null && !newDay && !p.isSystem && !older.isSystem &&
+        // A reply under what it quotes has a line of its own for that, and so has the reply after it: that line is not about it.
+        val grouped = quoted?.post == null && (next == null || p.rootId.isEmpty()) && older != null && !newDay && !p.isSystem && !older.isSystem &&
             older.userId == p.userId && p.createAt - older.createAt < 7 * 60_000 &&
             // The name asked for, shown or not: only whether the two posts are alike.
             p.prop("override_username") == older.prop("override_username") && (inThread || p.rootId == older.rootId || p.rootId.isEmpty()) &&
             p.id != firstNew && !(p.rootId.isNotEmpty() && !inThread && p.rootId != older.rootId)
-        out += MessageRowInfo(p, grouped, if (newDay) dayLabel(p.createAt) else null, p.id == firstNew, sendStates[p.id], inThread)
+        out += MessageRowInfo(p, grouped, if (newDay) dayLabel(p.createAt) else null, p.id == firstNew, sendStates[p.id], inThread, quoted)
     }
     return out
 }
@@ -180,6 +190,11 @@ fun MessageRow(
         if (post.isSystem && post.type != "system_ephemeral") {
             SystemRow(post)
             return@Column
+        }
+        // What it quotes, or somebody else's same words, may stand in a part of its thread that isn't here.
+        if (info.quoted?.whole == false) {
+            val connection by repo.socket.state.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(post.rootId, connection) { repo.askWholeThread(post.rootId, post.channelId) }
         }
         val glow = if (flash != 0) rememberFlash(flash) else null
         Row(
@@ -229,13 +244,15 @@ fun MessageRow(
                 if (!settings.compactMessages) Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     if (!info.grouped) {
-                        if (post.rootId.isNotEmpty() && !info.inThread) ReplyQuote(post.rootId)
+                        if (post.rootId.isNotEmpty() && !info.inThread) ReplyQuote(post.rootId, info.quoted, users)
                         Header(post, user, settings)
                     }
                     androidx.compose.runtime.CompositionLocalProvider(ceo.villa.matty.ui.LocalMessageLongPress provides {
                         if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onLongPress(post)
-                    }) { Body(post) }
+                    }) { Body(remember(post, info.quoted?.below) { post.belowQuote(info.quoted?.below) }) }
+                    // The text that would carry the mark is the quote above.
+                    if (post.editAt > 0 && info.quoted?.below?.isBlank() == true) Text("(edited)", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
                     if (info.sendState == SendState.Failed || info.sendState == SendState.Waiting) UnsentRow(post, info.sendState, info.inThread)
                     ReactionsRow(post, onAdd = { onReact(post) }, onShowWho = { onShowReactions(post, it) })
                     if (!info.inThread && post.rootId.isEmpty() && post.replyCount > 0 && repo.collapsedThreads) ThreadSummary(post)
@@ -403,17 +420,47 @@ fun Body(post: Post) {
     @Suppress("UNUSED_EXPRESSION") repo
 }
 
+/**
+ * What a reply in the channel answers, above it: the words it [quoted] and whose they are, or the first
+ * message of its thread. [users]: so that a name shows once it is known.
+ */
 @Composable
-private fun ReplyQuote(rootId: String) {
+private fun ReplyQuote(rootId: String, quoted: QuotedIn?, users: Map<String, User>) {
     val repo = LocalRepo.current
     val actions = LocalActions.current
     val c = Matty.colors
     val posts by repo.posts.collectAsState()
     val root = posts[rootId]
     androidx.compose.runtime.LaunchedEffect(rootId) {
-        if (root == null) runCatching { repo.client.post(rootId) }.onSuccess { p ->
+        if (root == null && quoted == null) runCatching { repo.client.post(rootId) }.onSuccess { p ->
             repo.posts.value = repo.posts.value + (p.id to p); repo.ensureUsers(listOf(p.userId))
         }
+    }
+    val from = quoted?.post
+    // With a quote that isn't found, the first message would pass for what was quoted.
+    val shown = from ?: root?.takeIf { quoted == null }
+    // As its header has it: a webhook's post under the name it was given.
+    val name = shown?.let { it.overrideUsername(repo.postUsernameOverride) ?: repo.nameOf(users[it.userId]) }.orEmpty()
+    val face = rememberSidePicture(shown?.overrideIconUrl(repo.postIconOverride)) ?: shown?.let { repo.avatarUrl(it.userId) }
+    if (from != null) {
+        // The words of a quote at the start of the reply stand only here, so there is room for more than one line of them.
+        val words = remember(quoted) { quotedPreview(quoted.words, from, repo) }
+        Row(
+            Modifier.padding(bottom = 2.dp).clip(RoundedCornerShape(8.dp)).clickable { actions.openPostInThread(from.id, from.channelId, rootId) }.padding(vertical = 2.dp, horizontal = 2.dp),
+        ) {
+            Icon(Icons.AutoMirrored.Outlined.Reply, null, tint = c.textTertiary, modifier = Modifier.padding(top = 1.dp).size(14.dp).scale(scaleX = -1f, scaleY = 1f))
+            Spacer(Modifier.width(4.dp))
+            // Two people wrote the same: nobody is named.
+            if (quoted.certain) { Avatar(face, name, 16.dp); Spacer(Modifier.width(4.dp)) }
+            Text(
+                buildAnnotatedString {
+                    if (quoted.certain) { withStyle(SpanStyle(color = c.textSecondary, fontWeight = FontWeight.SemiBold)) { append(name) }; append("  ") }
+                    append(words)
+                },
+                style = MaterialTheme.typography.labelMedium, color = c.textTertiary, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        return
     }
     Row(
         Modifier.padding(bottom = 2.dp).clip(RoundedCornerShape(8.dp)).clickable { actions.openThread(rootId) }.padding(vertical = 2.dp, horizontal = 2.dp),
@@ -421,12 +468,12 @@ private fun ReplyQuote(rootId: String) {
     ) {
         Icon(Icons.AutoMirrored.Outlined.Reply, null, tint = c.textTertiary, modifier = Modifier.size(14.dp).scale(scaleX = -1f, scaleY = 1f))
         Spacer(Modifier.width(4.dp))
-        if (root != null) {
-            Avatar(repo.avatarUrl(root.userId), repo.nameOf(root.userId), 16.dp)
+        if (shown != null) {
+            Avatar(face, name, 16.dp)
             Spacer(Modifier.width(4.dp))
-            Text(repo.nameOf(root.userId), style = MaterialTheme.typography.labelMedium, color = c.textSecondary, fontWeight = FontWeight.SemiBold)
+            Text(name, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(6.dp))
-            Text(plainPreview(root, repo), style = MaterialTheme.typography.labelMedium, color = c.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(plainPreview(shown, repo), style = MaterialTheme.typography.labelMedium, color = c.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } else {
             Text("Replying in a thread", style = MaterialTheme.typography.labelMedium, color = c.textTertiary)
         }

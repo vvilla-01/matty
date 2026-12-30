@@ -75,7 +75,12 @@ ready).
   fields stand side by side, except with very large letters
 - Discord-style message grouping, day dividers, a "NEW" divider, mention highlighting
 - Threads (collapsed reply threads) with participant faces, follow/unfollow, and inline reply
-  quotes when threads are off. A thread follows its newest reply as a chat does: after you send
+  quotes when threads are off: above a reply stands the first message of its thread, or, if the
+  reply quotes somebody (from Matty or from Mattermost's own Quote button), the words it quotes and
+  whose they are, in up to three lines. A quote at the start of a reply is not repeated in it, one
+  after other words is. A tap opens the thread at the quoted message. If two people wrote the same
+  words, nobody is named. If the message was changed or deleted since, or can't be loaded, the whole
+  quote stays in the reply, under "Replying in a thread". A thread follows its newest reply as a chat does: after you send
   one it goes to it, and somebody else's is followed while you are at the newest end, not while
   you have scrolled away. Scrolled away, a pill above the reply box counts the replies by others
   that arrived below what you have seen ("2 new replies"), counts down as they come into view, and

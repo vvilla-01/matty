@@ -30,7 +30,7 @@ class ChatCache(private val dir: File, private val enabled: () -> Boolean, priva
     data class Snapshot(
         /** Whether replies were folded into threads when this was saved: a different timeline otherwise. */
         val collapsed: Boolean,
-        /** Newest first, as the timeline has them, with no gaps. */
+        /** Newest first, as the timeline has them, with no gaps but the one at [gap]. */
         val posts: List<Post>,
         /**
          * Whoever wrote or reacted to them, so names and pictures are there straight away too. Read
@@ -41,6 +41,8 @@ class ChatCache(private val dir: File, private val enabled: () -> Boolean, priva
         /** The latest change the server has reported for this channel (a post's update time): what to ask "since". */
         val watermark: Long,
         val savedAt: Long,
+        /** After this time some may be missing: the connection had been lost, and what changed since had not come yet. */
+        val gap: Long? = null,
     )
 
     /**
@@ -57,6 +59,7 @@ class ChatCache(private val dir: File, private val enabled: () -> Boolean, priva
         val hasMoreOlder: Boolean,
         val watermark: Long,
         val savedAt: Long,
+        val gap: Long? = null,
     )
 
     private fun kept(s: Snapshot): Kept {
@@ -72,7 +75,7 @@ class ChatCache(private val dir: File, private val enabled: () -> Boolean, priva
         }
         return Kept(
             collapsed = s.collapsed, posts = posts, participants = participants, users = people.values.toList(),
-            hasMoreOlder = s.hasMoreOlder, watermark = s.watermark, savedAt = s.savedAt,
+            hasMoreOlder = s.hasMoreOlder, watermark = s.watermark, savedAt = s.savedAt, gap = s.gap,
         )
     }
 
@@ -82,7 +85,7 @@ class ChatCache(private val dir: File, private val enabled: () -> Boolean, priva
         val posts = k.posts.map { p -> k.participants[p.id]?.let { ids -> p.copy(participants = ids.map { byId[it] ?: User(it) }) } ?: p }
         return Snapshot(
             collapsed = k.collapsed, posts = posts, users = people,
-            hasMoreOlder = k.hasMoreOlder, watermark = k.watermark, savedAt = k.savedAt,
+            hasMoreOlder = k.hasMoreOlder, watermark = k.watermark, savedAt = k.savedAt, gap = k.gap,
         )
     }
 
