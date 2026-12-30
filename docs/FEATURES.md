@@ -375,7 +375,9 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
 - **Boards and awards**: boards for Streamers, Snoopers, Clippers, Chat and Achievements, with your
   own row lit up, the medals of the months that are over and each streamer's biggest fan. The awards
   somebody shows stand beside their name in chat, the member list, stream cards, boards and clips.
-  Choose which of yours show, or leave it on Automatic, and see how far your next achievement is
+  Choose which of yours show, or leave it on Automatic, and see how far your next achievement is.
+  There is one for opening the official Matty for Android and one for Matty Plasma (Matty Plugin
+  4.14.0), which the server gives by itself once the app has proved what it is
 - **Your stream and accounts** (the panel's More menu; needs Matty Plugin 4.11.0): your stream's
   title, whether clips of it may be made and downloaded, wiping what is kept for clipping, showing
   your stream in the list again, linking another stream or unlinking it. Connect Twitch, Steam and

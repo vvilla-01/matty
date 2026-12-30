@@ -331,6 +331,9 @@ session, for 30 days at most or until the session ends: whether it passed and wh
 version, the security level and boot state, what the app said of itself, and, when it passed, the
 certificate digest it passed with and, for a phone whose system is signed with a key of its own
 (GrapheneOS's, say), that key's digest. Its admins can see that list; the chain itself is not kept.
+From Matty Plugin 4.14.0, on a server whose admins have achievements on, a pass with Matty's own
+certificate also gives you the achievement "Official Matty for Android". The server keeps for good
+that you have it and since when, and shows everybody on it that you do.
 
 **Installing a plugin update.** Only for a system admin of a server, and only when they tap
 **Install** beside "Matty Plugin 4.5.0 is available" and say yes: Matty asks that server's Matty

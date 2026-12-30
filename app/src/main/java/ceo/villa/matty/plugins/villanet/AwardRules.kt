@@ -18,10 +18,11 @@ internal const val AWARD_NOT_HELD = "Not yours right now"
 internal fun stepName(kind: VnAchievementKind, tier: Int): String =
     kind.names.getOrNull(minOf(kind.names.size, tier).coerceAtLeast(1) - 1)?.ifBlank { null } ?: kind.name
 
-/** A step in a word, for a ladder: "250 h", "6 months", "100". */
+/** A step in a word, for a ladder: "250 h", "6 months", "100", and "Official" for an app, which has the one. */
 internal fun stepShort(kind: VnAchievementKind, step: Long): String = when (kind.unit) {
     "months" -> counted(step, "month")
     "thumbs" -> "$step"
+    "app" -> "Official"
     else -> "$step h"
 }
 
@@ -32,7 +33,7 @@ internal fun unitOf(kind: VnAchievementKind, count: Long): String = when (kind.u
     else -> if (count == 1L) "hour" else "hours"
 }
 
-/** What a family is listed under: "On air", "Podium", or a 24/7 channel's own name. */
+/** What a family is listed under: "On air", "Podium", or an official app's or a 24/7 channel's own name. */
 internal fun familyHead(kind: VnAchievementKind): String = when (kind.id) {
     "streamed" -> "On air"
     "snooped" -> "Snooper"
@@ -47,8 +48,13 @@ internal fun familyCounts(kind: VnAchievementKind): String = when (kind.id) {
     "snooped" -> "Hours watching others"
     "podium" -> "Months ended on a podium"
     "thumbs" -> "Thumbs up on their clips"
+    "android", "plasma" -> "Opened the official app"
     else -> "Hours watching"
 }
+
+/** What the Achievements board says while nobody has one: the quickest of [kinds] there is. */
+internal fun quickest(kinds: List<VnAchievementKind>): String =
+    if (kinds.any { it.unit == "app" }) "The quickest is opening the official Matty app." else "The first comes at 10 hours streamed or watched."
 
 /**
  * What [choice] would show beside the reader's name out of all they hold ([held]). Null is
@@ -102,10 +108,16 @@ internal data class StepProgress(val kind: VnAchievementKind, val tier: Int, val
         else -> (value.toFloat() / next).coerceIn(0f, 1f)
     }
 
-    /** "62 of 100 hours", or that there is nothing left to reach; null while the figures aren't known. */
+    /**
+     * "62 of 100 hours", or that there is nothing left to reach; null while the figures aren't
+     * known. An app is opened or it isn't, so there it is what to do. Whoever reads this has Matty
+     * for Android open, so what that one waits for is the server's check of it.
+     */
     val words: String? get() = when {
         value == null -> null
         next <= 0 -> "All done"
+        kind.id == "android" -> "Yours once this phone's Matty passes the app check in Settings > Verification"
+        kind.unit == "app" -> "Open the official app on your computer to get it"
         else -> "$value of $next ${unitOf(kind, next)}"
     }
 

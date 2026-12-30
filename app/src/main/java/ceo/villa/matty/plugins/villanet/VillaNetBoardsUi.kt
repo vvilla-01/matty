@@ -269,7 +269,7 @@ private fun LazyListScope.chat(host: PluginHost, snap: VnSnapshot, b: VnBoards, 
 
 private fun LazyListScope.achievements(host: PluginHost, b: VnBoards, me: String) {
     if (b.achievements.isEmpty()) {
-        nobody("Nobody has an achievement yet", "The first comes at 10 hours streamed or watched.")
+        nobody("Nobody has an achievement yet", quickest(b.achievementKinds))
         return
     }
     itemsIndexed(b.achievementKinds, key = { i, _ -> "ladder-$i" }) { _, kind -> LadderCard(host, kind, b.achievements, me) }

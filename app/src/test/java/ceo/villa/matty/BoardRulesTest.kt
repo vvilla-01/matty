@@ -57,6 +57,8 @@ class BoardRulesTest {
         assertEquals("Chat was switched off: the first with anybody on it", BoardTab.Snoopers, boardOpened(tabs, "Chat", b))
         assertEquals(BoardTab.Snoopers, boardOpened(tabs, null, b))
         assertEquals(BoardTab.Streamers, boardOpened(tabs, null, b.copy(month = listOf(VnLeader(1, "Dave", 60)))))
+        val apps = VnBoards(watchBoards = true, achievementKinds = listOf(hours), achievements = listOf(VnAchiever("u-bob")))
+        assertEquals("only an app has been opened", BoardTab.Achievements, boardOpened(boardTabs(apps, clipsOn = true, chatOn = true, own = true), null, apps))
         assertEquals("nobody anywhere", BoardTab.Streamers, boardOpened(tabs, null, VnBoards(watchBoards = true)))
         assertEquals(BoardTab.Streamers, boardOpened(tabs, "nonsense", VnBoards()))
     }
