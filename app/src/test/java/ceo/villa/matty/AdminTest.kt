@@ -25,6 +25,9 @@ import ceo.villa.matty.ui.Route
 import ceo.villa.matty.ui.admin.AdminWords
 import ceo.villa.matty.ui.admin.ManageWhom
 import ceo.villa.matty.ui.admin.PeopleSearchTerm
+import ceo.villa.matty.ui.admin.PASSWORD_EXTENDED
+import ceo.villa.matty.ui.admin.PASSWORD_MADE_LENGTH
+import ceo.villa.matty.ui.admin.PASSWORD_MAX_BYTES
 import ceo.villa.matty.ui.admin.PASSWORD_SYMBOLS
 import ceo.villa.matty.ui.admin.accountStateLine
 import ceo.villa.matty.ui.admin.adminRoles
@@ -70,8 +73,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
+import java.math.BigInteger
 import java.security.SecureRandom
+import java.text.Normalizer
 import java.util.Collections
+import kotlin.math.ln
 
 /** A system admin's actions in Matty: what is shown, what is sent, and what never is. */
 class AdminTest {
@@ -248,28 +254,80 @@ class AdminTest {
 
     // ---- a password made on the phone -----------------------------------------------------------
 
+    /** Mattermost's own check (IsPasswordValidWithSettings, 12.2): bytes, and plain ASCII for the classes. */
+    private fun serverTakes(p: String, least: Int): Boolean = p.toByteArray(Charsets.UTF_8).size in least..72 &&
+        p.any { it in "abcdefghijklmnopqrstuvwxyz" } && p.any { it in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" } &&
+        p.any { it in "0123456789" } && p.any { it in " !\"\\#$%&'()*+,-./:;<=>?@[]^_`|~" }
+
     @Test
     fun makeOneMeetsTheServersRules() {
         val random = SecureRandom()
-        val all = mapOf("PasswordMinimumLength" to "20", "PasswordRequireLowercase" to "true", "PasswordRequireUppercase" to "true",
-            "PasswordRequireNumber" to "true", "PasswordRequireSymbol" to "true")
-        repeat(200) {
-            val p = makePassword(all, random)
-            assertEquals(20, p.length)
-            assertTrue(p.any { it.isLowerCase() })
-            assertTrue(p.any { it.isUpperCase() })
-            assertTrue(p.any { it.isDigit() })
-            assertTrue(p.any { it in PASSWORD_SYMBOLS })
-            assertTrue("only letters, numbers and !#%+-.:=?@_", p.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in PASSWORD_SYMBOLS })
+        val plain = ('a'..'z') + ('A'..'Z') + ('0'..'9') + PASSWORD_SYMBOLS.toList()
+        // Whatever length it asks for, up to the 72 bytes it takes at most, and when it says nothing of it.
+        for (least in listOf("5", "8", "14", "20", "44", "60", "64", "70", "71", "72", "99", "nonsense", null)) {
+            val config = least?.let { mapOf("PasswordMinimumLength" to it) }.orEmpty()
+            repeat(100) {
+                val p = makePassword(config, random)
+                assertTrue(p, serverTakes(p, (least?.toIntOrNull() ?: 0).coerceAtMost(72)))
+                assertEquals(PASSWORD_MADE_LENGTH, p.length)
+                assertTrue("nothing but its own characters", p.all { it in plain || it in PASSWORD_EXTENDED })
+                assertTrue("extended ones among them", p.any { it in PASSWORD_EXTENDED })
+            }
         }
         assertEquals("!#%+-.:=?@_", PASSWORD_SYMBOLS)
-        // At least 16, at most 64, whatever the server asks.
-        assertEquals(16, makePassword(mapOf("PasswordMinimumLength" to "8"), random).length)
-        assertEquals(16, makePassword(emptyMap(), random).length)
-        assertEquals(64, makePassword(mapOf("PasswordMinimumLength" to "72"), random).length)
-        assertEquals(16, makePassword(mapOf("PasswordMinimumLength" to "nonsense"), random).length)
-        // Never the same twice.
-        assertEquals(50, (1..50).map { makePassword(all, random) }.toSet().size)
+        // Never the same twice, and every character has its turn, in every place alike.
+        val many = (1..2000).map { makePassword(emptyMap(), random) }
+        assertEquals(2000, many.toSet().size)
+        assertEquals((plain + PASSWORD_EXTENDED.toList()).toSet(), many.flatMap { it.toList() }.toSet())
+        for (at in 0 until PASSWORD_MADE_LENGTH) assertTrue("place $at", many.map { it[at] }.toSet().size > 140)
+    }
+
+    @Test
+    fun theExtendedCharactersArePrintableLatin1ThatNothingRewrites() {
+        assertEquals(79, PASSWORD_EXTENDED.length)
+        assertEquals(PASSWORD_EXTENDED.length, PASSWORD_EXTENDED.toSet().size)
+        for (c in PASSWORD_EXTENDED) {
+            assertTrue("$c", c in '\u00a1'..'\u00ff')
+            assertEquals("$c is two bytes", 2, c.toString().toByteArray(Charsets.UTF_8).size)
+            assertFalse("$c can be seen", Character.isISOControl(c) || Character.isWhitespace(c) || Character.getType(c) == Character.FORMAT.toInt())
+            // The forms text is put into on its way (a web form, an identifier) leave it as it is.
+            for (form in listOf(Normalizer.Form.NFC, Normalizer.Form.NFKC)) assertEquals("$c", c.toString(), Normalizer.normalize(c.toString(), form))
+        }
+        assertFalse("no emoji", PASSWORD_EXTENDED.any { it in "©®" })
+    }
+
+    /**
+     * 300 bits at the very least (Victor, 2026-12-30), whatever the server asks. Every password that
+     * passes is as likely as the next, so the entropy is the logarithm of how many there are.
+     */
+    @Test
+    fun makeOneHasAtLeast300BitsOfEntropy() {
+        val classes = listOf(26, 26, 10, PASSWORD_SYMBOLS.length)
+        fun big(n: Int) = BigInteger.valueOf(n.toLong())
+        fun bits(least: Int): Double {
+            var count = BigInteger.ZERO
+            var choose = BigInteger.ONE // how many ways there are to place that many extended ones
+            for (extended in 0..PASSWORD_MADE_LENGTH) {
+                val plain = PASSWORD_MADE_LENGTH - extended
+                if (plain + 2 * extended in least..PASSWORD_MAX_BYTES) {
+                    // The plain ones with every class among them: all, less those without one, and so on.
+                    var with = BigInteger.ZERO
+                    for (without in 0 until 16) {
+                        val left = classes.filterIndexed { i, _ -> without shr i and 1 == 0 }.sum()
+                        val ways = big(left).pow(plain)
+                        with = if (Integer.bitCount(without) % 2 == 0) with + ways else with - ways
+                    }
+                    count += choose * big(PASSWORD_EXTENDED.length).pow(extended) * with
+                }
+                choose = choose * big(plain) / big(extended + 1)
+            }
+            val over = maxOf(0, count.bitLength() - 1000)
+            return ln(count.shiftRight(over).toDouble()) / ln(2.0) + over
+        }
+        assertEquals(311.5, bits(5), 0.1)
+        for (least in 0..PASSWORD_MAX_BYTES) assertTrue("a server that asks for $least: ${bits(least)}", bits(least) >= 300.0)
+        // What is left when a server insists on all 72 bytes.
+        assertEquals(305.3, bits(72), 0.1)
     }
 
     @Test
@@ -523,8 +581,9 @@ class AdminTest {
         // A role change reads them again right before it is sent.
         assertTrue(screens.contains("val fresh = repo.client.user(userId)"))
         assertTrue(screens.contains("repo.client.setRoles(userId, adminRoles(fresh.roles, admin = "))
-        // Make one draws with SecureRandom.
-        assertTrue(code("ui/admin/Admin.kt").contains("SecureRandom"))
+        // Make one draws with SecureRandom, which is what the dialog leaves it to.
+        assertTrue(code("ui/admin/Admin.kt").contains("fun makePassword(config: Map<String, String>, random: Random = SecureRandom())"))
+        assertTrue(dialog.contains("makePassword(repo.config.value)"))
     }
 
     @Test
