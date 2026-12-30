@@ -127,6 +127,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     internal val awards = AwardsFeature(this)
     internal val clipMaking = ClipMaking(this)
     internal val plans = PlansFeature(this)
+    internal val freeTimes = FreeTimesFeature(this)
     internal val myStream = MyStreamFeature(this)
     internal val sounds = SoundsFeature(this)
     internal val watching = WatchFeature(this)
@@ -135,7 +136,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     internal val announcing = AnnounceDesk(this)
     internal val personDesk = PersonDesk(this)
     private val features: List<VillaNetFeature> =
-        listOf(awards, clipMaking, plans, myStream, sounds, watching, settings, attention, announcing, personDesk)
+        listOf(awards, clipMaking, plans, freeTimes, myStream, sounds, watching, settings, attention, announcing, personDesk)
 
     /**
      * What every avatar, member row and status line asks about a person, by user id: see
@@ -1763,6 +1764,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         else if (SignInService.of(args[CONNECT_ARG]) != null) VillaNetColors { SignInService.of(args[CONNECT_ARG])?.let { ConnectScreen(this, host, it, onClose) } }
         // And the reader's own page: their stream, accounts, awards and sounds.
         else if (args[YOU_ARG] != null) VillaNetColors { YouScreen(this, host, onClose) }
+        // And when they work, for the free times in Plans.
+        else if (args[HOURS_ARG] != null) VillaNetColors { HoursScreen(this, onClose) }
         // And a system admin's: the plugin's settings, how it stands, and the history cleanup.
         else if (args[PLUGIN_ADMIN_ARG] != null) PluginAdminScreen(this, host, args, onClose)
         // And those about people: who may watch, clips, levels, accounts and announcements.
