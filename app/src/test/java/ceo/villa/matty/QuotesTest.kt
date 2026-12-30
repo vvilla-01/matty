@@ -66,6 +66,11 @@ class QuotesTest {
             "> ne" to null, "> Something else" to null,
         )) assertEquals(quote, wanted to (wanted != null), source(quote, root, one))
         assertEquals(" Only after 🍕 nine ", quoteKey("**Only** after:pizza:nine") { "🍕".takeIf { _ -> it == "pizza" } })
+        // Also in the words of a link.
+        for ((text, key) in listOf(
+            "[:pizza: Menu](https://e.org/m)" to " 🍕 Menu ", "See [Menu :pizza:](u) here" to " See Menu 🍕 here ", "[:pizza:](u)" to " 🍕 ",
+            "[:pizza:](u) :pizza:[a :pizza: b](u)c" to " 🍕 🍕 a 🍕 bc ", "[x [:pizza:](u)" to " x 🍕 ", "![:pizza:](u)" to " ! 🍕 ( u ) ", "[:pizza: a](b c)" to " 🍕 a ( b c ) ",
+        )) assertEquals(text, key, quoteKey(text) { "🍕".takeIf { _ -> it == "pizza" } })
         assertEquals(" C # , a heading", quoteKey("C#,\n## a heading").trimEnd())
         assertEquals(" with snacks ", quoteKey("with [snack](https://example.org)s"))
         // A picture is told from another by its address.
@@ -148,6 +153,27 @@ class QuotesTest {
         assertEquals("p1" to false, source("> ok", a, b, late))
         assertEquals("p0" to true, source("> ok", a, late))
         assertEquals("p1" to true, source("> ok", a, b.copy(userId = "user0")))
+    }
+
+    @Test fun theSameWordsWithOtherMarksAreTheSameWords() {
+        // Somebody selected them, and got the marks of the browser: those the other one wrote.
+        for ((one, two) in listOf("*so*" to "_so_", "- pizza" to "pizza", "**ok**" to "ok", "see [this](https://e.org)" to "see this")) {
+            val (a, b) = post("a", one, 0, "finn") to post("b", two, 10, "bob")
+            assertEquals(one, "a" to false, source("> $one", a, b))
+            assertEquals(two, "b" to false, source("> $two", a, b))
+            assertEquals("b" to true, source("> $two", a.copy(userId = "bob"), b))
+        }
+    }
+
+    @Test fun aPartIsLookedForInTheNewestMessagesOnly() {
+        val long = "Only words. ".repeat(1_300)
+        val one = post("one", "It starts after nine", 0, "finn")
+        val more = List(10) { post("m$it", long, 1L + it, "bob") }
+        assertEquals("one" to true, source("> after nine", one, *more.toTypedArray()))
+        val full = List(20) { post("m$it", long, 1L + it, "bob") }.toTypedArray()
+        assertEquals("too far back", null to false, source("> after nine", one, *full))
+        assertEquals("the whole of one is found wherever it is", "one" to true, source("> It starts _after_ nine", one, *full))
+        assertEquals("somebody further back may have written the same", "m19" to false, source("> Only words", one, *full))
     }
 
     @Test fun aRowHoldsWhatItsReplyQuotes() {

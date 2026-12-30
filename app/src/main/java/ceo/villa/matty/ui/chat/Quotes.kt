@@ -110,19 +110,19 @@ internal fun quoteKey(text: String, emoji: (String) -> String? = EmojiStore::uni
         shown.setLength(0)
         var i = wordsFrom(line)
         var from = i
-        // Where the words of a link start; -1: nowhere, or in a picture, whose address counts.
+        // Where the "[" of a link lands in what is shown; -1: nowhere, or before a picture's words, whose address counts.
         var link = -1
         while (i < line.length) {
             val named = if (line[i] == ':') MdPiece.emoji(line, i) else -1
             val unicode = if (named > 0) emoji(line.substring(i + 1, named - 1)) else null
             when {
                 unicode != null -> { shown.append(line, from, i).append(unicode); i = named; from = i; continue }
-                line[i] == '[' -> link = if (i > 0 && line[i - 1] == '!') -1 else i
+                line[i] == '[' -> link = if (i > 0 && line[i - 1] == '!') -1 else shown.length + i - from
                 line[i] == ']' -> {
                     var e = i + 2
                     if (link >= 0 && i + 1 < line.length && line[i + 1] == '(') {
                         while (e < line.length && line[e] != ')' && line[e] != '(' && !line[e].isWhitespace()) e++
-                        if (e < line.length && line[e] == ')') { shown.append(line, from, link).append(line, link + 1, i); i = e + 1; from = i; link = -1; continue }
+                        if (e < line.length && line[e] == ')') { shown.append(line, from, i).deleteCharAt(link); i = e + 1; from = i; link = -1; continue }
                     }
                     link = -1
                 }
@@ -172,13 +172,35 @@ private class Finder(private val wanted: String) {
 /** Fewer letters than this turn up inside other words; from this many on a part may start or end in the middle of one, as people select it. */
 private const val PART_OF_WORDS = 12
 
+/** How many characters of the messages before a reply are searched for a part of one, from the newest back: a thread can be full of long ones. */
+private const val SEARCHED = 200_000
+
+/** What the key leaves out although it tells "x > 5" from "x < 5". */
+private fun signsOf(text: String): String = text.filter { it == '<' || it == '>' }
+
 /** The threads that a conversation's posts are in, to look quotes up in. What is found is kept until something before the reply changes. */
 class Quotes {
     /** A message in the ways a quote is compared with it: as written, with its own words alone, and the keys of both and of what it quotes. */
     private class Keys(val text: String, val ownText: String, val whole: String, val own: String, val quoted: String)
-    private data class Said(val id: String, val writer: String, val at: Long, val message: String)
+    private data class Said(val at: Long, val id: String, val writer: String, val message: String)
+    private class Line(val said: Said, val keys: Keys)
     private class Found(val at: Long, val postId: String? = null, val certain: Boolean = false, val read: QuoteRead? = null, val quotes: Boolean = true)
-    private class Thread(val said: List<Said>, val keys: Map<String, Keys>, val found: HashMap<Pair<String, String>, Found>)
+
+    /** The messages of a thread, oldest first, and [found], what its replies quote. */
+    private class Thread(val said: List<Said>, val keys: Map<String, Keys>, val found: HashMap<Pair<String, String>, Found>) {
+        // Somebody who only quoted wrote none of it.
+        val lines = said.map { Line(it, keys.getValue(it.message)) }.filter { it.keys.ownText.isNotEmpty() }
+        val byText = HashMap<String, ArrayList<Line>>()
+        val byKey = HashMap<String, ArrayList<Line>>()
+
+        init {
+            for (line in lines) {
+                for (text in setOf(line.keys.text, line.keys.ownText)) byText.getOrPut(text) { ArrayList() } += line
+                // Only signs besides the quote: its words are the quote's.
+                for (key in setOf(line.keys.own, if (line.keys.own.isBlank()) "" else line.keys.whole)) byKey.getOrPut(key) { ArrayList() } += line
+            }
+        }
+    }
 
     private val threads = HashMap<String, Thread>()
     private var posts: Map<String, List<Post>> = emptyMap()
@@ -198,7 +220,8 @@ class Quotes {
         if (held != null && !checked.add(rootId)) return held
         checked += rootId
         // A webhook's posts can stand under several names.
-        val said = posts[rootId].orEmpty().map { Said(it.id, it.userId + " " + it.overrideUsername(true).orEmpty(), it.createAt, it.message) }
+        val said = posts[rootId].orEmpty().map { Said(it.createAt, it.id, it.userId + " " + it.overrideUsername(true).orEmpty(), it.message) }
+            .sortedWith(compareBy({ it.at }, { it.id }))
         if (held != null && held.said == said) return held
         val found = HashMap<Pair<String, String>, Found>()
         if (held != null) {
@@ -233,30 +256,42 @@ class Quotes {
     private fun find(reply: Post, thread: Thread): Found {
         val reads = readQuote(reply.message)
         if (reads.isEmpty()) return Found(reply.createAt, quotes = false)
-        // Somebody who only quoted wrote none of it.
-        val earlier = thread.said.filter { it.at < reply.createAt }.map { it to thread.keys.getValue(it.message) }.filter { it.second.ownText.isNotEmpty() }
         for (read in reads) {
+            fun before(lines: List<Line>?) = lines.orEmpty().filter { it.said.at < reply.createAt }
+            fun found(from: List<Line>, alike: List<Line> = from, certain: Boolean = true) =
+                Found(reply.createAt, from.last().said.id, certain && alike.distinctBy { it.said.writer }.size == 1, read)
+
             val text = read.words.trim()
             val key = quoteKey(read.words)
             val letters = key.replace(" ", "")
-            val ways = buildList<(Keys) -> Boolean> {
-                // Marks are left out of the key, but "x > 5" is not "x < 5".
-                add { text == it.text || text == it.ownText }
-                if (letters.isEmpty()) return@buildList
-                add { key == it.own || key == it.whole && it.own.isNotBlank() }
-                // A "?" stands in many messages.
-                if (!tells(text)) return@buildList
-                val part = Finder(key)
+            val same = if (letters.isEmpty()) emptyList() else before(thread.byKey[key])
+            val exact = before(thread.byText[text])
+            if (exact.isNotEmpty()) {
+                // Marks are left out of the key, but "x > 5" is not "x < 5". For "*so*" and "_so_" it can be either.
+                val signs = signsOf(text)
+                return found(exact, exact + same.filter { key == it.keys.own && signsOf(it.keys.ownText) == signs || key == it.keys.whole && signsOf(it.keys.text) == signs })
+            }
+            if (same.isNotEmpty()) return found(same)
+            // A "?" stands in many messages.
+            if (letters.isEmpty() || !tells(text)) continue
+            val part = Finder(key)
+            val inWords = Finder(letters)
+            var left = SEARCHED
+            val near = ArrayList<Pair<Line, Boolean>>()
+            for (line in thread.lines.asReversed()) {
+                if (line.said.at >= reply.createAt) continue
+                if (left <= 0) break
+                left -= line.keys.own.length + line.keys.quoted.length
+                val own = inWords.isIn(line.keys.own, joined = true)
+                if (own || line.keys.quoted.isNotEmpty() && inWords.isIn(line.keys.whole, joined = true)) near.add(0, line to own)
+            }
+            val ways = buildList<(Line, Boolean) -> Boolean> {
                 // A part of it was selected. Whoever quoted that part before did not write it.
-                add { part.isIn(it.own) }
-                add { it.quoted.isNotEmpty() && part.isIn(it.whole) && !part.isIn(it.quoted) }
-                if (letters.length >= PART_OF_WORDS && !letters.first().isDigit() && !letters.last().isDigit()) Finder(letters).let { inWords -> add { inWords.isIn(it.own, joined = true) } }
+                add { line, own -> own && part.isIn(line.keys.own) }
+                add { line, _ -> line.keys.quoted.isNotEmpty() && part.isIn(line.keys.whole) && !part.isIn(line.keys.quoted) }
+                if (letters.length >= PART_OF_WORDS && !letters.first().isDigit() && !letters.last().isDigit()) add { _, own -> own }
             }
-            for (way in ways) {
-                val writers = earlier.filter { way(it.second) }.map { it.first }
-                val last = writers.maxByOrNull { it.at } ?: continue
-                return Found(reply.createAt, last.id, writers.distinctBy { it.writer }.size == 1, read)
-            }
+            for (way in ways) near.filter { way(it.first, it.second) }.map { it.first }.ifEmpty { null }?.let { return found(it, certain = left > 0) }
         }
         return Found(reply.createAt)
     }

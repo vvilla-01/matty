@@ -129,12 +129,25 @@ class OddMessagesTest {
             MdPiece.emojiNames(text)
             readQuote(text)
             readQuote("> x\n\n$text")
-            quoteKey(text) { null }
+            quoteKey(text) { "\uD83C\uDF55" }
             // Quoted almost as it was said, by the last of many who said it.
-            val said = List(20) { Post(id = "p$it", rootId = "root", userId = "u", createAt = it.toLong(), message = "x$text") }
-            val reply = Post(id = "reply", rootId = "root", createAt = 100, message = "> ${text.take(text.length / 2)}b\n\nlol")
+            val message = text.take(16_000)
+            val said = List(20) { Post(id = "p$it", rootId = "root", userId = "u", createAt = it.toLong(), message = "x$message") }
+            val reply = Post(id = "reply", rootId = "root", createAt = 100, message = "> ${message.take(message.length / 2)}b\n\nlol")
             Quotes().run { read(said + reply, setOf("root"), setOf("root")); of(reply) }
             Markdown.plain(text, whole = true) { null }
+        }
+    }
+
+    @Test fun aThreadFullOfLongMessagesIsLookedThroughInTime() {
+        for (part in listOf("一", "a", "a ", "so many words ")) {
+            val text = part.repeat(16_000 / part.length)
+            val said = List(100) { Post(id = "p$it", rootId = "root", userId = "u", createAt = it.toLong(), message = "$text$it") }
+            val replies = List(100) { Post(id = "r$it", rootId = "root", createAt = 1_000L + it, message = "> ${text.take(8_000)}b${text.take(7_900)}\nabc\n\n$it") }
+            val start = System.nanoTime()
+            Quotes().run { read(said + replies, setOf("root"), setOf("root")); replies.forEach { of(it) } }
+            val ms = (System.nanoTime() - start) / 1_000_000
+            assertTrue("$part: $ms ms", ms < 3_000)
         }
     }
 

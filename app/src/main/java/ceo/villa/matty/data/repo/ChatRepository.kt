@@ -624,6 +624,8 @@ class ChatRepository(
         // Where each conversation stood before any post arrived on the new connection: catching
         // up from a newer post would skip whatever was missed while disconnected.
         val stood = timelines.value.keys.associateWith { newestPostAt(it) }
+        // Their threads may lack what was written meanwhile. The open conversation is told of that below.
+        forgetThreads(except = activeChannelId.value)
         // A plugin may have been updated or switched off while the connection was away.
         refreshPlugins()
         // So may the config (and what it requires of the app): its config_changed is not replayed.
@@ -641,7 +643,7 @@ class ChatRepository(
         runCatchingCancellable {
             refreshTeamUnreads()
             prefs.await()
-            activeChannelId.value?.let { refreshChannel(it, stood[it]) }
+            activeChannelId.value?.let { if (!refreshChannel(it, stood[it])) forgetThreads(it) }
             timelines.value.keys.filter { it != activeChannelId.value }.forEach { id ->
                 dropTimeline(id) // stale; reload lazily on next open
             }
@@ -1006,6 +1008,7 @@ class ChatRepository(
         client.savePreferences(myId, listOf(pref))
         preferences.update { l -> l.filterNot { it.category == pref.category && it.name == pref.name } + pref }
         timelines.value = emptyMap()
+        forgetThreads()
     }
 
     suspend fun updateProfileImage(bytes: ByteArray, mime: String) {
@@ -1072,7 +1075,8 @@ class ChatRepository(
     /** The channel's newest page from the server, as its timeline (replacing whatever was there). */
     private suspend fun loadLatest(channelId: String) {
         run {
-            starts.merge(channelId, 1, Int::plus)
+            val start = starts.merge(channelId, 1, Int::plus)
+            forgetThreads(channelId)
             val m = members.value[channelId]
             // Whatever is still on its way out (or failed to send) stays through the reload.
             timelines.update { it + (channelId to Timeline(order = it[channelId]?.order.orEmpty().filter { id -> id.contains(':') }, loading = true, lastViewedAt = m?.lastViewedAt ?: 0)) }
@@ -1080,7 +1084,7 @@ class ChatRepository(
             try {
                 val list = client.channelPosts(channelId, collapsed = collapsedThreads)
                 mergePosts(list)
-                noteWholeThreads(list)
+                if (starts[channelId] == start) noteWholeThreads(list)
                 noteHeard(channelId, list)
                 timelines.update {
                     val cur = it[channelId]
@@ -1253,6 +1257,7 @@ class ChatRepository(
         starts.merge(channelId, 1, Int::plus)
         timelines.update { it - channelId }
         watermarks.remove(channelId)
+        forgetThreads(channelId)
     }
 
     /** New, edited and deleted posts from a "since" answer, into [channelId]'s timeline as it is now. */
@@ -1315,11 +1320,11 @@ class ChatRepository(
         try {
             val list = client.channelPosts(channelId, before = oldest, perPage = perPage, collapsed = collapsedThreads)
             mergePosts(list)
-            noteWholeThreads(list)
             // Started afresh meanwhile (restored, reloaded from the newest page, dropped): this
             // page continues the old stretch and would leave a hole in the new one, and the
             // "loading" there now is the reload's own.
             if (starts[channelId] != start) return
+            noteWholeThreads(list)
             // Into the timeline as it is now: a post or send that landed meanwhile must stay.
             timelines.update { m ->
                 // Gone meanwhile means dropped on purpose (stale after a reconnect): don't rebuild it.
@@ -1625,47 +1630,87 @@ class ChatRepository(
         }
     }
 
-    /** Threads with all of their messages in [posts]: they came with a page of their channel, or on their own ([askWholeThread]). */
+    /**
+     * Threads with all of their messages in [posts]: they came with a page of their channel, or on
+     * their own ([askWholeThread]). Until something may have been missed ([forgetThreads]).
+     */
     val wholeThreads = MutableStateFlow<Set<String>>(emptySet())
-    private val threadsAsked: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** Who asks for a thread, or did: one that is too long, or not to be had, isn't asked for again. */
+    private val threadsAsked: MutableMap<String, Any> = java.util.concurrent.ConcurrentHashMap()
     /** Deleted since the session began: an answer that was on its way then still has them. */
     private val removed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** The threads of [channelId] (of all when null) but not those of [except] may no longer be whole, and an answer still on its way doesn't make them so. */
+    private fun forgetThreads(channelId: String? = null, except: String? = null) = synchronized(threadsAsked) {
+        val held = posts.value
+        fun goes(root: String): Boolean {
+            val of = held[root]?.channelId
+            return (channelId == null || of == channelId) && (except == null || of != except)
+        }
+        threadsAsked.keys.filter(::goes).forEach { threadsAsked.remove(it) }
+        wholeThreads.update { l -> if (l.any(::goes)) l.filterNotTo(HashSet(), ::goes) else l }
+    }
 
     /** With a reply in a page of a channel ([list]) Mattermost sends its whole thread, unless threads are folded away. */
     private fun noteWholeThreads(list: PostList) {
         if (collapsedThreads) return
-        val roots = list.order.mapNotNull { list.posts[it]?.rootId?.ifEmpty { null } }
-        if (roots.isNotEmpty()) wholeThreads.update { it + roots }
+        val roots = list.order.mapNotNullTo(HashSet()) { list.posts[it]?.rootId?.ifEmpty { null } }
+        if (roots.isEmpty()) return
+        dropDeleted(roots, list.posts)
+        wholeThreads.update { it + roots }
+    }
+
+    /** The server's answer ([there]) has all that is left of the threads of [roots]: what is held here beyond it was deleted when nobody could tell. */
+    private fun dropDeleted(roots: Set<String>, there: Map<String, Post>) {
+        // One written at the same moment may have been saved after the answer was made.
+        val until = (there.values.maxOfOrNull { it.createAt } ?: return) - 10_000
+        posts.value.values.filter { it.rootId in roots && it.createAt < until && it.id !in there && !it.id.contains(':') && it.type != "system_ephemeral" }
+            .forEach { removeLocal(it.id) }
     }
 
     /**
      * Asks for the thread of [rootId], up to [max] messages, into [posts] and nowhere else: for the
-     * message that one of its replies quotes. Once for each thread, and again only if it did not
-     * come. A longer one is never in [wholeThreads].
+     * message that one of its replies quotes. Once for each thread, and a few times more if it does
+     * not come. A longer one is never in [wholeThreads].
      */
     fun askWholeThread(rootId: String, max: Int = JUMP_MAX, perPage: Int = JUMP_PAGE): Job? {
-        if (rootId in wholeThreads.value || !threadsAsked.add(rootId)) return null
+        val mine = Any()
+        synchronized(threadsAsked) { if (rootId in wholeThreads.value || threadsAsked.putIfAbsent(rootId, mine) != null) return null }
         return scope.launch {
-            try {
-                var last: Post? = null
-                var asked = 0
-                while (asked < max) {
-                    val list = client.thread(rootId, last?.id, last?.createAt ?: 0, perPage)
-                    // What changed or was deleted while this was on its way stays so.
-                    val held = posts.value
-                    mergePosts(list.copy(posts = list.posts.filter { (id, p) -> id !in removed && held[id].let { it == null || it.updateAt < p.updateAt } }))
-                    asked += perPage
-                    last = list.posts.values.filter { it.id != rootId }.maxWithOrNull(compareBy({ it.createAt }, { it.id }))
-                    if (!list.hasNext || last == null) {
-                        wholeThreads.update { it + rootId }
-                        break
-                    }
+            for (tries in 0..3) {
+                if (tries > 0) startWait(startWaitMs(tries))
+                val got = runCatchingCancellable { readThread(rootId, max, perPage) }
+                synchronized(threadsAsked) {
+                    if (threadsAsked[rootId] === mine) {
+                        val failure = got.exceptionOrNull()
+                        if (got.getOrNull() == true) wholeThreads.update { it + rootId }
+                        if (failure == null || !startTriedAgain(failure)) return@launch
+                    } else if (threadsAsked.putIfAbsent(rootId, mine) != null) return@launch
                 }
-            } catch (e: Exception) {
-                threadsAsked -= rootId
-                if (e is CancellationException) throw e
+            }
+            threadsAsked.remove(rootId, mine)
+        }
+    }
+
+    /** The thread of [rootId] into [posts]; whether that is all of it. */
+    private suspend fun readThread(rootId: String, max: Int, perPage: Int): Boolean {
+        val there = HashMap<String, Post>()
+        var last: Post? = null
+        var asked = 0
+        while (asked < max) {
+            val list = client.thread(rootId, last?.id, last?.createAt ?: 0, perPage)
+            // What changed or was deleted while this was on its way stays so.
+            val held = posts.value
+            mergePosts(list.copy(posts = list.posts.filter { (id, p) -> id !in removed && held[id].let { it == null || it.updateAt < p.updateAt } }))
+            there += list.posts
+            asked += perPage
+            last = list.posts.values.filter { it.id != rootId }.maxWithOrNull(compareBy({ it.createAt }, { it.id }))
+            if (!list.hasNext || last == null) {
+                dropDeleted(setOf(rootId), there)
+                return true
             }
         }
+        return false
     }
 
     /** One pending "viewed" per channel: marking B read must never cancel marking A read. */
@@ -2283,6 +2328,7 @@ class ChatRepository(
         if (collapsedThreads == before) return
         synchronized(saving) { saving.values.forEach { it.cancel() }; saving.clear() }
         timelines.value.keys.forEach { dropTimeline(it) }
+        forgetThreads()
         activeChannelId.value?.let { open -> launchSafe { loadLatest(open) } }
     }
 
