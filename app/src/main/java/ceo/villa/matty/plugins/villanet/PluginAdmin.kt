@@ -61,7 +61,7 @@ internal const val ADMIN_HISTORY = "history"
 /** The pages about people ([ModerationTopic]), which open by themselves. */
 internal const val ADMIN_PEOPLE = "people"
 
-/** What the releases are called, whatever this server calls the plugin. */
+/** What the plugin and its releases are called, whatever this server calls it. */
 internal const val ADMIN_PRODUCT = "Matty Plugin"
 
 internal fun PluginHost.openAdmin(page: String, of: String? = null) =

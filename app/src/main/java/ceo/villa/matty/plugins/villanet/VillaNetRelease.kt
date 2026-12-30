@@ -134,7 +134,7 @@ internal const val RELEASE_SIGNED = "signed"
 internal const val RELEASE_UNSIGNED = "unsigned"
 internal const val RELEASE_ALTERED = "altered"
 
-/** The line where the plugin is listed and in the panel's menu. About the software, so it says "Matty Plugin" whatever the server calls it. */
+/** The line in Settings, Verification. About the software, so it says "Matty Plugin" whatever the server calls it. */
 internal fun releaseWords(v: ReleaseVerdict): String = when (v) {
     is ReleaseVerdict.Signed -> "Matty Plugin ${v.version} · signed release (RSA + ML-DSA)"
     is ReleaseVerdict.Unsigned -> "Matty Plugin ${v.version} · not a signed release"

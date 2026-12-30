@@ -300,7 +300,7 @@ private fun WhenPart(draft: AnnounceDraft) = Part("When") {
     val today = remember(now, zone) { Instant.ofEpochMilli(now).atZone(zone).toLocalDate() }
     val first = dayTyped(s.date)
     FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(ANNOUNCE_ONCE to "Once", ANNOUNCE_DAYS to "Every few days", ANNOUNCE_WEEKLY to "Every week").forEach { (kind, words) ->
+        listOf(ANNOUNCE_ONCE to "Once", ANNOUNCE_DAYS to "Every few days", ANNOUNCE_WEEKLY to "Every week", ANNOUNCE_MONTHLY to "Every month").forEach { (kind, words) ->
             Choice(words, s.kind == kind, free) {
                 draft.schedule { it.copy(kind = kind, every = if (kind == ANNOUNCE_DAYS && it.every !in 1..ANNOUNCE_EVERY_MOST) 7 else it.every) }
             }

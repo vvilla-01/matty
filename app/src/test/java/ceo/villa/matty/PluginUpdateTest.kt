@@ -1,6 +1,7 @@
 package ceo.villa.matty
 
 import ceo.villa.matty.data.api.MattermostJson
+import ceo.villa.matty.plugins.villanet.ADMIN_PRODUCT
 import ceo.villa.matty.plugins.villanet.InstallState
 import ceo.villa.matty.plugins.villanet.UpdateOffer
 import ceo.villa.matty.plugins.villanet.VnAccess
@@ -167,6 +168,24 @@ class PluginUpdateTest {
         assertTrue(shown >= 0)
         assertEquals(listOf("installer?.installer?.forgetEnd()", "resync()", "}"), plugin.subList(shown + 1, shown + 4))
         assertTrue(plugin.contains("return updateLineOf(offer, step, a?.version.orEmpty(), r.siteName, inst?.let { i -> { o: UpdateOffer -> i.installer.start(o) } })"))
+    }
+
+    /**
+     * The Plugins screen lists the software: Matty Plugin under its own name and icon, whatever
+     * this server calls it, with its version said once. What was found of its release and of this
+     * app is in Settings, Verification.
+     */
+    @Test
+    fun thePluginsScreenListsThePluginAsItself() {
+        val row = codeOf("ui/settings/SettingsScreen.kt").dropWhile { !it.startsWith("fun PluginsScreen(") }.takeWhile { !it.startsWith("private fun SupportBadge(") }.joinToString("\n")
+        assertTrue(row.contains("Text(native?.name ?: k?.name ?: p.id, "))
+        assertTrue(row.contains("val own = native?.icon\nif (own != null) Image(painterResource(own), null, "))
+        assertFalse("the server's name for it is for its panel", row.contains("displayName"))
+        assertFalse(row.contains("checks()"))
+        assertEquals("Matty Plugin", ADMIN_PRODUCT)
+        val plugin = codeOf("plugins/villanet/VillaNetPlugin.kt")
+        assertTrue(plugin.contains("override val name = ADMIN_PRODUCT"))
+        assertTrue(plugin.contains("override fun panelTitle(): String = displayName()"))
     }
 
     @Test

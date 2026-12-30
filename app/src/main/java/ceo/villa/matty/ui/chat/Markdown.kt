@@ -15,9 +15,13 @@ sealed interface MdBlock {
     data class Quote(val blocks: List<MdBlock>) : MdBlock
     data class ListBlock(val ordered: Boolean, val start: Int, val items: List<List<MdBlock>>, val tasks: List<Boolean?>) : MdBlock
     data class Table(val header: List<List<MdInline>>, val rows: List<List<List<MdInline>>>, val align: List<Char>) : MdBlock
-    data class Image(val alt: String, val url: String) : MdBlock
+    /** [link]: where a tap on it leads, when it stands in a link; [size]: how large its writer wants it drawn. */
+    data class Image(val alt: String, val url: String, val link: String? = null, val size: MdSize? = null) : MdBlock
     data object Rule : MdBlock
 }
+
+/** How large a picture is to be drawn, in points; 0 for a side that isn't said. */
+data class MdSize(val width: Int, val height: Int)
 
 sealed interface MdInline {
     data class Text(val text: String) : MdInline
@@ -25,8 +29,11 @@ sealed interface MdInline {
     data class Italic(val children: List<MdInline>) : MdInline
     data class Strike(val children: List<MdInline>) : MdInline
     data class Code(val code: String) : MdInline
-    /** [picture]: written as a picture that stands on its own wherever blocks can be; anywhere else its words link to it. */
-    data class Link(val url: String, val children: List<MdInline>, val picture: Boolean = false) : MdInline
+    /**
+     * [picture]: written as a picture that stands on its own wherever blocks can be; anywhere else its words link to it.
+     * [shows]: the picture's own address, when it stands in a link that leads elsewhere; [size] as in [MdBlock.Image].
+     */
+    data class Link(val url: String, val children: List<MdInline>, val picture: Boolean = false, val shows: String? = null, val size: MdSize? = null) : MdInline
     data class Mention(val name: String) : MdInline
     data class ChannelLink(val name: String) : MdInline
     data class Emoji(val name: String) : MdInline
@@ -100,7 +107,7 @@ object Markdown {
         var i = 0
         val para = ArrayList<String>()
         fun put(b: MdBlock) { out += b; room.blocks-- }
-        fun putPicture(alt: String, url: String) { put(MdBlock.Image(alt, url)); room.blocks -= PICTURE_ROOM }
+        fun putPicture(picture: MdBlock.Image) { put(picture); room.blocks -= PICTURE_ROOM }
         // A paragraph's or a heading's words, and the pictures among them, in the order they are written.
         fun putWords(written: List<MdInline>, block: (List<MdInline>) -> MdBlock) {
             val lifted = liftPictures(written, room)
@@ -110,7 +117,8 @@ object Markdown {
                 if (!isPicture(el)) continue
                 if (room.blocks <= 0) break
                 trimmed(lifted.subList(from, at))?.let { put(block(it)) }
-                putPicture(shownText((el as MdInline.Link).children), el.url)
+                val alt = shownText((el as MdInline.Link).children)
+                putPicture(MdBlock.Image(alt, el.shows ?: el.url, link = if (el.shows == null) null else el.url, size = el.size))
                 from = at + 1
             }
             trimmed(lifted.subList(from, lifted.size))?.let { put(block(it)) }
@@ -124,7 +132,7 @@ object Markdown {
                 val m = if (room.blocks > 0) imageOnly.matchEntire(l)?.takeIf { MdMarks(l).link(l.indexOf('['))?.end == l.trimEnd().length } else null
                 if (m != null && textLines.isNotEmpty()) { putWords(parseInlines(textLines.joinToString("\n"), 0, room), MdBlock::Paragraph); textLines.clear() }
                 if (room.blocks <= 0) { textLines += para.subList(at, para.size); break }
-                if (m != null) putPicture(m.groupValues[1], m.groupValues[2]) else textLines += l
+                if (m != null) putPicture(MdBlock.Image(m.groupValues[1], m.groupValues[2])) else textLines += l
             }
             if (textLines.isNotEmpty()) putWords(parseInlines(textLines.joinToString("\n"), 0, room), MdBlock::Paragraph)
             para.clear()
@@ -292,7 +300,7 @@ object Markdown {
                 return out
             }
             when {
-                places <= 0 -> listOf(if (el is MdInline.Link && el.picture) el.copy(picture = false) else el)
+                places <= 0 -> listOf(if (el is MdInline.Link && el.picture) MdInline.Link(el.url, el.children) else el)
                 el is MdInline.Bold -> around(el.children, MdInline::Bold)
                 el is MdInline.Italic -> around(el.children, MdInline::Italic)
                 el is MdInline.Strike -> around(el.children, MdInline::Strike)
@@ -346,6 +354,9 @@ object Markdown {
         fun text() { if (buf.isNotEmpty()) { out += MdInline.Text(buf.toString()); buf.clear() } }
         fun add(el: MdInline) { text(); out += el; room.inlines-- }
         fun inside(from: Int, to: Int) = parseInlines(src.substring(from, to), depth + 1, room)
+        // The picture whose "!" is at [at], as a link to it with its words.
+        fun pictureAt(at: Int, link: MdMarks.Link, picture: Boolean) =
+            MdInline.Link(link.url, listOf(MdInline.Text(src.substring(at + 2, link.textEnd).ifBlank { "image" })), picture, size = link.size.takeIf { picture })
         var i = 0
         // Where the piece at i ends, once one is found there.
         var e = -1
@@ -380,13 +391,17 @@ object Markdown {
                 c == '~' && boundary && MdPiece.channel(src, i).also { e = it } > 0 -> { add(MdInline.ChannelLink(src.substring(i + 1, e))); i = e }
                 c == '!' && i + 1 < n && src[i + 1] == '[' -> {
                     val link = marks.link(i + 1)
-                    if (link != null) {
-                        add(MdInline.Link(link.url, listOf(MdInline.Text(src.substring(i + 2, link.textEnd).ifBlank { "image" })), picture = room.apart(link.url))); i = link.end
-                    } else { buf.append(c); i++ }
+                    if (link != null) { add(pictureAt(i, link, room.apart(link.url))); i = link.end } else { buf.append(c); i++ }
                 }
                 c == '[' -> {
                     val link = marks.link(i)
-                    if (link != null) { add(MdInline.Link(link.url, inside(i + 1, link.textEnd))); i = link.end } else { buf.append(c); i++ }
+                    // A picture and nothing else in the link is that picture, which leads where the link does.
+                    val shown = if (link != null && src[i + 1] == '!') marks.link(i + 2)?.takeIf { it.end == link.textEnd && room.apart(it.url) } else null
+                    when {
+                        link == null -> { buf.append(c); i++ }
+                        shown != null -> { add(pictureAt(i + 1, shown, true).copy(url = link.url, shows = shown.url)); i = link.end }
+                        else -> { add(MdInline.Link(link.url, inside(i + 1, link.textEnd))); i = link.end }
+                    }
                 }
                 c == '<' && marks.angled(i).also { e = it } > 0 -> {
                     val url = src.substring(i + 1, e)

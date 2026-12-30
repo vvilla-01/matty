@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
@@ -62,9 +64,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +81,7 @@ import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.PillButton
+import ceo.villa.matty.ui.components.RowsSheet
 import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.theme.Matty
 import ceo.villa.matty.ui.theme.MattyColors
@@ -99,34 +106,34 @@ import kotlin.math.sin
  */
 @Composable
 internal fun Verification(nav: Navigator) {
-    val ctx = LocalContext.current
-    val self by SelfCheck.verdict.collectAsState()
-    val plugins by ctx.container.plugins.active.collectAsState()
+    val plugins by LocalContext.current.container.plugins.active.collectAsState()
     SectionLabel("Verification")
     VerificationCard(
-        self = self,
-        // Read before the verdict is said, so it is there with it.
-        keys = remember(self) { signingKeys(SelfCheck.record, BuildConfig.DEBUG) },
-        packageName = ctx.packageName,
         checks = plugins.flatMap { it.checks() },
         onCheck = if (plugins.isEmpty()) null else ({ plugins.forEach { it.checkAgain() } }),
-        onCompare = { nav.openUrl(BuildConfig.REPO_URL.trimEnd('/') + "#verify") },
+        openUrl = nav::openUrl,
     )
 }
 
+/** The same card in a sheet, over the page whose [MiniVerification] was tapped: with one plugin's [checks]. */
 @Composable
-internal fun VerificationCard(
-    self: SelfVerdict?, keys: List<SigningKey>, packageName: String, checks: List<PluginCheck>,
-    onCheck: (() -> Unit)?, onCompare: () -> Unit,
-) {
+fun VerificationSheet(checks: List<PluginCheck>, onCheck: () -> Unit, openUrl: (String) -> Unit, onDismiss: () -> Unit) =
+    RowsSheet("Verification", onDismiss = onDismiss) { VerificationCard(checks, onCheck, openUrl, Matty.colors.background) }
+
+@Composable
+private fun VerificationCard(checks: List<PluginCheck>, onCheck: (() -> Unit)?, openUrl: (String) -> Unit, color: Color = Matty.colors.card) {
+    val self by SelfCheck.verdict.collectAsState()
+    // Read before the verdict is said, so it is there with it.
+    val keys = remember(self) { signingKeys(SelfCheck.record, BuildConfig.DEBUG) }
+    val packageName = LocalContext.current.packageName
     val c = Matty.colors
     val seal = sealOf(self, c)
-    MattyCard(Modifier.fillMaxWidth(), padding = PaddingValues(0.dp)) {
+    MattyCard(Modifier.fillMaxWidth(), padding = PaddingValues(0.dp), color = color) {
         Row(
-            Modifier.fillMaxWidth().clipToBounds().guilloche(seal.line).padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 18.dp).semantics(mergeDescendants = true) {},
+            Modifier.fillMaxWidth().clipToBounds().guilloche(seal.line, 20.dp, SEAL).padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 18.dp).semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Seal(seal)
+            Seal(seal, SEAL)
             Spacer(Modifier.width(18.dp))
             Column(Modifier.weight(1f)) {
                 Text(selfTitle(self), style = MaterialTheme.typography.titleMedium, color = seal.title)
@@ -142,7 +149,7 @@ internal fun VerificationCard(
         }
         if (keys.isNotEmpty()) {
             HorizontalDivider(color = c.divider)
-            Certificates(keys, packageName, onCompare)
+            Certificates(keys, packageName) { openUrl(BuildConfig.REPO_URL.trimEnd('/') + "#verify") }
         }
         if (onCheck != null) {
             HorizontalDivider(color = c.divider)
@@ -150,6 +157,59 @@ internal fun VerificationCard(
         }
     }
 }
+
+/**
+ * The card in small, for a plugin's own menu: the seal with the app's verdict, and a mark for each
+ * of that plugin's [checks]. What was found is said in words only for a check that hasn't passed,
+ * as a grey mark alone doesn't tell one on its way from one this phone could not make. A tap
+ * ([onOpen]) is for [VerificationSheet], which has the rest.
+ */
+@Composable
+fun MiniVerification(checks: List<PluginCheck>, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+    val self by SelfCheck.verdict.collectAsState()
+    val c = Matty.colors
+    val seal = sealOf(self, c)
+    Column(
+        modifier.clip(Matty.FieldShape).background(c.card).clickable(onClickLabel = "Show the checks", role = Role.Button, onClick = onOpen)
+            // A mark can't be heard: read out, the card says what each check found.
+            .clearAndSetSemantics { contentDescription = miniWords(self, BuildConfig.VERSION_NAME, checks) },
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clipToBounds().guilloche(seal.line, 12.dp, MINI_SEAL).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Seal(seal, MINI_SEAL)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(selfTitle(self), style = MaterialTheme.typography.titleSmall, color = seal.title)
+                Text("Matty ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            }
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
+        }
+        if (checks.isNotEmpty()) {
+            HorizontalDivider(color = c.divider)
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    checks.forEach { check ->
+                        val (icon, tint) = markOf(check, c)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(check.title, style = MaterialTheme.typography.labelMedium, color = c.text)
+                        }
+                    }
+                }
+                checks.filter { !it.passed }.forEach {
+                    Text(it.text, style = MaterialTheme.typography.bodySmall, color = if (it.warning) c.dnd else c.textSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** The small card, read out: the app's verdict and [version], and what each of [checks] found. */
+internal fun miniWords(self: SelfVerdict?, version: String, checks: List<PluginCheck>): String =
+    (listOf(selfTitle(self), "Matty $version") + checks.map { "${it.title}: ${it.text.trimEnd('.')}" }).joinToString()
 
 /** How the seal is drawn for a verdict: its fill, the mark on it, and the lines behind it. */
 private class SealLook(val fill: Color, val mark: Color, val icon: ImageVector, val line: Color, val title: Color)
@@ -164,26 +224,30 @@ private fun sealOf(self: SelfVerdict?, c: MattyColors): SealLook = when (self) {
 
 /** A notary's seal: a scalloped edge, a thin ring inside it, and the verdict's mark. The words beside it say what it means. */
 @Composable
-private fun Seal(look: SealLook) {
+private fun Seal(look: SealLook, size: Dp) {
     val fill by animateColorAsState(look.fill, label = "seal")
     val shape = MaterialShapes.Cookie12Sided.toShape()
-    Box(Modifier.size(SEAL).clip(shape).background(fill), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(SEAL - 16.dp).border(1.dp, look.mark.copy(alpha = 0.55f), CircleShape))
-        Icon(look.icon, null, tint = look.mark, modifier = Modifier.size(30.dp))
+    Box(Modifier.size(size).clip(shape).background(fill), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(size * (52f / 68)).border(1.dp, look.mark.copy(alpha = 0.55f), CircleShape))
+        Icon(look.icon, null, tint = look.mark, modifier = Modifier.size(size * (30f / 68)))
     }
 }
 
 private val SEAL = 68.dp
+private val MINI_SEAL = 40.dp
+
+/** A check's mark and its colour: whether it holds, isn't as it should be, or isn't known yet. */
+private fun markOf(check: PluginCheck, c: MattyColors): Pair<ImageVector, Color> = when {
+    check.passed -> Icons.Filled.CheckCircle to (if (c.isDark) c.online else c.join)
+    check.warning -> Icons.Filled.Error to c.dnd
+    else -> Icons.Outlined.Schedule to c.textSecondary
+}
 
 /** One check: whether it holds, what was checked, and what was found. */
 @Composable
 private fun CheckRow(check: PluginCheck) {
     val c = Matty.colors
-    val (icon, tint) = when {
-        check.passed -> Icons.Filled.CheckCircle to (if (c.isDark) c.online else c.join)
-        check.warning -> Icons.Filled.Error to c.dnd
-        else -> Icons.Outlined.Schedule to c.textSecondary
-    }
+    val (icon, tint) = markOf(check, c)
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
         Icon(icon, null, tint = tint, modifier = Modifier.padding(top = 1.dp).size(22.dp))
         Spacer(Modifier.width(16.dp))
@@ -251,15 +315,17 @@ private fun CheckAgain(onCheck: () -> Unit) {
 private const val CHECK_REST_MS = 3_000L
 
 /**
- * The fine interlaced lines of a certificate or a banknote, round the seal and fading out from
- * it: rings that wave [WAVES] times on the way round, each a step behind the one before.
+ * The fine interlaced lines of a certificate or a banknote, round the seal ([start] from the edge,
+ * [seal] across) and fading out from it: rings that wave [WAVES] times on the way round, each a
+ * step behind the one before.
  */
-private fun Modifier.guilloche(color: Color): Modifier = drawWithCache {
-    val middle = Offset((20.dp + SEAL / 2).toPx().let { if (layoutDirection == LayoutDirection.Rtl) size.width - it else it }, size.height / 2)
+private fun Modifier.guilloche(color: Color, start: Dp, seal: Dp): Modifier = drawWithCache {
+    val scale = seal / SEAL
+    val middle = Offset((start + seal / 2).toPx().let { if (layoutDirection == LayoutDirection.Rtl) size.width - it else it }, size.height / 2)
     val path = Path()
     for (ring in 0 until RINGS) {
-        val radius = (30 + ring * 9).dp.toPx()
-        val wave = (7 + ring * 1.2f).dp.toPx()
+        val radius = (30 + ring * 9).dp.toPx() * scale
+        val wave = (7 + ring * 1.2f).dp.toPx() * scale
         for (step in 0..POINTS) {
             val at = step * 2 * PI.toFloat() / POINTS
             val r = radius + wave * sin(WAVES * at + ring * PI.toFloat() / 2)
@@ -269,7 +335,7 @@ private fun Modifier.guilloche(color: Color): Modifier = drawWithCache {
         }
         path.close()
     }
-    val brush = Brush.radialGradient(0f to color.copy(alpha = 0.45f), 1f to color.copy(alpha = 0f), center = middle, radius = (30 + RINGS * 9).dp.toPx())
+    val brush = Brush.radialGradient(0f to color.copy(alpha = 0.45f), 1f to color.copy(alpha = 0f), center = middle, radius = (30 + RINGS * 9).dp.toPx() * scale)
     val stroke = Stroke(0.75.dp.toPx())
     onDrawBehind { drawPath(path, brush, style = stroke) }
 }

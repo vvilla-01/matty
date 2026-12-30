@@ -84,6 +84,19 @@ data class SessionProps(
     val type: String = "",
 )
 
+/**
+ * The end of the User-Agent of Matty's requests, and of the GitLab sign-in's web view. Mattermost keeps
+ * the word after "Mattermost/" in the browser it notes of a session ([MATTY_BROWSER]), and that is
+ * how the list of somebody's sign-ins knows Matty. Matty Plasma says the same.
+ */
+const val MATTY_AGENT_MARK = "Mattermost/Matty"
+
+/** What the server notes as the browser of a session made by an agent that ends in [MATTY_AGENT_MARK]. */
+const val MATTY_BROWSER = "Desktop App/Matty"
+
+/** The User-Agent of a Matty of [version] on Android [release]. The Matty Plugin reads the version from its first word. */
+fun mattyAgent(version: String, release: String): String = "Matty/$version (Android $release; Mattermost client) $MATTY_AGENT_MARK"
+
 /** What of a person's Mattermost notification preferences Matty reads. */
 @Serializable
 data class NotifyProps(
