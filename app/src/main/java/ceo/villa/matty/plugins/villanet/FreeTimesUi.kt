@@ -58,6 +58,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.rememberOnPage
@@ -85,10 +88,13 @@ internal fun KeepFreeTimes(plugin: VillaNetPlugin, snap: VnSnapshot, now: Long, 
     val none = free == null
     val passed = free?.let { freeTimesPassed(it, now, zone) } == true
     LaunchedEffect(plugin, snap.freeTimes, snap.schedule, answering, zone) { plugin.freeTimes.read() }
-    LaunchedEffect(plugin, none, passed) {
-        // The first read is the one above.
-        if (none) delay(READ_AGAIN_MS)
-        while (none || passed) { plugin.freeTimes.read(); delay(READ_AGAIN_MS) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(plugin, none, passed, owner) {
+        if (none || passed) owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // The first read is the one above.
+            if (none) delay(READ_AGAIN_MS)
+            while (true) { plugin.freeTimes.read(); delay(READ_AGAIN_MS) }
+        }
     }
 }
 

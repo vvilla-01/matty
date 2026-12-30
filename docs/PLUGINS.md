@@ -539,8 +539,8 @@ and accounts need 4.11.0, and work hours and free times need 4.14.0. It covers:
     every frame
   - when everybody is free (`FreeTimesFeature.kt`), from plugin 4.14.0, whose snapshot then carries
     `freeTimes`, for a reader who is linked or may join plans. `GET /free-times?zone=` as Plans opens
-    and whenever `freeTimes` or `schedule` in the snapshot moves while it is open (and once a time it
-    said has passed, every five minutes until that is answered), and with `&at=` and `&plan=` 300 ms
+    and whenever `freeTimes` or `schedule` in the snapshot moves while it is open (and every five
+    minutes while nothing was read, or a time it said has passed), and with `&at=` and `&plan=` 300 ms
     after the last change of a time in the plan editor, or of those two, where a question that is
     overtaken is cancelled on the wire. The server works it out and the app only words it
     (`FreeTimesLogic.kt`, the contract's words). The reader's own hours are the page

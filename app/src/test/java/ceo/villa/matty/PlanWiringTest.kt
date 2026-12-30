@@ -98,9 +98,10 @@ class PlanWiringTest {
     fun freeTimesAreReadWhenTheContractSaysSo() {
         val keep = part(source("FreeTimesUi.kt"), "internal fun KeepFreeTimes(", "\n}\n")
         assertTrue("LaunchedEffect(plugin, snap.freeTimes, snap.schedule, answering, zone) { plugin.freeTimes.read() }" in keep)
-        // What failed to come, or has passed, is asked for again until it is there; opening Plans reads once.
-        val again = part(keep, "LaunchedEffect(plugin, none, passed) {", "\n    }")
-        assertTrue(again.indexOf("if (none) delay(READ_AGAIN_MS)") in 0 until again.indexOf("while (none || passed) { plugin.freeTimes.read(); delay(READ_AGAIN_MS) }"))
+        // What failed to come, or has passed, is asked for again until it is there, while Matty is on screen; opening Plans reads once.
+        val again = part(keep, "LaunchedEffect(plugin, none, passed, owner) {", "\n    }")
+        assertTrue("if (none || passed) owner.repeatOnLifecycle(Lifecycle.State.STARTED) {" in again)
+        assertTrue(again.indexOf("if (none) delay(READ_AGAIN_MS)") in 0 until again.indexOf("while (true) { plugin.freeTimes.read(); delay(READ_AGAIN_MS) }"))
         // A time being chosen is asked about once it has rested, and the answer to an earlier one is dropped with its question.
         val under = part(source("FreeTimesUi.kt"), "internal fun FreeAtTime(", "\n}\n")
         val asking = part(under, "LaunchedEffect(plugin, at, plan, offered, snap?.freeTimes, snap?.schedule, zone) {", "\n    }")
@@ -145,7 +146,7 @@ class PlanWiringTest {
     @Test
     fun removingTheHoursAsksFirst() {
         val screen = part(source("HoursUi.kt"), "internal fun HoursScreen(", "\n}\n")
-        assertTrue("HoursForm(draft, onRemove = { removing = true })" in screen)
+        assertTrue("HoursForm(draft, dayless, onRemove = { removing = true })" in screen)
         assertEquals("only the question's own button removes them", 1, Regex("removeHours\\(").findAll(source("HoursUi.kt")).count())
         assertTrue("{ removing = false; desk.removeHours(draft) }" in screen.substringAfter("\"Remove your hours?\""))
     }
@@ -153,7 +154,10 @@ class PlanWiringTest {
     @Test
     fun hoursOnNoDaySayWhySaveWaits() {
         val screen = part(source("HoursUi.kt"), "internal fun HoursScreen(", "\n}\n")
-        assertTrue("if (dayless) PageLine(HOURS_DAYS," in screen)
+        // Over the form and in the place of its note, so that no day moves away under the finger.
+        val form = part(source("HoursUi.kt"), "private fun HoursForm(", "\n}\n")
+        assertTrue(".alpha(if (dayless) 0f else 1f))" in part(form, "Text(\"Others see", "\n"))
+        assertTrue(form.indexOf("\n    }\n") in 0 until form.indexOf("\n    if (dayless) Text(HOURS_DAYS,"))
         assertTrue("PillButton(\"Save\", if (dayless) Modifier.semantics { stateDescription = HOURS_DAYS } else Modifier," in screen)
     }
 

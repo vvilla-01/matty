@@ -44,7 +44,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -109,10 +111,9 @@ internal fun HoursScreen(plugin: VillaNetPlugin, onClose: () -> Unit) {
             }
         }
         draft?.trouble?.let { PageLine(it, error = true) }
-        if (dayless) PageLine(HOURS_DAYS, modifier = Modifier.padding(horizontal = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
         val why = unread
         when {
-            draft != null -> HoursForm(draft, onRemove = { removing = true })
+            draft != null -> HoursForm(draft, dayless, onRemove = { removing = true })
             why != null -> LoadFailed(Icons.Outlined.Schedule, why) { tries++ }
             else -> CenteredLoading()
         }
@@ -125,20 +126,23 @@ internal fun HoursScreen(plugin: VillaNetPlugin, onClose: () -> Unit) {
 }
 
 @Composable
-private fun HoursForm(draft: HoursDraft, onRemove: () -> Unit) {
+private fun HoursForm(draft: HoursDraft, dayless: Boolean, onRemove: () -> Unit) = Box(Modifier.widthIn(max = 720.dp)) {
     val c = Matty.colors
     val now = rememberNow()
     Column(
-        Modifier.widthIn(max = 720.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Others see when you’re free or on holiday and your local time, never your hours.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(horizontal = 16.dp))
+        Text("Others see when you’re free or on holiday and your local time, never your hours.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(horizontal = 16.dp).alpha(if (dayless) 0f else 1f))
         ZonePart(draft, now)
         ShiftsPart(draft)
         OffPart(draft, now)
         if (draft.saved.set) TextButton(onClick = onRemove, enabled = draft.busy == null, modifier = Modifier.padding(start = 4.dp)) { Text("Remove my hours", color = c.textSecondary) }
         Spacer(Modifier.navigationBarsPadding().padding(bottom = 24.dp + BottomChrome.barSpace))
     }
+    // Under Save wherever the page is scrolled to, and in the place of the note: the days being chosen stay under the finger.
+    if (dayless) Text(HOURS_DAYS, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
+        modifier = Modifier.fillMaxWidth().background(c.background).pointerInput(Unit) {}.padding(horizontal = 32.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
 }
 
 // ---- where ----------------------------------------------------------------------------------------
