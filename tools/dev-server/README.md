@@ -217,8 +217,8 @@ The pictures in `docs/screenshots/` were taken around one channel, "Friday night
 between the seed accounts, with a picture, a few reactions and a mention. `showcase.py` makes it (or
 makes it again) as those accounts, so the pictures can be taken again after a change. With `villanet.sh`'s
 stand-ins running, alice and victor are live.
-The front page's `hero.webp` shows that channel too, with drawn faces and stream pictures given to
-the seed accounts.
+The front page's `hero.webp` shows that channel too, beside the panel's Live and Plans and alice's
+profile, with drawn faces and stream pictures given to the seed accounts.
 
 ```bash
 python3 -I tools/dev-server/showcase.py            # makes the channel

@@ -31,20 +31,20 @@
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/screenshots/hero-narrow.webp">
-    <img src="docs/screenshots/hero.webp" width="100%" alt="Three screens of Matty: two live streams, a conversation planning a game night, and a profile with a live stream, a game and awards">
+    <img src="docs/screenshots/hero.webp" width="100%" alt="Four screens of Matty: two live streams, a conversation about a game night, a profile with its level ring, live stream and awards, and Plans with the times everyone is free">
   </picture>
 </p>
 
 <br>
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/app-1-dark.svg"><img src="docs/readme/app-1-light.svg" alt="Threads, GIFs, reactions"></picture><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/app-2-dark.svg"><img src="docs/readme/app-2-light.svg" alt="Search, themes, multiple servers"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/app-1-dark.svg"><img src="docs/readme/app-1-light.svg" alt="Threads, multiple servers, GIFs"></picture><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/app-2-dark.svg"><img src="docs/readme/app-2-light.svg" alt="Search, picture viewer, themes"></picture><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/app-3-dark.svg"><img src="docs/readme/app-3-light.svg" alt="Reactions, message cards, profiles"></picture><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/app-4-dark.svg"><img src="docs/readme/app-4-light.svg" alt="Plugins, server admin, verification"></picture>
 </p>
 
-<p align="center"><sub>with <a href="https://github.com/vvilla-01/matty-plugin">Matty Plugin</a></sub></p>
+<p align="center">with <a href="https://github.com/vvilla-01/matty-plugin">Matty Plugin</a></p>
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/plugin-1-dark.svg"><img src="docs/readme/plugin-1-light.svg" alt="Live streams, clips, voice channels"></picture><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/plugin-2-dark.svg"><img src="docs/readme/plugin-2-light.svg" alt="Soundboard, awards, UnifiedPush"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/plugin-1-dark.svg"><img src="docs/readme/plugin-1-light.svg" alt="Live streams, stream previews, clips"></picture><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/plugin-2-dark.svg"><img src="docs/readme/plugin-2-light.svg" alt="Soundboard, voice channels, profile looks"></picture><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/plugin-3-dark.svg"><img src="docs/readme/plugin-3-light.svg" alt="Level ring, achievements, leaderboards"></picture><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/plugin-4-dark.svg"><img src="docs/readme/plugin-4-light.svg" alt="Plans, work hours, free times"></picture><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/plugin-5-dark.svg"><img src="docs/readme/plugin-5-light.svg" alt="Holidays, connected accounts, GIPHY key"></picture><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/plugin-6-dark.svg"><img src="docs/readme/plugin-6-light.svg" alt="UnifiedPush, announcements, ntfy notices"></picture><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/plugin-7-dark.svg"><img src="docs/readme/plugin-7-light.svg" alt="GIF rating, private GIF search, GIF cache"></picture>
 </p>
 
 <br>

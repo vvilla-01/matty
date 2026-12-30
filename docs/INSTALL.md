@@ -4,9 +4,9 @@
 
 Matty needs Android 17. It talks to any Mattermost server from v9 on, and is tested on v12.
 
-Live streams, clips, voice channels, the soundboard, awards and push notifications need
-[Matty Plugin](https://github.com/vvilla-01/matty-plugin) 4.3.0 or newer on the server, best the newest, which needs
-Mattermost 12.2.
+What the front page lists under Matty Plugin needs [Matty Plugin](https://github.com/vvilla-01/matty-plugin) on the
+server. The newer its version, the more of it there is, from 4.0.0 on: work hours, free times, holidays and the private GIF
+search come with 4.14.0. The newest version needs Mattermost 12.2.
 
 ## With Obtainium
 
