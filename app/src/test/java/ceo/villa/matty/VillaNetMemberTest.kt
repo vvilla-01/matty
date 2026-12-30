@@ -89,6 +89,10 @@ class VillaNetMemberTest {
         assertTrue(menu.contains("whipShown(me)?.let { address ->"))
         assertTrue(menu.contains("clipboard.setText(AnnotatedString(address))"))
         assertTrue(menu.contains("if (linkOffered(me)) DropdownMenuItem("))
+        // What the checks found is the small card there, never lines of text.
+        assertTrue(menu.contains("MiniVerification(plugin.checks(), "))
+        assertTrue(menu.contains("if (verifying) VerificationSheet(plugin.checks(), "))
+        assertFalse(menu.contains("line.text"))
         assertTrue(menu.contains("LinkStreamDialog(plugin, \"Link your stream\", null) { linking = false }"))
         val page = java.io.File(generateSequence(java.io.File("").absoluteFile) { it.parentFile }
             .map { java.io.File(it, "app/src/main/java/ceo/villa/matty/plugins/villanet") }.first { it.isDirectory }, "MyStreamUi.kt").readText()

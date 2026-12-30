@@ -356,7 +356,8 @@ ready).
   itself to it with the phone's hardware key attestation. Settings → Verification shows all three,
   the first under a seal, with the fingerprints of the certificates this copy is signed with, to
   compare with the published ones; the lines about the plugin's release and the app check are also on
-  the Plugins screen and in the panel's menu. When the server's admins change what its check
+  the Plugins screen. The panel's menu shows it all in small, the seal and a mark for each check, and
+  a tap there opens the whole in a sheet. When the server's admins change what its check
   accepts, the app proves itself again by itself, and a server that refuses it is shown on every
   tab of the panel with **Try again**
 
@@ -395,7 +396,8 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
 - **Soundboard**: from the voice screen, or the Live tab while you're in voice. Tap a sound to play it
   to your voice channel. Add your own from an audio or video file, a recording or a clip: choose up to
   6 seconds, listen first, give it a name and an emoji. Matty makes the sound on your phone and evens
-  out how loud it is. Rename or delete yours at any time
+  out how loud it is. Rename or delete yours at any time. The sound you tapped fills up as it plays and
+  empties again while you wait to play the next one
 - **For system admins** (Server admin on the You page): what needs attention on the server stands at
   the top, with a quiet dot beside Server admin when something does. Each leads to where it is put
   right: a reported clip to Clips and reports, trouble with the list of people let in to Who may
