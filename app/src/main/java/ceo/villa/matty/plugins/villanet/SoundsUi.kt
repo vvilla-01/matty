@@ -1,5 +1,6 @@
 package ceo.villa.matty.plugins.villanet
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -171,11 +172,11 @@ private fun everyFrame(share: () -> Float): FloatState {
 }
 
 /** As much as [share] says of what it is on in [color], from where a line of text starts. */
-private fun Modifier.filled(color: Color, round: Boolean = false, share: () -> Float): Modifier = drawBehind {
+private fun Modifier.filled(color: () -> Color, round: Boolean = false, share: () -> Float): Modifier = drawBehind {
     val wide = size.width * share()
     if (wide <= 0f) return@drawBehind
     val from = Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - wide else 0f, 0f)
-    drawRoundRect(color, from, Size(wide, size.height), if (round) CornerRadius(size.height / 2) else CornerRadius.Zero)
+    drawRoundRect(color(), from, Size(wide, size.height), if (round) CornerRadius(size.height / 2) else CornerRadius.Zero)
 }
 
 @Composable
@@ -258,7 +259,7 @@ private fun Soundboard(
             // Somebody muted may still add one, the first one too. Out of voice or blocked, the page says why below.
             if (board?.sounds != null && !board.blocked) PillButton("Add", icon = Icons.Outlined.Add, onClick = onAdd)
         }
-        WaitLine(waiting = phase is BoardPhase.Cooldown || phase is BoardPhase.Busy, live)
+        OthersLine(playing = phase is BoardPhase.Busy, live)
         s.said?.let { said ->
             Text(said, color = c.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
                 .clip(Matty.RowShape).background(c.pill).padding(horizontal = 14.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite })
@@ -316,15 +317,18 @@ private fun Soundboard(
 internal fun yoursLine(mine: Int, limits: VnSoundLimits?): String =
     if (limits == null || limits.perPerson <= 0) "You have ${soundCount(mine)} here." else "You have ${soundCount(mine)} here, of ${limits.perPerson} at most."
 
-/** A thin line under the title that empties while a wait goes by. The words beside it say the same, so a screen reader skips it. */
+/**
+ * A thin line under the title that empties while somebody else's sound plays. The reader's own sound and
+ * their wait after it are on its tile. The words beside it say the same, so a screen reader skips it.
+ */
 @Composable
-private fun WaitLine(waiting: Boolean, live: () -> BoardPhase) {
+private fun OthersLine(playing: Boolean, live: () -> BoardPhase) {
     val c = Matty.colors
     val line = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().height(3.dp).clearAndSetSemantics {}
     // The same height without a line in it, so that nothing below moves.
-    if (!waiting) return Spacer(line)
-    val left = everyFrame { leftOf(live()) }
-    Box(line.clip(CircleShape).background(c.selected).filled(c.accent, round = true) { left.floatValue })
+    if (!playing) return Spacer(line)
+    val left = everyFrame { othersLeft(live()) }
+    Box(line.clip(CircleShape).background(c.selected).filled({ c.accent }, round = true) { left.floatValue })
 }
 
 /** One sound of the board: its emoji, its name and how long it is. A tap plays it; the dots, or holding it, open what else can be done with it. */
@@ -336,11 +340,13 @@ private fun SoundTile(
 ) {
     val c = Matty.colors
     val playing = (phase as? BoardPhase.Playing)?.id == sound.id
+    val waited = (phase as? BoardPhase.Cooldown)?.id == sound.id
     val free = phase == BoardPhase.Ready && !waiting && !busy
     Box(modifier.clip(RoundedCornerShape(16.dp)).background(c.pill)) {
-        if (playing) {
-            val played = everyFrame { playedOf(live()) }
-            Box(Modifier.matchParentSize().filled(c.accent.copy(alpha = 0.28f)) { played.floatValue })
+        if (playing || waited) {
+            val bar = everyFrame { barOf(live()) }
+            val color = animateColorAsState(if (playing) c.accent.copy(alpha = 0.28f) else c.textSecondary.copy(alpha = 0.28f))
+            Box(Modifier.matchParentSize().filled({ color.value }) { bar.floatValue })
         }
         Column(
             // Held, it opens the menu even while nothing can be played.
@@ -355,7 +361,7 @@ private fun SoundTile(
                     if (playing) stateDescription = "Playing" else if (!free) stateDescription = "Can't be played now"
                 }
                 .padding(horizontal = 6.dp, vertical = 10.dp)
-                .alpha(if (free || playing || pressed) 1f else 0.45f),
+                .alpha(if (free || playing || waited || pressed) 1f else 0.45f),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
             Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {

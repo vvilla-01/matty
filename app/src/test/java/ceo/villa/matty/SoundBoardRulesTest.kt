@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /** What the soundboard shows and decides, by the same rules as the web panel. */
 class SoundBoardRulesTest {
@@ -156,12 +157,18 @@ class SoundBoardRulesTest {
     }
 
     @Test
-    fun whatABarShows() {
-        assertEquals(0.4f, playedOf(BoardPhase.Playing("1", 0.4f)), 0f)
-        assertEquals("over, until its tile is told", 1f, playedOf(BoardPhase.Cooldown("1", 0.9f, 1)), 0f)
-        assertEquals(0.9f, leftOf(BoardPhase.Cooldown("1", 0.9f, 1)), 0f)
-        assertEquals(0.3f, leftOf(BoardPhase.Busy(0.3f)), 0f)
-        assertEquals(0f, leftOf(BoardPhase.Ready), 0f)
+    fun oneBarFillsWithTheSoundAndEmptiesThroughTheWait() {
+        val waits = Waits(own = OwnPlay("1", now, now + 2_000, now + 7_000), wait = WaitTold(now + 7_000, now))
+        fun at(ms: Long) = barOf(boardPhase(ready, waits, now + ms))
+        assertEquals(listOf(0f, 0.5f, 1f, 0.5f, 0f), listOf(0L, 1_000L, 2_000L, 4_500L, 7_000L).map(::at))
+        for (ms in 16L..7_000L step 16) {
+            val step = at(ms) - at(ms - 16)
+            assertTrue("$ms: only up while it plays, only down after", if (ms <= 2_000) step >= 0 else step <= 0)
+            assertTrue("$ms: and never in a jump", abs(step) < 0.01f)
+        }
+        assertEquals("somebody else's sound is on no tile", 0f, barOf(BoardPhase.Busy(0.3f)), 0f)
+        assertEquals("and theirs is on the line under the title", 0.3f, othersLeft(BoardPhase.Busy(0.3f)), 0f)
+        assertEquals("where the reader's own wait is not", 0f, othersLeft(BoardPhase.Cooldown("1", 0.9f, 1)), 0f)
     }
 
     /** A player that tells its place every 40 ms, drawn at 60 frames a second. */
