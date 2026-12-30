@@ -704,6 +704,12 @@ proved to five times, half a minute apart, then not again for ten minutes); a re
 once, and the panel then shows it on every tab instead of what the server refuses, until a
 request is answered again. The web panel is never refused.
 
+A pass with Matty's own certificate also earns the person the achievement `android`, "Official Matty
+for Android", from Matty Plugin 4.14.0 (Matty Plasma's proof earns `plasma`). The app does nothing for
+it and is told nothing of it: it comes with the boards like any other. Such a family counts in the unit
+`app`: opened or not, one step and one coin (`AwardRules.kt`, `VillaNetAwards.kt`). For a family this app
+has no coin of, `coin()` draws the 24/7 channels'.
+
 What it cannot do: Android attests an app's first certificate, the RSA one, never the ML-DSA one,
 so the post-quantum signature protects installs and updates on the phone but cannot be proved to a
 server. A program that hides what it is cannot be told from the web panel, so refusing stops honest

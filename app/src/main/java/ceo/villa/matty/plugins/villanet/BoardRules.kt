@@ -39,6 +39,7 @@ internal fun boardOpened(tabs: List<BoardTab>, last: String?, b: VnBoards): Boar
             BoardTab.Streamers -> b.month.isNotEmpty() || b.allTime.isNotEmpty() || b.monthMedals.isNotEmpty()
             BoardTab.Snoopers -> b.watchMonth.isNotEmpty() || b.watchAllTime.isNotEmpty()
             BoardTab.Clippers -> b.bestClipper != null
+            BoardTab.Achievements -> b.achievements.isNotEmpty()
             else -> false
         }
     } ?: BoardTab.Streamers

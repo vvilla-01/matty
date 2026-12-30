@@ -118,6 +118,9 @@ object VillaNetAwardLogic {
         "podium" to listOf(R.drawable.vn_ach_podium_1, R.drawable.vn_ach_podium_2, R.drawable.vn_ach_podium_3, R.drawable.vn_ach_podium_4, R.drawable.vn_ach_podium_5, R.drawable.vn_ach_podium_6),
         "thumbs" to listOf(R.drawable.vn_ach_thumbs_1, R.drawable.vn_ach_thumbs_2, R.drawable.vn_ach_thumbs_3, R.drawable.vn_ach_thumbs_4, R.drawable.vn_ach_thumbs_5, R.drawable.vn_ach_thumbs_6),
         "channel" to listOf(R.drawable.vn_ach_channel_1, R.drawable.vn_ach_channel_2, R.drawable.vn_ach_channel_3, R.drawable.vn_ach_channel_4, R.drawable.vn_ach_channel_5, R.drawable.vn_ach_channel_6),
+        // Matty's official apps: one step, so one coin.
+        "android" to listOf(R.drawable.vn_ach_android_1),
+        "plasma" to listOf(R.drawable.vn_ach_plasma_1),
     )
 
     private fun plural(n: Long, word: String) = "$n $word" + if (n == 1L) "" else "s"
@@ -137,7 +140,8 @@ object VillaNetAwardLogic {
     fun coin(id: String, tier: Int): AwardMark.Art {
         val glyph = if (id in COINS) id else "channel"
         val list = COINS.getValue(glyph)
-        return if (tier >= 7) AwardMark.Art(list[4], studs = (tier - 5).coerceAtMost(3))
+        return if (list.size == 1) AwardMark.Art(list[0])
+        else if (tier >= 7) AwardMark.Art(list[4], studs = (tier - 5).coerceAtMost(3))
         else AwardMark.Art(list[tier.coerceIn(1, 6) - 1])
     }
 
