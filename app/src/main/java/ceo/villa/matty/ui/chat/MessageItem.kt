@@ -97,19 +97,20 @@ fun dayLabel(ms: Long): String {
 
 /**
  * A date in the reader's own format, with the year only when it isn't this year:
- * "November 3" (or "Nov 3") this year, "November 3, 2025" for an older one.
+ * "November 3" (or "Nov 3") this year, "November 3, 2025" for an older one. [year] says for itself
+ * whether it is there, for a date whose year is plain or matters.
  */
-fun dateLabel(ms: Long, long: Boolean = false): String {
+fun dateLabel(ms: Long, long: Boolean = false, year: Boolean? = null): String {
     val date = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault())
-    val thisYear = date.year == java.time.LocalDate.now().year
+    val withYear = year ?: (date.year != java.time.LocalDate.now().year)
     // Gregorian, so the year shown agrees with the test above; the locale's own digits are kept,
     // matching the times beside it (which java.text formats with them too).
     val locale = java.util.Locale.Builder().setLocale(java.util.Locale.getDefault()).setUnicodeLocaleKeyword("ca", "gregory").build()
-    val skeleton = (if (long) "MMMMd" else "MMMd") + if (thisYear) "" else "y"
+    val skeleton = (if (long) "MMMMd" else "MMMd") + if (withYear) "y" else ""
     runCatching { android.icu.text.DateFormat.getInstanceForSkeleton(skeleton, locale).format(java.util.Date(ms)) }
         .getOrNull()?.let { return it }
     // Off Android (unit tests) or if ICU fails: a fixed pattern, still in the locale's digits.
-    val fallback = if (thisYear) (if (long) "MMMM d" else "MMM d") else (if (long) "MMMM d, y" else "MMM d, y")
+    val fallback = if (withYear) (if (long) "MMMM d, y" else "MMM d, y") else (if (long) "MMMM d" else "MMM d")
     return java.time.format.DateTimeFormatter.ofPattern(fallback, locale)
         .withDecimalStyle(java.time.format.DecimalStyle.of(locale)).format(date)
 }

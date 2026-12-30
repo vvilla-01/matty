@@ -6,10 +6,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import ceo.villa.matty.ui.components.TabPages
+import ceo.villa.matty.ui.rememberOnPage
 import kotlin.math.roundToInt
 import kotlin.reflect.KProperty
 
@@ -85,11 +84,10 @@ internal class PanelPages(tab: Int, boards: List<BoardTab>, private val last: (L
     private fun pageOf(board: BoardTab) = BOARDS + boards.indexOf(board).coerceAtLeast(0)
 }
 
-/** [PanelPages] at [tab] to begin with, for the [boards] there are; the open page outlives a rotation. */
+/** [PanelPages] at [tab] to begin with, for the [boards] there are; the open page stays while another lies over the panel ([rememberOnPage]). */
 @Composable
 internal fun rememberPanelPages(tab: Int, boards: List<BoardTab>, last: (List<BoardTab>) -> BoardTab): PanelPages {
-    // The board needn't be kept: Boards opens the one last looked at.
-    val pages = rememberSaveable(saver = Saver(save = { it.tab }, restore = { PanelPages(it, boards, last) })) { PanelPages(tab, boards, last) }
+    val pages = rememberOnPage("panel pages") { PanelPages(tab, boards, last) }
     SideEffect { pages.have(boards) }
     return pages
 }
