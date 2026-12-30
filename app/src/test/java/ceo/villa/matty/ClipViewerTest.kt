@@ -117,7 +117,11 @@ class ClipViewerTest {
     fun whatBecameOfAVoteIsToldInTheViewer() {
         val viewer = body("internal fun ClipViewer(")
         val window = viewer.substring(viewer.indexOf("ui.window.Dialog(onDismissRequest = onClose"), viewer.indexOf("// Composed after the viewer"))
-        assertTrue(window.contains("NoticesHere(Modifier.align(Alignment.BottomCenter))"))
+        assertTrue(window.contains("if (!more) NoticesHere(Modifier.align(Alignment.BottomCenter))"))
+        // The sheet behind the dots is a window over this one, and may be open when a download ends.
+        assertTrue(body("private fun ClipMoreSheet(").contains("onDismiss, notices = true)"))
+        val sheet = File(main, "ui/components/PageParts.kt").readText().substringAfter("fun RowsSheet(").substringBefore("\n}\n")
+        assertTrue(sheet.contains("if (notices) NoticesHere(Modifier.align(Alignment.BottomCenter).navigationBarsPadding())"))
         // One place at a time: the app's own foot leaves them to a window that draws them.
         assertTrue(File(main, "ui/MattyRoot.kt").readText().contains("if (notices.windows == 0) NoticeHost(notices, "))
         val notices = File(main, "ui/Notices.kt").readText()
@@ -132,13 +136,30 @@ class ClipViewerTest {
         assertTrue(card.contains("if (durMs > 0) GlassBadge(duration(durMs), small = true, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))"))
     }
 
-    /** The name is in full and may be four lines: Share and Report stand at its first one, not beside its middle. */
+    /**
+     * Under the video: the clip's name, whose it is, the thumbs up and three dots. How long, how old and
+     * how big it is, Share, Download, Report and Delete are behind the dots, so that nothing vies with
+     * the thumbs up.
+     */
     @Test
-    fun shareAndReportStandAtTheTopOfALongName() {
+    fun underTheVideoAreItsNameWhoseItIsTheThumbsUpAndTheDots() {
         val viewer = body("internal fun ClipViewer(")
-        val header = viewer.substring(viewer.indexOf("val header: @Composable () -> Unit = {"), viewer.indexOf("val downloads by"))
-        assertTrue(header.contains("Row(verticalAlignment = Alignment.Top) {"))
-        assertFalse(header.contains("Row(verticalAlignment = Alignment.CenterVertically) {\n            Column(Modifier.weight(1f)) {"))
+        val card = viewer.substring(viewer.indexOf("val words: @Composable () -> Unit = {"), viewer.indexOf("// Composed after the viewer"))
+        for (behind in listOf("clipFactsLine", "clipDetails", "tagLine", "streamNote", "PillIconButton", "Icons.")) assertFalse(behind, card.contains(behind))
+        assertEquals("one line of buttons", 1, card.split("ThumbsUpAndMore(").size - 1)
+        assertTrue(card.contains("thumbsUp = { ThumbsUpButton("))
+        val sheet = body("private fun ClipMoreSheet(")
+        for (row in listOf("\"Share to a channel\"", "downloadTapWords(percent)", "\"Report this clip\"", "\"Reported\"", "\"Delete this clip\"")) assertTrue(row, sheet.contains(row))
+        assertTrue("and all there is to know", sheet.contains("clipDetails(clip, now)"))
+        assertTrue("named for a screen reader", body("private fun ClipMoreButton(").contains("\"More about this clip\""))
+    }
+
+    /** The name is in full, however long; where large text leaves it no room it scrolls, and the thumbs up stays. */
+    @Test
+    fun aLongNameIsInFull() {
+        val viewer = body("internal fun ClipViewer(")
+        assertTrue(viewer.contains("Text(title, color = c.title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)"))
+        assertTrue("beside the video and under it", viewer.contains("Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) { words() }\n            buttons()"))
     }
 
     /** The brighter red is for black: on the light theme's white a thumbs up in it, or a field's edge, is faint. */

@@ -9,8 +9,7 @@ import ceo.villa.matty.plugins.villanet.clipDownloadNext
 import ceo.villa.matty.plugins.villanet.clipDownloadShown
 import ceo.villa.matty.plugins.villanet.CLIP_NAME_MAX_BYTES
 import ceo.villa.matty.plugins.villanet.clipFileName
-import ceo.villa.matty.plugins.villanet.DOWNLOAD_RESERVED
-import ceo.villa.matty.plugins.villanet.downloadWords
+import ceo.villa.matty.plugins.villanet.downloadHint
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertArrayEquals
@@ -215,7 +214,7 @@ class ClipDownloadTest {
     }
 
     @Test
-    fun theButtonIsThereForALinkedReaderOfAClipThatMayBeDownloaded() {
+    fun itIsThereForALinkedReaderOfAClipThatMayBeDownloaded() {
         val clip = VnClip(id = clipId, canDownload = true)
         val linked = VnAccess(access = "linked", configured = true)
         assertTrue(clipDownloadShown(clip, linked))
@@ -224,42 +223,23 @@ class ClipDownloadTest {
         assertFalse("locked", clipDownloadShown(clip, linked.copy(access = "locked")))
         assertFalse(clipDownloadShown(null, linked))
         assertFalse(clipDownloadShown(clip, null))
-        assertEquals("Download", downloadWords(null))
-        assertEquals("0%", downloadWords(0))
-        assertEquals("37%", downloadWords(37))
     }
 
+    /** Download is behind the viewer's dots. Its row says how big the file is, and while the clip comes down, how far it has got. */
     @Test
-    fun theButtonKeepsItsWidthWhileItCounts() {
-        // The widest words it can show reserve its width: the idle word and the last percentage.
-        assertEquals(listOf(downloadWords(null), downloadWords(100)), DOWNLOAD_RESERVED)
+    fun theRowSaysHowBigTheFileIsAndThenHowFarItHasGot() {
+        assertEquals("38 MB", downloadHint(null, 38L * 1024 * 1024))
+        assertNull("the server didn't say", downloadHint(null, 0))
+        assertEquals("0%", downloadHint(0, 38L * 1024 * 1024))
+        assertEquals("37%", downloadHint(37, 0))
         val ui = panelSource()
-        val at = ui.indexOf("private fun ClipDownloadButton(").also { assertTrue(it >= 0) }
-        val button = ui.substring(at, ui.indexOf("\n}\n", at))
-        // Each reserved word is laid out unseen and unread, in the same style as the words shown,
-        // whose figures are all one width, so the pill and the thumbs up beside it never move.
-        val words = button.indexOf("fontFeatureSettings = \"tnum\"")
-        val reserved = button.indexOf("for (widest in if (short) DOWNLOAD_RESERVED.takeLast(1) else DOWNLOAD_RESERVED) Text(widest, style = words, maxLines = 1, modifier = Modifier.alpha(0f).clearAndSetSemantics {})")
-        val shown = button.indexOf("Text(downloadWords(percent), color = c.title, style = words, maxLines = 1)")
-        assertTrue(button, words >= 0 && reserved > words && shown > reserved)
-    }
-
-    /**
-     * On a small phone on its side the card is lower than two buttons and a name: Download is its icon
-     * there, so that it stays beside the thumbs up, and the name, Share and Report keep their room.
-     */
-    @Test
-    fun onASmallPhoneOnItsSideDownloadIsItsIconAndStillSaysItsName() {
-        val ui = panelSource()
-        val viewer = ui.substring(ui.indexOf("internal fun ClipViewer("))
-        assertTrue(viewer.contains("{ thumbs(tall < 240.dp) }"))
-        assertTrue("under the video there is room for the word", viewer.contains("{ thumbs(false) }"))
-        val at = ui.indexOf("private fun ClipDownloadButton(").also { assertTrue(it >= 0) }
-        val button = ui.substring(at, ui.indexOf("\n}\n", at))
-        assertTrue(button.contains("if (short && percent == null) return@Row"))
-        // Without its word on screen it is named for a screen reader all the same, and says how far it is only once it is.
-        assertTrue(button.contains("if (percent == null && !short) Modifier else Modifier.semantics(mergeDescendants = true) {"))
-        assertTrue(button.contains("if (percent != null) stateDescription = downloadWords(percent)"))
+        fun body(start: String): String { val i = ui.indexOf(start); assertTrue(start, i >= 0); return ui.substring(i, ui.indexOf("\n}\n", i)) }
+        assertTrue(body("private fun ClipMoreSheet(").contains("downloadTapWords(percent), downloadHint(percent, clip.bytes)) { onDismiss(); onDownload() }"))
+        // The sheet closes with the tap: the ring round the dots goes on saying it, to a screen reader too.
+        assertTrue(body("internal fun ClipViewer(").contains("ClipMoreButton(downloads[cl.id]) { more = true }"))
+        val dots = body("private fun ClipMoreButton(")
+        assertTrue(dots.contains("CircularProgressIndicator({ percent / 100f }, ring,"))
+        assertTrue(dots.contains("stateDescription = \"Downloading, \$percent%\""))
     }
 
     @Test

@@ -201,9 +201,9 @@ gets your session). It goes to the phone's shared Downloads/Matty folder, a pict
 site under a random name, where your file manager and other apps allowed to see pictures can find
 it. It stays there after you sign out; delete it like any other picture.
 
-**Reporting a clip.** Only when you tap the flag on a clip and then **Report**. Matty tells your
-server which clip, with your session; your server keeps that you reported it and when, and shows
-its admins how many people did.
+**Reporting a clip.** Only when you tap the three dots under a clip, **Report this clip** and
+then **Report**. Matty tells your server which clip, with your session; your server keeps that
+you reported it and when, and shows its admins how many people did.
 
 **Requests the app didn't decide to make.** A picture, a video or a download is an address
 somebody else chose. Those are loaded with the session token only (and only for your server's

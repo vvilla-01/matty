@@ -157,7 +157,7 @@ class AwardBadgesTest {
         }
         assertTrue("the biggest fan is on a card with room for them", body(live, "private fun StreamHero(").contains("BiggestFanLine(plugin, s)"))
         // The clip viewer's line, and the name in it whose clapperboard it is.
-        assertTrue(body(source("plugins/villanet/VillaNetClipsUi.kt"), "internal fun ClipViewer(").contains("if (cl != null) ClippedBy(plugin, cl)"))
+        assertTrue(body(source("plugins/villanet/VillaNetClipsUi.kt"), "internal fun ClipViewer(").contains("ClippedBy(plugin, cl)"))
         assertTrue(body(source("plugins/villanet/PanelNames.kt"), "internal fun ClippedBy(").contains("clapperOf(snap, clip.clipper.userId)"))
     }
 

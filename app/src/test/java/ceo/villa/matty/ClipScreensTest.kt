@@ -152,8 +152,11 @@ class ClipScreensTest {
     @Test
     fun deletingAsksFirstAndSharingAsksWhere() {
         val viewer = body(panel, "internal fun ClipViewer(")
-        assertTrue(viewer.contains("if (cl != null && clipDeleteShown(cl, access, admin)) {"))
-        assertTrue("the button only asks", viewer.contains("\"Delete this clip\", enabled = !deleting) { confirmDelete = cl }"))
+        assertTrue("the row only asks", viewer.contains("onDelete = if (clipDeleteShown(cl, access, admin)) ({ if (!deleting) confirmDelete = cl }) else null"))
+        assertTrue("so does Report's", viewer.contains("onReport = if (clipReportShown(cl, access)) ({ if (!reporting) confirmReport = cl }) else null"))
+        val rows = body(panel, "private fun ClipMoreSheet(")
+        assertTrue("on its way: it says so and is off", rows.contains("if (deleting) \"Deleting…\" else null, tint = Matty.colors.destructive, enabled = !deleting)"))
+        assertTrue("a report too", rows.contains("if (reporting) \"Sending your report…\" else null, enabled = !reporting)"))
         assertEquals("deleted from the question alone", 1, viewer.split("confirmDelete = null; delete(cl)").size - 1)
         assertTrue(viewer.contains("MattyDialog(\"Delete this clip?\""))
         assertTrue(viewer.contains("ChannelPickerSheet(host.repo, \"Share the clip to\""))
