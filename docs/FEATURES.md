@@ -240,7 +240,8 @@ ready).
   Search, from two letters, 50 GIFs at a time, and recent searches not asked again while the
   sheet is open; when Giphy's limit for the key is reached, the picker says so and asks nothing
   more for a while. With Matty Plugin 4.14.0 or newer the server asks Giphy, previews included, so
-  Giphy doesn't see who searches (on unless an admin switched it off)
+  Giphy doesn't see who searches (on unless an admin switched it off), with a key and up to a rating
+  that its admin can set for everybody. A key of your own in Settings goes before the server's
 - Colorful names, double-tap reactions, quick-reaction bar
 
 **Plugins** — see [docs/PLUGINS.md](PLUGINS.md)

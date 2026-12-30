@@ -91,6 +91,36 @@ class ServerGifsTest {
         assertTrue(direct.isEmpty())
     }
 
+    /** The server has a key for everybody else, which it says to nobody. */
+    @Test
+    fun aKeyOfOnesOwnIsSaidToBeThat() {
+        var typed = "my-key"
+        val mine = GiphyClient(GiphyFetcher { direct += it.toHttpUrl(); GiphyAnswer(200, GIPHYS_OWN) }, settingsKey = { typed }, now = { now }, log = {})
+        fun ask(key: String) = runBlocking { mine.page(current, key, "cat", 0, "fr") }
+        offered()
+        ask("my-key")
+        assertEquals("$route/search?api_key=my-key&q=cat&limit=50&offset=0&rating=g&lang=fr&own=1", asked.last().url.toString())
+        typed = ""
+        ask("the-key")
+        assertNull(asked.last().url.queryParameter("own"))
+
+        // It is the server's to know, not Giphy's.
+        chat.gifs.withdrawn()
+        typed = "my-key"
+        ask("my-key")
+        assertEquals("https://api.giphy.com/v1/gifs/search?api_key=my-key&q=cat&limit=50&offset=0&rating=g&lang=fr", direct.single().toString())
+    }
+
+    /** A GIF that is left out would otherwise look like the end of the list. */
+    @Test
+    fun aPageWithGapsIsNotTheLast() {
+        offered()
+        server = 200 to """{"data":[{"id":"a"},{"id":"b"}],"pagination":{"count":50,"offset":0}}"""
+        val page = search()
+        assertEquals(50, page.count)
+        assertNull("the server doesn't know how many there are", page.total)
+    }
+
     @Test
     fun itsPreviewsAreTheServersAndWhatIsPostedIsGiphys() {
         offered()
