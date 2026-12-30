@@ -1,10 +1,15 @@
 package ceo.villa.matty
 
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import ceo.villa.matty.data.session.ThemeMode
+import ceo.villa.matty.ui.leaving
 import ceo.villa.matty.ui.startTheme
 import ceo.villa.matty.ui.theme.mattyColors
 import ceo.villa.matty.ui.theme.paletteFor
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -12,6 +17,7 @@ import org.junit.Test
 import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.math.min
 
 /** The logo that spins while Matty starts, in Android's start window and then in Matty. */
 class StartCoverTest {
@@ -70,5 +76,36 @@ class StartCoverTest {
         // Over everything of the session, and inside the lock: a locked server shows its lock, not the logo.
         assertTrue(session.endsWith("\n    StartCover(activity.startWindow, waiting = !ready && fatal == null)"))
         assertTrue(source("MainActivity.kt").contains("        splashScreen.setOnExitAnimationListener(startWindow::handOver)\n"))
+    }
+
+    /** How much is left of the cover after each frame that takes so many milliseconds. */
+    private fun leavingWith(vararg frames: Int, pace: Float = 1f): List<Float> = runBlocking {
+        val clock = object : MonotonicFrameClock {
+            var now = 5_000_000_000L
+            var frame = 0
+            override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+                now += frames[min(frame++, frames.size - 1)] * 1_000_000L
+                return onFrame(now)
+            }
+        }
+        val scale = object : MotionDurationScale { override val scaleFactor = pace }
+        val seen = mutableListOf<Float>()
+        withContext(clock + scale) { leaving { seen += it } }
+        seen
+    }
+
+    @Test fun theCoverFadesHoweverLongTheFirstFramesOfTheChatsTake() {
+        val smooth = leavingWith(10)
+        assertEquals("270 ms", 27, smooth.size)
+        assertEquals("half way, half gone", 0.5f, smooth[13], 0.05f)
+        val slow = leavingWith(900, 700, 400, 300, 10)
+        assertTrue("three slow frames don't swallow it: $slow", slow[2] > 0.6f)
+        for (steps in listOf(smooth, slow, leavingWith(200))) {
+            assertTrue("it only goes: $steps", steps.zipWithNext().all { (a, b) -> a >= b })
+            assertEquals(0f, steps.last(), 0f)
+            assertTrue(steps.first() > 0.9f)
+        }
+        assertEquals("Android's animations slowed down", 54, leavingWith(10, pace = 2f).size)
+        assertEquals("and switched off", listOf(0f), leavingWith(10, pace = 0f))
     }
 }
