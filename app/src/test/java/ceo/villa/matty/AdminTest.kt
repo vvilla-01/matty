@@ -275,7 +275,14 @@ class AdminTest {
             }
         }
         assertEquals("!#%+-.:=?@_", PASSWORD_SYMBOLS)
-        // Never the same twice, and every character has its turn, in every place alike.
+        // Every draw is from all characters alike, and nothing of a refused one is kept: what the count of bits below rests on.
+        val bounds = ArrayList<Int>()
+        makePassword(emptyMap(), object : SecureRandom() {
+            override fun nextInt(bound: Int): Int = super.nextInt(bound).also { bounds += bound }
+        })
+        assertEquals(setOf(plain.size + PASSWORD_EXTENDED.length), bounds.toSet())
+        assertEquals(0, bounds.size % PASSWORD_MADE_LENGTH)
+        // Never the same twice, and every character has its turn in every place.
         val many = (1..2000).map { makePassword(emptyMap(), random) }
         assertEquals(2000, many.toSet().size)
         assertEquals((plain + PASSWORD_EXTENDED.toList()).toSet(), many.flatMap { it.toList() }.toSet())
