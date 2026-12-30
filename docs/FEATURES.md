@@ -70,7 +70,9 @@ ready).
   among them); once Matty is in the background, nothing more is asked ahead and no more
   pictures are fetched. In an open conversation the next older page is fetched before you scroll up
   to it
-- Slack-style message attachments with working buttons and select menus
+- Slack-style message attachments with working buttons and select menus. A picture inside a link is a
+  button too, as wide as the message says (`=300x83`), with its words in its place until it loads; two short
+  fields stand side by side, except with very large letters
 - Discord-style message grouping, day dividers, a "NEW" divider, mention highlighting
 - Threads (collapsed reply threads) with participant faces, follow/unfollow, and inline reply
   quotes when threads are off. A thread follows its newest reply as a chat does: after you send

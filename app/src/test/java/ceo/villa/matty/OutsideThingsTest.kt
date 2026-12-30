@@ -161,7 +161,7 @@ class OutsideThingsTest {
         for (url in listOf(icon, badge, "http://a.example/b.gif", "file:///sdcard/b.gif", "b.gif")) assertFalse(url, apart(url))
         val view = source("ui/chat/MarkdownView.kt")
         assertTrue("Markdown.parse(text, apart)" in view)
-        assertTrue("drawn like any other picture, by the same switch", "is MdBlock.Image -> PostMediaImage(b.url, images, alt = b.alt)" in view)
+        assertTrue("drawn like any other picture, by the same switch", "is MdBlock.Image -> PostMediaImage(b.url, images, alt = b.alt, link = b.link, size = b.size)" in view)
     }
 
     @Test fun `a picture posted just now has the size the server measured, though the message leads through its image proxy`() {
@@ -192,13 +192,15 @@ class OutsideThingsTest {
         for (nothing in listOf(null, PostImage(), PostImage(200, 0, "gif"), PostImage(0, 150, "gif"))) assertNull("$nothing", shapeOf(nothing))
         val parts = source("ui/chat/MessageParts.kt")
         val picture = parts.substring(parts.indexOf("fun PostMediaImage("), parts.indexOf("fun FileAttachments("))
-        // The server's size first, then the shape learned from the picture, and only until that is in a 16:9 box.
-        assertTrue("val ratio by animateFloatAsState(shapeOf(meta) ?: own ?: (16f / 9f), tween(TILE_RESIZE_MS)" in picture)
+        // The server's size first, then the shape learned from the picture, and only until that is in what its writer says or a 16:9 box.
+        assertTrue("val shape = shapeOf(meta) ?: own ?: shapeOf(null, size)" in picture)
+        assertTrue("val ratio by animateFloatAsState(shape, tween(TILE_RESIZE_MS)" in picture)
+        assertEquals(16f / 9f, shapeOf(null, null), 0.001f)
         assertTrue("var own by remember(address) { mutableStateOf(container.mediaShapes.shape(address)) }" in picture)
         assertTrue("val meta = remember(url, images, repo) { measureOf(url, images, repo.client) }" in picture)
         // A message on its way has the picture's own address and the one that comes back has the proxy's: one shape for both.
         assertTrue("val address = remember(url, repo) { repo.client.behindProxy(url).orEmpty().ifEmpty { url } }" in picture)
-        assertTrue("if (shapeOf(meta) == null) container.mediaShapes.learn(address, shape)" in picture)
+        assertTrue("if (shapeOf(meta) == null) container.mediaShapes.learn(address, seen)" in picture)
         // Not told of every shape learned anywhere: a message can hold 150 pictures.
         assertFalse("mediaShapes.version" in picture)
         // Read once, for the largest its box can get: in the box it has before its shape is known it would be too small.
