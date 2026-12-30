@@ -176,7 +176,8 @@ class ChatServerTest {
         repo.sendMessage("c1", "", "hello")
         until { repo.unsent.value.singleOrNull()?.held != null }
         assertEquals("You do not have the appropriate permissions.", repo.unsent.value.single().words)
-        assertEquals(SendState.Failed, repo.sendStates.value[repo.unsent.value.single().id])
+        // Said a moment after the message is held.
+        until { repo.sendStates.value[repo.unsent.value.single().id] == SendState.Failed }
     }
 
     @Test fun aCommandThatDidNotRunGoesBackIntoItsBox() {
