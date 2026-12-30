@@ -369,8 +369,8 @@ internal fun ZoneSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding()) {
             Text("Time zone", style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() })
-            SearchBox(query, "Search a city") { query = it }
-            if (zones.isEmpty()) Text("No time zone matches.", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            SearchBox(query, "Search for a city") { query = it }
+            if (zones.isEmpty()) Text("Not in the list. Try a bigger city with the same time.", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             LazyColumn(Modifier.weight(1f)) {
                 if (same != null && query.isBlank()) item(key = "same") { ZoneRow(AnnotatedString(same), now.isEmpty()) { onPick("") } }
                 items(zones, key = { it }) { z -> ZoneRow(shown(z), z == now) { onPick(z) } }

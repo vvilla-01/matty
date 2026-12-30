@@ -45,11 +45,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -80,18 +84,20 @@ internal fun HoursScreen(plugin: VillaNetPlugin, onClose: () -> Unit) {
     val desk = plugin.freeTimes
     DisposableEffect(plugin) {
         plugin.setVisible(true)
-        onDispose { plugin.setVisible(false); desk.hoursLeft() }
+        onDispose { plugin.setVisible(false) }
     }
     val held by desk.draft.collectAsState()
     // The last one stays while the page closes over what was saved.
     val last = remember { arrayOfNulls<HoursDraft>(1) }
     held?.let { last[0] = it }
     val draft = last[0]
+    val dayless = draft?.now?.shifts?.any { it.days.isEmpty() } == true
     val unread by desk.unread.collectAsState()
     var tries by remember { mutableIntStateOf(0) }
     LaunchedEffect(plugin, tries) { desk.readHours() }
     LaunchedEffect(draft?.done) { if (draft?.done == true) onClose() }
     var leaving by rememberSaveable { mutableStateOf(false) }
+    var removing by rememberSaveable { mutableStateOf(false) }
     val close = { desk.closeHours(); onClose() }
     val leave = { if (draft?.busy == null) { if (draft?.changed == true) leaving = true else close() } }
     BackHandler { leave() }
@@ -99,18 +105,23 @@ internal fun HoursScreen(plugin: VillaNetPlugin, onClose: () -> Unit) {
         FloatingTopBar(HOURS_TITLE, onBack = leave) {
             if (draft != null) {
                 Spacer(Modifier.width(8.dp))
-                PillButton("Save", primary = true, height = 44.dp, loading = draft.busy == HoursDraft.SAVING, enabled = draft.savable && draft.busy != HoursDraft.REMOVING) { desk.saveHours(draft) }
+                PillButton("Save", if (dayless) Modifier.semantics { stateDescription = HOURS_DAYS } else Modifier, primary = true, height = 44.dp, loading = draft.busy == HoursDraft.SAVING, enabled = draft.savable && draft.busy != HoursDraft.REMOVING) { desk.saveHours(draft) }
             }
         }
         draft?.trouble?.let { PageLine(it, error = true) }
+        if (dayless) PageLine(HOURS_DAYS, modifier = Modifier.padding(horizontal = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
         val why = unread
         when {
-            draft != null -> HoursForm(draft, onRemove = { desk.removeHours(draft) })
+            draft != null -> HoursForm(draft, onRemove = { removing = true })
             why != null -> LoadFailed(Icons.Outlined.Schedule, why) { tries++ }
             else -> CenteredLoading()
         }
     }
     if (leaving) ConfirmDialog("Discard your edits?", "Nothing you changed here has been saved.", "Discard", onDismiss = { leaving = false }) { leaving = false; close() }
+    if (removing && draft != null) ConfirmDialog(
+        "Remove your hours?", "Your work hours and holidays are deleted, and you no longer count for when everyone’s free.", "Remove",
+        onDismiss = { removing = false },
+    ) { removing = false; desk.removeHours(draft) }
 }
 
 @Composable
@@ -121,7 +132,7 @@ private fun HoursForm(draft: HoursDraft, onRemove: () -> Unit) {
         Modifier.widthIn(max = 720.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Others see when you’re free or on holiday, never your hours.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(horizontal = 16.dp))
+        Text("Others see when you’re free or on holiday and your local time, never your hours.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(horizontal = 16.dp))
         ZonePart(draft, now)
         ShiftsPart(draft)
         OffPart(draft, now)
@@ -165,8 +176,9 @@ private fun ZonePart(draft: HoursDraft, now: Long) {
             Text(clockIn(zone, now), style = MaterialTheme.typography.bodyLarge, color = c.textSecondary)
         }
         if (!sameZone(zone, here)) Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("This device is in ${zoneName(here).place}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.weight(1f))
-            TextButton(onClick = { draft.change { it.copy(zone = here) } }, enabled = free) { Text("Use", color = c.accent) }
+            val place = zoneName(here).place
+            Text("This device is in $place", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.weight(1f))
+            TextButton(onClick = { draft.change { it.copy(zone = here) } }, enabled = free, modifier = Modifier.semantics { contentDescription = "Use $place" }) { Text("Use", color = c.accent) }
         }
     }
     if (choosing) HoursZoneSheet(zone, here, same = null, onDismiss = { choosing = false }) { name -> choosing = false; draft.change { it.copy(zone = name) } }
@@ -191,7 +203,6 @@ private fun ShiftsPart(draft: HoursDraft) = MattyCard(Modifier.fillMaxWidth(), p
         if (i > 0) HorizontalDivider(Modifier.padding(vertical = 14.dp), color = c.divider)
         ShiftBlock(s, free, onRemove = { draft.shift(i) { null } }) { with -> draft.shift(i, with) }
     }
-    if (shifts.any { it.days.isEmpty() }) Text(HOURS_DAYS, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(top = 8.dp))
     if (shifts.size < SHIFTS_MOST) QuietAdd(if (shifts.isEmpty()) "Add hours" else "Add other hours", free) { draft.change { it.copy(shifts = it.shifts + anotherShift(it.shifts)) } }
 }
 
@@ -219,16 +230,16 @@ private fun ShiftBlock(s: VnShift, enabled: Boolean, onRemove: () -> Unit, onCha
             DayToggle(day, n in s.days, enabled, Modifier.weight(1f)) { on -> onChange { it.copy(days = if (on) (it.days + n).distinct().sorted() else it.days - n) } }
         }
     }
+    val from = clockTyped(s.from)?.let(::clockLabel) ?: s.from
+    val to = clockTyped(s.to)?.let(::clockLabel) ?: s.to
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            val from = clockTyped(s.from)?.let(::clockLabel) ?: s.from
-            val to = clockTyped(s.to)?.let(::clockLabel) ?: s.to
             PillButton(from, enabled = enabled, height = 44.dp, modifier = Modifier.semantics { contentDescription = "From $from" }) { picking = PICK_FROM }
-            Text("–", color = c.textSecondary, style = MaterialTheme.typography.bodyLarge)
+            Text("–", color = c.textSecondary, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.clearAndSetSemantics {})
             PillButton(to, enabled = enabled, height = 44.dp, modifier = Modifier.semantics { contentDescription = "To $to" }) { picking = PICK_TO }
             if (endsNextDay(s)) Text("next day", color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
         }
-        IconButton(onClick = onRemove, enabled = enabled, modifier = Modifier.offset(x = 8.dp)) { Icon(Icons.Outlined.Close, "Remove these hours", tint = c.icon) }
+        IconButton(onClick = onRemove, enabled = enabled, modifier = Modifier.offset(x = 8.dp)) { Icon(Icons.Outlined.Close, "Remove $from to $to", tint = c.icon) }
     }
     if (picking != 0) TimeOfDayPicker(clockTyped(if (picking == PICK_FROM) s.from else s.to) ?: LocalTime.of(9, 0), onDismiss = { picking = 0 }) { time ->
         val which = picking
@@ -242,7 +253,7 @@ private fun DayToggle(day: WeekDay, on: Boolean, enabled: Boolean, modifier: Mod
     val c = Matty.colors
     Box(modifier.heightIn(min = 48.dp).toggleable(on, enabled = enabled, role = Role.Checkbox, onValueChange = onChange).semantics { contentDescription = day.name }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(38.dp).background(if (on) c.accent.copy(alpha = 0.22f) else c.pill, CircleShape), contentAlignment = Alignment.Center) {
-            Text(day.letter, color = if (on) c.accent else c.textTertiary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text(day.letter, color = if (on) c.accent else c.textSecondary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
 }
@@ -267,12 +278,12 @@ private fun OffPart(draft: HoursDraft, now: Long) = MattyCard(Modifier.fillMaxWi
     if (h.off.size < DAYS_OFF_MOST) QuietAdd("Add a holiday", free) { draft.change { it.copy(off = it.off + anotherHoliday(todayIn(it.zone, now))) } }
 }
 
-/** One holiday: its days, whether they are up for plans then, and where they are when it is elsewhere. */
+/** One holiday: its days, whether they are up for plans then, and if they are, where that is when it is elsewhere. */
 @Composable
 private fun OffBlock(o: VnDaysOff, home: String, now: Long, enabled: Boolean, onRemove: () -> Unit, onChange: ((VnDaysOff) -> VnDaysOff) -> Unit) {
     val c = Matty.colors
     var picking by rememberSaveable { mutableIntStateOf(0) }
-    val today = todayIn(o.zone.ifEmpty { home }, now)
+    val today = todayIn(if (o.away) home else o.zone.ifEmpty { home }, now)
     val days = offWords(o, today)
     Row(verticalAlignment = Alignment.CenterVertically) {
         PillButton(days, enabled = enabled, height = 44.dp, modifier = Modifier.semantics { contentDescription = "Days: $days" }) { picking = PICK_FIRST }
@@ -281,7 +292,7 @@ private fun OffBlock(o: VnDaysOff, home: String, now: Long, enabled: Boolean, on
     }
     FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         SegmentedPill(listOf("Free", "Away"), selected = if (o.away) 1 else 0, onSelect = { at -> if (enabled) onChange { it.copy(away = at == 1) } }, modifier = Modifier.width(168.dp))
-        TextButton(onClick = { picking = PICK_ZONE }, enabled = enabled) { Text(if (o.zone.isEmpty()) "Another time zone" else "in ${zoneName(o.zone).place}", color = c.textSecondary) }
+        if (!o.away) TextButton(onClick = { picking = PICK_ZONE }, enabled = enabled) { Text(if (o.zone.isEmpty()) "Another time zone" else "in ${zoneName(o.zone).place}", color = c.textSecondary) }
     }
     val first = dayTyped(o.first) ?: today
     when (picking) {

@@ -60,11 +60,11 @@ internal fun offWords(o: VnDaysOff, today: LocalDate): String {
     return if (last == first) shown(first) else "${shown(first)} – ${shown(last)}"
 }
 
-/** [h] as it is kept: days and holidays in order, and no zone for a holiday that is in that of the hours. */
+/** [h] as it is sent and kept: days and holidays in order, and no zone for a holiday away, or one in that of the hours. */
 internal fun tidiedHours(h: VnHours): VnHours = VnHours(
     zone = h.zone,
     shifts = h.shifts.map { it.copy(days = it.days.distinct().sorted()) },
-    off = h.off.map { if (it.zone == h.zone) it.copy(zone = "") else it }.sortedBy { it.first },
+    off = h.off.map { if (it.away || it.zone == h.zone) it.copy(zone = "") else it }.sortedBy { it.first },
 )
 
 /** Whether [a] and [b] say the same, whenever they were saved. */
@@ -99,12 +99,13 @@ private val COUNTRIES = listOf("Brazil/", "Canada/", "Chile/", "Mexico/", "US/")
 private val STATES = listOf("ACT", "LHI", "NSW", "North", "Queensland", "South", "Tasmania", "Victoria", "West", "Yancowinna").map { "Australia/$it" }
 
 /**
- * The zones that [query] finds, by place, and first those whose place begins with it. Before anything
- * is searched for, the phone's own ([here]) and the one chosen [now] stand on top.
+ * The zones that [query] finds, each word of it by itself, by place, and first those whose place begins
+ * with it. Before anything is searched for, the phone's own ([here]) and the one chosen [now] stand on top.
  */
 internal fun placesFound(query: String, here: String, now: String, all: Collection<String> = ZoneId.getAvailableZoneIds()): List<String> {
     val typed = Normalizer.normalize(query.trim(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
-    val found = zoneChoices(typed, all).filter { z -> COUNTRIES.none(z::startsWith) && (typed.isNotEmpty() || z !in STATES) }.sortedWith(compareBy({ zoneName(it).place.lowercase() }, { it }))
+    val words = typed.split(' ')
+    val found = zoneChoices("", all).filter { z -> words.all { z.contains(it, ignoreCase = true) } && COUNTRIES.none(z::startsWith) && (typed.isNotEmpty() || z !in STATES) }.sortedWith(compareBy({ zoneName(it).place.lowercase() }, { it }))
     return if (typed.isEmpty()) likelyFirst(if (zoneOf(now) != null) found + now else found, if (sameZone(here, now)) now else here, now).distinctBy(::zoneName)
     else found.partition { zoneName(it).place.startsWith(typed, ignoreCase = true) }.let { (begins, holds) -> begins + holds }
 }

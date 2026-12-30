@@ -540,10 +540,11 @@ and accounts need 4.11.0, and work hours and free times need 4.14.0. It covers:
   - when everybody is free (`FreeTimesFeature.kt`), from plugin 4.14.0, whose snapshot then carries
     `freeTimes`, for a reader who is linked or may join plans. `GET /free-times?zone=` as Plans opens
     and whenever `freeTimes` or `schedule` in the snapshot moves while it is open (and once a time it
-    said has passed), and with `&at=` and `&plan=` 300 ms after the last change of a time in the plan
-    editor, where a question that is overtaken is cancelled on the wire. The server works it out and
-    the app only words it (`FreeTimesLogic.kt`, the contract's words). The reader's own hours are the
-    page `Route.Plugin(id, mapOf("hours" to "1"))`: `GET`, `PUT` and `DELETE /me/hours`, held in memory
+    said has passed, every five minutes until that is answered), and with `&at=` and `&plan=` 300 ms
+    after the last change of a time in the plan editor, or of those two, where a question that is
+    overtaken is cancelled on the wire. The server works it out and the app only words it
+    (`FreeTimesLogic.kt`, the contract's words). The reader's own hours are the page
+    `Route.Plugin(id, mapOf("hours" to "1"))`: `GET`, `PUT` and `DELETE /me/hours`, held in memory
     while it is open and never written down
 - LIVE rings on streamers' avatars and a "Live on <name>" card with **Watch** on their profiles
 - The composer guard that refuses a bare Broadcast Box token

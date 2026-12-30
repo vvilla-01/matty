@@ -19,7 +19,6 @@ import ceo.villa.matty.ui.components.PillIconButton
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.key
@@ -53,7 +52,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +66,8 @@ import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.chat.timeLabel
 import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.PillButton
+import ceo.villa.matty.ui.rememberGridOnPage
+import ceo.villa.matty.ui.rememberOnPage
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.launch
 
@@ -199,14 +199,19 @@ internal fun PlansTab(plugin: VillaNetPlugin, host: PluginHost, snap: VnSnapshot
     // When everybody is free stands on top of them all, and of nothing planned as well.
     val freeTimes = freeTimesOffered(access, snap)
     if (freeTimes) KeepFreeTimes(plugin, snap, now, answering = snapError == null)
+    val zone = java.time.ZoneId.systemDefault()
     if (plans.isEmpty() && !freeTimes) {
         PanelMessage(Icons.Outlined.CalendarMonth, NOTHING_PLANNED, nothingPlannedWords(gone, linked), top, action = if (linked) { { PlanButton(plugin) } } else null)
         return
     }
-    val state = rememberLazyStaggeredGridState()
-    val before = (if (freeTimes) 1 else 0) + (if (linked) 1 else 0) + (if (gone) 1 else 0)
+    val state = rememberGridOnPage("plans")
+    // Its row grows as the first answer comes. Over a plan that a link names it comes with the answer
+    // instead: a list keeps its place under a row that is new, so that plan isn't pushed out of sight.
+    val free by plugin.freeTimes.free.collectAsState()
+    val over = freeTimes && (free != null || plans.none { it.id == highlight })
+    val before = (if (over) 1 else 0) + (if (linked) 1 else 0) + (if (gone) 1 else 0)
     // Opened from a plan posted in a chat: that one, scrolled to. Once: back from another tab, the list is where it was left.
-    var found by rememberSaveable { mutableStateOf<String?>(null) }
+    var found by rememberOnPage("plan found") { mutableStateOf<String?>(null) }
     LaunchedEffect(highlight) {
         if (found != highlight) plans.indexOfFirst { it.id == highlight }.takeIf { it >= 0 }?.let { state.scrollToItem(it + before); found = highlight }
     }
@@ -217,7 +222,7 @@ internal fun PlansTab(plugin: VillaNetPlugin, host: PluginHost, snap: VnSnapshot
         verticalItemSpacing = 12.dp, horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        if (freeTimes) item(key = "free", span = StaggeredGridItemSpan.FullLine) { FreeTimesCard(plugin, host, linked) }
+        if (over) item(key = "free", span = StaggeredGridItemSpan.FullLine) { FreeTimesCard(plugin, host, linked, zone) }
         if (plans.isEmpty()) {
             item(key = "none", span = StaggeredGridItemSpan.FullLine) {
                 EmptyState(Icons.Outlined.CalendarMonth, NOTHING_PLANNED, nothingPlannedWords(gone, linked), action = if (linked) { { PlanButton(plugin) } } else null)

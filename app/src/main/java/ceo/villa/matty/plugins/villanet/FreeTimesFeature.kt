@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ceo.villa.matty.data.runCatchingCancellable
-import ceo.villa.matty.plugins.PluginHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -75,7 +74,6 @@ internal class FreeTimesFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin
         _free.value = null
         _draft.value = null
         _unread.value = null
-        hoursOver = false
         shown = asked
     }
 
@@ -99,18 +97,6 @@ internal class FreeTimesFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin
         val api = asking ?: return null
         return runCatchingCancellable { api.freeTimes(ZoneId.systemDefault().id, at, plan) }.getOrNull()
     }
-
-    /** Whether the hours' page is over the panel it was opened from, which is then where it was once they close. */
-    var hoursOver = false
-        private set
-
-    fun openHours(host: PluginHost) {
-        hoursOver = true
-        host.openPanel(VILLANET_ID, mapOf(HOURS_ARG to "1"))
-    }
-
-    /** The hours' page has gone from the screen. */
-    fun hoursLeft() { hoursOver = false }
 
     /** The hours' page opened: they are read, unless something changed was left there. */
     suspend fun readHours() {

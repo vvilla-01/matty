@@ -22,7 +22,7 @@ data class VnFreeTimesRef(val version: String = "")
 @Serializable
 data class VnShift(val days: List<Int> = emptyList(), val from: String = "", val to: String = "")
 
-/** A holiday, its [first] and [last] day in it (`YYYY-MM-DD`): off work and free, or [away] and not free. [zone] is where they are then, "" for that of their hours. */
+/** A holiday, its [first] and [last] day in it (`YYYY-MM-DD`): off work and free, or [away] and not free. [zone] is where they are then, "" for that of their hours, and for one who is away. */
 @Serializable
 data class VnDaysOff(val first: String = "", val last: String = "", val away: Boolean = false, val zone: String = "")
 

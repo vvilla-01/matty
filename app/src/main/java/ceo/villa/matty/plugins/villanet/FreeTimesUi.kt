@@ -34,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.components.MattyCard
+import ceo.villa.matty.ui.rememberOnPage
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.delay
 import java.time.ZoneId
@@ -71,37 +71,49 @@ private const val ASK_AFTER_MS = 300L
 /** From this wide on, the chosen day stands beside the two weeks rather than under them. */
 private val SIDE_BY_SIDE = 600.dp
 
+/** How long after a read that failed, or brought only what has passed, the next one is made. */
+private const val READ_AGAIN_MS = 5 * 60_000L
+
 /** The space between two days. */
 private val DAY_GAP = 4.dp
 
-/** Reads the free times as Plans opens, and again when anybody's hours or plans change, when what was read has passed, and when the server answers again. */
+/** Reads the free times as Plans opens, and again when anybody's hours or plans change, when what was read has passed, when the server answers again, and when the phone is in another time zone. */
 @Composable
 internal fun KeepFreeTimes(plugin: VillaNetPlugin, snap: VnSnapshot, now: Long, answering: Boolean) {
+    val zone = ZoneId.systemDefault()
     val free by plugin.freeTimes.free.collectAsState()
-    val passed = free?.let { freeTimesPassed(it, now, ZoneId.systemDefault()) } == true
-    LaunchedEffect(plugin, snap.freeTimes, snap.schedule, answering) { plugin.freeTimes.read() }
-    LaunchedEffect(plugin, passed) { if (passed) plugin.freeTimes.read() }
+    val none = free == null
+    val passed = free?.let { freeTimesPassed(it, now, zone) } == true
+    LaunchedEffect(plugin, snap.freeTimes, snap.schedule, answering, zone) { plugin.freeTimes.read() }
+    LaunchedEffect(plugin, none, passed) {
+        // The first read is the one above.
+        if (none) delay(READ_AGAIN_MS)
+        while (none || passed) { plugin.freeTimes.read(); delay(READ_AGAIN_MS) }
+    }
 }
 
 /**
  * On top of Plans: the next two weeks with the best time of each day, what the chosen one means for
  * everybody, and the way to the reader's own hours. Nothing before the first answer, and then it
- * grows into its place: the row it is in is there from the start.
+ * grows into its place: the row it is in is there from the start. Its times are those of [zone], the phone's.
  */
 @Composable
-internal fun FreeTimesCard(plugin: VillaNetPlugin, host: PluginHost, linked: Boolean) {
+internal fun FreeTimesCard(plugin: VillaNetPlugin, host: PluginHost, linked: Boolean, zone: ZoneId) {
     val c = Matty.colors
     val free by plugin.freeTimes.free.collectAsState()
     val me = host.repo.myId
-    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    var chosen by rememberOnPage("free day") { mutableStateOf<String?>(null) }
     AnimatedVisibility(free != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         val f = free ?: return@AnimatedVisibility
         val instead = insteadOfDays(f, me)
         MattyCard(Modifier.fillMaxWidth(), padding = PaddingValues(bottom = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("When everyone’s free", style = MaterialTheme.typography.titleSmall, color = c.title, modifier = Modifier.weight(1f).padding(vertical = 8.dp).semantics { heading() })
+                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    Text("When everyone’s free", style = MaterialTheme.typography.titleSmall, color = c.title, modifier = Modifier.semantics { heading() })
+                    countingWords(f.people, me).takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
+                }
                 val mine = f.people.any { it.userId == me }
-                TextButton(onClick = { plugin.freeTimes.openHours(host) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                TextButton(onClick = { host.openPanel(VILLANET_ID, mapOf(HOURS_ARG to "1")) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
                     Text(if (mine) "Your hours" else "Add your hours", color = if (mine) c.textSecondary else c.accent)
                 }
             }
@@ -109,12 +121,12 @@ internal fun FreeTimesCard(plugin: VillaNetPlugin, host: PluginHost, linked: Boo
             else dayShownOf(f, chosen)?.let { day ->
                 val best = day.best ?: return@let
                 BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    val about: @Composable (Modifier) -> Unit = { modifier -> ChosenDay(f, best, me, modifier, onPlan = if (linked) { { plugin.plans.planNew(it) } } else null) }
+                    val about: @Composable (Modifier) -> Unit = { modifier -> ChosenDay(f, best, me, zone, modifier, onPlan = if (linked) { { plugin.plans.planNew(it) } } else null) }
                     if (maxWidth >= SIDE_BY_SIDE) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                        TwoWeeks(f, me, day.date, Modifier.weight(1.2f)) { chosen = it }
+                        TwoWeeks(f, me, zone, day.date, Modifier.weight(1.2f)) { chosen = it }
                         about(Modifier.weight(1f))
                     } else Column {
-                        TwoWeeks(f, me, day.date, Modifier.fillMaxWidth()) { chosen = it }
+                        TwoWeeks(f, me, zone, day.date, Modifier.fillMaxWidth()) { chosen = it }
                         about(Modifier.fillMaxWidth().padding(top = 14.dp))
                     }
                 }
@@ -125,9 +137,9 @@ internal fun FreeTimesCard(plugin: VillaNetPlugin, host: PluginHost, linked: Boo
 
 /** Two rows of seven days from today on, each a choice while it has a good time. */
 @Composable
-private fun TwoWeeks(free: VnFreeTimes, me: String, chosen: String, modifier: Modifier, onChoose: (String) -> Unit) {
+private fun TwoWeeks(free: VnFreeTimes, me: String, zone: ZoneId, chosen: String, modifier: Modifier, onChoose: (String) -> Unit) {
     val c = Matty.colors
-    val cells = remember(free, me) { dayCells(free, me) }
+    val cells = remember(free, me, zone) { dayCells(free, me) }
     val letters = remember(free) { dayLetters(free) }
     val measurer = rememberTextMeasurer()
     // Without the letter spacing of a label: the room is a seventh of a phone.
@@ -194,9 +206,8 @@ private const val SMALLER_LEAST = 0.85f
 
 /** What the chosen day's time means for everybody, and planning a stream then for who may ([onPlan]). */
 @Composable
-private fun ChosenDay(free: VnFreeTimes, best: VnFreeStart, me: String, modifier: Modifier, onPlan: ((Long) -> Unit)?) {
+private fun ChosenDay(free: VnFreeTimes, best: VnFreeStart, me: String, zone: ZoneId, modifier: Modifier, onPlan: ((Long) -> Unit)?) {
     val c = Matty.colors
-    val zone = ZoneId.systemDefault()
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(bestWhen(best.start, zone), style = MaterialTheme.typography.titleSmall, color = c.title)
@@ -239,18 +250,19 @@ internal fun FreeAtTime(plugin: VillaNetPlugin, at: Long, plan: String?, now: Lo
     val access by plugin.access.collectAsState()
     val snap by plugin.snapshot.collectAsState()
     val offered = freeTimesOffered(access, snap)
-    var free by remember { mutableStateOf(plugin.freeTimes.knownAt(at)) }
+    val zone = ZoneId.systemDefault()
+    // What is known counts the plan being moved as one that keeps its people from this time.
+    var free by remember { mutableStateOf(if (plan == null) plugin.freeTimes.knownAt(at) else null) }
     var took by remember { mutableStateOf<Long?>(null) }
     var height by remember { mutableIntStateOf(0) }
     val room = with(LocalDensity.current) { if (took == at) height.toDp() else 0.dp }
-    LaunchedEffect(plugin, at, plan, offered) {
+    LaunchedEffect(plugin, at, plan, offered, snap?.freeTimes, snap?.schedule, zone) {
         if (!offered) { free = null; return@LaunchedEffect }
         delay(ASK_AFTER_MS)
         // One that fails leaves what is known of this time, and nothing of another.
         free = plugin.freeTimes.readAt(at, plan) ?: free?.takeIf { it.asked?.start == at }
     }
     val c = Matty.colors
-    val zone = ZoneId.systemDefault()
     val me = plugin.repo?.myId.orEmpty()
     val f = free
     val line = f?.let { askedLine(it, me, zone) }

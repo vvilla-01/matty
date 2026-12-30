@@ -63,6 +63,22 @@ class HoursLogicTest {
     }
 
     @Test
+    fun aHolidayAwayHasNoTimeZone() {
+        val d = HoursDraft(saved, "Europe/London")
+        d.off(0) { it.copy(zone = "Asia/Tokyo") }
+        d.off(0) { it.copy(away = true) }
+        assertEquals("none is sent", VnDaysOff("2027-01-04", "2027-01-08", away = true), tidiedHours(d.now).off.single())
+        d.off(0) { it.copy(away = false) }
+        assertEquals("free again, it is where it was", "Asia/Tokyo", tidiedHours(d.now).off.single().zone)
+        val away = HoursDraft(saved.copy(off = listOf(VnDaysOff("2027-01-04", "2027-01-08", away = true))), "Europe/London")
+        away.off(0) { it.copy(away = false) }
+        away.off(0) { it.copy(zone = "Asia/Tokyo") }
+        assertTrue(away.savable)
+        away.off(0) { it.copy(away = true) }
+        assertFalse("what would be sent is what is saved", away.savable || away.changed)
+    }
+
+    @Test
     fun hoursOnNoDayWait() {
         val d = HoursDraft(saved, "Europe/London")
         d.shift(0) { it.copy(days = emptyList()) }
@@ -181,6 +197,8 @@ class HoursLogicTest {
         assertEquals(listOf("America/New_York"), found(" new york "))
         assertEquals("as it is written there", listOf("America/Sao_Paulo"), found("São"))
         assertEquals("by the region", listOf("America/New_York", "America/Sao_Paulo"), found("america"))
+        assertEquals("each word by itself", listOf("America/New_York"), found("york america"))
+        assertEquals(emptyList<String>(), found("york asia"))
         assertEquals(emptyList<String>(), found("nowhere"))
         assertEquals("one place once, by the name chosen", "UTC", found("", here = "Etc/UTC", now = "UTC").first())
         assertEquals("one chosen by an older name", listOf("Europe/London", "US/Central"), found("", now = "US/Central").take(2))

@@ -207,16 +207,15 @@ internal class WatchFeature(plugin: VillaNetPlugin, private val clock: () -> Lon
 
     /**
      * The panel is leaving the screen, from [p]. When it is the app's own lock that takes it away
-     * (nothing of a server is on screen while it is locked), the place is kept for the unlock, and
-     * so it is for coming back from the reader's hours, which open from the Plans tab. A panel of
-     * [of], a server that was just switched away from, leaves nothing for the next one.
+     * (nothing of a server is on screen while it is locked), the place is kept for the unlock. A
+     * panel of [of], a server that was just switched away from, leaves nothing for the next one.
      */
     fun leftFrom(of: ChatRepository, p: PanelPlace) {
         val r = repo?.takeIf { it === of } ?: return
-        if (plugin.freeTimes.hoursOver || (r.policy.value.asksUnlock && AppLock.book.isLocked(r.server.id, AppLock.now()))) place = p
+        if (r.policy.value.asksUnlock && AppLock.book.isLocked(r.server.id, AppLock.now())) place = p
     }
 
-    /** Where the panel opened with [args] was before the app's lock, or the reader's hours, once. */
+    /** Where the panel opened with [args] was before the app's lock, once. */
     fun placeBefore(args: Map<String, String>): PanelPlace? = place?.takeIf { it.args == args }.also { place = null }
 
     // ---- the sheet about a stream ------------------------------------------------------------------

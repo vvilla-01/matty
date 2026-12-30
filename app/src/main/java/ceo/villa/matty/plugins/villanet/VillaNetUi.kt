@@ -123,6 +123,7 @@ import ceo.villa.matty.ui.components.Pill
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.components.SwipedTabs
+import ceo.villa.matty.ui.rememberOnPage
 import ceo.villa.matty.ui.theme.Matty
 import ceo.villa.matty.ui.theme.VillaNetRed
 import ceo.villa.matty.ui.theme.VillaNetRedOnBlack
@@ -205,7 +206,7 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
     ) { there -> boardOpened(there, plugin.awards.notes.board, plugin.boards.value.boards ?: VnBoards()) }
     var tab by pages
     val boardsPlace = rememberBoardsPlace()
-    var openClip by remember { mutableStateOf(if (before != null) before.clip else args["clip"]) }
+    var openClip by rememberOnPage("panel clip") { mutableStateOf(if (before != null) before.clip else args["clip"]) }
     // A stream started from a plan, or from a profile over the panel, plays on the Live tab.
     LaunchedEffect(plugin) { plugin.plans.toLive.collect { tab = 0 } }
     val c = Matty.colors

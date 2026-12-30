@@ -66,6 +66,17 @@ class FreeTimesLogicTest {
     }
 
     @Test
+    fun whoIsCountedIsSaidOnceThereAreTwo() {
+        fun of(vararg who: String) = who.map { id -> people.first { it.userId == "uid-$id" } }
+        assertEquals("", countingWords(emptyList(), me))
+        assertEquals("", countingWords(of("bob"), me))
+        assertEquals("the reader is last", "Counting Bob and you", countingWords(of("me", "bob"), me))
+        assertEquals("Counting Bob, Carol and you", countingWords(of("bob", "carol", "me"), me))
+        assertEquals("a reader who isn't counted", "Counting Alice, Bob and Carol", countingWords(of("alice", "bob", "carol"), me))
+        assertEquals("Counting 4 people", countingWords(of("alice", "bob", "carol", "me"), me))
+    }
+
+    @Test
     fun aNameIsWrittenAsItIs() {
         val lower = listOf(VnFreePerson("uid-bob", "bob"), VnFreePerson("uid-x", ""), VnFreePerson(me, "victor"))
         assertEquals("bob isn’t free then", askedWords(ids("bob"), lower, me))
@@ -98,6 +109,11 @@ class FreeTimesLogicTest {
         assertEquals("15:00 for Alice · 21:00 for Bob · 22:00 for Carol · and 2 more", clocksWords(at(1, 20), five, people, me, zone))
         assertEquals("15:00 for Alice · 21:00 for Bob · 22:00 for Carol", clocksWords(at(1, 20), five.take(3), people, me, zone))
         assertEquals("three on one clock too", "21:00 for 3 people", clocksWords(at(1, 20), clocks("bob" to 60, "carol" to 60, "erin" to 60), people, me, zone))
+    }
+
+    @Test
+    fun aClockThatCannotBeIsLeftOut() {
+        assertEquals("02:00 for Erin · 14:00 Sat for Bob", clocksWords(at(1, 20), clocks("bob" to 1080, "carol" to 1081, "dave" to 40_000_000, "erin" to -1080, "alice" to -1081), people, me, zone))
     }
 
     @Test
@@ -166,6 +182,11 @@ class FreeTimesLogicTest {
     }
 
     @Test
+    fun thereAreTwoWeeksOfThemHoweverManyWereSent() {
+        assertEquals(14, dayCells(VnFreeTimes(people, days(*arrayOfNulls<VnFreeStart>(200))), me).size)
+    }
+
+    @Test
     fun theLettersBeginWithToday() {
         val fortnight = days(*arrayOfNulls<VnFreeStart>(14))
         assertEquals(listOf("F", "S", "S", "M", "T", "W", "T"), dayLetters(VnFreeTimes(days = fortnight), Locale.UK))
@@ -227,6 +248,7 @@ class FreeTimesLogicTest {
         TimeZone.setDefault(TimeZone.getTimeZone(chicago))
         assertNull(insteadOfDays(free, me))
         assertEquals(14, dayCells(free, me).size)
+        assertEquals("Counting Bob, Carol and Dave", countingWords(free.people, me))
         assertEquals("Monday October 5, 17:30, everyone’s free", dayCells(free, me)[0].said)
         assertEquals("Wednesday October 7, 22:00, all but Bob" to DayLook.Most, dayCells(free, me)[2].let { it.said to it.look })
         val pick = checkNotNull(dayShownOf(free, null)?.best)

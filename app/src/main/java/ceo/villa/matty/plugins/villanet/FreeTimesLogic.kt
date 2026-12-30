@@ -22,8 +22,17 @@ internal fun freeTimesOffered(access: VnAccess?, snap: VnSnapshot?): Boolean = s
 /** Fewer than this many people with hours is nothing to compare. */
 private const val FREE_PEOPLE_LEAST = 2
 
+/** How many who are counted are named; more are only a number. */
+private const val COUNTED_NAMED_MOST = 3
+
 /** How many clocks are told apart before the rest are only counted. */
 private const val CLOCKS_MOST = 3
+
+/** What a clock can read ahead of UTC or behind it, in minutes. */
+private val CLOCK_OFFSETS = -18 * 60..18 * 60
+
+/** How many days there are to choose from. */
+private const val DAYS_MOST = 14
 
 // ---- names ---------------------------------------------------------------------------------------
 
@@ -32,6 +41,13 @@ private fun named(ids: List<String>, people: List<VnFreePerson>, me: String): Li
     ids.filter { it != me }.map { id -> people.firstOrNull { it.userId == id }?.who.orEmpty().ifBlank { "Somebody" } } + ids.filter { it == me }.map { "you" }
 
 // ---- the words -----------------------------------------------------------------------------------
+
+/** Who “everyone” is, as the others entered nothing: "Counting Bob and you", "Counting Bob, Carol and you", "Counting 8 people"; "" for too few to compare. */
+internal fun countingWords(people: List<VnFreePerson>, me: String): String = when {
+    people.size < FREE_PEOPLE_LEAST -> ""
+    people.size > COUNTED_NAMED_MOST -> "Counting ${people.size} people"
+    else -> "Counting ${listed(named(people.map { it.userId }, people, me))}"
+}
 
 /** Who of [people] a suggested time suits: "Everyone’s free", "All but Bob", "5 of 8 free". */
 internal fun suitsWords(out: List<String>, people: List<VnFreePerson>, me: String): String = when (out.size) {
@@ -65,7 +81,7 @@ internal fun holidayWords(holiday: List<String>, people: List<VnFreePerson>, me:
 /** What the clocks of people elsewhere read at [start]: "02:00 for Erin · 11:00 for Bob and Carol · 13:00 for 3 people", with the weekday when it is another day there than in [zone]. */
 internal fun clocksWords(start: Long, clocks: List<VnFreeClock>, people: List<VnFreePerson>, me: String, zone: ZoneId, locale: Locale = Locale.getDefault()): String {
     val here = dayOf(start, zone)
-    val groups = clocks.groupBy { it.offset }.toSortedMap().map { (offset, those) ->
+    val groups = clocks.filter { it.offset in CLOCK_OFFSETS }.groupBy { it.offset }.toSortedMap().map { (offset, those) ->
         val there = Instant.ofEpochMilli(start).atOffset(ZoneOffset.ofTotalSeconds(offset * 60))
         val day = if (there.toLocalDate() == here) "" else " " + there.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
         val whose = if (those.size > 2) "${those.size} people" else listed(named(those.map { it.userId }, people, me))
@@ -123,7 +139,7 @@ internal enum class DayLook { Everyone, Most, None }
 /** One of the fourteen days: the day of the month, when to start ("" for no good time), and all of it [said] by a screen reader. */
 internal data class DayCell(val date: String, val day: String, val time: String, val look: DayLook, val said: String)
 
-internal fun dayCells(free: VnFreeTimes, me: String): List<DayCell> = free.days.mapNotNull { d ->
+internal fun dayCells(free: VnFreeTimes, me: String): List<DayCell> = free.days.take(DAYS_MOST).mapNotNull { d ->
     val date = dayTyped(d.date) ?: return@mapNotNull null
     val best = d.best
     val named = "${date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${dateShown(date, long = true)}"

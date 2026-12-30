@@ -382,14 +382,15 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   tap watches. Profiles list what somebody has planned
 - **When everyone's free** (on top of Plans; needs Matty Plugin 4.14.0): the next two weeks with the
   best time to start on each day, for everybody who entered their work hours, whatever their time
-  zone. Tap a day to see who it suits, for how long, and what the clocks of people elsewhere read
-  then; **Plan it** starts a plan at that time. While you choose a time for a plan, a line under it
-  says who isn't free, and offers a better time close by when there is one; you can plan it anyway.
-  **Your hours** holds when you work, on as many different days and times as you need (night shifts
-  too), your time zone, and your holidays: **Free** for off work and up for plans, **Away** for not
-  free at all, in another time zone if you are elsewhere. Others only learn whether you are free,
-  whether you are away on holiday and what your clock reads, never your hours. **Remove my hours**
-  takes them all away
+  zone; a line under the title says who is counted. Tap a day to see who it suits, for how long, and
+  what the clocks of people elsewhere read then; **Plan it** starts a plan at that time. While you
+  choose a time for a plan, a line under it says who isn't free, and offers a better time close by
+  when there is one; you can plan it anyway. **Your hours** holds when you work, on as many
+  different days and times as you need (night shifts too), your time zone, and your holidays:
+  **Free** for off work and up for plans, in another time zone if you are elsewhere, **Away** for
+  not free at all, which has no time zone. Others only learn when you are free, on which days you
+  are away on holiday and what your clock reads, never your hours. **Remove my hours** takes them
+  all away, once you have said so
 - **Boards and awards**: boards for Streamers, Snoopers, Clippers, Chat and Achievements, with your
   own row lit up, the medals of the months that are over and each streamer's biggest fan. The awards
   somebody shows stand beside their name in chat, the member list, stream cards, boards and clips.
