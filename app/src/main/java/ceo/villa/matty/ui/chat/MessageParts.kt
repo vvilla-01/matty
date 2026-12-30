@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -126,14 +127,17 @@ fun PostMediaImage(url: String, images: Map<String, PostImage>, alt: String = ""
     // One the server hasn't measured (a message on its way, a site that was slow to answer) takes the
     // shape of the picture itself once that is in, as a file's tile does, instead of standing between bars.
     val address = remember(url, repo) { repo.client.behindProxy(url).orEmpty().ifEmpty { url } }
-    val shapesLearned by container.mediaShapes.version.collectAsState()
-    val shape = remember(meta, address, shapesLearned) { shapeOf(meta) ?: container.mediaShapes.shape(address) ?: (16f / 9f) }
-    val ratio by animateFloatAsState(shape, tween(TILE_RESIZE_MS), label = "pictureShape")
+    // Its own shape is known here from then on: an edited message can come without the sizes it had.
+    var own by remember(address) { mutableStateOf(container.mediaShapes.shape(address)) }
+    val ratio by animateFloatAsState(shapeOf(meta) ?: own ?: (16f / 9f), tween(TILE_RESIZE_MS), label = "pictureShape")
     val isGif = meta?.format == "gif" || url.contains(".gif", true) || url.contains("giphy.com", true)
     val context = LocalContext.current
+    // Read as large as its box can get, not as the box is at that moment: that may still take the picture's shape.
+    val largest = with(LocalDensity.current) { coil3.size.Size(maxWidth.roundToPx(), maxHeight.roundToPx()) }
     // No request at all for an address that isn't loaded (src is null): only the placeholder.
-    val model = remember(src, settings.autoplayGifs) {
-        src?.let { if (isGif) gifRequest(context, it, settings.autoplayGifs) else ImageRequest.Builder(context).data(it).build() }
+    val model = remember(src, settings.autoplayGifs, largest) {
+        val request = src?.let { if (isGif) gifRequest(context, it, settings.autoplayGifs) else ImageRequest.Builder(context).data(it).build() }
+        if (contentScale == ContentScale.Fit) request?.newBuilder()?.size(largest)?.build() else request
     }
     // Full screen it opens out of this very place.
     val spots = remember { PictureSpots() }
@@ -156,7 +160,12 @@ fun PostMediaImage(url: String, images: Map<String, PostImage>, alt: String = ""
                 spots.of(url).painter = it.painter
                 val image = it.result.image
                 // One that is cropped fills its box as it is, so it learns nothing.
-                if (contentScale == ContentScale.Fit && shapeOf(meta) == null && image.height > 0) container.mediaShapes.learn(address, image.width.toFloat() / image.height)
+                if (contentScale == ContentScale.Fit && image.width > 0 && image.height > 0) {
+                    val shape = own ?: (image.width.toFloat() / image.height)
+                    own = shape
+                    // Kept for the next time it is drawn, and for the message that takes this one's place once it is sent.
+                    if (shapeOf(meta) == null) container.mediaShapes.learn(address, shape)
+                }
             },
         )
         if (isGif && !waits) {

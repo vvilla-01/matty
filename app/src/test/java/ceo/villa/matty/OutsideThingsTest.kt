@@ -193,13 +193,16 @@ class OutsideThingsTest {
         val parts = source("ui/chat/MessageParts.kt")
         val picture = parts.substring(parts.indexOf("fun PostMediaImage("), parts.indexOf("fun FileAttachments("))
         // The server's size first, then the shape learned from the picture, and only until that is in a 16:9 box.
-        assertTrue("shapeOf(meta) ?: container.mediaShapes.shape(address) ?: (16f / 9f)" in picture)
+        assertTrue("val ratio by animateFloatAsState(shapeOf(meta) ?: own ?: (16f / 9f), tween(TILE_RESIZE_MS)" in picture)
+        assertTrue("var own by remember(address) { mutableStateOf(container.mediaShapes.shape(address)) }" in picture)
         assertTrue("val meta = remember(url, images, repo) { measureOf(url, images, repo.client) }" in picture)
         // A message on its way has the picture's own address and the one that comes back has the proxy's: one shape for both.
         assertTrue("val address = remember(url, repo) { repo.client.behindProxy(url).orEmpty().ifEmpty { url } }" in picture)
-        assertTrue("if (contentScale == ContentScale.Fit && shapeOf(meta) == null && image.height > 0) container.mediaShapes.learn(address, image.width.toFloat() / image.height)" in picture)
-        assertTrue("val shapesLearned by container.mediaShapes.version.collectAsState()" in picture)
-        assertTrue("val ratio by animateFloatAsState(shape, tween(TILE_RESIZE_MS)" in picture)
+        assertTrue("if (shapeOf(meta) == null) container.mediaShapes.learn(address, shape)" in picture)
+        // Not told of every shape learned anywhere: a message can hold 150 pictures.
+        assertFalse("mediaShapes.version" in picture)
+        // Read once, for the largest its box can get: in the box it has before its shape is known it would be too small.
+        assertTrue("if (contentScale == ContentScale.Fit) request?.newBuilder()?.size(largest)?.build() else request" in picture)
         for (file in listOf("ui/chat/MessageParts.kt", "ui/chat/MarkdownView.kt")) assertFalse("$file: sizes are looked up in one place", Regex("""images\[""").containsMatchIn(source(file)))
     }
 
