@@ -80,13 +80,14 @@ class StartWindow {
 
     /**
      * Android's start window, handed to Matty with Matty's first frame beneath it. It goes at once when
-     * there is no cover. Otherwise only its ground goes, so that the glow of the cover comes up round the
-     * logo, which stays where it is: Android draws it in a process of its own, so nothing Matty is busy
-     * with can make it stutter. Handed over too late, the window is empty: then Matty draws the logo itself.
+     * there is no cover, or one that is going already. Otherwise only its ground goes, so that the glow of
+     * the cover comes up round the logo, which stays where it is: Android draws it in a process of its own,
+     * so nothing Matty is busy with can make it stutter. Handed over too late, the window is empty: then
+     * Matty draws the logo itself.
      */
     fun handOver(window: SplashScreenView) {
         if (left > 0f && SystemClock.uptimeMillis() - since >= ANDROID_WAITS_MS) return window.remove()
-        val alone = left == 0f || window.iconView == null
+        val alone = left < 1f || window.iconView == null
         if (!alone) logo = window
         val ground = window.background?.alpha ?: 0
         ValueAnimator.ofFloat(1f, 0f).apply {
