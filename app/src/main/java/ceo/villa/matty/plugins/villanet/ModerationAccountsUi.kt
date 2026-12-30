@@ -30,6 +30,7 @@ import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.RowsSheet
 import ceo.villa.matty.ui.components.SearchBox
 import ceo.villa.matty.ui.components.SectionLabel
+import ceo.villa.matty.ui.rememberLinkWays
 import ceo.villa.matty.ui.rememberListOnPage
 import ceo.villa.matty.ui.rememberOnPage
 import ceo.villa.matty.ui.theme.Matty
@@ -98,7 +99,7 @@ internal fun AccountSheet(host: PluginHost, work: PageWork, service: SignInServi
     }
     RowsSheet(who, listOf(service.title, connectedLine(service, p)).filter { it.isNotEmpty() }.joinToString(" · "), onDismiss = onDismiss) {
         if (service == SignInService.Twitch) {
-            twitchPageOf(p)?.let { page -> ActionRow(Icons.Outlined.OpenInBrowser, "Open their channel on Twitch") { onDismiss(); host.openUrl(page) } }
+            twitchPageOf(p)?.let { page -> ActionRow(Icons.Outlined.OpenInBrowser, "Open their channel ${rememberLinkWays(page).app?.let { "in ${it.label}" } ?: "on Twitch"}") { onDismiss(); host.openUrl(page) } }
             ActionRow(Icons.Outlined.AllInclusive, if (p.allDay) "Not always on" else "Always on",
                 if (p.allDay) "Their channel counts as live again when it is" else "Marks a channel that runs day and night: no live badge and no time on the air") {
                 onDismiss()

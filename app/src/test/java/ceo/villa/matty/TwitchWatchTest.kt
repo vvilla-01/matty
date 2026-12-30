@@ -165,7 +165,7 @@ class TwitchWatchTest {
         assertFalse("the screen is gone", twitchGoesOutsideNow(Lifecycle.State.DESTROYED))
         assertFalse(twitchGoesOutsideNow(Lifecycle.State.INITIALIZED))
         // Every answer that sends Twitch outside goes through it, then closes; only the reader's
-        // own tap on Open on Twitch opens it directly.
+        // own tap on Open on Twitch (or in OpenTubeX) opens it directly.
         val screen = code("plugins/villanet/TwitchScreen.kt")
         val leave = screen.indexOfFirst { it.startsWith("val leave = @DontMemoize { url: String ->") }
         assertTrue(leave >= 0)
@@ -175,7 +175,7 @@ class TwitchWatchTest {
         assertTrue(answers.toString(), answers.none { "openOutside(" in it })
         assertEquals(3, answers.count { "leave(channel)" in it })
         assertEquals(1, screen.count { "openOutside(context, channel)" in it })
-        assertTrue(screen.single { "openOutside(context, channel)" in it }.startsWith("if (channel != null) PillButton(\"Open on Twitch\""))
+        assertTrue(screen.single { "openOutside(context, channel)" in it }.startsWith("if (channel != null) PillButton(twitchWords(channel)"))
     }
 
     @Test
@@ -406,6 +406,9 @@ class TwitchWatchTest {
         val view = body.indexOfFirst { "Intent.ACTION_VIEW" in it }
         val tab = body.indexOfFirst { "CustomTabsIntent" in it }
         assertTrue("ACTION_VIEW first, a Custom Tab only when nothing else can", view in 0 until tab)
+        val app = body.indexOfFirst { "!toTwitch && openInLinkApp(context, url)) return" in it }
+        assertTrue("OpenTubeX before both, where Settings has it", app in 0 until view)
+        assertTrue("a way out of Twitch's own player stays with Twitch", out.any { "onOutside = { openOutside(context, it, toTwitch = true) }" in it })
         val ui = panelSource()
         assertFalse("no Twitch tap goes through openUrl", ui.contains("host.openUrl(\"https://www.twitch.tv/"))
     }

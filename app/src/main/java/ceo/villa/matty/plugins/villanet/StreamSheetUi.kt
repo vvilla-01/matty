@@ -73,7 +73,9 @@ import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.RowsSheet
+import ceo.villa.matty.ui.rememberLinkWays
 import ceo.villa.matty.ui.theme.Matty
+import ceo.villa.matty.ui.twitchWords
 
 // ---- a title, with what is in it ------------------------------------------------------------------
 
@@ -197,7 +199,7 @@ internal fun WatchedFacts(plugin: VillaNetPlugin, host: PluginHost, s: VnStream,
             // Before the voice server's channels were sent there is no channel to open.
             if (voice.channel != null) openVoiceChannel(plugin, host, voice.channel) else plugin.watching.show(s, inPanel = true)
         }
-        if (twitch != null) FactPill(ALSO_ON_TWITCH, "Open on Twitch", Icons.AutoMirrored.Outlined.OpenInNew) { openOutside(context, twitch) }
+        if (twitch != null) FactPill(ALSO_ON_TWITCH, twitchWords(twitch), Icons.AutoMirrored.Outlined.OpenInNew) { openOutside(context, twitch) }
     }
 }
 
@@ -265,7 +267,7 @@ private fun StreamSheet(plugin: VillaNetPlugin, host: PluginHost, opened: VnStre
         if (listed != null && playing != s.handle) {
             val outside = s.isTwitch && !plugin.twitchHereNow()
             PillButton(
-                if (outside) "Open on Twitch" else "Watch", Modifier.padding(horizontal = 8.dp).fillMaxWidth(), primary = true,
+                if (outside) twitchWords(twitchChannelUrl(s.twitchLogin)) else "Watch", Modifier.padding(horizontal = 8.dp).fillMaxWidth(), primary = true,
                 icon = if (outside) Icons.AutoMirrored.Outlined.OpenInNew else Icons.Outlined.PlayArrow,
             ) { close(); plugin.watching.watchFrom(host, s, inPanel) }
             Spacer(Modifier.height(8.dp))
@@ -278,7 +280,7 @@ private fun StreamSheet(plugin: VillaNetPlugin, host: PluginHost, opened: VnStre
             }
         }
         if (listed != null) alsoTwitchUrl(s)?.let { page ->
-            ActionRow(Icons.AutoMirrored.Outlined.OpenInNew, ALSO_ON_TWITCH, "Opens ${s.alsoTwitch}'s channel there") { openOutside(context, page) }
+            ActionRow(Icons.AutoMirrored.Outlined.OpenInNew, ALSO_ON_TWITCH, "Opens ${s.alsoTwitch}'s channel ${rememberLinkWays(page).app?.let { "in ${it.label}" } ?: "there"}") { openOutside(context, page) }
         }
         val watchers = watchersShown(s)
         if (listed != null && watchers != null && watchers.size + s.others > 0) {

@@ -440,7 +440,7 @@ private fun OpenGraphCard(og: OpenGraph, url: String, images: Map<String, PostIm
     val img = og.images?.firstOrNull()?.let { it.secureUrl.ifBlank { it.url } }
     Row(
         Modifier.widthIn(max = 360.dp).clip(RoundedCornerShape(14.dp)).background(c.card).leftBar(c.accent)
-            .clickable { actions.openUrl(og.url.ifBlank { url }) },
+            .combinedClickable(onClickLabel = "Open the link", onClick = { actions.openUrl(og.url.ifBlank { url }) }, onLongClick = ceo.villa.matty.ui.LocalMessageLongPress.current),
     ) {
         Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 12.dp, bottom = 12.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (og.siteName.isNotBlank()) Text(og.siteName, style = MaterialTheme.typography.labelSmall, color = c.textSecondary)

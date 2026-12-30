@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.StateFlow
 enum class ThemeMode { Oled, Dim, Light, System }
 enum class AccentMode { MaterialYou, Matty, VillaNet }
 
+/** Where YouTube links open. Automatic: the first of the others that is installed, else as [Usual]: YouTube's own app or a browser. */
+enum class YouTubeApp { Automatic, OpenTubeX, FreeTube, Usual }
+
 data class Settings(
     val theme: ThemeMode = ThemeMode.Oled,
     /** With the System theme, what the phone's night mode looks like: Dim rather than OLED black. */
@@ -37,6 +40,10 @@ data class Settings(
     val messagePreviews: Boolean = true,
     /** Ask before a link in a message opens outside Matty, with the address it really goes to. */
     val confirmLinks: Boolean = false,
+    /** The app for YouTube links. */
+    val youTubeApp: YouTubeApp = YouTubeApp.Automatic,
+    /** Links to videos on the other sites that OpenTubeX plays open there when it is installed. */
+    val openTubeXLinks: Boolean = true,
     /** GIFs and pictures from other sites load by themselves; off, each waits for a tap and GIF search is away. */
     val remotePictures: Boolean = true,
     /** Loud passages in live streams, clips and chat videos are softened, as Matty on the computer does. */
@@ -84,6 +91,8 @@ class AppSettings(context: Context) {
         avifTest = p.getBoolean("avif_test", false),
         messagePreviews = p.getBoolean("message_previews", true),
         confirmLinks = p.getBoolean("confirm_links", false),
+        youTubeApp = runCatching { YouTubeApp.valueOf(p.getString("youtube_app", null)!!) }.getOrDefault(YouTubeApp.Automatic),
+        openTubeXLinks = p.getBoolean("opentubex_links", true),
         remotePictures = p.getBoolean("remote_pictures", true),
         // Not "even_volume": 0.1.42 kept that as off for everybody who changed any setting, asked for or not.
         evenVolume = p.getBoolean("even_out_volume", true),
@@ -120,6 +129,8 @@ class AppSettings(context: Context) {
             .putBoolean("avif_test", s.avifTest)
             .putBoolean("message_previews", s.messagePreviews)
             .putBoolean("confirm_links", s.confirmLinks)
+            .putString("youtube_app", s.youTubeApp.name)
+            .putBoolean("opentubex_links", s.openTubeXLinks)
             .putBoolean("remote_pictures", s.remotePictures)
             .putBoolean("even_out_volume", s.evenVolume)
             .putBoolean("keep_messages", s.keepMessages)

@@ -1735,7 +1735,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
 
     /**
      * A tap on Twitch live [s] (the live list, a profile's card): its screen inside Matty when
-     * [twitchHere], otherwise the channel on Twitch, outside ([openOutside]).
+     * [twitchHere], otherwise the channel outside, on Twitch or in OpenTubeX ([openOutside]).
      */
     internal fun openTwitch(host: PluginHost, s: VnStream) {
         val channel = twitchChannelUrl(s.twitchLogin) ?: return

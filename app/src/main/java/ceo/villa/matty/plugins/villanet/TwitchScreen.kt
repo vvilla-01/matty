@@ -65,7 +65,11 @@ import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.components.PillButton
+import ceo.villa.matty.ui.openInLinkApp
+import ceo.villa.matty.ui.straysToLinkApp
 import ceo.villa.matty.ui.theme.Matty
+import ceo.villa.matty.ui.toBrowser
+import ceo.villa.matty.ui.twitchWords
 import kotlinx.coroutines.CancellationException
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -278,25 +282,27 @@ internal fun twitchNavigation(target: String, page: String, mainFrame: Boolean):
 }
 
 /**
- * Opens [url] (https only) outside Matty with a view intent, so the Twitch app takes a Twitch
- * address when it is installed; a Custom Tab only when nothing else can.
+ * Opens [url] (https only) outside Matty: in OpenTubeX where Settings has it take such links, else
+ * with a view intent, so the Twitch app takes a Twitch address when it is installed; a Custom Tab
+ * only when nothing else can. [toTwitch]: a way out of Twitch's own player, which leads to Twitch.
  */
-internal fun openOutside(context: Context, url: String) {
-    if (url.toWebUrlOrNull()?.isHttps != true) return
+internal fun openOutside(context: Context, url: String, toTwitch: Boolean = false) {
+    if (url.toWebUrlOrNull()?.isHttps != true || !toTwitch && openInLinkApp(context, url)) return
     val uri = Uri.parse(url)
     val newTask = context !is Activity
     val view = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
     if (newTask) view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    try { context.startActivity(view); return } catch (_: ActivityNotFoundException) {}
+    val strays = straysToLinkApp(context, uri, picked = toTwitch)
+    if (!strays) try { context.startActivity(view); return } catch (_: ActivityNotFoundException) {}
     runCatching {
         CustomTabsIntent.Builder().setShowTitle(true).build()
-            .apply { if (newTask) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            .apply { if (newTask) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); if (strays) intent.toBrowser() }
             .launchUrl(context, uri)
     }
 }
 
 /**
- * The Twitch screen: back, the channel's name and "Open on Twitch" over the player; sideways, the
+ * The Twitch screen: back, the channel's name and "Open on Twitch" (or in OpenTubeX) over the player; sideways, the
  * player alone fills the screen. Opening it stops the plugin's own stream and tells voice a stream
  * is starting; it goes when Matty is minimised, and its WebView, with its sound, goes with it.
  */
@@ -401,7 +407,7 @@ internal fun TwitchScreen(plugin: VillaNetPlugin, host: PluginHost, login: Strin
     val c = Matty.colors
     Column(Modifier.fillMaxSize().background(if (sideways) Color.Black else c.background)) {
         if (!sideways) FloatingTopBar(name.ifBlank { login }, onBack = { close() }) {
-            if (channel != null) PillButton("Open on Twitch", icon = Icons.AutoMirrored.Outlined.OpenInNew) { openOutside(context, channel) }
+            if (channel != null) PillButton(twitchWords(channel), icon = Icons.AutoMirrored.Outlined.OpenInNew) { openOutside(context, channel) }
         }
         // Nothing is drawn over the player.
         Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black).then(if (sideways) Modifier else Modifier.navigationBarsPadding())) {
@@ -411,7 +417,7 @@ internal fun TwitchScreen(plugin: VillaNetPlugin, host: PluginHost, login: Strin
                 stopped -> TwitchTrouble("The player stopped.") { tries++ }
                 why != null -> TwitchTrouble(why) { tries++ }
                 at == null -> CenteredLoading(Modifier.align(Alignment.Center))
-                else -> key(tries) { TwitchPlayer(at, hold, onFull = showFull, onOutside = { openOutside(context, it) }, onGone = { stopped = true }) }
+                else -> key(tries) { TwitchPlayer(at, hold, onFull = showFull, onOutside = { openOutside(context, it, toTwitch = true) }, onGone = { stopped = true }) }
             }
         }
     }

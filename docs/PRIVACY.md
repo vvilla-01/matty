@@ -218,6 +218,11 @@ and turns GIF search off. The mark in a picture's corner says which it was: a sh
 it out, a yellow triangle when it came straight from its site, which then saw your phone's address. Which site
 or server that was is kept with the picture in the app's picture cache, and goes with it.
 
+**Links to videos in other apps.** Matty asks Android whether OpenTubeX or FreeTube is installed. A link to
+a video that you tap goes to them as Settings → Chat has it. They get the address and nothing else. Matty
+builds it again from its own parts, so tracking parameters stay behind. What they load then, and from
+where, is up to them.
+
 **Uploads.** Photos, videos and sound files are uploaded under a random name — 128 random bits as 32 hex
 characters, the way MarkOut names its files — so a camera name like `PXL_20261110_221530.jpg`
 never reveals when or on what a picture was taken.
@@ -410,8 +415,8 @@ Matty's own web views (nowhere else on the phone) until you sign out, when Matty
 files the player caches are deleted when its screen closes. Matty sends Twitch nothing of yours,
 and the player cannot reach anything else in Matty. The player's web view has Google Safe Browsing
 on: on a phone whose WebView does that, the addresses it opens may be checked with Google.
-Closing the screen, or minimising Matty, stops it. Otherwise a tap opens the channel in the
-Twitch app or your browser instead: when that setting is off, when the plugin is older than
+Closing the screen, or minimising Matty, stops it. Otherwise a tap opens the channel in
+OpenTubeX (above), the Twitch app or your browser instead: when that setting is off, when the plugin is older than
 4.6.0, when your server's Site URL is one Twitch's player refuses, when the plugin keeps you
 locked or you may not watch its streams, and when Matty reaches your server under a name other
 than its Site URL's.
@@ -430,7 +435,8 @@ image proxy, and in the first moments after you sign in, before your server has 
 copies. Your server is told the address of the picture you look at, as it is with the image proxy. YouTube and Spotify links show as cards made from your server's link preview. Their
 pictures load as any link preview's picture does: from YouTube's or Spotify's picture servers, or
 through your server when it has a copy or its image proxy is on. Matty opens YouTube or Spotify only when you tap a
-card, and then in their app if you have it. With push notifications on, the UnifiedPush app you chose, and the push server it uses, carry them
+card, and then in their app if you have it. A YouTube link opens in OpenTubeX or FreeTube instead if you have
+one of them (above). With push notifications on, the UnifiedPush app you chose, and the push server it uses, carry them
 as above. No analytics, no crash reporting, no third-party SDKs that phone home. Links in messages
 open only if they're web or mail links. Notification actions are bound to the server they came
 from.

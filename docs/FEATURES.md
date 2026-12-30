@@ -51,9 +51,20 @@ ready).
 - YouTube and Spotify links show as cards made from the server's link preview: a video with its
   picture, a play mark and its title; a song, album, playlist, artist or podcast with its artwork,
   who made it and what it is. A tap opens it in the YouTube, YouTube Music or Spotify app when it is
-  installed, otherwise in the browser; a long press opens the message's menu. The card stands in
-  for the link's address when the address is the whole message, a line of its own, or the first or
-  last thing in it; the rest of the message stays as written
+  installed (YouTube in OpenTubeX or FreeTube, see below), otherwise in the browser; a long press opens
+  the message's menu. The card stands in for the link's address when the address is the whole message,
+  a line of its own, or the first or last thing in it; the rest of the message stays as written
+- Links to videos open in [OpenTubeX](https://opentubex.org) or in
+  [FreeTube](https://github.com/MarmadileManteater/FreeTubeAndroid) when they are installed: YouTube's
+  videos, playlists and channels in either of them, and in OpenTubeX also videos and music on Twitch,
+  Rumble, Kick, Odysee, PeerTube, Dailymotion, SoundCloud, Bandcamp, Bilibili, niconico, Vimeo,
+  media.ccc.de, TikTok, Instagram, Facebook and VK, and channels on Twitch, Rumble, Kick, Odysee,
+  Dailymotion, SoundCloud and Bilibili. Settings › Chat has the choice for YouTube (**Automatic** takes
+  OpenTubeX before FreeTube) and a switch for the other sites. For one link, hold it down, or the
+  message whose card it is, to open it in another of these apps, or in the site's own app or the
+  browser. Some links open as before and only offer OpenTubeX there: posts on X, Reddit, Bluesky and
+  Instagram, which can be without a video, albums on Bandcamp and sets on SoundCloud, of which OpenTubeX
+  plays the first song, and the short links of SoundCloud and Bilibili. OpenTubeX Lite plays YouTube only
 - The newest stretch of each conversation is kept on the device, encrypted, so a conversation opens
   at once and only what changed since is asked of the server; pictures, GIFs and video frames are
   kept the same way. Deleted messages leave the device too. With them the app keeps the people it
@@ -304,7 +315,7 @@ ready).
   address is its Site URL's host and the reader may watch its streams) played in Twitch's own
   player on a screen of their own inside Matty, full screen when you turn the phone sideways,
   its cached files deleted when the screen closes, and otherwise opened in
-  the Twitch app or the browser, native clip and plan cards in chat (a clip pops out right over the chat), LIVE rings on streamers' avatars, a Mumble mic on the avatars of people in voice chat (in chat, the member list, DMs and profiles, beside their presence dot), what people are playing on Steam under their names in the member list and DMs, Discord-style ("Playing ELDEN RING", in place of the plugin's "Live now" badge while they stream it), with the game on their profile, small Steam, Twitch and
+  OpenTubeX, the Twitch app or the browser, native clip and plan cards in chat (a clip pops out right over the chat), LIVE rings on streamers' avatars, a Mumble mic on the avatars of people in voice chat (in chat, the member list, DMs and profiles, beside their presence dot), what people are playing on Steam under their names in the member list and DMs, Discord-style ("Playing ELDEN RING", in place of the plugin's "Live now" badge while they stream it), with the game on their profile, small Steam, Twitch and
   Hytale icons beside the @username of those who connected them (Twitch from Matty Plugin 4.14.0), where a tap lists the accounts
   and opens one, or copies the Hytale name, the picture of their stream on their profile while they are live, awards and trophies on
   profiles (crowns, monthly medals, Top Snooper, Best Clipper, biggest fans, achievement coins —

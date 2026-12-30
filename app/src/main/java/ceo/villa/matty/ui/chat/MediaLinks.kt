@@ -66,9 +66,11 @@ private fun youTube(host: String, path: List<String>, u: okhttp3.HttpUrl): Media
     if (host == "youtu.be") return path.singleOrNull()?.let { video(it) }
     return when {
         path == listOf("watch") -> video(u.queryParameter("v"))
-        path == listOf("playlist") -> u.queryParameter("list")?.takeIf { playlistId.matches(it) }
+        path == listOf("playlist") || path == listOf("embed", "videoseries") -> u.queryParameter("list")?.takeIf { playlistId.matches(it) }
             ?.let { MediaLink.YouTube(MediaLink.YouTube.Kind.Playlist, it, "$site/playlist?list=$it") }
         path.size != 2 -> null
+        // Whatever a channel sends now. It has the length of a video's id.
+        path == listOf("embed", "live_stream") -> null
         path[0] == "shorts" -> path[1].takeIf { videoId.matches(it) }
             ?.let { MediaLink.YouTube(MediaLink.YouTube.Kind.Shorts, it, "https://www.youtube.com/shorts/$it") }
         path[0] == "live" -> path[1].takeIf { videoId.matches(it) }
@@ -130,6 +132,14 @@ fun mediaCardOf(post: Post, linkPreviews: Boolean): MediaCard? {
         if (hostOf(og.url) !in hosts) return null
     }
     return MediaCard(link, og, embed)
+}
+
+/** The address that the one link card of [post] opens (the one in the message where no card is drawn), or null without one or with several. */
+fun cardAddress(post: Post, linkPreviews: Boolean): String? {
+    val embed = post.metadata.embeds.orEmpty().singleOrNull { it.type == "opengraph" } ?: return null
+    mediaCardOf(post, linkPreviews)?.let { return it.link.canonical }
+    val og = embed.data?.takeIf { linkPreviews }?.let { runCatching { MattermostJson.decodeFromJsonElement(OpenGraph.serializer(), it) }.getOrNull() }
+    return og?.takeIf { it.title.isNotBlank() || it.description.isNotBlank() }?.url?.ifBlank { null } ?: embed.url
 }
 
 /**
