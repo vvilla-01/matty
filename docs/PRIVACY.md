@@ -308,7 +308,7 @@ could load it. The colors you choose are kept by the plugin with your account.
 
 **Levels.** Only on a server whose Matty Plugin is 4.8.0 or newer and whose admins have levels on.
 Matty sends nothing for them: the plugin works them out on your server from the messages posted
-there, and Matty only reads everybody's level, a profile's rank card and the Chat board.
+there, and Matty only reads everybody's level, the rank and progress on a profile and the Chat board.
 
 **Checking the app and the plugin.** How this copy of Matty is signed is read from Android on
 the phone, and sent nowhere on its own. Whether your server's Matty Plugin is a signed release is

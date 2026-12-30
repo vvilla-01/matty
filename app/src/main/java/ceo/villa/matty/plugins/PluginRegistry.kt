@@ -218,12 +218,19 @@ interface MattyPlugin {
     fun ProfileExtras(userId: String, host: PluginHost) {}
 
     /**
-     * Cards on a user's profile sheet and on your own You page, under who they are (VillaNET: the
-     * rank card while levels are on). [onSheet]: on the sheet, whose ground is a card's own colour,
-     * so a card there is drawn a step apart from it.
+     * Something small at the end of the line somebody's name is on, on their profile sheet and on
+     * your own You page (VillaNET: their level in a ring, while levels are on). The name wraps in
+     * the room it leaves.
      */
     @Composable
-    fun ProfileCards(userId: String, host: PluginHost, onSheet: Boolean) {}
+    fun ProfileBesideName(userId: String, host: PluginHost, modifier: Modifier) {}
+
+    /**
+     * Right after somebody's @username on the same two pages, no taller than its text (VillaNET:
+     * the icons of the services they connected).
+     */
+    @Composable
+    fun ProfileBesideHandle(userId: String, host: PluginHost, modifier: Modifier) {}
 
     /**
      * What a module adds to Your profile, the page where you change your name, your picture and

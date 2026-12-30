@@ -108,7 +108,7 @@ private fun connectPrompt(service: SignInService): String = when (service) {
 /** What connecting shows to whom and what the plugin ([name] on this server) keeps, said before anything is opened. */
 internal fun connectWords(service: SignInService, name: String): List<String> = when (service) {
     SignInService.Twitch -> listOf(
-        "While you are live on Twitch, everyone here sees your Twitch title, category, viewers and picture. Your time live on Twitch counts on the airtime boards.",
+        "Everyone who can open $name here sees which Twitch channel is yours. While you are live on Twitch, everyone here sees your Twitch title, category, viewers and picture. Your time live on Twitch counts on the airtime boards.",
         "$name keeps your Twitch name and those hours, never a password or token. Disconnect removes them.",
     )
     SignInService.Steam -> listOf(
