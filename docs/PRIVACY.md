@@ -189,13 +189,13 @@ where your file manager
 and other apps allowed to see videos can find it. It stays there after you sign out; delete it
 like any other video. Your server notes that you downloaded that clip.
 
-**Downloading a picture or a GIF.** Only when you tap **Download** with it full screen. An attachment
-comes from your server with your session. A GIF or picture from another site is saved from the copy
-Matty already has on the phone to show it; if that is gone, it is loaded once more the same way (from
-your server's copy or image proxy where it has one, else from that site, which never gets your
-session). It goes to the phone's shared Downloads/Matty folder, a picture from another site under a random name,
-where your file manager and other apps allowed to see pictures can find it. It stays there after you
-sign out; delete it like any other picture.
+**Downloading a picture or a GIF.** Only when you tap **Download** with it full screen. An
+attachment comes from your server with your session. A GIF or picture from another site is saved
+from the copy Matty already has on the phone to show it; if that is gone, it is loaded once more the
+same way (from your server's copy or image proxy where it has one, else from that site, which never
+gets your session). It goes to the phone's shared Downloads/Matty folder, a picture from another
+site under a random name, where your file manager and other apps allowed to see pictures can find
+it. It stays there after you sign out; delete it like any other picture.
 
 **Reporting a clip.** Only when you tap the flag on a clip and then **Report**. Matty tells your
 server which clip, with your session; your server keeps that you reported it and when, and shows

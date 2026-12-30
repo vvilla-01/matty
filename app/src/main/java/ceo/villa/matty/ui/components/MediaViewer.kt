@@ -24,8 +24,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -65,8 +68,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -87,6 +92,10 @@ import kotlinx.coroutines.launch
 /** How long a picture takes to the full screen, and back into its message. */
 private const val OPEN_MS = 320
 private const val CLOSE_MS = 260
+
+/** How long the dots show over a video that has just come up, and how high they stand there. */
+private const val DOTS_MS = 2_500L
+private val DotsOverVideo = 88.dp
 
 /** Off quickly, and slowly into place. */
 private val Settling = CubicBezierEasing(0.2f, 0f, 0f, 1f)
@@ -173,6 +182,8 @@ fun AnimatedVisibilityScope.MediaViewer(nav: Navigator, items: List<MediaItem>, 
     LaunchedEffect(Unit) { focus.clearFocus(); keyboard?.hide() }
     // One tap hides everything but the picture (top bar and system bars); another brings it back.
     var chrome by remember { mutableStateOf(true) }
+    // The controls of the video on screen are up. They start hidden, and its player says nothing of that.
+    var controls by remember { mutableStateOf(false) }
     // The photo on screen is zoomed in: one-finger drags pan it rather than turning the page.
     var zoomed by remember { mutableStateOf(false) }
     // The player of the video on screen, for the small player to take along.
@@ -223,9 +234,9 @@ fun AnimatedVisibilityScope.MediaViewer(nav: Navigator, items: List<MediaItem>, 
             val spot = from?.of(item.place)
             if (item.video) {
                 // A video grown out of its message plays once it is there.
-                VideoPage(item, spot, playing = onScreen && staying && !apart, onControlsVisible = { if (onScreen) chrome = it }, onHold = { h, here ->
+                VideoPage(item, spot, playing = onScreen && staying && !apart, onControlsVisible = { if (onScreen) { chrome = it; controls = it } }, onHold = { h, here ->
                     // Two pages change over in any order: the one that goes takes only its own away.
-                    if (here) playerHold = h else if (playerHold === h) playerHold = null
+                    if (here) playerHold = h else if (playerHold === h) { playerHold = null; controls = false }
                 })
             } else {
                 ZoomablePhoto(
@@ -265,14 +276,27 @@ fun AnimatedVisibilityScope.MediaViewer(nav: Navigator, items: List<MediaItem>, 
                 }
             }
             if (items.size > 1) {
-                AnimatedVisibility(chrome, modifier = Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-                    // Over a video they stand above its own controls: the seek bar's line is 76 dp up.
-                    val up by animateDpAsState(if (current.video) 88.dp else 18.dp, label = "dots")
+                // Over a video only for a moment, and then with its controls: they would lie on the picture as it plays.
+                var arriving by remember { mutableStateOf(true) }
+                LaunchedEffect(pager.currentPage) { arriving = true; delay(DOTS_MS); arriving = false }
+                val dots = chrome && (!current.video || (controls || arriving) && roomForDotsOverVideo())
+                AnimatedVisibility(dots, modifier = Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+                    // There they stand above its controls: the seek bar's line is 76 dp up.
+                    val up by animateDpAsState(if (current.video) DotsOverVideo else 18.dp, label = "dots")
                     PageDots(items.size, pager.currentPage, Modifier.navigationBarsPadding().padding(bottom = up))
                 }
             }
         }
     }
+}
+
+/** Whether the window is high enough for the dots to stand clear of a video's play button in its middle: not in a low split screen. */
+@Composable
+private fun roomForDotsOverVideo(): Boolean {
+    val high = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val bar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // From the middle down: half the button (26 dp), the dots (22 dp), and what is beneath them.
+    return high / 2 >= 26.dp + 22.dp + DotsOverVideo + bar
 }
 
 /** Where you are in the post's photos and videos, MarkOut-style: the current one stretched into a pill. */

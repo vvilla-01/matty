@@ -70,7 +70,7 @@ enum class MediaKind(val mime: String?) {
     }
 }
 
-/** The type a picture that starts with [head] is saved under; null for what is no picture, and for one no phone shows. */
+/** The type a picture that starts with [head] is saved under; null for what is no picture, and for the kinds that aren't saved (SVG, icons, raw files). */
 fun pictureMime(head: ByteArray): String? {
     val kind = MediaKind.of(head)
     if (kind != MediaKind.OtherPicture) return kind.mime

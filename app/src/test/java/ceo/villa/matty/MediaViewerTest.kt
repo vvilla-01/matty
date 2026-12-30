@@ -23,7 +23,25 @@ class MediaViewerTest {
         assertFalse(bar.contains("subtitle"))
         // For those who can't see them, too, and over a video, which had only the words.
         assertTrue(viewer.contains("contentDescription = \"\${current + 1} of \$count\""))
-        assertTrue(viewer.contains("AnimatedVisibility(chrome, modifier = Modifier.align(Alignment.BottomCenter)"))
+        assertTrue(viewer.contains("AnimatedVisibility(dots, modifier = Modifier.align(Alignment.BottomCenter)"))
+    }
+
+    /** The player hides its controls before anybody listens, so nothing says that they aren't up as it starts. */
+    @Test
+    fun theDotsDoNotStayOnAPlayingVideo() {
+        assertTrue(viewer.contains("val dots = chrome && (!current.video || (controls || arriving) && roomForDotsOverVideo())"))
+        assertTrue(viewer.contains("{ arriving = true; delay(DOTS_MS); arriving = false }"))
+        assertTrue(viewer.contains("if (onScreen) { chrome = it; controls = it }"))
+        assertTrue("a player takes its controls along", viewer.contains("else if (playerHold === h) { playerHold = null; controls = false }"))
+    }
+
+    @Test
+    fun aFailedDownloadNamesTheSiteItCameFrom() {
+        val why = source("ui/Navigator.kt").substringAfter("private fun pictureFailure(").substringBefore("override fun search(")
+        val own = why.indexOf("repo.client.isSameOrigin(address) -> repo.failureText(failure, e)")
+        assertTrue("the server's words only for what comes from it", own > 0 && own < why.indexOf("NetErrors.isUnreachable(e)"))
+        assertTrue(why.contains("address.toWebUrlOrNull()?.host"))
+        assertTrue("and one of a kind that isn't saved says so", why.indexOf("NotSavable -> \"Matty can't save this kind of picture\"") in 1 until own)
     }
 
     @Test

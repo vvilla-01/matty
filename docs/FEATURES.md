@@ -180,7 +180,8 @@ ready).
   them. The one you tap grows out of its place in the message, and the one you were at last shrinks
   back into its own; a video starts once it is there
 - **Download** in that viewer saves to Downloads/Matty: attachments, and also GIFs and pictures from
-  other sites, as the file they are shown from (a GIF your server keeps as WebP is saved as WebP)
+  other sites, as the file they are shown from (a GIF your server keeps as WebP is saved as WebP; SVG
+  drawings aren't saved)
 
 **Social**
 - Team rail with unread pills and mention badges; Home space for DMs and groups. The tab pill's

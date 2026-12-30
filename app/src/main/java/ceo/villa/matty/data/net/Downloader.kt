@@ -55,14 +55,15 @@ class Downloader(private val context: Context) {
      * the way it loads every picture: the server's copy first, and the session's token to nobody else.
      *
      * The address is one somebody posted. So only what is a picture by its own bytes is saved, not
-     * whatever else the server answers there, and under a random name, as [MediaNames] gives.
+     * whatever else the server answers there, and under a random name, as [MediaNames] gives. Anything
+     * else is [NotSavable], an SVG among it: Matty draws one, but where it is opened next it can run scripts.
      */
     suspend fun savePicture(images: ImageLoader, address: String): Uri = withContext(Dispatchers.IO) {
         val found = images.components.newFetcher(address.toUri(), Options(context), images)?.first?.fetch() as? SourceFetchResult
             ?: throw IOException("Not the address of a picture")
         found.source.use { picture ->
             val bytes = picture.source()
-            val type = pictureMime(bytes.peek().inputStream().readNBytes(MediaKind.HEAD)) ?: throw IOException("Not a picture")
+            val type = pictureMime(bytes.peek().inputStream().readNBytes(MediaKind.HEAD)) ?: throw NotSavable()
             toDownloads(MediaNames.random(type, ""), type, bytes.inputStream())
         }
     }
@@ -114,6 +115,9 @@ class Downloader(private val context: Context) {
         }
         return uri
     }
+
+    /** Not a picture of a kind that is saved. */
+    class NotSavable : IOException("Not a picture of a kind that is saved")
 
     companion object {
         /**

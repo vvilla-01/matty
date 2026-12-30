@@ -566,7 +566,18 @@ class Navigator(
         scope.launch {
             ceo.villa.matty.data.runCatchingCancellable { c.downloader.savePicture(c.imageLoader, address) }
                 .onSuccess { repo.emitNotice("Saved the $what to Downloads/Matty") }
-                .onFailure { repo.emitNotice(repo.failureText("Couldn't download the $what", it)) }
+                .onFailure { repo.emitNotice(pictureFailure(what, address, it)) }
+        }
+    }
+
+    /** Why a picture wasn't saved. One loaded from another site says nothing of the server: that one can be reached. */
+    private fun pictureFailure(what: String, address: String, e: Throwable): String {
+        val failure = "Couldn't download the $what"
+        return when {
+            e is ceo.villa.matty.data.net.Downloader.NotSavable -> "Matty can't save this kind of picture"
+            repo.client.isSameOrigin(address) -> repo.failureText(failure, e)
+            ceo.villa.matty.data.net.NetErrors.isUnreachable(e) -> "$failure. Couldn't reach ${address.toWebUrlOrNull()?.host ?: "its site"}."
+            else -> failure
         }
     }
 
