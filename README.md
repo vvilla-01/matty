@@ -4,12 +4,12 @@
   <img src="docs/icon.svg" width="96" alt="">
 </p>
 
-<h3 align="center">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/matty-dark.svg">
     <img src="docs/readme/matty-light.svg" height="44" alt="Matty">
   </picture>
-</h3>
+</p>
 
 <p align="center">A native Android app for Mattermost.</p>
 
@@ -38,25 +38,13 @@
 <br>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/app-1-dark.svg">
-    <img src="docs/readme/app-1-light.svg" alt="Threads, GIFs, reactions">
-  </picture><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/app-2-dark.svg">
-    <img src="docs/readme/app-2-light.svg" alt="Search, themes, multiple servers">
-  </picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/app-1-dark.svg"><img src="docs/readme/app-1-light.svg" alt="Threads, GIFs, reactions"></picture><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/app-2-dark.svg"><img src="docs/readme/app-2-light.svg" alt="Search, themes, multiple servers"></picture>
 </p>
 
 <p align="center"><sub>with <a href="https://github.com/vvilla-01/matty-plugin">Matty Plugin</a></sub></p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/plugin-1-dark.svg">
-    <img src="docs/readme/plugin-1-light.svg" alt="Live streams, clips, voice channels">
-  </picture><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/plugin-2-dark.svg">
-    <img src="docs/readme/plugin-2-light.svg" alt="Soundboard, awards, UnifiedPush">
-  </picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/plugin-1-dark.svg"><img src="docs/readme/plugin-1-light.svg" alt="Live streams, clips, voice channels"></picture><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/plugin-2-dark.svg"><img src="docs/readme/plugin-2-light.svg" alt="Soundboard, awards, UnifiedPush"></picture>
 </p>
 
 <br>
