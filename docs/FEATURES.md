@@ -240,7 +240,8 @@ ready).
   Search, from two letters, 50 GIFs at a time, and recent searches not asked again while the
   sheet is open; when Giphy's limit for the key is reached, the picker says so and asks nothing
   more for a while. With Matty Plugin 4.14.0 or newer the server asks Giphy, previews included, so
-  Giphy doesn't see who searches (on unless an admin switched it off)
+  Giphy doesn't see who searches (on unless an admin switched it off), with a key and up to a rating
+  that its admin can set for everybody. A key of your own in Settings goes before the server's
 - Colorful names, double-tap reactions, quick-reaction bar
 
 **Plugins** — see [docs/PLUGINS.md](PLUGINS.md)
@@ -342,8 +343,8 @@ ready).
   meanwhile, and picks up again a moment after Matty is back), with a media notification to mute
   or stop it (and lets go by itself when the stream ends, dies, or has sat muted and unseen for
   five minutes). The app and
-  Matty Plugin are written to one contract and released as a pair (Matty 0.1.45 works with
-  Matty Plugin 4.13.0, and with every release from 4.0.0, and says so when it meets an older one;
+  Matty Plugin are written to one contract and released as a pair (Matty 0.1.46 works with
+  Matty Plugin 4.14.0, and with every release from 4.0.0, and says so when it meets an older one;
   push notifications need 4.1.0, voice channels 4.3.0, the voice server's own mute, the
   update line, the Admin page's Matty Plugin card and a minimum Matty 4.4.0, last online from the
   plugin and Twitch inside Matty 4.6.0, the three most upvoted clips kept 4.7.0, and levels,
