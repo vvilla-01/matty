@@ -8,8 +8,17 @@ import ceo.villa.matty.data.giphy.GiphyClient
 import ceo.villa.matty.data.giphy.GiphyFetcher
 import ceo.villa.matty.data.giphy.GiphyLimited
 import ceo.villa.matty.data.giphy.GiphyPage
+import ceo.villa.matty.data.giphy.PreviewsApart
+import ceo.villa.matty.data.giphy.ServerGifs
 import ceo.villa.matty.plugins.villanet.gifRoute
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
@@ -27,6 +36,8 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** The GIF picker while the server asks Giphy in this phone's place: who is asked what, and what is shown of the answer. */
 class ServerGifsTest {
@@ -51,10 +62,10 @@ class ServerGifsTest {
     private val direct = mutableListOf<HttpUrl>()
     private var now = 0L
     private val giphy = GiphyClient(
-        GiphyFetcher { direct += it.toHttpUrl(); GiphyAnswer(200, GIPHYS_OWN) }, now = { now }, log = {}, server = { current },
+        GiphyFetcher { direct += it.toHttpUrl(); GiphyAnswer(200, GIPHYS_OWN) }, now = { now }, log = {},
     )
 
-    private fun search(q: String? = "Tired cat"): GiphyPage = runBlocking { giphy.page("the-key", q, 0, "fr") }
+    private fun search(q: String? = "Tired cat"): GiphyPage = runBlocking { giphy.page(current, "the-key", q, 0, "fr") }
     private fun offered() = chat.gifs.offered(gifRoute(chat))
 
     private fun refusal(): Exception = try {
@@ -156,14 +167,18 @@ class ServerGifsTest {
 
     @Test
     fun aServerThatNoLongerDoesItLeavesItToThisPhone() {
-        // Switched off a moment ago; no such plugin or route any more.
-        for (code in listOf(307, 404)) {
+        // Switched off a moment ago; no such plugin or route any more; no plugins at all; an older
+        // plugin, to somebody who hasn't linked a stream.
+        for ((code, body) in listOf(
+            307 to "", 404 to "404 page not found", 501 to """{"id":"app.plugin.disabled.app_error","message":"Plugins have been disabled."}""",
+            403 to """{"error":"Link your stream.","code":"locked"}""", 403 to """{"error":"You are let in to watch only.","code":"watch_only"}""",
+        )) {
             asked.clear(); direct.clear()
             var remembered: Boolean? = null
             chat.gifs.remember = { remembered = it }
             offered()
             assertEquals(true, remembered)
-            server = code to "404 page not found"
+            server = code to body
             val page = search()
             assertEquals("direct", page.gifs.single().id)
             assertEquals("https://media0.giphy.com/s.webp", page.gifs.single().preview.address)
@@ -189,6 +204,44 @@ class ServerGifsTest {
         search()
         assertEquals(3, direct.size)
         assertTrue(asked.isEmpty())
+    }
+
+    @Test
+    fun anOpenPickerHearsWhenSomebodyElseIsAsked() = runBlocking {
+        val heard = ArrayList<HttpUrl?>()
+        val listening = launch(start = CoroutineStart.UNDISPATCHED) { chat.gifs.route.drop(1).collect { heard += it } }
+        offered(); yield()
+        offered(); yield()
+        chat.gifs.recalled(gifRoute(chat)); yield()
+        assertEquals("saying it again is no change", listOf(route), heard.map { it.toString() })
+        chat.gifs.withdrawn(); yield()
+        assertEquals(2, heard.size)
+        assertNull(heard.last())
+        listening.cancel()
+    }
+
+    @Test
+    fun theServersPreviewsQueueByThemselves() {
+        val apart = PreviewsApart(http) { current }
+        val preview = Request.Builder().url("$route/picture?url=x").build()
+        apart.newCall(preview).execute().close()
+        assertEquals(ServerGifs.PREVIEWS_AT_ONCE, apart.previews.dispatcher.maxRequestsPerHost)
+        assertTrue(apart.previews.dispatcher !== http.dispatcher)
+        fun queueOf(url: String): Dispatcher {
+            val hold = CountDownLatch(1); val there = CountDownLatch(1)
+            val slow = OkHttpClient.Builder().addInterceptor { there.countDown(); hold.await(); throw IOException("enough") }.build()
+            val calls = PreviewsApart(slow) { current }
+            calls.newCall(Request.Builder().url(url).build()).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) = Unit
+                override fun onResponse(call: Call, response: Response) = response.close()
+            })
+            assertTrue(there.await(5, TimeUnit.SECONDS))
+            return listOf(slow.dispatcher, calls.previews.dispatcher).single { it.runningCallsCount() == 1 }.also { hold.countDown() }
+        }
+        assertEquals(ServerGifs.PREVIEWS_AT_ONCE, queueOf("$route/picture?url=x").maxRequestsPerHost)
+        for (other in listOf("$site/api/v4/users/me/image", "https://media0.giphy.com/s.webp", "https://other.example.com/mm/plugins/ceo.villa.matty/api/v1/gifs/picture?url=x")) {
+            assertEquals(other, Dispatcher().maxRequestsPerHost, queueOf(other).maxRequestsPerHost)
+        }
     }
 
     @Test

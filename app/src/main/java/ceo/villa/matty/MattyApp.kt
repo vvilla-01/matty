@@ -170,7 +170,7 @@ class AppContainer(val app: Application) {
     val sessions = SessionManager(this)
     /** What is unread on the other saved servers, for the lists that show it. */
     val serverUnreads = ceo.villa.matty.data.repo.ServerUnreads(this)
-    val giphy = GiphyClient(baseHttp, { settings.state.value.giphyKeyOverride }) { sessions.current.value?.client }
+    val giphy = GiphyClient(baseHttp) { settings.state.value.giphyKeyOverride }
     val plugins = PluginRegistry(this)
     val notifier = Notifier(app, this)
     /** Push notifications through UnifiedPush (push/): registering, the servers' side, what arrives. */
@@ -211,13 +211,7 @@ class AppContainer(val app: Application) {
         val imageHttp = mediaHttp.newBuilder().cache(imageHttpCache)
             .apply { interceptors().add(0, ceo.villa.matty.data.net.CopiesFirst { sessions.current.value?.client }) }
             .build()
-        // The GIF picker's previews that come from the server queue by themselves: on their way
-        // there and on to Giphy, they would keep its other pictures and answers waiting.
-        val gifHttp = imageHttp.newBuilder()
-            .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = ceo.villa.matty.data.giphy.ServerGifs.PREVIEWS_AT_ONCE }).build()
-        val pictures = okhttp3.Call.Factory { asked ->
-            (if (sessions.current.value?.client?.gifs?.isPreview(asked.url) == true) gifHttp else imageHttp).newCall(asked)
-        }
+        val pictures = ceo.villa.matty.data.giphy.PreviewsApart(imageHttp) { sessions.current.value?.client }
         ImageLoader.Builder(app)
             .components {
                 add(OkHttpNetworkFetcherFactory(callFactory = { pictures }, cacheStrategy = { ceo.villa.matty.data.net.PicturesOnly }))

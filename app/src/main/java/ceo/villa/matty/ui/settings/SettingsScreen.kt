@@ -299,10 +299,12 @@ fun SettingsScreen(nav: Navigator) {
             }
 
             SectionLabel("GIFs")
+            val searchedThere = repo.client.gifs.route.collectAsState().value != null
             MattyCard(Modifier.fillMaxWidth()) {
                 Text(
-                    if (repo.gifEnabled) (if (repo.client.gifs.on) "Your server searches Giphy for you, so Giphy doesn't see who searches. " else "") +
-                        "GIFs use your server's Giphy key, the same as Mattermost's desktop app. If it hits its limit, paste your own free key from developers.giphy.com."
+                    if (repo.gifEnabled) (if (searchedThere) "Your server searches Giphy for you, so Giphy doesn't see who searches. " else "") +
+                        "GIFs use your server's Giphy key, the same as Mattermost's desktop app. If it hits its limit, paste your own free key from developers.giphy.com" +
+                        (if (searchedThere) ", and your server searches with that one." else ".")
                     else "Your server has the GIF picker turned off (System Console → Integrations → GIF).",
                     style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
                 )

@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -117,7 +118,8 @@ fun ExpressionPicker(
     val giphy = LocalContext.current.container.giphy
     val scope = rememberCoroutineScope()
     val gifGrids = remember { HashMap<String, LazyStaggeredGridState>() }
-    val gifFeed = remember { GifFeed(giphy, { repo.giphyKey }, scope, onDrop = { gifGrids.remove(it) }) }
+    val gifFeed = remember { GifFeed(giphy, { repo.client }, { repo.giphyKey }, scope, onDrop = { gifGrids.remove(it) }) }
+    LaunchedEffect(gifFeed) { repo.client.gifs.route.drop(1).collect { gifFeed.startOver() } }
     var gifText by remember { mutableStateOf("") }
     if (startOnGif) KeyboardBackOnClose()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {

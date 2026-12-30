@@ -47,11 +47,8 @@ class GiphyClient(
     private val log: (String) -> Unit = { if (BuildConfig.DEBUG) Log.d("Matty", it) },
     /** Where an answer is decoded: a page of 50 is a few hundred kilobytes of JSON. */
     private val decodeOn: CoroutineContext = Dispatchers.Default,
-    /** The signed-in server, which may ask Giphy in this phone's place. */
-    private val server: () -> MattermostClient? = { null },
 ) {
-    constructor(http: OkHttpClient, settingsKey: () -> String, server: () -> MattermostClient?) :
-        this(OkHttpGiphyFetcher(http), settingsKey, server = server)
+    constructor(http: OkHttpClient, settingsKey: () -> String) : this(OkHttpGiphyFetcher(http), settingsKey)
 
     private class Cooling(val until: Long, val nextMs: Long)
 
@@ -63,11 +60,12 @@ class GiphyClient(
         private set
 
     /**
-     * One page: trending when [query] is null, otherwise a search. Throws [GiphyLimited] without a
-     * call while the key cools down, [GifsRefused] when the server is asked and has none to give, and
-     * [IOException] for any other failure.
+     * One page: trending when [query] is null, otherwise a search. The server at [from] is asked for
+     * it where it asks Giphy in this phone's place, and Giphy itself otherwise. Throws [GiphyLimited]
+     * without a call while the key cools down, [GifsRefused] when the server is asked and has none to
+     * give, and [IOException] for any other failure.
      */
-    suspend fun page(key: String, query: String?, offset: Int, lang: String, rating: String = RATING, limit: Int = LIMIT): GiphyPage {
+    suspend fun page(from: MattermostClient?, key: String, query: String?, offset: Int, lang: String, rating: String = RATING, limit: Int = LIMIT): GiphyPage {
         synchronized(cooling) {
             val typed = settingsKey()
             if (seenSettingsKey != null && seenSettingsKey != typed) cooling.clear()
@@ -82,7 +80,6 @@ class GiphyClient(
         }
         val n = synchronized(cooling) { ++requests }
         log(requestLine(n, query == null, offset))
-        val from = server()
         var here = from?.gifs?.page(query == null)
         var answer = if (from != null && here != null) askServer(from, "$here?$question") else null
         if (answer == null) {
@@ -108,9 +105,8 @@ class GiphyClient(
     }
 
     /**
-     * What [from] answers at [url]; null when it no longer asks Giphy for anybody, which it says by
-     * sending the app there itself (switched off just now) or by having no such route (its plugin is
-     * off, or an older one again). Giphy is then asked from here, as with any other server.
+     * What [from] answers at [url]; null when it no longer asks Giphy for anybody ([noLonger]).
+     * Giphy is then asked from here, as with any other server.
      */
     private suspend fun askServer(from: MattermostClient, url: String): GiphyAnswer? {
         val answer = try {
@@ -120,19 +116,33 @@ class GiphyClient(
         } catch (e: IOException) {
             throw GifsRefused("", e)
         }
-        if (answer.code != 307 && answer.code != 404) return answer
+        if (!noLonger(answer)) return answer
         from.gifs.withdrawn()
         return null
+    }
+
+    /**
+     * Whether a server that answers so asks Giphy for nobody (any more): it sends the app there
+     * itself (switched off just now), has no such route (its plugin is off, or an older one again),
+     * or runs no plugins at all. To a reader who hasn't linked a stream, an older plugin says of any
+     * route it doesn't know that it is for those who have; this one is for everybody.
+     */
+    private fun noLonger(answer: GiphyAnswer) = when (answer.code) {
+        307, 404, 501 -> true
+        403 -> refusalIn(answer.body).code.let { it == "locked" || it == "watch_only" }
+        else -> false
     }
 
     private fun serverFetcher(from: MattermostClient) = OkHttpGiphyFetcher(from.apiHttp) { from.request(it) }
 
     /** The server's own word on why there is nothing; "" when it gave none. */
-    private fun sentenceIn(body: String): String =
-        runCatching { MattermostJson.decodeFromString(Refusal.serializer(), body).error.trim() }.getOrDefault("")
+    private fun sentenceIn(body: String): String = refusalIn(body).error.trim()
+
+    private fun refusalIn(body: String): Refusal =
+        runCatching { MattermostJson.decodeFromString(Refusal.serializer(), body) }.getOrDefault(Refusal())
 
     @Serializable
-    private class Refusal(val error: String = "")
+    private class Refusal(val error: String = "", val code: String = "")
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 

@@ -1,6 +1,7 @@
 package ceo.villa.matty.data.giphy
 
 import ceo.villa.matty.data.api.GiphyGif
+import ceo.villa.matty.data.api.MattermostClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -40,6 +41,8 @@ data class GifView(
  */
 class GifFeed(
     private val client: GiphyClient,
+    /** The server of the chat the sheet is over, which may ask Giphy in this phone's place. */
+    private val server: () -> MattermostClient?,
     private val key: () -> String,
     private val scope: CoroutineScope,
     private val lang: String = Locale.getDefault().language,
@@ -98,15 +101,32 @@ class GifFeed(
         more = scope.launch {
             show(r, loadingMore = true)
             try {
-                r.add(client.page(key(), q.ifEmpty { null }, r.next, lang))
+                r.add(client.page(server(), key(), q.ifEmpty { null }, r.next, lang))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 r.error = sentenceFor(e)
             } finally {
-                if (wanted == q) show(r)
+                // Not once these results were let go of ([startOver]).
+                if (wanted == q && kept(q) === r) show(r)
             }
         }
+    }
+
+    /**
+     * Somebody else is asked from now on, the server or Giphy itself: what the other one found goes,
+     * because its previews would go on being loaded there, and what is shown is asked for again.
+     */
+    fun startOver() {
+        listOf(first, trendingFirst, more).forEach { it?.cancel() }
+        trending = null
+        onDrop("")
+        searches.keys.forEach(onDrop)
+        searches.clear()
+        val target = wanted ?: return
+        wanted = null
+        _view.value = GifView(target)
+        want(target, now = phase != Phase.Waiting)
     }
 
     private fun want(target: String, now: Boolean, retry: Boolean = now) {
@@ -135,7 +155,7 @@ class GifFeed(
             _view.value = GifView(target)
             val r = Results(target)
             try {
-                r.add(client.page(key(), target, 0, lang))
+                r.add(client.page(server(), key(), target, 0, lang))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -157,7 +177,7 @@ class GifFeed(
         trendingFirst = scope.launch {
             val r = Results("")
             val failed = try {
-                r.add(client.page(key(), null, 0, lang))
+                r.add(client.page(server(), key(), null, 0, lang))
                 null
             } catch (e: CancellationException) {
                 throw e
