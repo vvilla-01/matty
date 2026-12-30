@@ -12,7 +12,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.paneTitle
@@ -21,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.home.PageColumn
+import ceo.villa.matty.ui.rememberOnPage
 import ceo.villa.matty.ui.theme.Matty
 
 /** The panel's route with this among its arguments is [YouScreen]. */
@@ -45,8 +45,9 @@ internal fun YouScreen(plugin: VillaNetPlugin, host: PluginHost, args: Map<Strin
     }
     // What the page is about is asked for as it opens, whatever was known.
     LaunchedEffect(plugin) { plugin.refreshMe() }
-    // Opened for the token, or it was made from this very page: it is brought into view, once.
-    var toToken by rememberSaveable { mutableStateOf(args[YOU_ARG] == YOU_TOKEN) }
+    // Opened for the token, or it was made from this very page: it is brought into view, once,
+    // and not again when the reader comes back from a page over this one.
+    var toToken by rememberOnPage("to token") { mutableStateOf(args[YOU_ARG] == YOU_TOKEN) }
     val setUp by plugin.myStream.toToken.collectAsState()
     LaunchedEffect(setUp) { if (setUp && plugin.myStream.takeToToken()) toToken = true }
     // Held up here: its row goes from the list when it is scrolled out of sight.

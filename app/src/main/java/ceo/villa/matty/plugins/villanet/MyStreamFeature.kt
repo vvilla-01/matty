@@ -155,13 +155,14 @@ internal class MyStreamFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin)
 
     /**
      * The bearer token of the reader's stream, made here, or with [renew] a new one in its place: only
-     * for a press that asks for it. A new one is made on the session's scope, as the old one stops
-     * working whoever is there to see it: if whoever asked has gone by then, a notice says so, and
-     * never what the token is.
+     * for a press that asks for it. On the session's scope, as the server's answer may be the only one
+     * that says that the token was replaced ([unseen]), and with a new one the old one stops working,
+     * whoever is there to see it. If whoever asked for a new one has gone by then, a notice says so,
+     * and never what the token is.
      */
     suspend fun token(renew: Boolean): TokenAnswer {
-        if (!renew) return askToken(renew = false)
         val r = repo ?: return TokenAnswer.Refused(VillaNetApi.notAnswering(plugin.shownName))
+        if (!renew) return r.scope.async { askToken(renew = false) }.await()
         return renewals.ask(r.scope, alone = { r.emitNotice(if (it is TokenAnswer.Refused) it.words else NEW_TOKEN_READY) }) {
             _renewing.value = true
             try {
@@ -196,6 +197,8 @@ internal class MyStreamFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin)
             if (offerOver(e.code)) plugin.resync()
             TokenAnswer.Refused(VillaNetApi.lockCopy(e.serverMessage, plugin.shownName))
         } catch (e: Exception) {
+            // The server makes a new one to the end though its answer is lost, and says nothing of it later.
+            if (renew && asking === a && maybeAsked(e)) _unseen.value = _unseen.value ?: NEW_TOKEN_UNSURE
             TokenAnswer.Refused(VillaNetApi.lockCopy(null, plugin.shownName))
         }
     }

@@ -87,18 +87,21 @@ internal class SeenThrough<T> {
     suspend fun ask(scope: CoroutineScope, alone: (T) -> Unit, work: suspend () -> T): T {
         val on = run?.takeIf { it.work.isActive } ?: Run(scope.async { work() }).also { run = it }
         on.waiting++
+        var left = false
         try {
-            return on.work.await()
+            return on.work.await().also { on.told = true }
         } catch (e: CancellationException) {
-            if (on.waiting == 1) scope.launch {
-                val answer = on.work.await()
-                over(on)
-                if (on.waiting == 0 && !on.told) { on.told = true; alone(answer) }
-            }
+            left = true
             throw e
         } finally {
             on.waiting--
             over(on)
+            // Once this one is counted out: what is launched here may run at once, with the work already done.
+            if (left && on.waiting == 0) scope.launch {
+                val answer = on.work.await()
+                over(on)
+                if (on.waiting == 0 && !on.told) { on.told = true; alone(answer) }
+            }
         }
     }
 

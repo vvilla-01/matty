@@ -10,6 +10,8 @@ import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.net.ConnectException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 /*
@@ -100,6 +102,9 @@ internal suspend fun VillaNetApi.bearerToken(): VnBearerToken = theToken(publish
 
 /** A new bearer token in the old one's place, which can't start a stream from then on. */
 internal suspend fun VillaNetApi.newBearerToken(): VnBearerToken = theToken(publishKey("/new", VnBearerToken.serializer()))
+
+/** Whether the server may have heard what was asked for though [e] came of it: not when it was never reached. */
+internal fun maybeAsked(e: Exception): Boolean = e !is UnknownHostException && e !is ConnectException
 
 private fun theToken(answer: VnBearerToken?): VnBearerToken = answer?.takeIf { it.token.isNotBlank() } ?: throw IOException("No token")
 

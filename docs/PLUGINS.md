@@ -269,13 +269,14 @@ server needs 4.15.0. It covers:
     for a press on Show, Copy or Make a new one, and the answer is held in the memory of the open page
     alone (`TokenCard`, above the page's rows, so that scrolling ends nothing): for 15 seconds at most,
     never in saved state, a log, a notice or an address, and dropped when Matty leaves the front, the
-    row the screen or the page closes. `/new` runs on the session's scope: when the page has gone by
-    then, a notice says that there is a new token, or why there isn't. The window is kept out of
+    row the screen or the page closes. Both run on the session's scope, and what comes back for a page that
+    has gone is dropped; for `/new` a notice then says that there is a new token, or why there isn't. The window is kept out of
     screenshots while it can be read, and every copy of it carries `ClipDescription.EXTRA_IS_SENSITIVE`.
     `VnBearerToken` is no data class, so that its `toString` can't have the token in it
   - `replaced`, beside `made`: a card on the Live tab and on that page. The server takes it back with its
     first answer that has the new token, and also says it in that answer (`replaced` of `/show`). The app
-    goes on until the token really was shown or copied, and on the open page for as long as it is open
+    goes on until the token really was shown or copied, and on the open page for as long as it is open.
+    Where the answer to `/new` was lost, it says that the token may have been replaced
 - Push notifications, from plugin 4.1.0 and only while `push.state` in `/access` is `on`
   (`push/PushCenter.kt`, not this module: it works for every saved server, not only the one on
   screen, through a one-off client for that server). At every app start for each saved server,

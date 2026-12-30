@@ -12,6 +12,8 @@ import ceo.villa.matty.plugins.villanet.askWhilePlaying
 import ceo.villa.matty.plugins.villanet.pairState
 import ceo.villa.matty.plugins.villanet.worthAnotherTry
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -130,6 +132,23 @@ class VillaNetPaceTest {
         assertEquals("Made again.", stays.await())
         delay(10)
         assertEquals(listOf("Made."), alone)
+    }
+
+    /** The app's own scope runs what is launched on it at once, and a page hears what came of it only a moment later. */
+    @Test
+    fun whoeverLeavesAsItIsDoneIsToldToo() = runBlocking {
+        val session = CoroutineScope(Dispatchers.Unconfined)
+        for (leavesFirst in listOf(true, false)) {
+            val done = CompletableDeferred<String>()
+            val alone = ArrayList<String>()
+            val work = SeenThrough<String>()
+            val asked = async { work.ask(session, { alone += it }) { done.await() } }
+            delay(10)
+            if (leavesFirst) { asked.cancel(); done.complete("No.") } else { done.complete("No."); asked.cancel() }
+            asked.join()
+            delay(10)
+            assertEquals("left first: $leavesFirst", listOf("No."), alone)
+        }
     }
 
     @Test

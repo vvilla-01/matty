@@ -184,7 +184,10 @@ internal const val NEW_TOKEN = "Make a new one"
 /** The reader had a new token made, and hasn't seen it yet: until then OBS has one that is worth nothing. */
 internal const val NEW_TOKEN_MADE = "You have a new bearer token. The old one no longer works, so put the new one into OBS."
 
-/** That, as a notice elsewhere in Matty: the page it was asked from has been left. */
+/** They asked for one, and no answer came: the server may have made it all the same. Beside the token, and on the Live tab with the way there. */
+internal const val NEW_TOKEN_UNSURE = "Your bearer token may have been replaced. Check that OBS has the one you have now."
+
+/** That there is a new one, as a notice elsewhere in Matty: the page it was asked from has been left. */
 internal const val NEW_TOKEN_READY = "Your old bearer token no longer works. The new one is under $YOU_TITLE."
 
 /**

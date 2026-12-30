@@ -146,6 +146,18 @@ class BearerTokenTest {
         assertEquals(TokenAnswer.Refused("No."), TokenAnswer.Refused("No."))
     }
 
+    /** A new one whose answer was lost may have been made: said, unless the server was never reached. */
+    @Test
+    fun aNewTokenWhoseAnswerWasLostMayHaveBeenMade() {
+        for (e in listOf(IOException("closed"), java.net.SocketTimeoutException("timeout"))) assertTrue(maybeAsked(e))
+        for (e in listOf(java.net.UnknownHostException("chat.example.com"), java.net.ConnectException("refused"))) assertFalse(maybeAsked(e))
+        val asking = part(source("MyStreamFeature.kt"), "suspend fun askToken(renew: Boolean)", "\n    }\n")
+        assertTrue("if (renew && asking === a && maybeAsked(e)) _unseen.value = _unseen.value ?: NEW_TOKEN_UNSURE" in asking)
+        assertTrue("a refusal is one: nothing was made", asking.indexOf("catch (e: VillaNetException)") < asking.indexOf("NEW_TOKEN_UNSURE"))
+        assertEquals(NEW_TOKEN_UNSURE, tokenNews(made, NEW_TOKEN_UNSURE))
+        assertEquals("Your bearer token may have been replaced. Check that OBS has the one you have now.", NEW_TOKEN_UNSURE)
+    }
+
     // ---- what people read
 
     @Test
@@ -285,6 +297,18 @@ class BearerTokenTest {
         assertNull("the one they asked for is before them", p.card.news)
     }
 
+    /** Replaced while the old one can be read: that one goes, and a copy after it is of the new one. */
+    @Test
+    fun aCopyIsOfTheTokenThatWorksNow() {
+        val p = Page()
+        p.card.show(); p.answers()
+        p.card.told(TOKEN_REPLACED); p.card.hide()
+        p.card.copy()
+        assertEquals("asked for again", 2, p.asked.size)
+        p.answers("bbbbbbbb-0000-4000-8000-000000000002")
+        assertEquals(listOf("bbbbbbbb-0000-4000-8000-000000000002"), p.clipboard)
+    }
+
     @Test
     fun aRefusalStandsUntilTheNextPressWhereverTheRowIs() {
         val p = Page()
@@ -348,7 +372,10 @@ class BearerTokenTest {
         val page = part(source("VillaNetYou.kt"), "internal fun YouScreen(")
         assertTrue(page.indexOf("val token = rememberTokenCard(plugin)").let { it >= 0 && it < page.indexOf("PageColumn(") })
         val row = part(ui, "internal fun BearerToken(")
-        assertTrue("card.drawn(true)" in row && "onDispose { card.drawn(false) }" in row)
+        assertTrue("Modifier.onVisibilityChanged(minFractionVisible = 0.25f, callback = card::drawn)" in row && "onDispose { card.drawn(false) }" in row)
+        assertTrue("the token's own place, not the whole row", "Box(tokenAt) {\n            if (token == null) Text(DOTS," in part(ui, "internal fun BearerTokenBody("))
+        assertTrue("one that can be read as the server says so is the old one", "val old = tokenReplaced(access)\n    LaunchedEffect(card, old) { if (old) card.hide() }" in card)
+        assertTrue("brought to it once, not on every way back", "var toToken by rememberOnPage(\"to token\") {" in page)
     }
 
     @Test
@@ -372,7 +399,7 @@ class BearerTokenTest {
     @Test
     fun aNewTokenIsMadeAndSaidThoughThePageHasGone() {
         val feature = part(source("MyStreamFeature.kt"), "suspend fun token(renew: Boolean)", "\n    }\n")
-        assertTrue("if (!renew) return askToken(renew = false)" in feature)
+        assertTrue("and one that is only shown: the answer may be the only one to say that it was replaced", "if (!renew) return r.scope.async { askToken(renew = false) }.await()" in feature)
         assertTrue("return renewals.ask(r.scope, alone = { r.emitNotice(if (it is TokenAnswer.Refused) it.words else NEW_TOKEN_READY) }) {" in feature)
         assertTrue("and the page, opened again meanwhile, says that it is being made", "card.press ?: TokenPress.New.takeIf { renewing }" in source("BearerTokenUi.kt"))
     }

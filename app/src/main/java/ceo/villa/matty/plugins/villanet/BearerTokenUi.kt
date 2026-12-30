@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.PersistableBundle
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -38,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
@@ -101,7 +103,7 @@ internal class TokenCard(
 
     private var onScreen = false
 
-    /** The token's row is on screen ([on]), or has left it. */
+    /** The token can be seen where it stands on the page ([on]), or no longer. */
     fun drawn(on: Boolean) { onScreen = on; if (!on) hide() }
 
     fun hide() { token = null }
@@ -176,6 +178,9 @@ internal fun rememberTokenCard(plugin: VillaNetPlugin): TokenCard {
     }
     val news = tokenNews(access, unseen)
     LaunchedEffect(card, news) { if (news != null) card.told(news) }
+    // One that can be read as the server says so is the old one, which is not to be read or copied any more.
+    val old = tokenReplaced(access)
+    LaunchedEffect(card, old) { if (old) card.hide() }
     KeepSecret(card)
     return card
 }
@@ -205,10 +210,7 @@ internal fun BearerToken(plugin: VillaNetPlugin, card: TokenCard, access: VnAcce
     var asking by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
 
-    DisposableEffect(card) {
-        card.drawn(true)
-        onDispose { card.drawn(false) }
-    }
+    DisposableEffect(card) { onDispose { card.drawn(false) } }
     LaunchedEffect(card, card.copied) { if (card.copied) { delay(COPIED_MS); card.copyForgotten() } }
 
     (tokenNews(access, unseen) ?: card.news)?.let { NoticeCard(Icons.Outlined.Key, it, action = null) {} }
@@ -218,6 +220,8 @@ internal fun BearerToken(plugin: VillaNetPlugin, card: TokenCard, access: VnAcce
     MattyCard(Modifier.fillMaxWidth().bringIntoViewRequester(into), padding = RowsPadding) {
         BearerTokenBody(
             whipShown(access), card.token, card.press ?: TokenPress.New.takeIf { renewing }, card.copied, card.trouble, card.missed,
+            // The row goes on far below the token, with the clips of the stream: that it is on screen does not say that the token is.
+            Modifier.onVisibilityChanged(minFractionVisible = 0.25f, callback = card::drawn),
             onAddress = { clipboard.setText(AnnotatedString(it)) }, onShow = card::show, onCopy = card::copy, onNew = { asking = true },
         )
     }
@@ -229,11 +233,12 @@ internal fun BearerToken(plugin: VillaNetPlugin, card: TokenCard, access: VnAcce
 
 /**
  * [address]: where to stream to, null when the server's admin has set none. [token]: null while it stands
- * behind dots. [missed]: it came and could not be read, so there is a word on how to see it.
+ * behind dots. [missed]: it came and could not be read, so there is a word on how to see it. [tokenAt]:
+ * of the place where either stands.
  */
 @Composable
 internal fun BearerTokenBody(
-    address: String?, token: String?, press: TokenPress?, copied: Boolean, trouble: String?, missed: Boolean,
+    address: String?, token: String?, press: TokenPress?, copied: Boolean, trouble: String?, missed: Boolean, tokenAt: Modifier,
     onAddress: (String) -> Unit, onShow: () -> Unit, onCopy: () -> Unit, onNew: () -> Unit,
 ) {
     val c = Matty.colors
@@ -253,8 +258,10 @@ internal fun BearerTokenBody(
         }
         Text("Bearer token", style = small, color = c.textSecondary)
         val fixed = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
-        if (token == null) Text(DOTS, style = fixed, color = c.text, modifier = Modifier.semantics { contentDescription = "Hidden" })
-        else SecretSelection { Text(token, style = fixed, color = c.text) }
+        Box(tokenAt) {
+            if (token == null) Text(DOTS, style = fixed, color = c.text, modifier = Modifier.semantics { contentDescription = "Hidden" })
+            else SecretSelection { Text(token, style = fixed, color = c.text) }
+        }
         Spacer(Modifier.height(8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton(if (token == null) "Show" else "Hide", enabled = press == null || press == TokenPress.Show, loading = press == TokenPress.Show, onClick = onShow)
