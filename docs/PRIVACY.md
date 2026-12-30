@@ -214,7 +214,9 @@ the app ask a server or one of its plugins for something on your behalf.
 links** shows the site a link really goes to before anything opens (a link whose words name another
 site is always asked about). **Load pictures from other sites**, switched off, leaves GIFs and
 pictures that are not on your server waiting for a tap, so that no other site learns that you looked,
-and turns GIF search off.
+and turns GIF search off. The mark in a picture's corner says which it was: a shield when your server handed
+it out, a yellow triangle when it came straight from its site, which then saw your phone's address. Which site
+or server that was is kept with the picture in the app's picture cache, and goes with it.
 
 **Uploads.** Photos, videos and sound files are uploaded under a random name — 128 random bits as 32 hex
 characters, the way MarkOut names its files — so a camera name like `PXL_20261110_221530.jpg`

@@ -207,15 +207,20 @@ class AppContainer(val app: Application) {
     /** Shapes learned from pictures as they are decoded, for their tiles next time (memory only). */
     val mediaShapes = ceo.villa.matty.data.net.MediaShapes()
 
+    /** Who handed out each picture that is shown, for the mark on it (memory only; the picture cache keeps it too). */
+    val pictureWays = ceo.villa.matty.data.net.PictureWays()
+
     @OptIn(coil3.annotation.ExperimentalCoilApi::class) // PicturesOnly is a cache strategy.
     val imageLoader: ImageLoader by lazy {
         val imageHttp = mediaHttp.newBuilder().cache(imageHttpCache)
             .apply { interceptors().add(0, ceo.villa.matty.data.net.CopiesFirst { sessions.current.value?.client }) }
+            // Before the copies, so that it sees whether one was there.
+            .apply { interceptors().add(0, pictureWays.notes) }
             .build()
         val pictures = ceo.villa.matty.data.giphy.PreviewsApart(imageHttp) { sessions.current.value?.client }
         ImageLoader.Builder(app)
             .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { pictures }, cacheStrategy = { ceo.villa.matty.data.net.PicturesOnly }))
+                add(OkHttpNetworkFetcherFactory(callFactory = { pictures }, cacheStrategy = { pictureWays.over(ceo.villa.matty.data.net.PicturesOnly) }))
                 add(videoStills.FetcherFactory())
                 add(ceo.villa.matty.data.net.VideoStills.StillKeyer())
                 add(AnimatedImageDecoder.Factory())
@@ -244,6 +249,7 @@ class AppContainer(val app: Application) {
         runCatching { imageLoader.memoryCache?.clear() }
         videoStills.forget()
         mediaShapes.forget()
+        pictureWays.forget()
         appScope.launch(Dispatchers.IO) { wipeDiskCaches() }
         runCatching {
             android.webkit.CookieManager.getInstance().apply { removeAllCookies(null); flush() }

@@ -103,6 +103,7 @@ import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.ChannelPickerSheet
 import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.EmptyState
+import ceo.villa.matty.ui.components.MarkedImage
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.components.VideoPlayer
@@ -661,7 +662,7 @@ fun ClipPostCard(plugin: VillaNetPlugin, post: Post, host: PluginHost) {
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
             if (card != null && me?.canWatch == true) {
-                AsyncImage(model = plugin.api?.clipPicture(id, card.thumb), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                MarkedImage(plugin.api?.clipPicture(id, card.thumb))
             } else Box(Modifier.fillMaxSize().background(VillaNetRed.copy(alpha = 0.2f)))
             if (!gone) Box(Modifier.align(Alignment.Center).size(52.dp).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
                 Icon(if (me?.canWatch == true) Icons.Outlined.PlayArrow else Icons.Outlined.Lock, null, tint = Color.White, modifier = Modifier.size(30.dp))
