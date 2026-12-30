@@ -3,6 +3,7 @@ package ceo.villa.matty.ui
 import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.graphics.drawable.AnimatedVectorDrawable
+import android.os.SystemClock
 import android.view.View
 import android.widget.ImageView
 import android.window.SplashScreenView
@@ -62,6 +63,8 @@ private const val BREATH_MS = 690
 internal const val LEAVE_MS = 270
 /** The most that one frame takes from [LEAVE_MS], in nanoseconds: two frames at 60 a second. */
 internal const val SLOW_FRAME = 33_400_000L
+/** How long Android waits for its start window to be taken over (ActivityRecord's TRANSFER_SPLASH_SCREEN_TIMEOUT). */
+private const val ANDROID_WAITS_MS = 2000
 /** How much larger the logo has become when it is gone. */
 private const val GROWS = 0.1f
 
@@ -72,15 +75,17 @@ class StartWindow {
         private set
     /** How much of the cover is there: 1 while Matty has nothing else to show, 0 without a cover. */
     private var left = 0f
+    /** When there came to be nothing to show but the logo: before Matty's first frame, at its start. */
+    private var since = 0L
 
     /**
      * Android's start window, handed to Matty with Matty's first frame beneath it. It goes at once when
      * there is no cover. Otherwise only its ground goes, so that the glow of the cover comes up round the
      * logo, which stays where it is: Android draws it in a process of its own, so nothing Matty is busy
-     * with can make it stutter.
+     * with can make it stutter. Handed over too late, that logo is empty, and Matty draws it itself.
      */
     fun handOver(window: SplashScreenView) {
-        val alone = left == 0f || window.iconView == null
+        val alone = left == 0f || window.iconView == null || SystemClock.uptimeMillis() - since >= ANDROID_WAITS_MS
         if (!alone) logo = window
         val ground = window.background?.alpha ?: 0
         ValueAnimator.ofFloat(1f, 0f).apply {
@@ -100,6 +105,7 @@ class StartWindow {
     fun waits() {
         drop()
         left = 1f
+        since = SystemClock.uptimeMillis()
     }
 
     /** There is something to see: the cover goes, and the logo with it. */
