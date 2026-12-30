@@ -26,6 +26,8 @@ interface PluginHost {
     fun openUser(userId: String)
     /** The search page, with [terms] searched for ("#hashtag", for one). */
     fun search(terms: String)
+    /** The page with what Matty's checks found, of itself and by its plugins: Settings, Verification. */
+    fun openVerification()
 }
 
 /**

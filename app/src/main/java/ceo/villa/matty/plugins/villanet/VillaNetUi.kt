@@ -124,6 +124,7 @@ import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.components.SwipedTabs
 import ceo.villa.matty.ui.components.rememberTabPages
+import ceo.villa.matty.ui.settings.MiniVerification
 import ceo.villa.matty.ui.theme.Matty
 import ceo.villa.matty.ui.theme.VillaNetRed
 import ceo.villa.matty.ui.theme.VillaNetRedOnBlack
@@ -598,23 +599,19 @@ private fun PanelMenu(plugin: VillaNetPlugin, host: PluginHost, me: VnAccess) {
         PillIconButton(Icons.Outlined.MoreVert, "More") { open = true }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(24.dp), containerColor = c.pill) {
             Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 10.dp).semantics(mergeDescendants = true) {},
+                Modifier.widthIn(max = 280.dp).padding(horizontal = 12.dp, vertical = 10.dp).semantics(mergeDescendants = true) {},
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsyncImage(model = plugin.api?.iconUrl, contentDescription = null, modifier = Modifier.size(28.dp).clip(CircleShape))
+                AsyncImage(model = plugin.api?.iconUrl, contentDescription = null, modifier = Modifier.size(24.dp).clip(CircleShape))
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(nameOf(me), color = c.title, style = MaterialTheme.typography.titleSmall)
                     Text(accessLine(me, self?.username), color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            // Which release this server presents, and whether it verified this app.
-            val checks = plugin.checks()
-            if (checks.isNotEmpty()) Column(Modifier.widthIn(max = 320.dp).padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
-                checks.forEach { line ->
-                    Text(line.text, color = if (line.warning) c.dnd else c.textSecondary, style = MaterialTheme.typography.bodySmall)
-                }
-            }
+            // Whether this Matty is the official build, which release this server presents, and
+            // whether it verified this app. As wide as a menu's rows get, so nothing moves as they come.
+            MiniVerification(plugin.checks(), Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp).width(264.dp)) { open = false; host.openVerification() }
             // Where streaming software publishes, as the server's admin set it: a tap copies it.
             whipShown(me)?.let { address ->
                 DropdownMenuItem(

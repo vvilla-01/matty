@@ -8,6 +8,7 @@ import ceo.villa.matty.plugins.villanet.appCheck
 import ceo.villa.matty.plugins.villanet.appCheckWords
 import ceo.villa.matty.plugins.villanet.releaseCheck
 import ceo.villa.matty.plugins.villanet.releaseWords
+import ceo.villa.matty.ui.settings.miniWords
 import ceo.villa.matty.verify.MattyCertificates
 import ceo.villa.matty.verify.SelfVerdict
 import ceo.villa.matty.verify.SigningKey
@@ -102,12 +103,35 @@ class VerificationTest {
         }
     }
 
-    /** Read from the source, as a composable can't run here: the green mark hangs on `passed`, and the seal's on the verdict. */
+    /** Read from the source, as a composable can't run here. */
+    private val source = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java/ceo/villa/matty/ui/settings/Verification.kt") }.first { it.isFile }.readLines()
+
+    /** The green mark hangs on `passed`, and the seal's on the verdict, in the card and in the small one. */
     @Test fun greenIsOnlyForWhatHolds() {
-        val source = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java/ceo/villa/matty/ui/settings/Verification.kt") }.first { it.isFile }.readLines()
         val green = source.filter { it.contains("c.online") || it.contains("c.join") }.map { it.trim() }
         assertEquals(2, green.size)
         assertTrue(green[0], green[0].startsWith("SelfVerdict.Official ->"))
         assertTrue(green[1], green[1].startsWith("check.passed ->"))
+    }
+
+    /** The plugin menu's small card: the same seal and marks, and in words what is not as it should be. */
+    @Test fun theSmallCardDrawsTheSameVerdicts() {
+        val mini = source.joinToString("\n").substringAfter("fun MiniVerification(").substringBefore("\n}\n")
+        for (part in listOf("SelfCheck.verdict", "sealOf(self, c)", "selfTitle(self)", "markOf(check, c)", "checks.filter { it.warning }", "contentDescription = miniWords("))
+            assertTrue(part, mini.contains(part))
+    }
+
+    /** Its marks can't be heard, so read out it says what each check found. */
+    @Test fun theSmallCardReadOutSaysWhatWasFound() {
+        val checks = listOf(
+            releaseCheck(ReleaseVerdict.Signed("4.13.0", "AA"), VnAccess(version = "4.13.0", release = VnReleaseWord("signed", "4.13.0")))!!,
+            appCheck(VnAppWord("report", "unverified", "This phone's bootloader is unlocked."), null, false, 46)!!,
+        )
+        assertEquals(
+            "Official build, Matty 0.1.45, Plugin release: Matty Plugin 4.13.0 · signed release (RSA + ML-DSA), " +
+                "App check: Not verified by this server. This phone's bootloader is unlocked",
+            miniWords(SelfVerdict.Official, "0.1.45", checks),
+        )
+        assertEquals("Checking…, Matty 0.1.45", miniWords(null, "0.1.45", emptyList()))
     }
 }

@@ -1014,7 +1014,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         )
     }
 
-    /** What the app found of the plugin's release and of itself here, where the plugin is listed and in the panel's menu. */
+    /** What the app found of the plugin's release and of itself here, where the plugin is listed, in Settings, Verification, and as marks in the panel's menu. */
     @Composable
     override fun checks(): List<ceo.villa.matty.plugins.PluginCheck> {
         val found by release.collectAsState()

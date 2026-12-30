@@ -51,6 +51,8 @@ sealed interface Route {
     data object Settings : Route
     data object Plugins : Route
     data object Licences : Route
+    /** What Settings shows under Verification, on a page of its own. */
+    data object Verification : Route
     data class Plugin(val id: String, val args: Map<String, String> = emptyMap()) : Route
     /** Full-screen photos and videos: every one in the post, opened at [start], swiped through. */
     data class Media(val items: List<MediaItem>, val start: Int = 0) : Route
@@ -572,6 +574,8 @@ class Navigator(
     }
 
     // ---- PluginHost ----------------------------------------------------------------------
+
+    override fun openVerification() = push(Route.Verification)
 
     override fun openPanel(pluginId: String, args: Map<String, String>) {
         // From a profile over that very panel nothing opens, which is what makes the profile step aside.
