@@ -3,6 +3,7 @@ package ceo.villa.matty
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import ceo.villa.matty.data.api.ApiException
+import ceo.villa.matty.data.api.MATTY_BROWSER
 import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.data.api.MattermostSocket
@@ -10,6 +11,7 @@ import ceo.villa.matty.data.api.Session
 import ceo.villa.matty.data.api.SessionProps
 import ceo.villa.matty.data.api.User
 import ceo.villa.matty.data.api.WsEvent
+import ceo.villa.matty.data.api.mattyAgent
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.data.session.AppSettings
 import ceo.villa.matty.data.session.SavedServer
@@ -197,9 +199,18 @@ class AdminTest {
 
     @Test
     fun eachSessionIsNamedByItsDevice() {
-        // As a real server writes them: Matty, the web, a script.
-        assertEquals("Matty on Android", sessionDeviceWords(session("platform" to "Android", "os" to "Android", "browser" to "Desktop App/0.0")))
+        // As a real server (12.2.1) writes them: Matty on a phone and on a computer, the web, other apps, a script.
+        assertEquals("Android · Matty", sessionDeviceWords(session("platform" to "Android", "os" to "Android", "browser" to "Desktop App/Matty")))
+        assertEquals("Linux · Matty", sessionDeviceWords(session("platform" to "Linux", "os" to "Linux", "browser" to "Desktop App/Matty")))
+        assertEquals("Windows 10 · Chrome", sessionDeviceWords(session("platform" to "Windows", "os" to "Windows 10", "browser" to "Chrome/141.0")))
         assertEquals("Linux · Chrome", sessionDeviceWords(session("platform" to "Linux", "os" to "Linux", "browser" to "Chrome/131.0")))
+        assertEquals("Android · Chrome", sessionDeviceWords(session("platform" to "Android", "os" to "Android", "browser" to "Chrome/141.0")))
+        assertEquals("Android · Mobile App", sessionDeviceWords(session("platform" to "Android", "os" to "Android", "browser" to "Mobile App/2.32.0+637")))
+        assertEquals("Mattermost's own desktop app", "Linux · Desktop App", sessionDeviceWords(session("platform" to "Linux", "os" to "Linux", "browser" to "Desktop App/5.13.0")))
+        // Made by a Matty from before it said its name: up to 0.1.45 on Android, up to 0.43.0 on Plasma.
+        assertEquals("Android · Matty", sessionDeviceWords(session("platform" to "Android", "os" to "Android", "browser" to "Desktop App/0.0")))
+        assertEquals("Linux · Matty", sessionDeviceWords(session("platform" to "Linux", "os" to "Linux", "browser" to "Unknown/0.0")))
+        assertEquals("a browser with a version is not Matty", "Linux", sessionDeviceWords(session("platform" to "Linux", "os" to "Linux", "browser" to "Unknown/18.0")))
         assertEquals("Unknown device", sessionDeviceWords(session("platform" to "Unknown", "os" to "Unknown", "browser" to "Unknown")))
         assertEquals("Unknown device", sessionDeviceWords(session()))
         assertEquals("Windows", sessionDeviceWords(session("os" to "Windows", "browser" to "Unknown")))
@@ -208,6 +219,16 @@ class AdminTest {
         assertEquals("Personal access token", sessionDeviceWords(token))
         assertFalse(sessionSignsOut(token))
         assertTrue(sessionSignsOut(session("os" to "Linux")))
+    }
+
+    /** What names a session: the word after "Mattermost/", cut at a space, with the version in front where the plugin reads it. */
+    @Test
+    fun mattySaysItsNameToTheServer() {
+        assertEquals("Matty/0.1.46 (Android 17; Mattermost client) Mattermost/Matty", mattyAgent("0.1.46", "17"))
+        assertEquals(MATTY_BROWSER, "Desktop App/" + mattyAgent("0.1.46", "17").substringAfter("Mattermost/").substringBefore(' '))
+        // Every request, and the web view of the GitLab sign-in, whose own requests make the session.
+        assertTrue(code("MattyApp.kt").contains("private val userAgent = mattyAgent(BuildConfig.VERSION_NAME, Build.VERSION.RELEASE)"))
+        before(code("ui/login/LoginScreen.kt"), "settings.userAgentString = \"${'$'}{settings.userAgentString} ${'$'}MATTY_AGENT_MARK\"", "loadUrl(s.url + s.path)")
     }
 
     /** The session's token and device id are never read into the app. */
@@ -323,7 +344,7 @@ class AdminTest {
             "GET /api/v4/users/u-bob/sessions" to (200 to """[{"id":"s1","token":"","device_id":"","last_activity_at":5,"props":{"os":"Android","browser":"Desktop App/0.0"}}]"""),
             "GET /api/v4/users/u-bob/teams" to (200 to """[{"id":"t1","display_name":"Crew","name":"crew"}]"""),
         )
-        assertEquals("Matty on Android", sessionDeviceWords(client.userSessions("u-bob").single()))
+        assertEquals("Android · Matty", sessionDeviceWords(client.userSessions("u-bob").single()))
         assertEquals("Crew", client.teamsOf("u-bob").single().displayName)
     }
 

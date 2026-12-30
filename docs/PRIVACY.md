@@ -26,7 +26,11 @@ managers can fill and save them. GitLab single sign-on runs in a locked-down web
 navigates over HTTPS, refuses certificate errors and mixed content, takes the session cookie
 only from your server's own origin, and wipes its cookie store immediately afterwards. Like the
 Twitch player's (below), this web view has Google Safe Browsing on: on a phone whose WebView does
-that, the addresses it opens may be checked with Google.
+that, the addresses it opens may be checked with Google. Your server notes with each session what
+it was made on, as it does for a browser: for Matty that is Android and the name Matty, from the end
+of the User-Agent of Matty's requests (`Mattermost/Matty`). The web view of the GitLab sign-in adds
+the same to its own, so the GitLab you sign in with sees it too. You find it in Mattermost's Active
+Sessions, and a system admin in the list of your devices.
 
 **What your server asks of the app.** Matty has no enterprise switches of its own, but it honours
 two of Mattermost's own mobile settings (in the System Console; sent by licensed servers,

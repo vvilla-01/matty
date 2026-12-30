@@ -24,6 +24,7 @@ import ceo.villa.matty.data.net.phoneOnline
 import ceo.villa.matty.data.api.MattermostSocket
 import ceo.villa.matty.data.api.SocketState
 import ceo.villa.matty.data.api.User
+import ceo.villa.matty.data.api.mattyAgent
 import ceo.villa.matty.data.emoji.EmojiStore
 import ceo.villa.matty.data.giphy.GiphyClient
 import ceo.villa.matty.data.repo.ChatRepository
@@ -150,7 +151,7 @@ class AppContainer(val app: Application) {
     /** The reactions kept at hand, for all servers and for each. */
     val reactions by lazy { ceo.villa.matty.data.session.ReactionPrefs(app) }
 
-    private val userAgent = "Matty/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE}; Mattermost client)"
+    private val userAgent = mattyAgent(BuildConfig.VERSION_NAME, Build.VERSION.RELEASE)
 
     /**
      * The one network client everything derives from: TLS 1.2+ only (no cleartext in release),
