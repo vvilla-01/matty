@@ -721,8 +721,10 @@ class VillaNetContractTest {
     @Test
     fun aSystemAdminsPagesAreReadWhole() {
         val form = checkNotNull(ceo.villa.matty.plugins.villanet.settingsReadOf(decoded("admin-settings-form.json", ceo.villa.matty.plugins.villanet.VnSettingsForm.serializer())))
-        assertEquals("nothing the server describes is left out", 7, form.sections.sumOf { it.fields.size })
+        assertEquals("nothing the server describes is left out", 9, form.sections.sumOf { it.fields.size })
         assertTrue(form.field("BasicAuthPassword")!!.saved)
+        val tested = decoded("admin-ntfy-test.json", ceo.villa.matty.plugins.villanet.VnSettingsTested.serializer())
+        assertTrue(tested.done.isNotBlank() && tested.failed.isNotBlank())
         val push = decoded("admin-push.json", ceo.villa.matty.plugins.villanet.VnAdminPush.serializer())
         assertEquals("1 phone of 1 person: 1 working", ceo.villa.matty.plugins.villanet.pushHead(push))
         val voice = decoded("admin-voice.json", ceo.villa.matty.plugins.villanet.VnAdminVoice.serializer())
@@ -964,6 +966,7 @@ class VillaNetContractTest {
             "month[].displayName" to names, "month[].username" to names,
         )
         mapOf(
+            "admin-ntfy-test.json" to mapOf("results" to "done and failed say the same in words"),
             "boards-quiet.json" to boards,
             "boards.json" to boards + mapOf(
                 "watchAllTime[].displayName" to names, "watchAllTime[].username" to names,

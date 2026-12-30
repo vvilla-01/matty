@@ -391,7 +391,9 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   watch, the rest to its settings or status.
   - **Plugin settings** (Matty Plugin 4.10.0) has every setting, with search. Changes are marked,
     kept while you move about and sent with one Save; when somebody else changed the settings
-    meanwhile, yours stay and Matty shows what changed. A saved password or key is never shown
+    meanwhile, yours stay and Matty shows what changed. A saved password or key is never shown.
+    Under ntfy, **Test these settings** (Matty Plugin 4.14.0) sends a test with what is entered, before
+    you save it, and says what ntfy answered
   - **Plugin status** shows how push notifications, talking from Matty, the app check, recorded
     airtime and remembered titles stand
   - **People and moderation**: who may watch, clips and reports, preview pictures, sounds, connected
