@@ -147,6 +147,7 @@ fun VideoDockPill(now: VideoDock.Playing, onOpen: () -> Unit, modifier: Modifier
     LaunchedEffect(player, means) {
         while (means) { at = player.currentPosition; delay(500) }
     }
+    val ended by waitsAtEnd(player, backToStart = false)
     val length = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
     Row(
         modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(c.pill)
@@ -165,6 +166,7 @@ fun VideoDockPill(now: VideoDock.Playing, onOpen: () -> Unit, modifier: Modifier
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
+                update = { it.showEndStill(now.items[now.index].poster, ended) },
                 onRelease = { it.player = null },
             )
         }
