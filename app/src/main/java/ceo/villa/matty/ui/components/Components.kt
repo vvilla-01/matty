@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -280,6 +281,8 @@ fun PillButton(
     primary: Boolean = false,
     enabled: Boolean = true,
     loading: Boolean = false,
+    /** Said beside the turning mark while [loading], for what takes longer than a moment ("Setting up…"). */
+    loadingText: String? = null,
     height: Dp = 48.dp,
     /** A fill and the words on it in place of the accent's (somebody's own accent, on their profile). */
     colors: Pair<Color, Color>? = null,
@@ -295,15 +298,18 @@ fun PillButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        if (loading) {
+        if (loading && loadingText == null) {
             // It stands in for the words, which a screen reader would otherwise be left without.
             LoadingIndicator(Modifier.size(28.dp).semantics { contentDescription = text }, color = fg)
         } else {
-            if (icon != null) {
+            if (loading) {
+                LoadingIndicator(Modifier.size(28.dp).clearAndSetSemantics {}, color = fg)
+                Spacer(Modifier.width(8.dp))
+            } else if (icon != null) {
                 Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (loading) loadingText.orEmpty() else text, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

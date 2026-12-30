@@ -2,6 +2,27 @@ package ceo.villa.matty.plugins.villanet
 
 import ceo.villa.matty.data.net.toWebUrlOrNull
 
+/**
+ * The reader's access as [now] gives it, with what a link's answer doesn't say as it was learnt
+ * [before]: which plugin it is, and what only an answer that names its version says.
+ */
+internal fun accessAfter(before: VnAccess?, now: VnAccess): VnAccess {
+    val whole = now.version.isNotEmpty()
+    return now.copy(
+        contract = if (now.contract == 0) before?.contract ?: 0 else now.contract,
+        version = now.version.ifEmpty { before?.version.orEmpty() },
+        name = now.name.ifBlank { before?.name.orEmpty() },
+        release = now.release ?: before?.release,
+        app = now.app ?: before?.app,
+        // Whether a newer one is out, whether it keeps copies of pictures, whether it asks Giphy for the GIF picker.
+        update = if (whole) now.update else before?.update,
+        pictures = if (whole) now.pictures else before?.pictures,
+        gifSearch = if (whole) now.gifSearch else before?.gifSearch == true,
+        // The address to stream to, which is for a reader who may watch.
+        whip = if (whole || !now.canWatch) now.whip else before?.whip.orEmpty(),
+    )
+}
+
 /** In `can` of `GET /access`: the reader may upvote clips. */
 const val CAN_VOTE = "vote"
 
@@ -36,6 +57,32 @@ internal fun accessLine(access: VnAccess, username: String?): String = when (acc
  * Unlink, and a locked one the lock screen.
  */
 internal fun linkOffered(access: VnAccess?): Boolean = access?.access == "letIn"
+
+/**
+ * Whether **Set up streaming** stands beside a place for a bearer token: only while the server says
+ * that this reader may have it make them one, on the lock screen as well as in Link my stream.
+ */
+internal fun setUpOffered(access: VnAccess?): Boolean = access != null && !access.linked && access.publishKey?.canMake == true
+
+/** Whether the reader's bearer token was made here, so that it can be shown, copied and replaced. */
+internal fun tokenMadeHere(access: VnAccess?): Boolean = access?.linked == true && access.publishKey?.made == true
+
+/** Whether that token is another one than the reader was last shown, which they are told until they have seen it. */
+internal fun tokenReplaced(access: VnAccess?): Boolean = tokenMadeHere(access) && access?.publishKey?.replaced == true
+
+/**
+ * What to say of a new token the reader hasn't seen yet, on the Live tab and beside the token; null for
+ * nothing. [unseen]: what this app itself knows of one the server counts as seen already ([MyStreamFeature.unseen]).
+ */
+internal fun tokenNews(access: VnAccess?, unseen: String?): String? =
+    if (!tokenMadeHere(access)) null else unseen ?: TOKEN_REPLACED.takeIf { tokenReplaced(access) }
+
+/**
+ * Whether a refusal with [code] says that what was offered about a bearer token made here no longer
+ * stands, so that the reader's access is worth reading again. The others ("busy", "unreachable",
+ * "gone") say nothing against it.
+ */
+internal fun offerOver(code: String): Boolean = code in setOf("off", "blocked", "guest", "linked", "not_made")
 
 /**
  * The address streaming software publishes to, for the More menu: while the server sends one, to

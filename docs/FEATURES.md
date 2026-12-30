@@ -295,7 +295,9 @@ ready).
   for a reader let in, with the same token form as the unlock; from Matty Plugin 4.8.0, "Member"
   when its admins let every member in, who may then upvote clips and join plans, and, while its
   admins set a WHIP address, **Stream to** with the address to point streaming software at,
-  copied with a tap, for everybody who may watch), who's in
+  copied with a tap, for everybody who may watch; from Matty Plugin 4.15.0, **Set up streaming**
+  beside the token form, for a reader who has no bearer token yet and may have the server make
+  them one), who's in
   voice, up-next plans with Join, monthly/all-time boards, clips with playback (a New and a Top
   order; from Matty Plugin 4.7.0, while its admins have **Keep the 3 most upvoted clips** on, the
   three clips the server keeps past their time carry a trophy badge "Top 1" to "Top 3" on their
@@ -373,8 +375,8 @@ ready).
   push notifications need 4.1.0, voice channels 4.3.0, the voice server's own mute, the
   update line, the Admin page's Matty Plugin card and a minimum Matty 4.4.0, last online from the
   plugin and Twitch inside Matty 4.6.0, the three most upvoted clips kept 4.7.0, and levels,
-  looks, the WHIP address, members, voice over TCP and the phone's leave word 4.8.0, and when everyone is
-  free 4.14.0): who is live, in voice or
+  looks, the WHIP address, members, voice over TCP and the phone's leave word 4.8.0, when everyone is
+  free 4.14.0, and setting up streaming 4.15.0): who is live, in voice or
   wearing the plugin's badge is decided once, on the server, and the app asks only what changed.
   Links to clips and plans posted under the plugin's earlier id, `ceo.villa.villanet`, open as
   the new ones do
@@ -431,6 +433,14 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   your stream in the list again, linking another stream or unlinking it. Connect Twitch, Steam and
   Hytale on the service's own page inside Matty, which never sees your password, and disconnect them
   at any time
+- **Set up streaming** (Matty Plugin 4.15.0, on servers whose admins have it on; not for guests): one
+  press, on the lock screen or under **Link my stream**, and the server makes you a stream and a
+  bearer token, links it to you and opens Your stream and accounts at it. Leave the page meanwhile and
+  Matty tells you when it is done, and opens there the next time you go to Matty Plugin. The address
+  to stream to and the token are there for OBS or anything else that streams with WHIP: **Show** lets
+  you read the token for 15 seconds, **Copy** copies it without showing it, and **Make a new one**
+  asks first and then replaces it. When there is a new one you haven't seen, as after a new password,
+  the Live tab says so until you have shown or copied it
 - **Soundboard**: from the voice screen, or the Live tab while you're in voice. Tap a sound to play it
   to your voice channel. Add your own from an audio or video file, a recording or a clip: choose up to
   6 seconds, listen first, give it a name and an emoji. Matty makes the sound on your phone and evens
@@ -449,7 +459,9 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
     airtime and remembered titles stand
   - **People and moderation**: who may watch, clips and reports, preview pictures, sounds, connected
     accounts, chat levels and announcements (written, scheduled, previewed and posted from the
-    phone). The same for one person stands on their page under People
+    phone). The same for one person stands on their page under People. Somebody whose stream you
+    unlink can't set up streaming again (Matty Plugin 4.15.0) until you tap **Allow again** beside
+    their name in Who may watch, which lists them
   - **History cleanup** (Matty Plugin 4.8.0) shows what is deleted each night and what stays, counts
     what would go, and lets an admin confirm, pause and resume it
   - Only in the System Console: backups and the settings file, artwork and the bot's picture, the

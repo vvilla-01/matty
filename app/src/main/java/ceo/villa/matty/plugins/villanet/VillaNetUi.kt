@@ -211,6 +211,9 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
     var openClip by rememberOnPage("panel clip") { mutableStateOf(if (before != null) before.clip else args["clip"]) }
     // A stream started from a plan, or from a profile over the panel, plays on the Live tab.
     LaunchedEffect(plugin) { plugin.plans.toLive.collect { tab = 0 } }
+    // Streaming was set up, on the lock screen or in Link my stream, maybe while the panel was away: the token is what is needed next.
+    val setUp by plugin.myStream.toToken.collectAsState()
+    LaunchedEffect(setUp) { if (setUp && plugin.myStream.takeToToken()) openToken(host) }
     val c = Matty.colors
 
     // The window, not the device: a phone on its side has a short window, a tablet a wide one.
@@ -550,30 +553,47 @@ private fun LockScreen(plugin: VillaNetPlugin, clip: Boolean, top: Dp, bottom: D
                 lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.text, modifier = Modifier.padding(top = 6.dp)) }
             }
             Spacer(Modifier.height(6.dp))
-            LinkForm(plugin, "Unlock")
+            LinkForm(plugin, "Unlock", explained = false)
         }
     }
 }
 
 /**
  * The bearer token's form: why, the field, the server's word on a failure, and the button called
- * [button]. On the lock screen, and in Link my stream's dialog, which [onLinked] closes.
+ * [button]. On the lock screen, and in Link my stream's dialog, which [onLinked] closes. On a server
+ * that makes bearer tokens there is a second, quieter button for a reader who has none, with a line
+ * that says so where [explained]. One of the two at a time: each waits for the other.
  */
 @Composable
-internal fun LinkForm(plugin: VillaNetPlugin, button: String, onLinked: () -> Unit = {}) {
+internal fun LinkForm(plugin: VillaNetPlugin, button: String, onLinked: () -> Unit = {}, explained: Boolean = true) {
     val c = Matty.colors
+    val access by plugin.access.collectAsState()
+    val settingUp by plugin.myStream.settingUp.collectAsState()
     var token by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    // From the press on: [settingUp] is so only once the server is asked, and two presses can come before that.
+    var making by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val linked by rememberUpdatedState(onLinked)
     val send = {
-        if (!busy) {
+        if (!busy && !making && !settingUp) {
             busy = true
             scope.launch {
                 status = plugin.myStream.link(token)
                 if (status == null) { token = ""; linked() }
                 busy = false
+            }
+        }
+    }
+    val setUp = {
+        if (!busy && !making && !settingUp) {
+            making = true
+            status = null
+            scope.launch {
+                status = plugin.myStream.setUp()
+                making = false
+                if (status == null) { token = ""; linked() }
             }
         }
     }
@@ -588,7 +608,14 @@ internal fun LinkForm(plugin: VillaNetPlugin, button: String, onLinked: () -> Un
             Text(status.orEmpty(), color = c.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
         }
         Spacer(Modifier.height(16.dp))
-        PillButton(button, primary = true, loading = busy, modifier = Modifier.fillMaxWidth(), height = 56.dp, onClick = send)
+        PillButton(button, primary = true, enabled = !settingUp, loading = busy, modifier = Modifier.fillMaxWidth(), height = 56.dp, onClick = send)
+        if (setUpOffered(access) || settingUp) {
+            if (explained) Text(
+                setUpLine(plugin.displayName()), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(top = 20.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            PillButton(SET_UP, enabled = !busy, loading = settingUp, loadingText = SETTING_UP, modifier = Modifier.fillMaxWidth(), onClick = setUp)
+        }
     }
 }
 

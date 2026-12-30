@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -25,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -40,7 +42,7 @@ import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.components.SwitchRow
 import ceo.villa.matty.ui.theme.Matty
 
-/** Who may watch without a stream of their own: everybody, or the people let in one by one. And unlinking somebody's stream. */
+/** Who may watch without a stream of their own: everybody, or the people let in one by one. And unlinking somebody's stream, which keeps them from setting it up again. */
 @Composable
 internal fun AccessPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> Unit) {
     val repo = host.repo
@@ -48,10 +50,12 @@ internal fun AccessPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () ->
     val work = rememberWork(plugin, host)
     val list = rememberRead<VnLetInList>(plugin, "let in")
     val everybody = rememberRead<LetEverybodyRead>(plugin, "everybody")
+    val keys = rememberRead<VnPublishKeys>(plugin, "publish keys")
     val refreshes = remember { Refreshes() }
     KeepRead(plugin, repo, list, work, refreshes, "Couldn't read who is let in") { it.letInList() }
     val changesSettings = access?.version?.let { it.isNotBlank() && !olderThan(it, SETTINGS_FORM_SINCE) } == true
     if (changesSettings) KeepRead(plugin, repo, everybody, work, refreshes, "Couldn't read the setting") { LetEverybodyRead(it.letEverybodyIn()) }
+    KeepRead(plugin, repo, keys, work, refreshes, "Couldn't read who can't set up streaming") { it.publishKeys() }
 
     var query by rememberQuery()
     var letting by rememberSaveable { mutableStateOf(false) }
@@ -92,6 +96,16 @@ internal fun AccessPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () ->
         items(shown, key = { "in:" + it.userId }) { p ->
             PersonRow(host, p.userId, personCalled(p.name, p.username, p.userId), letInLine(p), enabled = !work.busy) { chosen = p }
         }
+        // Only where the server makes bearer tokens and an admin has unlinked somebody: an older plugin has no such list.
+        val kept = keys.value?.blocked.orEmpty()
+        if (kept.isNotEmpty() || keys.failed != null) item(key = "kept") { SectionLabel(NO_SET_UP, Modifier.padding(start = 16.dp, top = 16.dp)) }
+        keys.failed?.let { why -> item(key = "keptfailed") { PageLine(why, error = true) } }
+        items(kept, key = { "no:" + it.userId }) { p ->
+            val who = personCalled(p.name, p.username, p.userId)
+            PersonRow(host, p.userId, who, keptFromSetUpLine(p), trailing = {
+                TextButton(onClick = { allowSetUp(work, p.userId, who) }, enabled = !work.busy, modifier = Modifier.semantics { contentDescription = allowAgainWords(who) }) { Text(ALLOW_AGAIN) }
+            }, onOpen = null)
+        }
     }
 
     chosen?.let { p ->
@@ -113,13 +127,17 @@ internal fun AccessPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () ->
     }
     if (unlinking) MenuPickSheet(repo, MenuSource.People, null, "Unlink a stream", onDismiss = { unlinking = false }) { id, name ->
         unlinking = false
-        asking = Asking(unlinkWords(name)) {
+        asking = Asking(unlinkWords(name, makes = keys.value?.on == true)) {
             work.run("unlink", "Couldn't unlink their stream") { api -> unlinkedWords(name, api.unlinkPerson(usernameOf(repo, id)), plugin.shownName) }
         }
     }
     // The person whose row was open may have gone from the list meanwhile.
     LaunchedEffect(list.value) { if (chosen != null && list.value?.people?.none { it.userId == chosen?.userId } == true) chosen = null }
 }
+
+/** Lets somebody who was unlinked set up streaming again. It takes nothing away, so nothing is asked first. */
+internal fun allowSetUp(work: PageWork, userId: String, who: String) =
+    work.run("setup:$userId", "Couldn't allow it again") { it.allowSetUp(userId); allowedSetUpWords(who) }
 
 /** The setting, or null in it for a plugin whose settings don't have one. */
 internal data class LetEverybodyRead(val setting: LetEverybodyIn?)

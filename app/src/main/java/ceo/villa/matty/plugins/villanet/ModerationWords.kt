@@ -45,10 +45,14 @@ internal fun letInHead(list: VnLetInList): String = when {
 }
 
 /** Under somebody on the list: their username, what became of their account, and since when and by whom. */
-internal fun letInLine(p: VnLetInPerson, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String = listOfNotNull(
+internal fun letInLine(p: VnLetInPerson, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
+    personFacts(p, letInSince(p, zone, locale).replaceFirstChar { it.lowercase() })
+
+/** The username of [p] where their name stands over it, what became of their account, and [since]. */
+private fun personFacts(p: VnLetInPerson, since: String): String = listOfNotNull(
     p.username.trim().takeIf { it.isNotEmpty() && p.name.isNotBlank() }?.let { "@$it" },
     when (p.state) { LET_IN_DEACTIVATED -> "account deactivated"; LET_IN_GONE -> "account deleted"; else -> null },
-    letInSince(p, zone, locale).replaceFirstChar { it.lowercase() }.takeIf { it.isNotEmpty() },
+    since.takeIf { it.isNotEmpty() },
 ).joinToString(" · ").replaceFirstChar { it.uppercase() }
 
 /** "Let in since 3 Oct 2026 by @ann", as far as it is known. */
@@ -75,9 +79,11 @@ internal fun takeOffWords(who: String, everybody: Boolean?): AskWords = AskWords
 
 internal fun takenOffWords(who: String): String = "$who is off the list."
 
-internal fun unlinkWords(who: String): AskWords = AskWords(
+/** [makes]: this server makes people's bearer tokens, which somebody unlinked can't have again until an admin allows it. */
+internal fun unlinkWords(who: String, makes: Boolean = false): AskWords = AskWords(
     "Unlink the stream of $who?",
-    "Their stream stops counting as theirs at once. They can link it again with their bearer token, unless you revoke it in Broadcast Box too.",
+    if (makes) "Their stream stops counting as theirs at once, and a bearer token made for them here stops working. They can't set up streaming again until you allow it. A token they were given by hand still works on Broadcast Box until you remove it there."
+    else "Their stream stops counting as theirs at once. They can link it again with their bearer token, unless you revoke it in Broadcast Box too.",
     "Unlink",
 )
 
@@ -87,7 +93,29 @@ internal fun unlinkedWords(who: String, answer: VnUnlinkedPerson, product: Strin
     answer.member -> "Unlinked. $who can still watch, as every member can."
     answer.letIn -> "Unlinked. $who is still let in to watch."
     else -> "Unlinked. $product is locked for $who."
+} + when {
+    !answer.blocked -> ""
+    !answer.wasLinked -> " They can't set up streaming until you allow it."
+    answer.made && answer.replaced -> " Their bearer token no longer works, and they can't set up streaming again until you allow it."
+    answer.made -> " Their bearer token stops working once Broadcast Box answers, and they can't set up streaming again until you allow it."
+    else -> " They can't set up streaming until you allow it. Their own bearer token still works on Broadcast Box, so remove it there."
 }
+
+/** Over the people an admin unlinked, on a server that makes bearer tokens. */
+internal const val NO_SET_UP = "Can't set up streaming"
+internal const val ALLOW_AGAIN = "Allow again"
+
+/** What a screen reader says for that button, which stands once beside each of them. */
+internal fun allowAgainWords(who: String): String = "Allow $who to set up streaming again"
+
+/** Under one of them: their username, what became of their account, and who unlinked them and when. */
+internal fun keptFromSetUpLine(p: VnLetInPerson, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
+    val by = p.byUsername.trim().takeIf { it.isNotEmpty() }?.let { "by @$it" }
+    val day = dayWords(p.at, zone, locale)
+    return personFacts(p, if (by != null && day != null) "unlinked $by, $day" else listOfNotNull("unlinked", by, day).joinToString(" "))
+}
+
+internal fun allowedSetUpWords(who: String): String = "$who can set up streaming again."
 
 /** Beside the switch that lets every member in. */
 internal const val EVERYBODY_HINT =
