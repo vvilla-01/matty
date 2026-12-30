@@ -23,6 +23,11 @@ internal fun boardTabs(b: VnBoards, clipsOn: Boolean, chatOn: Boolean, own: Bool
     BoardTab.You.takeIf { own },
 )
 
+/** The boards there are to look at in what is in hand, the Chat board while levels are on; none before the panel has both. */
+internal fun boardsNow(snap: VnSnapshot?, boards: VnBoards?, access: VnAccess?): List<BoardTab> =
+    if (snap == null || boards == null) emptyList()
+    else boardTabs(boards, clipsOn = snap.clips?.enabled == true, chatOn = snap.levels != null && levelsOffered(access?.version), own = mayDo(access, CAN_AWARDS))
+
 /**
  * The board to open on: the one last looked at ([last], a tab's name) while it is still there,
  * otherwise the first with anybody on it.

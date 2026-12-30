@@ -145,7 +145,7 @@ data class VnLevels(
 )
 
 /**
- * `GET /levels/person?id=` (4.8.0): what a rank card shows, worked out by the server. [xp] is the
+ * `GET /levels/person?id=` (4.8.0): what a profile says of a level, worked out by the server. [xp] is the
  * total, [levelXP] the XP inside the current level, [nextXP] what the current level needs in all,
  * [rank] the place by XP among everybody listed (0 for somebody not listed), [messages] the
  * messages that counted.
@@ -448,8 +448,8 @@ data class VnAwardBeside(
 )
 
 /**
- * `GET /accounts` (VillaNET 3.4.0): everyone's connected Steam (and Hytale) accounts in one answer,
- * for the member list, DMs and profiles. Linked and let-in readers only; locked ones get a 403.
+ * `GET /accounts` (VillaNET 3.4.0): everyone's connected Steam and Hytale accounts, and from Matty
+ * Plugin 4.14.0 their Twitch channels, in one answer, for the member list, DMs and profiles. Linked and let-in readers only; locked ones get a 403.
  */
 @Serializable
 data class VnAccounts(
@@ -457,6 +457,7 @@ data class VnAccounts(
     val v: String = "",
     val steam: VnSteamService = VnSteamService(),
     val hytale: VnHytaleService = VnHytaleService(),
+    val twitch: VnTwitchService = VnTwitchService(),
     /** By Mattermost user id; empty, never absent, when nobody is connected. */
     val people: Map<String, VnPersonAccounts> = emptyMap(),
 )
@@ -475,9 +476,17 @@ data class VnHytaleService(val on: Boolean = false)
 data class VnHytaleStatus(val name: String = "")
 
 @Serializable
+data class VnTwitchService(val on: Boolean = false)
+
+/** Whose Twitch channel somebody connected, live there or not: [login] is what its address is made of, [name] how Twitch writes it. */
+@Serializable
+data class VnTwitchChannel(val login: String = "", val name: String = "")
+
+@Serializable
 data class VnPersonAccounts(
     val steam: VnSteamStatus? = null,
     val hytale: VnHytaleStatus? = null,
+    val twitch: VnTwitchChannel? = null,
     /** What they're doing, in a line, as VillaNET decides it once for every client. See [personsOf]. */
     val activity: VnActivity? = null,
 )
@@ -1284,7 +1293,7 @@ class VillaNetApi(
     /** Everybody's level (4.8.0), or null when the copy held under [tag] is still current. */
     suspend fun levels(tag: String? = null): Tagged<VnLevels>? = conditional("/levels", tag, VnLevels.serializer())
 
-    /** What [userId]'s rank card shows (4.8.0). */
+    /** What [userId]'s profile says of their level (4.8.0). */
     suspend fun levelPerson(userId: String): VnLevelPerson = get("/levels/person?id=${enc(userId)}", VnLevelPerson.serializer())
 
     /** Everybody's look (4.8.0), or null when the copy held under [tag] is still current. */

@@ -207,9 +207,6 @@ object VillaNetAwardLogic {
             })
     }
 
-    /** How many awards [tiles] stand for: three months won are three, and their own fan is none of theirs. */
-    fun held(tiles: List<AwardTile>): Int = tiles.sumOf { if (it.fan == null) it.count else 0 }
-
     private fun tilesOf(r: VnAwardRow): List<AwardTile> = when (r.kind) {
         "board" -> {
             val time = duration(r.seconds) + if (r.doing.isBlank()) "" else " ${r.doing}"
@@ -326,17 +323,13 @@ fun VillaNetAwardList(boards: VnBoards?, userId: String, name: String, avatarUrl
     val tiles = remember(boards, userId) { VillaNetAwardLogic.tilesFor(boards, userId) }
     if (tiles.isEmpty()) return
     val c = Matty.colors
-    val held = VillaNetAwardLogic.held(tiles)
     // By its key, so that the boards can change while one is picked.
     var picked by rememberSaveable(userId) { mutableStateOf<String?>(null) }
     val at = tiles.indexOfFirst { it.key == picked }.coerceAtLeast(0)
     val words = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().clip(Matty.CardShape).background(c.pill).padding(start = 14.dp, top = 14.dp, end = 14.dp)) {
-        Row(Modifier.padding(bottom = 10.dp).semantics(mergeDescendants = true) { heading() }) {
-            Text("$name awards", style = MaterialTheme.typography.titleSmall, color = c.title, modifier = Modifier.weight(1f))
-            if (held > 1) Text("$held", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-        }
+        Text("$name awards", style = MaterialTheme.typography.titleSmall, color = c.title, modifier = Modifier.padding(bottom = 10.dp).semantics { heading() })
         if (tiles.size == 1) Row(
             Modifier.fillMaxWidth().padding(bottom = 14.dp).clearAndSetSemantics { contentDescription = tiles[0].says },
             verticalAlignment = Alignment.CenterVertically,
