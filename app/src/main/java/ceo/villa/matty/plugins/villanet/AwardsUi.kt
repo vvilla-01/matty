@@ -83,14 +83,18 @@ import kotlinx.coroutines.delay
 
 // ---- the reader's own awards ----------------------------------------------------------------
 
-/** On [YouScreen]: the reader's awards, which of them show beside their name, and how far each achievement is. */
+/**
+ * On [YouScreen] and the You board: the reader's awards, which of them show beside their name, and
+ * how far each achievement is. Until it is [open], and not only passing in a swipe, nothing is
+ * asked for: what is new since they last looked is marked once.
+ */
 @Composable
-internal fun YouAwardsSection(plugin: VillaNetPlugin, host: PluginHost) {
+internal fun YouAwardsSection(plugin: VillaNetPlugin, host: PluginHost, open: Boolean = true) {
     val access by plugin.access.collectAsState()
     // Somebody let in only to watch has no awards of their own to choose from, and the server refuses them.
     if (!mayDo(access, CAN_AWARDS)) return
     val feature = plugin.awards
-    DisposableEffect(feature) {
+    if (open) DisposableEffect(feature) {
         feature.opened()
         onDispose { feature.left() }
     }

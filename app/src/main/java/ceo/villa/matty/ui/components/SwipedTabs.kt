@@ -28,8 +28,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -48,31 +46,37 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sign
-import kotlin.reflect.KProperty
 
 /** How fast a finger has to leave (in dp a second) for its swipe to turn the tab, however short it was. */
 private val FLICK = 400.dp
 
 /**
  * Tabs whose pages lie side by side, for [SwipedTabs]: which one is open, and where the pages are
- * while a finger moves them. Read and set as the number of the open tab (`var tab by pages`).
+ * while a finger moves them.
  *
  * Not a HorizontalPager, which composes the page beside the open one ahead of time. The pages here
  * do things by being on screen (play a stream, mark clips as seen), so a page exists only while
  * some of it shows.
  */
 @Stable
-class TabPages(first: Int, val count: Int) {
+class TabPages(first: Int, count: Int) {
+    /** How many there are. [lay] says when that changes. */
+    var count = count
+        private set
+
     /** The open tab. While a swipe is under way, still the one it began on. */
     var open by mutableIntStateOf(first)
         private set
@@ -106,6 +110,10 @@ class TabPages(first: Int, val count: Int) {
     /** This finger came down where Android's back begins: the pages stay out of its way. */
     private var forBack = false
 
+    /** Whether the open page was swiped to, and not opened by [goTo]. */
+    internal var swipedTo = false
+        private set
+
     /** Counts [goTo], for a page still gliding to its place to know it is no longer wanted. */
     private var jumps = 0
 
@@ -119,13 +127,21 @@ class TabPages(first: Int, val count: Int) {
         override fun dispatchRawDelta(delta: Float) = 0f
     }
 
-    operator fun getValue(owner: Any?, property: KProperty<*>): Int = open
-    operator fun setValue(owner: Any?, property: KProperty<*>, tab: Int) = goTo(tab)
-
     /** Opens [tab] at once: chosen by its button, or by something that happened. */
     fun goTo(tab: Int) {
         jumps++
+        swipedTo = false
         rest(tab.coerceIn(0, count - 1))
+    }
+
+    /** There are [count] pages from now on, and the open one is number [open]. A swipe goes on unless its pages have moved or gone. */
+    fun lay(count: Int, open: Int) {
+        this.count = count
+        if (open != this.open || at > count - 1) {
+            val swiped = swipedTo
+            goTo(open)
+            swipedTo = swiped
+        }
     }
 
     private fun rest(tab: Int) {
@@ -167,7 +183,10 @@ class TabPages(first: Int, val count: Int) {
         ) {
             if (jump != jumps) cancelAnimation() else at = value.coerceIn(minOf(start, to.toFloat()), maxOf(start, to.toFloat()))
         }
-        if (jump == jumps) rest(to)
+        if (jump == jumps) {
+            if (to != open) swipedTo = true
+            rest(to)
+        }
         return 0f
     }
 
@@ -232,18 +251,17 @@ internal fun tabReached(at: Float, velocity: Float, flick: Float): Int = when {
  */
 internal fun startsBack(x: Float, width: Int, left: Int, right: Int): Boolean = x < left || x >= width - right
 
-/** [TabPages] for [count] tabs, at [first] to begin with; the open one outlives a rotation. */
-@Composable
-fun rememberTabPages(first: Int, count: Int): TabPages =
-    rememberSaveable(saver = Saver(save = { it.open }, restore = { TabPages(it, count) })) { TabPages(first, count) }
-
 /**
  * The page of the open tab, which a swipe to the left or the right turns to the tab beside it: the
  * pages follow the finger, and let go they glide to the nearer one, or where they were flicked.
- * What a page keeps with rememberSaveable (how far it is scrolled) is there when it comes back.
+ * What a page keeps with rememberSaveable (how far it is scrolled) is there when it comes back,
+ * by its [id], which has to be other than its number where pages can come and go. [over] is drawn
+ * over them and doesn't move with them, but a swipe on it is one on the page.
  */
 @Composable
-fun SwipedTabs(pages: TabPages, modifier: Modifier = Modifier, page: @Composable (Int) -> Unit) {
+fun SwipedTabs(
+    pages: TabPages, modifier: Modifier = Modifier, id: (Int) -> Any = { it }, over: @Composable () -> Unit = {}, page: @Composable (Int) -> Unit,
+) {
     val direction = LocalLayoutDirection.current
     val rtl = direction == LayoutDirection.Rtl
     val gestures = WindowInsets.systemGestures
@@ -291,11 +309,14 @@ fun SwipedTabs(pages: TabPages, modifier: Modifier = Modifier, page: @Composable
                 }
             }
             .scrollableArea(pages.scroll, Orientation.Horizontal, flingBehavior = letGo, bringIntoViewSpec = StayPut)
-            .nestedScroll(rows),
+            .nestedScroll(rows)
+            .semantics { isTraversalGroup = true },
     ) {
-        for (tab in shown) key(tab) {
+        // First, for a keyboard to come to before the page, and drawn on top.
+        Box(Modifier.fillMaxSize().zIndex(1f)) { over() }
+        for (tab in shown) key(id(tab)) {
             Box(Modifier.fillMaxSize().offset { IntOffset(((tab - pages.at) * pages.width).roundToInt(), 0) }) {
-                kept.SaveableStateProvider(tab) { page(tab) }
+                kept.SaveableStateProvider(id(tab)) { page(tab) }
             }
         }
     }

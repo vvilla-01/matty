@@ -622,7 +622,10 @@ module's own admin pages, which are panels of the plugin's route for system admi
   Changes are kept in memory and sent together with `PUT` and the revision they were made from. A
   revision that is no longer the current one is a conflict: the edits stay, the new values are shown
   under them. A `confirm` refusal is asked about, a `bad_setting` one stands at its setting. A secret
-  is never sent by the server, only that one is set. A section's `console` names what is only in the
+  is never sent by the server, only that one is set. A `test` (from plugin 4.14.0; ntfy has one) is a
+  button: it sends the section's unsaved changes with `POST` to the `route` it names, always one of
+  the plugin's own under `/admin/`, saves nothing, and shows the answer's `done` and `failed` until
+  something in the section changes. A section's `console` names what is only in the
   System Console, or, where Matty has a page for it, leads there (`adminPlaceOf`)
 - **Plugin status** (`AdminStatusUi.kt`) reads the System Console's own cards: `/admin/push`,
   `/admin/voice`, `/admin/appcheck`, `/admin/airtime/status` and `/admin/media/cache`

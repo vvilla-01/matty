@@ -357,8 +357,9 @@ when the admin taps Copy, marked as sensitive so the clipboard does not show it.
 
 **The plugin's settings and people.** Only for a system admin, and only to that server's Matty
 Plugin, which checks it. A password or key typed in Plugin settings is in memory until it is saved or
-discarded, never on the phone's storage; one that is saved already is never sent to the phone, and the
-page is kept out of screenshots. The settings file and the airtime export stay in the System Console,
+discarded, never on the phone's storage. **Test these settings** sends it to that server before you
+save, which uses it for the test and does not keep it. One that is saved already is never sent to the
+phone, and the page is kept out of screenshots. The settings file and the airtime export stay in the System Console,
 as they hold keys. The pages about people show what the System Console shows (who is let in, who made
 or reported clips, who connected an account); Matty keeps none of it once you leave the server. The
 preview of an announcement loads the pictures you typed the addresses of. A picture uploaded for one
