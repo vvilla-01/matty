@@ -641,11 +641,13 @@ Server admin.
 ### Checking each other
 
 Three checks, shown together in Settings → Verification: the app's own under a seal, the other two
-a row each with a green, red or grey mark. The second and third are also said, in one line each, on
-the Plugins screen under the plugin and in the panel's menu; the first is said only in Settings.
-Green is only for what was checked and holds (`PluginCheck.passed`), as the server stands now: a
-pass given to an earlier version of the app, or a release the server no longer reports, does not
-count. What is not known yet is grey, or red where the server refuses a Matty it has not checked.
+a row each with a green, red or grey mark. The panel's menu has the same in small
+(`MiniVerification`): the seal, a mark for each check, and words only for a check that hasn't
+passed; a tap opens the whole card in a sheet. The second and third are also said, in one line each, on the
+Plugins screen under the plugin. Green is only for what was checked and holds
+(`PluginCheck.passed`), as the server stands now: a pass given to an earlier version of the app, or
+a release the server no longer reports, does not count. What is not known yet is grey, or red where
+the server refuses a Matty it has not checked.
 None of them stops anything working, unless the server's admins choose to refuse a Matty that fails
 the third. The certificates they rest on are Matty's own two, RSA 4096 and ML-DSA-87, whose digests
 are under [Verifying Matty](BUILDING.md#verifying-matty) (`verify/MattyCertificates.kt`; a test

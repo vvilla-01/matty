@@ -244,7 +244,7 @@ internal suspend fun proveOnce(challenge: suspend () -> String, attestFor: suspe
     }
 
 /**
- * The app check's line, where the plugin is listed and in the panel's menu, or null while the
+ * The app check's line, where the plugin is listed and in Settings, Verification, or null while the
  * server's check is off (or it didn't say). [local] is why this phone could not prove itself, if
  * it could not; [proving] is a proof on its way.
  */
