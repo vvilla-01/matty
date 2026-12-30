@@ -14,6 +14,16 @@ internal const val SETTINGS_CONFLICT = "The settings were changed somewhere else
 /** The same, when what is on the server now is what was to be saved. */
 internal const val SETTINGS_SAME = "The settings were changed somewhere else, and already stand as you had them. There is nothing left to save."
 internal const val SETTINGS_UNREADABLE = "The server sent settings this version cannot read."
+internal const val TEST_UNREADABLE = "The server did not say how the test went."
+
+/**
+ * A section's test, under the button [key] that asked for it: on its way until it says what worked
+ * ([done]), what did not ([failed]), or both. It is about the settings as they stood then, and goes
+ * as soon as any of that changes.
+ */
+internal class SettingsTest(val key: String, val done: String = "", val failed: String = "") {
+    val running: Boolean get() = done.isEmpty() && failed.isEmpty()
+}
 
 /**
  * How the settings page stands. [read] is what the server has, null while nothing is in hand.
@@ -35,6 +45,8 @@ internal data class SettingsShown(
     val moved: Set<String> = emptySet(),
     /** What the server wants confirmed before it saves. */
     val warnings: List<String> = emptyList(),
+    /** The last test asked for, while it still is about what is on the page. */
+    val test: SettingsTest? = null,
     /** The section shown, or null for the list of them. */
     val section: String? = null,
     /** What is looked for in that list. */
@@ -42,6 +54,10 @@ internal data class SettingsShown(
 ) {
     val problems: Map<String, String> get() = read?.let { settingProblems(it, drafts) }.orEmpty()
     val canSave: Boolean get() = read != null && drafts.isNotEmpty() && !saving && !loading && problems.isEmpty()
+
+    /** Whether the settings of [section] can be tried out as they stand. */
+    fun canTest(section: SettingSection): Boolean =
+        read != null && !saving && !loading && test?.running != true && section.fields.none { it.key in problems }
 
     override fun toString() = "SettingsShown(${drafts.size} changes)"
 }
@@ -58,6 +74,7 @@ internal fun ChatRepository.saidOr(failure: String, e: Throwable): String = (e a
 internal interface SettingsPort {
     suspend fun read(): VnSettingsForm
     suspend fun save(body: JsonObject): VnSettingsSaved
+    suspend fun test(route: String, body: JsonObject): VnSettingsTested
     /** What to say of [e]: the server's own sentence when it sent one, else [failure]. */
     fun words(failure: String, e: Throwable): String
     /** Said whether or not the page is on screen. */
@@ -124,7 +141,7 @@ internal class SettingsEditing(private val port: SettingsPort) {
     }
 
     fun show(section: String?) {
-        state = state.copy(section = section, note = null)
+        state = state.copy(section = section, note = null, test = null)
     }
 
     fun search(query: String) {
@@ -133,7 +150,7 @@ internal class SettingsEditing(private val port: SettingsPort) {
 
     suspend fun load() {
         if (state.loading || state.saving) return
-        state = state.copy(loading = true, trouble = null, note = null)
+        state = state.copy(loading = true, trouble = null, note = null, test = null)
         read(conflict = false)
     }
 
@@ -184,22 +201,22 @@ internal class SettingsEditing(private val port: SettingsPort) {
     fun edit(key: String, typed: String) {
         val held = state
         val field = held.read?.field(key) ?: return
-        if (held.saving) return
-        state = held.copy(drafts = drafted(held.drafts, field, typed), refused = held.refused - key, trouble = null, note = null)
+        if (held.saving || field.kind == SettingKind.Test) return
+        state = held.copy(drafts = drafted(held.drafts, field, typed), refused = held.refused - key, trouble = null, note = null, test = null)
     }
 
     /** The change to [key] is taken back. */
     fun undo(key: String) {
         val held = state
         if (held.saving) return
-        state = held.copy(drafts = held.drafts - key, refused = held.refused - key, moved = held.moved - key, trouble = null)
+        state = held.copy(drafts = held.drafts - key, refused = held.refused - key, moved = held.moved - key, trouble = null, test = null)
     }
 
     /** The saved secret in [key] goes with the next save. */
     fun remove(key: String) {
         val held = state
         if (held.saving || held.read?.field(key)?.let { it.secret && it.saved } != true) return
-        state = held.copy(drafts = held.drafts + (key to ""), refused = held.refused - key, trouble = null, note = null)
+        state = held.copy(drafts = held.drafts + (key to ""), refused = held.refused - key, trouble = null, note = null, test = null)
     }
 
     /** The server's question is answered with no. */
@@ -213,7 +230,7 @@ internal class SettingsEditing(private val port: SettingsPort) {
         val read = held.read
         if (read == null || !held.canSave || (confirm && held.warnings.isEmpty())) return
         val mine = era
-        state = held.copy(saving = true, trouble = null, note = null, refused = emptyMap(), warnings = emptyList())
+        state = held.copy(saving = true, trouble = null, note = null, refused = emptyMap(), warnings = emptyList(), test = null)
         val saved = try {
             port.save(settingsBody(read, held.drafts, confirm))
         } catch (e: CancellationException) {
@@ -231,6 +248,31 @@ internal class SettingsEditing(private val port: SettingsPort) {
         val fresh = settingsReadOf(saved.form)
         if (fresh != null) state = state.copy(read = fresh) else if (shown) load()
         if (!shown) putAway()
+    }
+
+    /** Tries the settings around the button [key] out as they stand here, saved or not. Nothing is saved. */
+    suspend fun test(key: String) {
+        val held = state
+        val read = held.read ?: return
+        val field = read.field(key)?.takeIf { it.kind == SettingKind.Test } ?: return
+        val section = read.sectionOf(key) ?: return
+        if (!held.canTest(section)) return
+        val asked = SettingsTest(key)
+        state = held.copy(test = asked)
+        // An answer about settings that no longer stand as they were asked about is not shown.
+        fun answered(test: SettingsTest?) { if (state.test === asked) state = state.copy(test = test) }
+        val tested = try {
+            port.test(field.route, testBody(read, section, held.drafts))
+        } catch (e: CancellationException) {
+            answered(null)
+            throw e
+        } catch (e: Exception) {
+            if (state.test === asked) refusedAll(e)?.let { return forget(it) }
+            return answered(SettingsTest(key, failed = port.words("Couldn't run the test", e)))
+        }
+        val done = tested.done.trim()
+        val failed = tested.failed.trim()
+        answered(SettingsTest(key, done, if (done.isEmpty() && failed.isEmpty()) TEST_UNREADABLE else failed))
     }
 
     private suspend fun notSaved(e: Exception) {
@@ -269,6 +311,7 @@ internal class SettingsFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin)
         editing = SettingsEditing(object : SettingsPort {
             override suspend fun read() = asked().settingsForm()
             override suspend fun save(body: JsonObject) = asked().saveSettings(body)
+            override suspend fun test(route: String, body: JsonObject) = asked().testSettings(route, body)
             override fun words(failure: String, e: Throwable) = repo.saidOr(failure, e)
             override fun notice(text: String) = repo.emitNotice(text)
             // The round reads the reader's own document too, with what admins are told in it.

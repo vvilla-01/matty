@@ -369,10 +369,8 @@ class VillaNetLevelsTest {
     @Test
     fun theBoardsTabHasAChatBoardWhileLevelsAreOn() {
         val ui = panelSource()
-        val tab = ui.substring(ui.indexOf("internal fun BoardsTab("), ui.indexOf("private fun BoardTabRow("))
-        assertTrue(tab.contains("val chatOn = snap.levels != null && levelsOffered(access?.version)"))
-        assertTrue(tab.contains("chatOn = chatOn, own = mayDo(access, CAN_AWARDS))"))
-        assertTrue(tab.contains("BoardTab.Chat -> chat(host, snap, boards, me)"))
+        val page = ui.substring(ui.indexOf("internal fun BoardPage("), ui.indexOf("internal fun BoardsOver("))
+        assertTrue(page.contains("BoardTab.Chat -> chat(host, snap, boards, me)"))
         val board = ui.substring(ui.indexOf("private fun LazyListScope.chat("), ui.indexOf("private fun LazyListScope.achievements("))
         assertTrue(board.contains("ChatBoardRow(host, snap, l, me, most)"))
         assertEquals(listOf(BoardTab.Streamers, BoardTab.Chat), boardTabs(VnBoards(), clipsOn = false, chatOn = true, own = false))

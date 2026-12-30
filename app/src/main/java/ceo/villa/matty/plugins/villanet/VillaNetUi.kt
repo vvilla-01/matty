@@ -123,7 +123,6 @@ import ceo.villa.matty.ui.components.Pill
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.components.SwipedTabs
-import ceo.villa.matty.ui.components.rememberTabPages
 import ceo.villa.matty.ui.settings.MiniVerification
 import ceo.villa.matty.ui.settings.VerificationSheet
 import ceo.villa.matty.ui.theme.Matty
@@ -201,8 +200,13 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
     }
     // Back from the app's own lock, which had taken the panel off the screen: where it was.
     val before = remember { plugin.watching.placeBefore(args) }
-    val pages = rememberTabPages(before?.tab ?: if (args.containsKey("clip")) 1 else if (args.containsKey("plan")) 2 else 0, tabIcons.size)
+    // Each board is a page beside the others, so a swipe goes on through them.
+    val heldBoards by plugin.boards.collectAsState()
+    val pages = rememberPanelPages(
+        before?.tab ?: if (args.containsKey("clip")) 1 else if (args.containsKey("plan")) 2 else 0, boardsNow(snap, heldBoards.boards, me),
+    ) { there -> boardOpened(there, plugin.awards.notes.board, plugin.boards.value.boards ?: VnBoards()) }
     var tab by pages
+    val boardsPlace = rememberBoardsPlace()
     var openClip by remember { mutableStateOf(if (before != null) before.clip else args["clip"]) }
     // A stream started from a plan, or from a profile over the panel, plays on the Live tab.
     LaunchedEffect(plugin) { plugin.plans.toLive.collect { tab = 0 } }
@@ -305,8 +309,8 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
                 PanelPage.Refused -> SnapshotPending(plugin, snapError, tabIcons[tab.coerceIn(tabIcons.indices)], headerH)
                 PanelPage.NotSetUp -> PanelMessage(Icons.Outlined.Lock, "$name is not set up yet", "An admin sets the Broadcast Box URL in the System Console.", top = headerH)
                 PanelPage.Locked -> LockScreen(plugin, clip = openClip != null, top = headerH, bottom = navBottom + 16.dp)
-                // A swipe across the page goes to the tab beside it, as its button does.
-                PanelPage.Tabs -> SwipedTabs(pages) { page ->
+                // A swipe across the page goes to the one beside it: the next tab, and among the boards the next board.
+                PanelPage.Tabs -> SwipedTabs(pages.strip, id = pages::idOf, over = { BoardsOver(plugin, pages, boardsPlace, top = headerH) }) { page ->
                     when (page) {
                         0 -> LiveTab(
                             plugin, host, snap, snapError,
@@ -318,7 +322,7 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
                         )
                         1 -> ClipsTab(plugin, host, open = tab == 1, top = headerH, bottom = bottom) { openClip = it }
                         2 -> PlansTab(plugin, host, snap, snapError, highlight = args["plan"], top = headerH, bottom = bottom)
-                        3 -> BoardsTab(plugin, host, snap, snapError, top = headerH, bottom = bottom) { openClip = it }
+                        else -> BoardPage(plugin, host, snap, snapError, pages, pages.boardAt(page), boardsPlace, top = headerH, bottom = bottom) { openClip = it }
                     }
                 }
             }
