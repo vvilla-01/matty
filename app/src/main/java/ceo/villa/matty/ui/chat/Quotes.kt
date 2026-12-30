@@ -16,7 +16,8 @@ data class QuoteRead(val words: String, val below: String?)
 
 /**
  * What stands above a reply that quotes: the [words], the [post] they are from, null when it is not
- * found, and whether nobody else in the thread wrote the same ([certain]). [below]: the reply without
+ * found, and whether its writer can be named ([certain]): not when somebody else in the thread wrote
+ * the same, nor when the words are not quite the post's own. [below]: the reply without
  * its quote, null when the whole of it is to be drawn. [whole]: all of the thread was looked at.
  */
 @Immutable
@@ -50,6 +51,9 @@ internal fun ownAndQuoted(message: String): Pair<String, String> {
     val lines = linesOf(message)
     return lines.filter { it.second == null }.joinToString("\n") { it.first } to lines.mapNotNull { it.second }.joinToString("\n")
 }
+
+/** The words of [message] without what it quotes itself, or that when it has no others. */
+internal fun shownOf(message: String): String = ownAndQuoted(message).let { (own, quoted) -> own.ifBlank { quoted } }
 
 /** A letter, a digit or an emoji: what a quote has and a face made of signs (">:(") has not. */
 private fun tells(text: String): Boolean = text.codePoints().anyMatch { MdPiece.isLetterOrNumber(it) || it >= 0x2190 }
@@ -180,6 +184,7 @@ private class Finder(private val wanted: String) {
 
     /** [joined]: as if [text] had no spaces. */
     fun isIn(text: String, joined: Boolean = false): Boolean {
+        if (wanted.isEmpty()) return true
         if (wanted.length > text.length) return false
         var k = 0
         for (c in text) {
@@ -288,11 +293,11 @@ class Quotes {
         val reads = readQuote(reply.message)
         if (reads.isEmpty()) return Found(reply.createAt, quotes = false)
         for (read in reads) {
+            val key = signedKey(read.words)
             fun before(lines: List<Line>?) = lines.orEmpty().filter { it.said.at < reply.createAt }
             // For "*so*" and "_so_" it can be either.
             fun found(from: List<Line>, alike: List<Line> = from, certain: Boolean = true) =
-                Found(reply.createAt, from.last().said.id, certain && alike.distinctBy { it.said.writer }.size == 1, read)
-            val key = signedKey(read.words)
+                Found(reply.createAt, from.last().said.id, certain && alike.distinctBy { it.said.writer }.size == 1 && wrote(from.last().keys, read.words, key), read)
             val plain = withoutSigns(key)
             val exact = before(thread.byText[read.words.trim()])
             val same = if (plain.isBlank()) emptyList() else before(thread.byKey[key])
@@ -306,6 +311,16 @@ class Quotes {
             before(thread.byPlain[plain]).ifEmpty { part?.of(plain) { it.plain } }?.let { return found(it, certain = false) }
         }
         return Found(reply.createAt)
+    }
+
+    /**
+     * Whether what stands above the reply, of a quote with the [words] and their [key], are the message's own words. They need not be: a quote
+     * can run into what the message quotes itself, and letters are also looked for without their spaces, of which one more or
+     * less can turn the sense around. The first and the last word can be the rest of a longer one.
+     */
+    private fun wrote(message: Keys, words: String, key: String): Boolean {
+        val shown = shownOf(words)
+        return Finder((if (shown == words) key else signedKey(shown)).trim(' ')).isIn(message.signed.own)
     }
 
     /** Looks for the messages of [lines] before the time [at] that a part with the words of [plain] was selected from. */

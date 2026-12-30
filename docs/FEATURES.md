@@ -370,8 +370,8 @@ ready).
   meanwhile, and picks up again a moment after Matty is back), with a media notification to mute
   or stop it (and lets go by itself when the stream ends, dies, or has sat muted and unseen for
   five minutes). The app and
-  Matty Plugin are written to one contract and released as a pair (Matty 0.1.46 works with
-  Matty Plugin 4.14.0, and with every release from 4.0.0, and says so when it meets an older one;
+  Matty Plugin are written to one contract and released as a pair (Matty 0.1.47 works with
+  Matty Plugin 4.15.0, and with every release from 4.0.0, and says so when it meets an older one;
   push notifications need 4.1.0, voice channels 4.3.0, the voice server's own mute, the
   update line, the Admin page's Matty Plugin card and a minimum Matty 4.4.0, last online from the
   plugin and Twitch inside Matty 4.6.0, the three most upvoted clips kept 4.7.0, and levels,

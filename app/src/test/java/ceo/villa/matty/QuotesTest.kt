@@ -94,6 +94,26 @@ class QuotesTest {
         assertEquals("Why?" to "Only after nine", ownAndQuoted(why.message).let { it.first.trim() to it.second })
     }
 
+    @Test fun nobodyIsNamedForWordsThatAreNotQuiteTheirs() {
+        val root = post("root", "I took the money from the register", 0, "mia")
+        val one = post("one", "> I took the money from the register\n\nI see.", 10, "finn")
+        val two = post("two", "My therapist is now here, near this place", 20, "ana")
+        for ((quote, wanted) in listOf(
+            // What the message quotes and its answer, selected together: with all of the marks, with none and with some.
+            "> > I took the money from the register\n>\n> I see." to ("one" to true),
+            "> I took the money from the register\n> I see." to ("one" to false),
+            "> > I took the money\n> from the register\n> I see." to ("one" to false),
+            "> from the register\n> I see." to ("one" to false),
+            "> > from the register\n>\n> I see." to ("one" to true),
+            // The same letters, with other spaces between them.
+            "> My the rapist is now here" to ("two" to false),
+            "> My therapist is nowhere, near this" to ("two" to false),
+            "> y therapist is now here, ne" to ("two" to true),
+            "> therapist is **now** here" to ("two" to true),
+        )) assertEquals(quote, wanted, source(quote, root, one, two))
+        assertEquals("only marks", "stars" to true, source("> ***\n\nWhy?", post("stars", "***", 0)))
+    }
+
     @Test fun fewLettersAreNotFoundInsideOtherWords() {
         val know = post("know", "I know a place", 0)
         val minus = post("minus", "-1", 10)

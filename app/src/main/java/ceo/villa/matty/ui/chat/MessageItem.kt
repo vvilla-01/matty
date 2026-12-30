@@ -450,7 +450,7 @@ private fun ReplyQuote(rootId: String, quoted: QuotedIn?, users: Map<String, Use
         ) {
             Icon(Icons.AutoMirrored.Outlined.Reply, null, tint = c.textTertiary, modifier = Modifier.padding(top = 1.dp).size(14.dp).scale(scaleX = -1f, scaleY = 1f))
             Spacer(Modifier.width(4.dp))
-            // Two people wrote the same: nobody is named.
+            // Two people wrote the same, or the words are not quite those of the message: nobody is named.
             if (quoted.certain) { Avatar(face, name, 16.dp); Spacer(Modifier.width(4.dp)) }
             Text(
                 buildAnnotatedString {
