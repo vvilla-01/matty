@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="72" viewBox="0 0 360 72">
+  <g fill="none" stroke="#1f2328" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(46 9) scale(1.16667)"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g>
+    <g transform="translate(166 9) scale(1.16667)"><circle cx="9.5" cy="17" r="3.5"/><path d="M13 17V4h5v4h-5"/></g>
+    <g transform="translate(286 9) scale(1.16667)"><circle cx="12" cy="9" r="5.5"/><path d="m8.5 13.5-1.5 7 5-2.5 5 2.5-1.5-7"/></g>
+  </g>
+  <g fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans',Helvetica,Arial,sans-serif" font-size="14" text-anchor="middle">
+    <text x="60" y="60.2">Voice channels</text>
+    <text x="180" y="60.2">Soundboard</text>
+    <text x="300" y="60.2">Achievements</text>
+  </g>
+</svg>

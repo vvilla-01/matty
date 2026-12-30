@@ -217,8 +217,14 @@ The pictures in `docs/screenshots/` were taken around one channel, "Friday night
 between the seed accounts, with a picture, a few reactions and a mention. `showcase.py` makes it (or
 makes it again) as those accounts, so the pictures can be taken again after a change. With `villanet.sh`'s
 stand-ins running, alice and victor are live.
+The front page's `hero.webp` shows that channel too, beside the panel's Live and Plans and alice's
+profile, with drawn faces and stream pictures given to the seed accounts.
 
 ```bash
 python3 -I tools/dev-server/showcase.py            # makes the channel
 python3 -I tools/dev-server/showcase.py --remove   # takes it away again (deleted messages, archived)
 ```
+
+`docs/readme/` holds the front page's name, button and features as plain SVG, each once for GitHub's
+light theme and once for its dark one. The words on the button and under the features are ordinary
+text: change them in both files, and in the `alt` in the README.
