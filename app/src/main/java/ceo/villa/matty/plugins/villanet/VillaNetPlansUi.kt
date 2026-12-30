@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.chat.timeLabel
+import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.launch
@@ -195,20 +196,15 @@ internal fun PlansTab(plugin: VillaNetPlugin, host: PluginHost, snap: VnSnapshot
     val plans = plansListed(snap.schedule, now)
     // A link to a plan that has since gone says so, rather than opening on others without a word.
     val gone = highlight != null && isPlanId(highlight) && plans.none { it.id == highlight }
-    if (plans.isEmpty()) {
-        PanelMessage(
-            Icons.Outlined.CalendarMonth, "Nothing planned",
-            when {
-                gone -> PLAN_GONE
-                linked -> "Say what you will stream and when, and everybody sees it here."
-                else -> "When a streamer plans something, it shows up here."
-            },
-            top, action = if (linked) { { PlanButton(plugin) } } else null,
-        )
+    // When everybody is free stands on top of them all, and of nothing planned as well.
+    val freeTimes = freeTimesOffered(access, snap)
+    if (freeTimes) KeepFreeTimes(plugin, snap, now, answering = snapError == null)
+    if (plans.isEmpty() && !freeTimes) {
+        PanelMessage(Icons.Outlined.CalendarMonth, NOTHING_PLANNED, nothingPlannedWords(gone, linked), top, action = if (linked) { { PlanButton(plugin) } } else null)
         return
     }
     val state = rememberLazyStaggeredGridState()
-    val before = (if (linked) 1 else 0) + (if (gone) 1 else 0)
+    val before = (if (freeTimes) 1 else 0) + (if (linked) 1 else 0) + (if (gone) 1 else 0)
     // Opened from a plan posted in a chat: that one, scrolled to. Once: back from another tab, the list is where it was left.
     var found by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(highlight) {
@@ -221,6 +217,13 @@ internal fun PlansTab(plugin: VillaNetPlugin, host: PluginHost, snap: VnSnapshot
         verticalItemSpacing = 12.dp, horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
+        if (freeTimes) item(key = "free", span = StaggeredGridItemSpan.FullLine) { FreeTimesCard(plugin, host, linked) }
+        if (plans.isEmpty()) {
+            item(key = "none", span = StaggeredGridItemSpan.FullLine) {
+                EmptyState(Icons.Outlined.CalendarMonth, NOTHING_PLANNED, nothingPlannedWords(gone, linked), action = if (linked) { { PlanButton(plugin) } } else null)
+            }
+            return@LazyVerticalStaggeredGrid
+        }
         if (linked) item(key = "plan", span = StaggeredGridItemSpan.FullLine) { Row { PlanButton(plugin) } }
         if (gone) item(key = "gone", span = StaggeredGridItemSpan.FullLine) {
             Text(PLAN_GONE, color = Matty.colors.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 8.dp))
@@ -230,6 +233,13 @@ internal fun PlansTab(plugin: VillaNetPlugin, host: PluginHost, snap: VnSnapshot
 }
 
 private const val PLAN_GONE = "That plan has ended or was cancelled."
+private const val NOTHING_PLANNED = "Nothing planned"
+
+private fun nothingPlannedWords(gone: Boolean, linked: Boolean): String = when {
+    gone -> PLAN_GONE
+    linked -> "Say what you will stream and when, and everybody sees it here."
+    else -> "When a streamer plans something, it shows up here."
+}
 
 /** One plan of the Plans tab: everything at a glance, and a tap for the rest. */
 @Composable

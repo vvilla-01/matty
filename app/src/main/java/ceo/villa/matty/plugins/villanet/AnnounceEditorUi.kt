@@ -79,6 +79,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -352,25 +353,38 @@ private fun WeekdayChip(n: Int, on: Boolean, enabled: Boolean, onChange: (Boolea
     ) { Text(day.getDisplayName(TextStyle.SHORT, Locale.getDefault()), color = if (on) c.onAccent else c.textSecondary, style = MaterialTheme.typography.labelLarge) }
 }
 
+/**
+ * Every time zone that [found] has for what is searched for, with the one chosen [now] marked. [same]
+ * is a choice of its own above them, for no zone (""). [shown] is how a zone is called.
+ */
 @Composable
-private fun ZoneSheet(now: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+internal fun ZoneSheet(
+    now: String, onDismiss: () -> Unit, same: String? = null,
+    found: (String) -> List<String> = { query -> zoneChoices(query).let { if (query.isBlank()) likelyFirst(it, now, ZoneId.systemDefault().id) else it } },
+    shown: (String) -> AnnotatedString = { AnnotatedString(zoneShown(it)) }, onPick: (String) -> Unit,
+) {
     val c = Matty.colors
     var query by rememberSaveable { mutableStateOf("") }
-    val zones = remember(query, now) { zoneChoices(query).let { if (query.isBlank()) likelyFirst(it, now, ZoneId.systemDefault().id) else it } }
+    val zones = remember(query, now) { found(query) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding()) {
             Text("Time zone", style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() })
             SearchBox(query, "Search a city") { query = it }
             if (zones.isEmpty()) Text("No time zone matches.", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             LazyColumn(Modifier.weight(1f)) {
-                items(zones, key = { it }) { z ->
-                    Row(Modifier.fillMaxWidth().selectable(z == now, role = Role.RadioButton) { onPick(z) }.heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(zoneShown(z), style = MaterialTheme.typography.bodyLarge, color = if (z == now) c.accent else c.text, modifier = Modifier.weight(1f))
-                        if (z == now) Icon(Icons.Outlined.Check, null, tint = c.accent, modifier = Modifier.size(20.dp))
-                    }
-                }
+                if (same != null && query.isBlank()) item(key = "same") { ZoneRow(AnnotatedString(same), now.isEmpty()) { onPick("") } }
+                items(zones, key = { it }) { z -> ZoneRow(shown(z), z == now) { onPick(z) } }
             }
         }
+    }
+}
+
+@Composable
+private fun ZoneRow(name: AnnotatedString, chosen: Boolean, onPick: () -> Unit) {
+    val c = Matty.colors
+    Row(Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = onPick).heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, style = MaterialTheme.typography.bodyLarge, color = if (chosen) c.accent else c.text, modifier = Modifier.weight(1f))
+        if (chosen) Icon(Icons.Outlined.Check, null, tint = c.accent, modifier = Modifier.size(20.dp))
     }
 }
 

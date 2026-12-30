@@ -293,6 +293,15 @@ until you close the page, and only the finished sound goes to your server, with 
 never the file or its details. Words you type to find a movie, a show or a game go to your server,
 which asks TMDB, Steam or IGDB; the phone contacts none of them unless you tap a link to their page.
 
+**Your work hours.** Only on a server whose Matty Plugin is 4.14.0 or newer, and only what you enter
+yourself in **Your hours**: the days and times you work, your time zone, and your holidays with
+where you are then. Nothing is sent before you tap **Save**, and then to your server alone, where
+the plugin keeps them. Others learn from it whether you are free at a time, whether you are away on
+holiday then, and what your clock reads; never your hours, or the dates of your holidays. The phone
+keeps nothing of them once the page is closed, and never receives anybody else's. While you look at
+Plans or choose a time for one, the phone sends its own time zone and the time you chose, so that
+the answer is in your days. **Remove my hours** deletes them on the server at once.
+
 **What a banner shows and what it sends.** You choose the part of a picture that shows as your
 profile banner (a Matty Plugin feature). A still picture is cut to that part on the phone, so the
 rest of it never leaves.

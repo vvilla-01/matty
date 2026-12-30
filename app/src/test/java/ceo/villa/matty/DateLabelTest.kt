@@ -28,4 +28,11 @@ class DateLabelTest {
         val nextYear = LocalDate.now().plusYears(1).withMonth(2).withDayOfMonth(3)
         assertTrue(dateLabel(ms(nextYear)).contains(nextYear.year.toString()))
     }
+
+    @Test
+    fun aPlaceThatKnowsBetterSaysWhetherTheYearIsThere() {
+        val nextYear = LocalDate.now().plusYears(1).withMonth(1).withDayOfMonth(3)
+        assertFalse(dateLabel(ms(nextYear), year = false).contains(nextYear.year.toString()))
+        assertTrue(dateLabel(ms(LocalDate.now()), year = true).contains(LocalDate.now().year.toString()))
+    }
 }

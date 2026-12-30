@@ -21,6 +21,12 @@ import ceo.villa.matty.plugins.villanet.VnAppFinish
 import ceo.villa.matty.plugins.villanet.VnAwardsMine
 import ceo.villa.matty.plugins.villanet.VnDraft
 import ceo.villa.matty.plugins.villanet.VnDrafts
+import ceo.villa.matty.plugins.villanet.HOURS_DAYS
+import ceo.villa.matty.plugins.villanet.VnDaysOff
+import ceo.villa.matty.plugins.villanet.VnFreeTimes
+import ceo.villa.matty.plugins.villanet.VnHours
+import ceo.villa.matty.plugins.villanet.VnShift
+import ceo.villa.matty.plugins.villanet.hoursBody
 import ceo.villa.matty.plugins.villanet.VnLevelPerson
 import ceo.villa.matty.plugins.villanet.VnMe
 import ceo.villa.matty.plugins.villanet.meOffered
@@ -368,6 +374,41 @@ class VillaNetContractTest {
         assertEquals(listOf("u-bob"), plan.joined.orEmpty().map { it.userId })
         // Said by the server, which counts the places taken; the app never counts the names.
         assertFalse(plan.full)
+    }
+
+    @Test
+    fun theReadersHoursAreReadAndSentBackWhole() {
+        val hours = decoded("hours.json", VnHours.serializer())
+        assertTrue(hours.set)
+        assertEquals("America/Chicago", hours.zone)
+        assertEquals(listOf(VnShift(listOf(1, 2, 3, 4, 5), "09:00", "17:00"), VnShift(listOf(6), "22:00", "06:00")), hours.shifts)
+        assertEquals(listOf(VnDaysOff("2026-10-12", "2026-10-14"), VnDaysOff("2026-12-24", "2027-01-02", away = true, zone = "Europe/London")), hours.off)
+        // A save is the same document without what only the server says.
+        val sent = Json.parseToJsonElement(fixture("hours.json")).jsonObject.filterKeys { it != "set" && it != "savedAt" }
+        assertEquals(JsonObject(sent), hoursBody(hours))
+
+        val none = decoded("hours-none.json", VnHours.serializer())
+        assertFalse("not the same as no fixed hours", none.set)
+        assertTrue(none.zone.isEmpty() && none.shifts.isEmpty() && none.off.isEmpty())
+
+        // Said by the app beside the hours that have no day, before the server has to.
+        assertEquals(HOURS_DAYS, decoded("refusal-hours-days.json", VnError.serializer()).error)
+    }
+
+    @Test
+    fun theFreeTimesAreReadWhole() {
+        // A server that has them says so in every snapshot, also before anybody entered any hours.
+        listOf("snapshot.json", "snapshot-quiet.json", "snapshot-levels.json").forEach { assertTrue(it, decoded(it, VnSnapshot.serializer()).freeTimes?.version.orEmpty().isNotEmpty()) }
+        val free = decoded("free-times.json", VnFreeTimes.serializer())
+        assertEquals(listOf("Bob", "Carol", "Dave"), free.people.map { it.who })
+        assertEquals("two weeks", 14, free.days.size)
+        assertTrue("the pick is one of the days that have a time", free.days.any { it.date == free.pick && it.best != null })
+        val asked = checkNotNull(free.asked)
+        assertEquals(listOf("uid-bob", "uid-carol"), asked.out)
+        assertTrue("a better one suits more people", checkNotNull(asked.better).out.size < asked.out.size)
+        // Who is away is always among those who are out.
+        free.days.mapNotNull { it.best }.forEach { assertTrue(it.out.containsAll(it.holiday)) }
+        assertEquals(listOf("uid-carol"), free.days.last().best?.holiday)
     }
 
     @Test

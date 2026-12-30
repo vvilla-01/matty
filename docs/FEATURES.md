@@ -337,7 +337,8 @@ ready).
   push notifications need 4.1.0, voice channels 4.3.0, the voice server's own mute, the
   update line, the Admin page's Matty Plugin card and a minimum Matty 4.4.0, last online from the
   plugin and Twitch inside Matty 4.6.0, the three most upvoted clips kept 4.7.0, and levels,
-  looks, the WHIP address, members, voice over TCP and the phone's leave word 4.8.0): who is live, in voice or
+  looks, the WHIP address, members, voice over TCP and the phone's leave word 4.8.0, and when everyone is
+  free 4.14.0): who is live, in voice or
   wearing the plugin's badge is decided once, on the server, and the app asks only what changed.
   Links to clips and plans posted under the plugin's earlier id, `ceo.villa.villanet`, open as
   the new ones do
@@ -372,6 +373,16 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   a conversation. Say what's on your stream before or while you are live. Tap a plan or a cover for
   its pictures, facts and description. When somebody in a plan goes live once its time has come, one
   tap watches. Profiles list what somebody has planned
+- **When everyone's free** (on top of Plans; needs Matty Plugin 4.14.0): the next two weeks with the
+  best time to start on each day, for everybody who entered their work hours, whatever their time
+  zone. Tap a day to see who it suits, for how long, and what the clocks of people elsewhere read
+  then; **Plan it** starts a plan at that time. While you choose a time for a plan, a line under it
+  says who isn't free, and offers a better time close by when there is one; you can plan it anyway.
+  **Your hours** holds when you work, on as many different days and times as you need (night shifts
+  too), your time zone, and your holidays: **Free** for off work and up for plans, **Away** for not
+  free at all, in another time zone if you are elsewhere. Others only learn whether you are free,
+  whether you are away on holiday and what your clock reads, never your hours. **Remove my hours**
+  takes them all away
 - **Boards and awards**: boards for Streamers, Snoopers, Clippers, Chat and Achievements, with your
   own row lit up, the medals of the months that are over and each streamer's biggest fan. The awards
   somebody shows stand beside their name in chat, the member list, stream cards, boards and clips.

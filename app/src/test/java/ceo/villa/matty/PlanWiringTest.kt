@@ -81,4 +81,48 @@ class PlanWiringTest {
         assertTrue("onAgain = { tries++ }" in fields)
         assertTrue("TextButton(onClick = onAgain) { Text(\"Try again\") }" in part(source("PlansEditUi.kt"), "is TitleLookup.Failed -> {", "\n        }"))
     }
+
+    @Test
+    fun whenEverybodyIsFreeStandsOnTopAlsoOfNothingPlanned() {
+        val tab = part(source("VillaNetPlansUi.kt"), "internal fun PlansTab(", "\n}\n")
+        assertTrue("val freeTimes = freeTimesOffered(access, snap)" in tab)
+        assertTrue("if (plans.isEmpty() && !freeTimes) {" in tab)
+        val list = tab.substringAfter("LazyVerticalStaggeredGrid(")
+        val rows = listOf("item(key = \"free\"", "item(key = \"none\"", "item(key = \"plan\"", "item(key = \"gone\"").map { list.indexOf(it) }
+        assertEquals("in this order, whatever is there", rows.sorted(), rows)
+        assertTrue("the plan a link names is found under it", "val before = (if (freeTimes) 1 else 0) + (if (linked) 1 else 0) + (if (gone) 1 else 0)" in tab)
+        assertTrue("only for who may plan", "onPlan = if (linked)" in source("FreeTimesUi.kt"))
+    }
+
+    @Test
+    fun freeTimesAreReadWhenTheContractSaysSo() {
+        val keep = part(source("FreeTimesUi.kt"), "internal fun KeepFreeTimes(", "\n}\n")
+        assertTrue("LaunchedEffect(plugin, snap.freeTimes, snap.schedule, answering) { plugin.freeTimes.read() }" in keep)
+        // A time being chosen is asked about once it has rested, and the answer to an earlier one is dropped with its question.
+        val under = part(source("FreeTimesUi.kt"), "internal fun FreeAtTime(", "\n}\n")
+        val asking = part(under, "LaunchedEffect(plugin, at, plan, offered) {", "\n    }")
+        assertTrue(asking.indexOf("delay(ASK_AFTER_MS)") in 0 until asking.indexOf("plugin.freeTimes.readAt(at, plan)"))
+        assertTrue("private const val ASK_AFTER_MS = 300L" in source("FreeTimesUi.kt"))
+        assertTrue("the plan being moved keeps nobody from it", "FreeAtTime(plugin, draft.startsAt, draft.plan?.id, now" in source("PlansEditUi.kt"))
+        // Nothing here keeps a plan from being saved.
+        assertTrue("TextButton(onClick = { plans.save(draft) }, enabled = !draft.busy)" in source("PlansEditUi.kt"))
+        // What was just saved is read at once, and nothing of a server that was left stays.
+        val feature = source("FreeTimesFeature.kt")
+        assertTrue("if (d.done) read()" in part(feature, "private fun working(", "\n    }"))
+        val forget = part(feature, "override fun forget() {", "\n    }")
+        listOf("_free.value = null", "_draft.value = null", "_unread.value = null", "hoursOver = false", "shown = asked").forEach { assertTrue(it, it in forget) }
+    }
+
+    @Test
+    fun theHoursCloseWhereTheyWereOpened() {
+        assertTrue("TextButton(onClick = { plugin.freeTimes.openHours(host) }" in source("FreeTimesUi.kt"))
+        val open = part(source("FreeTimesFeature.kt"), "fun openHours(", "\n    }")
+        assertTrue(open.indexOf("hoursOver = true") in 0 until open.indexOf("host.openPanel("))
+        assertTrue("if (plugin.freeTimes.hoursOver ||" in part(source("WatchFeature.kt"), "fun leftFrom(", "\n    }"))
+        // Something changed isn't lost without a word.
+        val screen = part(source("HoursUi.kt"), "internal fun HoursScreen(", "\n}\n")
+        assertTrue("if (draft?.changed == true) leaving = true else close()" in screen)
+        assertTrue("BackHandler { leave() }" in screen)
+        assertTrue("others learn whether somebody is free, and it says so", "Others see when you’re free or on holiday, never your hours." in source("HoursUi.kt"))
+    }
 }
