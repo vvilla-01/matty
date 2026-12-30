@@ -424,20 +424,25 @@ internal fun streamDescription(s: VnStream, now: Long? = null, voice: VoiceHere?
     return "${s.name}, $what$count$meta$by$card"
 }
 
+/**
+ * The address of the picture on a stream's card, or null when it has none now. In the web panel's
+ * order: a 24/7 channel's card picture first (whatever its source), then a Twitch preview, then a
+ * live stream's latest still, the last two only while the server's live previews are on.
+ */
+internal fun cardPictureUrl(api: VillaNetApi, s: VnStream, livePreviews: Boolean): String? = when {
+    s.alwaysOn -> if (s.thumbnailVersion.isEmpty()) null else api.thumbnailUrl(s)
+    !livePreviews -> null
+    s.isTwitch -> if (s.previewVersion.isEmpty()) null else api.twitchPreviewUrl(s)
+    else -> if (s.stillVersion.isEmpty()) null else api.stillUrl(s)
+}
+
 /** The stream's picture: its cover or latest still, or (failing that) a soft poster of who it is. */
 @Composable
 private fun StreamThumb(
     api: VillaNetApi, host: PluginHost, s: VnStream, livePreviews: Boolean, modifier: Modifier,
     badges: Boolean = true, small: Boolean = false, twitchOutside: Boolean = true, uptime: String? = null,
 ) {
-    // In the web panel's order: a 24/7 channel's card picture first (whatever its source), then a
-    // Twitch preview, then a live stream's latest still.
-    val img = when {
-        s.alwaysOn -> s.thumbnailVersion.ifEmpty { null }?.let { api.thumbnailUrl(s) }
-        s.isTwitch -> if (livePreviews) s.previewVersion.ifEmpty { null }?.let { api.twitchPreviewUrl(s) } else null
-        livePreviews && s.stillVersion.isNotEmpty() -> api.stillUrl(s)
-        else -> null
-    }
+    val img = cardPictureUrl(api, s, livePreviews)
     var failed by remember(img) { mutableStateOf(false) }
     Box(modifier.background(Color.Black)) {
         if (img != null && !failed) AsyncImage(
