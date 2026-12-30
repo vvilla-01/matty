@@ -212,9 +212,10 @@ class AppContainer(val app: Application) {
         val imageHttp = mediaHttp.newBuilder().cache(imageHttpCache)
             .apply { interceptors().add(0, ceo.villa.matty.data.net.CopiesFirst { sessions.current.value?.client }) }
             .build()
+        val pictures = ceo.villa.matty.data.giphy.PreviewsApart(imageHttp) { sessions.current.value?.client }
         ImageLoader.Builder(app)
             .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }, cacheStrategy = { ceo.villa.matty.data.net.PicturesOnly }))
+                add(OkHttpNetworkFetcherFactory(callFactory = { pictures }, cacheStrategy = { ceo.villa.matty.data.net.PicturesOnly }))
                 add(videoStills.FetcherFactory())
                 add(ceo.villa.matty.data.net.VideoStills.StillKeyer())
                 add(AnimatedImageDecoder.Factory())
@@ -734,6 +735,8 @@ class SessionManager(private val c: AppContainer) {
         // The first pictures are drawn before the server can say whether it still has copies of them.
         (if (saved != null) saved.pictureCopies else server.pictureCopies)?.let { client.copies.recalled(ceo.villa.matty.plugins.villanet.pictureRoute(client), it) }
         client.copies.remember = { except -> c.sessionStore.rememberPictureCopies(server.id, except) }
+        if (saved?.gifSearch ?: server.gifSearch) client.gifs.recalled(ceo.villa.matty.plugins.villanet.gifRoute(client))
+        client.gifs.remember = { on -> c.sessionStore.rememberGifSearch(server.id, on) }
         repo.appInForeground = foreground
         repo.screenShown = screenShown
         c.sessionStore.setActive(server.id)

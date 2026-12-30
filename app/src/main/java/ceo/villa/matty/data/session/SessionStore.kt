@@ -46,6 +46,12 @@ data class SavedServer(
      */
     val pictureCopies: List<String>? = null,
     /**
+     * Whether this server last said that it asks Giphy in this phone's place (see
+     * [ceo.villa.matty.data.giphy.ServerGifs]): the GIF picker can be opened before the server has
+     * been asked, and would ask Giphy from here meanwhile.
+     */
+    val gifSearch: Boolean = false,
+    /**
      * The system-wide notification the person dismissed here, null for none: a hash of its text
      * (see [SystemWideNotification.markOf]), so it stays away at the next start and is not kept itself.
      * Gone at sign-out, as in Mattermost.
@@ -131,6 +137,12 @@ class SessionStore(context: Context) {
     /** What [id]'s server now says of its copies of pictures (see [SavedServer.pictureCopies]), kept for the next start. */
     fun rememberPictureCopies(id: String, except: List<String>?) {
         val list = _servers.value.map { if (it.id == id) it.copy(pictureCopies = except) else it }
+        if (list != _servers.value) persist(list)
+    }
+
+    /** Whether [id]'s server now asks Giphy itself (see [SavedServer.gifSearch]), kept for the next start. */
+    fun rememberGifSearch(id: String, on: Boolean) {
+        val list = _servers.value.map { if (it.id == id) it.copy(gifSearch = on) else it }
         if (list != _servers.value) persist(list)
     }
 

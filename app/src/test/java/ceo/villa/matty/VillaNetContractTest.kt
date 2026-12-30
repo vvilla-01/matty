@@ -817,6 +817,15 @@ class VillaNetContractTest {
     }
 
     @Test
+    fun accessSaysWhetherTheServerAsksGiphy() {
+        assertTrue(decoded("access-gif-search.json", VnAccess.serializer()).gifSearch)
+        // Switched off, and before 4.14.0, it says nothing of it: the picker asks Giphy from here.
+        assertFalse(decoded("access.json", VnAccess.serializer()).gifSearch)
+        assertEquals("rate_limited", decoded("refusal-gifs-limited.json", VnError.serializer()).code)
+        assertEquals("unreachable", decoded("refusal-gifs-unreachable.json", VnError.serializer()).code)
+    }
+
+    @Test
     fun peopleSeenAnswersWithTheIdAndATime() = runBlocking {
         val seen = decoded("people-seen.json", VnSeen.serializer())
         assertEquals("seenalice00000000000000001", seen.id)
@@ -1037,6 +1046,9 @@ class VillaNetContractTest {
                 "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
             ),
             "access-pictures.json" to mapOf(
+                "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
+            ),
+            "access-gif-search.json" to mapOf(
                 "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
             ),
             "access-update.json" to mapOf(

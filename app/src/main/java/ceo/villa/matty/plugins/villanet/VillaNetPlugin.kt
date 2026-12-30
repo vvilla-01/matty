@@ -825,9 +825,12 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
             update = if (now.version.isEmpty()) before?.update else now.update,
             // And whether it keeps copies of pictures.
             pictures = if (now.version.isEmpty()) before?.pictures else now.pictures,
+            // And whether it asks Giphy for the GIF picker.
+            gifSearch = if (now.version.isEmpty()) before?.gifSearch == true else now.gifSearch,
         )
         _access.value = next
         offerCopies(next)
+        offerGifs(next)
         // A VillaNET from before banners (an admin rolled the plugin back) is asked nothing of them.
         if (!bannersOffered(next.version)) {
             bannerShelf?.clear()
@@ -854,6 +857,12 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         val client = repo?.client ?: return
         val word = now.pictures
         if (word == null) client.copies.withdrawn() else client.copies.offered(pictureRoute(client), word.except)
+    }
+
+    /** The GIF picker asks the plugin while it asks Giphy itself ([ServerGifs][ceo.villa.matty.data.giphy.ServerGifs]), and Giphy otherwise. */
+    private fun offerGifs(now: VnAccess) {
+        val client = repo?.client ?: return
+        if (now.gifSearch) client.gifs.offered(gifRoute(client)) else client.gifs.withdrawn()
     }
 
     /**

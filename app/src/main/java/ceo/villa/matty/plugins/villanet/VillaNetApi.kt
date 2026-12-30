@@ -105,6 +105,8 @@ data class VnAccess(
     val can: List<String> = emptyList(),
     /** The copies this server keeps of pictures from other sites (from 4.12.0); null when it keeps none or didn't say. */
     val pictures: VnPicturesWord? = null,
+    /** Whether this server asks Giphy in the app's place, for the GIF picker (from 4.14.0, on unless its admin switched it off). */
+    val gifSearch: Boolean = false,
 ) {
     val canWatch get() = access == "linked" || access == "letIn"
     val linked get() = access == "linked"
@@ -129,6 +131,9 @@ data class VnPicturesWord(val except: List<String> = emptyList())
 
 /** Where the plugin of [client]'s server answers with its copies: see [VnPicturesWord]. */
 internal fun pictureRoute(client: MattermostClient): HttpUrl = "${client.baseUrl}/plugins/$VILLANET_ID/api/v1/picture".toHttpUrl()
+
+/** Where the plugin of [client]'s server answers in Giphy's place: see [VnAccess.gifSearch]. */
+internal fun gifRoute(client: MattermostClient): HttpUrl = "${client.baseUrl}/plugins/$VILLANET_ID/api/v1/gifs".toHttpUrl()
 
 /** All the snapshot says of the levels while they are on (4.8.0): a word that moves whenever `GET /levels` would say something else. */
 @Serializable

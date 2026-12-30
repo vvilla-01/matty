@@ -20,6 +20,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import ceo.villa.matty.data.net.NetErrors
+import ceo.villa.matty.data.giphy.ServerGifs
 import ceo.villa.matty.data.net.PictureCopies
 import ceo.villa.matty.data.net.TransportPolicy
 import ceo.villa.matty.plugins.villanet.VILLANET_ID
@@ -108,6 +109,9 @@ class MattermostClient(
 
     /** What this server keeps copies of, of the pictures people post from other sites. */
     val copies = PictureCopies(origin)
+
+    /** Whether this server asks Giphy for the GIF picker, in this phone's place. */
+    val gifs = ServerGifs(origin)
 
     init {
         // Defence in depth: the UI never builds a client for an unencrypted server, and nothing else may either.
