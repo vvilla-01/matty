@@ -57,7 +57,7 @@
 
 <h3 align="center">Stay up to date with Obtainium</h3>
 
-<p align="center"><a href="https://github.com/ImranR98/Obtainium">Obtainium</a> installs Matty straight from this repository and tells you when a new version is out.<br>Add an app there and paste <code>https://github.com/vvilla-01/matty</code>.</p>
+<p align="center"><a href="https://github.com/ImranR98/Obtainium">Obtainium</a> installs Matty straight from this repository and tells you when a new version is out.<br><a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22ceo.villa.matty%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fvvilla-01%2Fmatty%22%2C%22author%22%3A%22vvilla-01%22%2C%22name%22%3A%22Matty%22%2C%22additionalSettings%22%3A%22%7B%5C%22about%5C%22%3A%5C%22A%20native%20Android%20app%20for%20your%20own%20Mattermost%20server%3A%20its%20teams%2C%20channels%20and%20direct%20messages%2C%20and%2C%20with%20Matty%20Plugin%20on%20the%20server%2C%20live%20streams%2C%20clips%20and%20voice%20channels.%20Needs%20Android%2017.%5C%22%7D%22%7D">Add Matty to Obtainium</a> on your phone, or add an app there and paste <code>https://github.com/vvilla-01/matty</code>.</p>
 
 <br>
 
