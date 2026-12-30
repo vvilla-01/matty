@@ -149,7 +149,7 @@ private fun VerificationCard(checks: List<PluginCheck>, onCheck: (() -> Unit)?, 
         }
         if (keys.isNotEmpty()) {
             HorizontalDivider(color = c.divider)
-            Certificates(keys, packageName) { openUrl(BuildConfig.REPO_URL.trimEnd('/') + "#verify") }
+            Certificates(keys, packageName) { openUrl(BuildConfig.REPO_URL.trimEnd('/') + "/blob/main/docs/INSTALL.md#verify") }
         }
         if (onCheck != null) {
             HorizontalDivider(color = c.divider)

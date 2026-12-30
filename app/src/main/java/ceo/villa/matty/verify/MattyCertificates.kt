@@ -11,14 +11,14 @@ import java.util.Base64
  * post-quantum one. Taken from the released APK, never from a key. The same two sign the Matty
  * plugin's releases, which is how the app knows a plugin release is the owner's.
  *
- * Their SHA-256 are the ones the README publishes under "Verify"; MattyCertificatesTest holds
+ * Their SHA-256 are the ones docs/INSTALL.md publishes under "Verify"; MattyCertificatesTest holds
  * them to it.
  */
 object MattyCertificates {
-    /** SHA-256 of the RSA 4096 certificate's DER, as the README writes it. */
+    /** SHA-256 of the RSA 4096 certificate's DER, as docs/INSTALL.md writes it. */
     const val RSA_SHA256 = "E5:52:50:BE:A6:69:00:39:B7:84:9E:33:B0:49:08:8E:CB:B9:98:D9:F2:0A:AA:8C:7E:B2:DC:5A:43:63:27:3C"
 
-    /** SHA-256 of the ML-DSA-87 certificate's DER, as the README writes it. */
+    /** SHA-256 of the ML-DSA-87 certificate's DER, as docs/INSTALL.md writes it. */
     const val MLDSA_SHA256 = "75:78:CB:63:B4:3E:CC:6F:B1:27:64:51:54:F5:22:FB:15:D1:3A:26:08:E4:59:BC:F4:2A:7C:D1:41:86:A9:49"
 
     /** The RSA certificate, DER in base64 (the body of its PEM). */
@@ -152,6 +152,6 @@ object MattyCertificates {
         CertificateFactory.getInstance("X.509").generateCertificate(der.inputStream()) as X509Certificate
 }
 
-/** SHA-256 of [bytes] as upper-case hex pairs joined by colons, the way the README and apksigner write it. */
+/** SHA-256 of [bytes] as upper-case hex pairs joined by colons, the way docs/INSTALL.md and apksigner write it. */
 fun sha256Colons(bytes: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(":") { "%02X".format(it) }

@@ -94,48 +94,4 @@ app/src/main/java/ceo/villa/matty/
 
 ## Verifying Matty
 
-Matty's releases are signed with two keys together, in Android 17's hybrid signature (APK
-Signature Scheme v3.2): a classical one (RSA 4096) and a post-quantum one (ML-DSA-87). The only
-official downloads are the releases of this repository.
-
-With [AppVerifier BG](https://github.com/RoundSalmon4/AppVerifierBG) (`com.roundsalmon4.appverifier`),
-a fork of AppVerifier, these three lines are what Matty is checked against:
-
-```
-ceo.villa.matty
-E5:52:50:BE:A6:69:00:39:B7:84:9E:33:B0:49:08:8E:CB:B9:98:D9:F2:0A:AA:8C:7E:B2:DC:5A:43:63:27:3C
-75:78:CB:63:B4:3E:CC:6F:B1:27:64:51:54:F5:22:FB:15:D1:3A:26:08:E4:59:BC:F4:2A:7C:D1:41:86:A9:49
-```
-
-The first hash is the RSA certificate, the second the ML-DSA one. Android 17 reads the hybrid
-signature and reports the ML-DSA certificate as the app's signer, with the RSA one before it in
-its history. AppVerifier BG compares that whole history with the lines you give it, so give it all
-three.
-
-- **An installed Matty**: share the lines to AppVerifier BG, or copy them and choose **Paste from
-  clipboard** there.
-- **A download, before installing it**: copy the lines, choose **Verify APK File**, pick the APK, then
-  **Compare with clipboard**.
-
-Under "Verification info" it then says SUCCESS for Matty's releases from 0.1.23 on, and FAILURE when
-a hash differs, is missing or is one too many. INVALID HASH FORMAT means the lines were not copied
-whole.
-
-The "Hash" and "User" lines above that are about lists, not about these three lines. "Hash" is the
-list AppVerifier BG was built with, which comes from
-[Privacy Guides' Verified Apps](https://github.com/privacyguides/verified-apps); "User" is the one
-you keep in it yourself. NOT FOUND only means that Matty isn't in that list.
-
-With the Android SDK (build-tools 37 or newer), `apksigner verify --verbose --print-certs
-matty-<version>.apk` says "Verified using v3.2 scheme (APK Signature Scheme v3.2): true" and
-prints the same two SHA-256 digests.
-
-Versions up to 0.1.22 were pre-releases signed with a development key. Later versions do not
-install over them: uninstall the old one first.
-
-Matty also looks at itself: once at start, a release build reads Android's record of its signing
-certificates, and Settings → Verification says whether it is the official build (the ML-DSA
-certificate signing now, the RSA one before it) and shows those certificates' fingerprints. That is
-the app's own word, so it catches a careless repackaging and nothing more; a debug build says it is
-a development build. For what the app checks of a server's Matty Plugin, and how it proves itself to
-a server on Android's word, see [Checking each other](PLUGINS.md#checking-each-other).
+See [Installing Matty](INSTALL.md#verify).

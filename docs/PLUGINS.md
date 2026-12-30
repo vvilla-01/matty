@@ -650,7 +650,7 @@ a release the server no longer reports, does not count. What is not known yet is
 the server refuses a Matty it has not checked.
 None of them stops anything working, unless the server's admins choose to refuse a Matty that fails
 the third. The certificates they rest on are Matty's own two, RSA 4096 and ML-DSA-87, whose digests
-are under [Verifying Matty](BUILDING.md#verifying-matty) (`verify/MattyCertificates.kt`; a test
+are in [Installing Matty](INSTALL.md#verify) (`verify/MattyCertificates.kt`; a test
 holds them to those digests).
 
 **The app, of itself** (`verify/SelfCheck.kt`). Once at start, the app reads Android's record of
