@@ -194,7 +194,7 @@ fun MessageRow(
         // What it quotes, or somebody else's same words, may stand in a part of its thread that isn't here.
         if (info.quoted?.whole == false) {
             val connection by repo.socket.state.collectAsState()
-            androidx.compose.runtime.LaunchedEffect(post.rootId, connection) { repo.askWholeThread(post.rootId) }
+            androidx.compose.runtime.LaunchedEffect(post.rootId, connection) { repo.askWholeThread(post.rootId, post.channelId) }
         }
         val glow = if (flash != 0) rememberFlash(flash) else null
         Row(

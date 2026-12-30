@@ -45,6 +45,7 @@ import ceo.villa.matty.ui.chat.MediaCard
 import ceo.villa.matty.ui.chat.Mentions
 import ceo.villa.matty.ui.chat.buildInline
 import ceo.villa.matty.ui.chat.Quotes
+import ceo.villa.matty.ui.chat.UP_TO_NOW
 import ceo.villa.matty.ui.chat.drawnAttachments
 import ceo.villa.matty.ui.chat.highlightCode
 import ceo.villa.matty.ui.chat.linkTextNamesAnotherHost
@@ -134,20 +135,32 @@ class OddMessagesTest {
             val message = text.take(16_000)
             val said = List(20) { Post(id = "p$it", rootId = "root", userId = "u", createAt = it.toLong(), message = "x$message") }
             val reply = Post(id = "reply", rootId = "root", createAt = 100, message = "> ${message.take(message.length / 2)}b\n\nlol")
-            Quotes().run { read(said + reply, setOf("root"), setOf("root")); of(reply) }
+            Quotes().run { read(said + reply, setOf("root"), mapOf("root" to UP_TO_NOW)); of(reply) }
             Markdown.plain(text, whole = true) { null }
         }
     }
 
     @Test fun aThreadFullOfLongMessagesIsLookedThroughInTime() {
+        fun quick(name: String, said: List<String>, replies: List<String>) {
+            val posts = said.mapIndexed { i, text -> Post(id = "p$i", rootId = "root", userId = "u", createAt = 1L + i, message = text) } +
+                replies.mapIndexed { i, text -> Post(id = "r$i", rootId = "root", createAt = 1_000L + i, message = "$text\n\n$i") }
+            val start = System.nanoTime()
+            Quotes().run { read(posts, setOf("root"), mapOf("root" to UP_TO_NOW)); posts.forEach { of(it) } }
+            val ms = (System.nanoTime() - start) / 1_000_000
+            assertTrue("$name: $ms ms", ms < 3_000)
+        }
+        // Quoted almost as they were said.
         for (part in listOf("一", "a", "a ", "so many words ")) {
             val text = part.repeat(16_000 / part.length)
-            val said = List(100) { Post(id = "p$it", rootId = "root", userId = "u", createAt = it.toLong(), message = "$text$it") }
-            val replies = List(100) { Post(id = "r$it", rootId = "root", createAt = 1_000L + it, message = "> ${text.take(8_000)}b${text.take(7_900)}\nabc\n\n$it") }
-            val start = System.nanoTime()
-            Quotes().run { read(said + replies, setOf("root"), setOf("root")); replies.forEach { of(it) } }
-            val ms = (System.nanoTime() - start) / 1_000_000
-            assertTrue("$part: $ms ms", ms < 3_000)
+            quick(part, List(100) { "$text$it" }, List(100) { "> ${text.take(8_000)}b${text.take(7_900)}\nabc" })
+        }
+        // The same words, and marks that are no words.
+        for (marks in listOf("*", "<>", "<", ">")) {
+            val text = "ok" + marks.repeat(16_000 / marks.length)
+            quick(marks, List(300) { if (it == 0) "ok" else text }, List(100) { "> ok" })
+            // Nearly the same everywhere.
+            quick("$marks nearly", List(300) { text }, List(100) { "> ok" + marks.repeat(48) + (if (marks == "<") ">" else "<") + marks.repeat(49) })
+            quick("$marks as well", List(300) { text }, List(100) { if (it % 2 == 0) "> $text" else "> ok${text.drop(8_000)}<<" })
         }
     }
 

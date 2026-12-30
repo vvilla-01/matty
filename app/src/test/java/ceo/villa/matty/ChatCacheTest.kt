@@ -39,7 +39,7 @@ class ChatCacheTest {
         collapsed = false,
         posts = listOf(Post(id = "p2", createAt = 200, updateAt = 250, userId = "u1", channelId = channel, message = "second, secret"), Post(id = "p1", createAt = 100, updateAt = 100, userId = "u1", channelId = channel, message = "first")),
         users = listOf(User(id = "u1", username = "alice")),
-        hasMoreOlder = true, watermark = 250, savedAt = 1,
+        hasMoreOlder = true, watermark = 250, savedAt = 1, gap = 150,
     )
 
     @After fun cleanUp() { dir.deleteRecursively() }

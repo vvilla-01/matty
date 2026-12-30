@@ -7,11 +7,13 @@ import ceo.villa.matty.ui.chat.Markdown
 import ceo.villa.matty.ui.chat.QuoteRead
 import ceo.villa.matty.ui.chat.QuotedIn
 import ceo.villa.matty.ui.chat.Quotes
+import ceo.villa.matty.ui.chat.UP_TO_NOW
 import ceo.villa.matty.ui.chat.belowQuote
 import ceo.villa.matty.ui.chat.buildRows
 import ceo.villa.matty.ui.chat.ownAndQuoted
 import ceo.villa.matty.ui.chat.quoteKey
 import ceo.villa.matty.ui.chat.readQuote
+import ceo.villa.matty.ui.chat.signedKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -27,7 +29,7 @@ class QuotesTest {
     /** The message a reply with [message] takes its quote from, among [posts], and whether its writer is named. */
     private fun source(message: String, vararg posts: Post): Pair<String?, Boolean> {
         val quotes = Quotes()
-        quotes.read(posts.toList(), setOf("root"), setOf("root"))
+        quotes.read(posts.toList(), setOf("root"), mapOf("root" to UP_TO_NOW))
         val found = quotes.of(post("reply", message, 100, "zara"))
         return found?.post?.id to (found?.certain == true)
     }
@@ -108,6 +110,35 @@ class QuotesTest {
         assertEquals("plain" to true, source("> C", sharp, plain))
         val (more, less) = post("more", "x > 5", 0, "finn") to post("less", "x < 5", 10, "bob")
         assertEquals("more" to true, source("> x > 5\n\nNo", more, less))
+        // The other one was changed since: he did not say the opposite. Nor in a part of it.
+        assertEquals("more" to false, source("> x < 5\n\nNo", more, less.copy(message = "x is 5")))
+        assertEquals("more" to true, source("> **x** > 5\n\nNo", more, less))
+        val price = post("price", "Buy when the price > 5, please", 0, "finn")
+        assertEquals("price" to true, source("> price > 5\n\nNo", price))
+        assertEquals("price" to false, source("> price < 5\n\nNo", price))
+        assertEquals("low" to true, source("> price < 5\n\nNo", price, post("low", "Or the price < 5?", 10, "bob")))
+        assertEquals("the marks of quotes in the quote are none", "price" to true, source("> > > the price > 5", price))
+        // One who quotes the other and says the opposite is no second writer, nor the only one once the other is gone.
+        val opposite = post("opposite", "> x < 5\n\nx > 5", 20, "finn")
+        assertEquals("less" to true, source("> x < 5\n\nYes", less, opposite))
+        assertEquals("opposite" to false, source("> x < 5\n\nYes", less.copy(message = "x is 5"), opposite))
+        assertEquals("less" to true, source("> x < 5\n\nYes", less.copy(message = "Only if x < 5"), opposite.copy(message = "> Only if x < 5\n\nNo, x > 5!")))
+        assertEquals("a part with the right one before the whole of another", "less" to true, source("> x < 5\n\nYes", more, less.copy(message = "No, x < 5")))
+        val (three, heart) = post("three", "3", 0, "finn") to post("heart", "<3", 10, "bob")
+        assertEquals("three" to true, source("> 3\n\nGreat", three, heart))
+        assertEquals("heart" to true, source("> <3\n\nGreat", three, heart))
+        // An address in < and > is shown without them.
+        val link = post("link", "See <https://e.org/a_b> first", 0, "finn")
+        assertEquals("link" to true, source("> See [https://e.org/a_b](https://e.org/a_b)\n\nOK", link))
+        assertEquals("link" to true, source("> See <https://e.org/a_b>\n\nOK", link))
+        for (address in listOf("HTTPS://e.org/a_b", "ftp://e.org", "www.e.org", "www2.e.org/a", "ana@e.org")) {
+            val asked = post("link", "Ana <$address> asked", 0)
+            for (quoted in listOf(address, "[$address](mailto:$address)", "<$address>")) assertEquals("link" to true, source("> Ana $quoted\n\nOK", asked))
+        }
+        for (text in listOf("<@ana>", "<ana@>", "<a b@c>", "<b@c", "<www.>", "<e.org>", "<www", "<", "<>")) assertTrue(text, signedKey(text) { null }.startsWith(" < "))
+        // Much of it.
+        val rows = List(40) { "<item>$it</item>" }
+        assertEquals("code" to true, source(rows.take(30).joinToString("\n") { "> $it" } + "\n\nOK", post("code", "```\n${rows.joinToString("\n")}\n```", 0)))
         // Only signs: the whole of a message or nothing.
         val asked = post("asked", "Eight tonight?", 0)
         assertEquals("what" to true, source("> ?\n\nWhat?", asked, post("what", "?", 10, "finn")))
@@ -121,18 +152,26 @@ class QuotesTest {
         val late = post("late", "ok, see you Friday then", 20, "anna")
         val reply = post("reply", "> Friday\n\nFine", 100, "zara")
         val quotes = Quotes()
-        quotes.read(listOf(late, reply), setOf("root"), emptySet())
+        quotes.read(listOf(late, reply), setOf("root"), emptyMap())
         assertEquals(QuotedIn(late, certain = false, words = "Friday", below = "Fine", whole = false), quotes.of(reply))
         val said = post("said", "Friday", 10, "finn")
-        quotes.read(listOf(late, reply, said), setOf("root"), setOf("root"))
+        quotes.read(listOf(late, reply, said), setOf("root"), mapOf("root" to UP_TO_NOW))
         assertEquals(QuotedIn(said, certain = true, words = "Friday", below = "Fine"), quotes.of(reply))
+    }
+
+    @Test fun nobodyIsNamedForWhatWasWrittenAfterAGap() {
+        val said = post("said", "Friday", 10, "finn")
+        val quotes = Quotes()
+        quotes.read(listOf(said), setOf("root"), mapOf("root" to 1_050L))
+        assertEquals(QuotedIn(said, certain = true, words = "Friday", below = "Fine"), quotes.of(post("before", "> Friday\n\nFine", 50, "zara")))
+        assertEquals(QuotedIn(said, certain = false, words = "Friday", below = "Fine", whole = false), quotes.of(post("after", "> Friday\n\nFine", 51, "zara")))
     }
 
     @Test fun onlyWhatChangedBeforeAReplyIsLookedUpAgain() {
         val one = post("one", "Only after nine", 10, "finn")
         val reply = post("reply", "> Only after nine\n\nFine", 100, "zara")
         val quotes = Quotes()
-        fun of(vararg posts: Post) = posts.toList().let { quotes.read(it, setOf("root"), setOf("root")); quotes.of(reply) }
+        fun of(vararg posts: Post) = posts.toList().let { quotes.read(it, setOf("root"), mapOf("root" to UP_TO_NOW)); quotes.of(reply) }
         assertEquals("one" to true, of(one, reply)!!.let { it.post?.id to it.certain })
         assertEquals("later", "one" to true, of(one, reply, post("later", "Only after nine", 200, "bob"))!!.let { it.post?.id to it.certain })
         assertEquals("before", "two" to false, of(one, reply, post("two", "Only after nine", 50, "bob"))!!.let { it.post?.id to it.certain })
@@ -186,7 +225,7 @@ class QuotesTest {
         val more = post("more", "Anyone?", 45, "zara")
         val list = listOf(more, lost, next, reply, plain, one, root)
         val quotes = Quotes()
-        fun rows(posts: List<Post>, inThread: Boolean = false) = quotes.read(posts, setOf("root"), setOf("root")).let {
+        fun rows(posts: List<Post>, inThread: Boolean = false) = quotes.read(posts, setOf("root"), mapOf("root" to UP_TO_NOW)).let {
             buildRows(list.filter { it in posts }, 0, "me", emptyMap(), inThread, quotes = quotes).associateBy { it.post.id }
         }
         val shown = rows(list)
@@ -237,7 +276,7 @@ class QuotesTest {
         val item = File(chat, "MessageItem.kt").readText()
         assertTrue("ReplyQuote(post.rootId, info.quoted, users)" in item)
         assertTrue("Body(remember(post, info.quoted?.below) { post.belowQuote(info.quoted?.below) })" in item)
-        assertTrue("if (info.quoted?.whole == false) {" in item && "LaunchedEffect(post.rootId, connection) { repo.askWholeThread(post.rootId) }" in item)
+        assertTrue("if (info.quoted?.whole == false) {" in item && "LaunchedEffect(post.rootId, connection) { repo.askWholeThread(post.rootId, post.channelId) }" in item)
         assertTrue("overrideUsername(repo.postUsernameOverride) ?: repo.nameOf(users[it.userId])" in item)
         assertTrue("clickable { actions.openPostInThread(from.id, from.channelId, rootId) }" in item)
         assertTrue("quotes = quotes)" in File(chat, "ChatScreen.kt").readText())
