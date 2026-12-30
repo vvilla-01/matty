@@ -289,10 +289,12 @@ ready).
   Top), a viewer with one play and pause button in the middle (shown while the clip is paused and
   for a moment after a tap; at its end the clip goes back to its start and waits there) that a tap
   beside it or Back closes, a frame of its own video for a clip the server has no picture for,
-  the clip's length at the bottom right of its card in chat, a thumbs-up pill
-  with its count and, for a linked reader on a server whose admins allow it, **Download** (the
-  clip is saved to Movies/Matty under the server's name for it, a long title shortened, with its
-  progress on the button), a flag that reports somebody else's clip to the server's admins, Twitch lives (from Matty Plugin 4.6.0, while its admins have **Play
+  the clip's length at the bottom right of its card in chat; under the video only the clip's name,
+  whose it is, a big thumbs-up pill with its count and three dots, which hold the rest (how long and
+  how old the clip is, when it goes, what was on, **Share**, **Delete** and, for a linked
+  reader, **Report**, which tells the server's admins about somebody else's clip, and **Download**
+  on a server whose admins allow it: the clip is saved to Movies/Matty under the server's name for
+  it, a long title shortened, with its size in the row and a ring round the dots for how far it has got), Twitch lives (from Matty Plugin 4.6.0, while its admins have **Play
   Twitch streams inside Matty** on, its Site URL is one Twitch's player accepts, the server's
   address is its Site URL's host and the reader may watch its streams) played in Twitch's own
   player on a screen of their own inside Matty, full screen when you turn the phone sideways,

@@ -25,9 +25,11 @@ import ceo.villa.matty.plugins.villanet.allDark
 import ceo.villa.matty.plugins.villanet.cardByLine
 import ceo.villa.matty.plugins.villanet.cardGone
 import ceo.villa.matty.plugins.villanet.clipClock
+import ceo.villa.matty.plugins.villanet.clipByLine
 import ceo.villa.matty.plugins.villanet.clipDeleteShown
 import ceo.villa.matty.plugins.villanet.clipDeleteWords
 import ceo.villa.matty.plugins.villanet.clipDeletedAsAdmin
+import ceo.villa.matty.plugins.villanet.clipDetails
 import ceo.villa.matty.plugins.villanet.clipFactsLine
 import ceo.villa.matty.plugins.villanet.clipIsNew
 import ceo.villa.matty.plugins.villanet.clipPictureOwed
@@ -141,13 +143,24 @@ class ClipWordsTest {
     }
 
     @Test
+    fun whoseAClipIsAndWhoMadeIt() {
+        val clip = VnClip(id = "a", clipper = bob, streamer = dave)
+        assertEquals("Dave · clipped by Bob", clipByLine(clip))
+        assertEquals("said once", "Clipped by Dave", clipByLine(clip.copy(clipper = dave)))
+        assertEquals("a stream nobody is linked to", "Stream 3f9a0c · clipped by Bob", clipByLine(clip.copy(streamer = VnPerson(name = "Stream 3f9a0c"))))
+        assertEquals("a clipper who has left", "Dave", clipByLine(clip.copy(clipper = VnPerson())))
+    }
+
+    @Test
     fun aClipsFacts() {
         val clip = VnClip(
             id = "a", title = "that jump", createdAt = now - 3 * day, expiresAt = now + 27 * day, durationMs = 45_000, clipper = bob, streamer = dave,
             upvotes = 14, bytes = 38L * 1024 * 1024, tag = VnTag("game", "Hytale", VnMedia(kind = "game", title = "Hytale", year = "2026")),
         )
-        assertEquals("0:45 · 3 days ago · goes in 27 days · 38 MB", clipFactsLine(clip, now, ZoneOffset.UTC))
-        assertEquals("a kept clip's badge says why it stays", "0:45 · 3 days ago", clipFactsLine(clip.copy(expiresAt = 0, bytes = 0), now, ZoneOffset.UTC))
+        assertEquals("0:45 · 3 days ago · goes in 27 days", clipFactsLine(clip, now, ZoneOffset.UTC))
+        assertEquals("a kept clip's badge says why it stays", "0:45 · 3 days ago", clipFactsLine(clip.copy(expiresAt = 0), now, ZoneOffset.UTC))
+        assertEquals("0:45 · 3 days ago · goes in 27 days\nHytale · Game · 2026\n“ops night”", clipDetails(clip.copy(streamNote = " ops night "), now, ZoneOffset.UTC))
+        assertEquals("nothing named, no empty line", "0:45 · 3 days ago", clipDetails(clip.copy(expiresAt = 0, tag = null), now, ZoneOffset.UTC))
         assertEquals("3 days ago · 38 MB", clipTileLine(clip, now))
         assertEquals("Hytale · Game · 2026", tagLine(clip.tag))
         assertEquals("Dune · Movie", tagLine(VnTag("movie", " Dune ")))
