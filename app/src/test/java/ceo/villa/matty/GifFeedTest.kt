@@ -1,6 +1,7 @@
 package ceo.villa.matty
 
 import ceo.villa.matty.data.giphy.GifFeed
+import ceo.villa.matty.data.giphy.GifView
 import ceo.villa.matty.data.giphy.GiphyAnswer
 import ceo.villa.matty.data.giphy.GiphyClient
 import ceo.villa.matty.data.giphy.GiphyFetcher
@@ -95,6 +96,7 @@ class GifFeedTest {
     private val clock = Clock()
     private val giphy = FakeGiphy()
     private var typedKey = ""
+    private var chat: ceo.villa.matty.data.api.MattermostClient? = null
     private val lines = mutableListOf<String>()
     private val dropped = mutableListOf<String>()
     private val client = GiphyClient(
@@ -105,7 +107,7 @@ class GifFeedTest {
     private fun test(block: suspend CoroutineScope.(sheet: () -> GifFeed) -> Unit) = runBlocking {
         val scope = CoroutineScope(coroutineContext + Job())
         try {
-            block(scope) { GifFeed(client, { "test-key" }, scope, lang = "fr", sleep = { clock.sleep(it) }, onDrop = { dropped += it }) }
+            block(scope) { GifFeed(client, { chat }, { "test-key" }, scope, lang = "fr", sleep = { clock.sleep(it) }, onDrop = { dropped += it }) }
         } finally {
             scope.cancel()
         }
@@ -546,7 +548,7 @@ class GifFeedTest {
         val steps = mutableListOf<Long>()
         repeat(7) {
             try {
-                client.page("k", null, 0, "fr")
+                client.page(null, "k", null, 0, "fr")
                 fail("limited")
             } catch (e: GiphyLimited) {
                 steps += e.msLeft / 60_000
@@ -555,26 +557,26 @@ class GifFeedTest {
         }
         assertEquals(listOf(2L, 4L, 8L, 16L, 30L, 30L, 30L), steps)
         giphy.codeFor = { 200 }
-        client.page("k", null, 0, "fr")
+        client.page(null, "k", null, 0, "fr")
         giphy.codeFor = { 429 }
-        try { client.page("k", null, 0, "fr"); fail("limited") } catch (e: GiphyLimited) { assertEquals(2L, e.msLeft / 60_000) }
+        try { client.page(null, "k", null, 0, "fr"); fail("limited") } catch (e: GiphyLimited) { assertEquals(2L, e.msLeft / 60_000) }
     }
 
     @Test
     fun theCoolDownIsPerKeyAndEndsWhenTheKeyInSettingsChanges() = runBlocking {
         giphy.codeFor = { if (it.queryParameter("api_key") == "server-key") 429 else 200 }
-        try { client.page("server-key", null, 0, "fr"); fail("limited") } catch (_: GiphyLimited) {}
+        try { client.page(null, "server-key", null, 0, "fr"); fail("limited") } catch (_: GiphyLimited) {}
         assertEquals(1, giphy.urls.size)
-        try { client.page("server-key", null, 0, "fr"); fail("cooling") } catch (_: GiphyLimited) {}
+        try { client.page(null, "server-key", null, 0, "fr"); fail("cooling") } catch (_: GiphyLimited) {}
         assertEquals("cooling: no call", 1, giphy.urls.size)
-        client.page("other-server-key", null, 0, "fr")
+        client.page(null, "other-server-key", null, 0, "fr")
         assertEquals("another key is not cooling", 2, giphy.urls.size)
         typedKey = "own-key"
-        client.page("own-key", null, 0, "fr")
+        client.page(null, "own-key", null, 0, "fr")
         assertEquals(3, giphy.urls.size)
         typedKey = ""
         giphy.codeFor = { 200 }
-        client.page("server-key", null, 0, "fr")
+        client.page(null, "server-key", null, 0, "fr")
         assertEquals("the key in Settings changed: the cool-down ended", 4, giphy.urls.size)
     }
 
@@ -616,6 +618,118 @@ class GifFeedTest {
         )
         assertEquals(3, client.requests)
         assertFalse(lines.any { "test-key" in it || "cats" in it })
+    }
+
+    @Test
+    fun onceTheServerIsAskedWhatWasFoundGoesAndWhatIsShownIsAskedForAgain() = test { sheet ->
+        val feed = sheet()
+        feed.serverTookOver()
+        settle()
+        assertEquals("a sheet whose GIF tab was never open asks for nothing", 0, giphy.urls.size)
+        feed.open("")
+        settle()
+        feed.search("cats")
+        settle()
+        dropped.clear()
+        feed.serverTookOver()
+        assertNull("nothing of the old answer is left on screen", feed.view.value.gifs)
+        settle()
+        assertEquals(50, feed.view.value.gifs!!.size)
+        assertEquals(2, giphy.searches.size)
+        assertEquals(1, giphy.trendings.size)
+        assertEquals(setOf("", "cats"), dropped.toSet())
+        feed.open("")
+        settle()
+        assertEquals("trending isn't shown from before either", 2, giphy.trendings.size)
+    }
+
+    @Test
+    fun aPageUnderWayWhenTheServerTakesOverShowsNothingOfTheOldAnswer() = test { sheet ->
+        val feed = sheet()
+        feed.search("cats")
+        settle()
+        giphy.hold = CompletableDeferred()
+        feed.more()
+        settle()
+        feed.serverTookOver()
+        settle()
+        assertEquals(1, giphy.cancelled)
+        assertNull(feed.view.value.gifs)
+        giphy.hold!!.complete(Unit)
+        settle()
+        assertEquals(50, feed.view.value.gifs!!.size)
+        // Trending's first page, which no search ends, is ended too.
+        giphy.hold = CompletableDeferred()
+        feed.open("")
+        settle()
+        feed.serverTookOver()
+        settle()
+        assertEquals(2, giphy.cancelled)
+        assertEquals(2, giphy.trendings.size)
+    }
+
+    @Test
+    fun aServerThatLeavesHasNobodyAskGiphyByThemselves() = test { sheet ->
+        val feed = sheet()
+        feed.serverLeft()
+        feed.open("")
+        settle()
+        feed.search("cats")
+        settle()
+        giphy.hold = CompletableDeferred()
+        feed.more()
+        settle()
+        val before = giphy.urls.size
+        dropped.clear()
+        feed.serverLeft()
+        settle()
+        assertEquals("the page under way is ended, and shows nothing of the old answer", 1, giphy.cancelled)
+        assertEquals(GifView("cats", emptyList(), GifFeed.LEFT_SENTENCE, failed = true), feed.view.value)
+        assertEquals("and nothing is asked", before, giphy.urls.size)
+        assertEquals(setOf("", "cats"), dropped.toSet())
+        giphy.hold = null
+        // Trying again asks. So does the server coming back, by itself.
+        feed.search("cats")
+        settle()
+        assertEquals(50, feed.view.value.gifs!!.size)
+        feed.serverLeft()
+        feed.serverTookOver()
+        settle()
+        assertEquals(50, feed.view.value.gifs!!.size)
+        assertEquals(before + 2, giphy.urls.size)
+    }
+
+    @Test
+    fun aSearchThatHearsThatTheServerLeftGoesOnByItself() = test { sheet ->
+        val feed = sheet()
+        for ((text, q) in listOf("" to "", "cats" to "cats")) {
+            giphy.hold = CompletableDeferred()
+            val before = giphy.urls.size
+            feed.search(text)
+            settle()
+            feed.serverLeft()
+            settle()
+            assertNull(feed.view.value.gifs)
+            giphy.hold!!.complete(Unit)
+            settle()
+            assertEquals(q, feed.view.value.query)
+            assertEquals(50, feed.view.value.gifs!!.size)
+            assertEquals("asked once, not again", before + 1, giphy.urls.size)
+        }
+        assertEquals(0, giphy.cancelled)
+    }
+
+    @Test
+    fun startingOverWhileTypingStillWaitsForTheTypingToStop() = test { sheet ->
+        val feed = sheet()
+        feed.type("cats")
+        settle()
+        feed.serverTookOver()
+        settle()
+        assertEquals(0, giphy.urls.size)
+        clock.advance(700)
+        settle()
+        assertEquals(1, giphy.searches.size)
     }
 
     @Test

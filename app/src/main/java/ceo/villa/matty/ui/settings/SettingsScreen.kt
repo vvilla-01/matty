@@ -15,6 +15,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -74,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -210,7 +212,7 @@ fun SettingsScreen(nav: Navigator) {
                 }
                 SwitchRow("Even out volume", "Loud passages in live streams, clips and chat videos are softened. Voice and Twitch keep their own volume", s.evenVolume) { v -> upd { it.copy(evenVolume = v) } }
                 SwitchRow("Ask before opening links", "Shows the site a link really goes to first. A link whose words name another site always asks", s.confirmLinks) { v -> upd { it.copy(confirmLinks = v) } }
-                SwitchRow("Load pictures from other sites", "Off: a GIF or picture that isn't on your server waits for a tap, and GIF search, which asks giphy.com from this phone, is turned off", s.remotePictures) { v -> upd { it.copy(remotePictures = v) } }
+                SwitchRow("Load pictures from other sites", "Off: a GIF or picture that isn't on your server waits for a tap, and GIF search is turned off", s.remotePictures) { v -> upd { it.copy(remotePictures = v) } }
                 SwitchRow("Keep recent messages on this device", "Conversations open at once, then catch up, and messages not sent yet outlast a restart. Encrypted, and cleared when you sign out", s.keepMessages) { v ->
                     upd { it.copy(keepMessages = v) }
                     if (!v) container.wipeSavedMessages()
@@ -299,9 +301,12 @@ fun SettingsScreen(nav: Navigator) {
             }
 
             SectionLabel("GIFs")
+            val searchedThere = repo.client.gifs.route.collectAsState().value != null
             MattyCard(Modifier.fillMaxWidth()) {
                 Text(
-                    if (repo.gifEnabled) "GIFs use your server's Giphy key, the same as Mattermost's desktop app. If it hits its limit, paste your own free key from developers.giphy.com."
+                    if (repo.gifEnabled) (if (searchedThere) "Your server searches Giphy for you, so Giphy doesn't see who searches. " else "") +
+                        "GIFs use your server's Giphy key, the same as Mattermost's desktop app. If it hits its limit, paste your own free key from developers.giphy.com" +
+                        (if (searchedThere) ", and your server searches with that one." else ".")
                     else "Your server has the GIF picker turned off (System Console → Integrations → GIF).",
                     style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
                 )
@@ -449,7 +454,9 @@ fun PluginsScreen(
                     .clickable(enabled = native?.panel != null) { nav.push(Route.Plugin(p.id)) }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(40.dp).background(c.pill, CircleShape), contentAlignment = Alignment.Center) {
+                val own = native?.icon
+                if (own != null) Image(painterResource(own), null, Modifier.size(40.dp))
+                else Box(Modifier.size(40.dp).background(c.pill, CircleShape), contentAlignment = Alignment.Center) {
                     Icon(native?.panel?.icon ?: Icons.Outlined.Extension, null, tint = c.icon)
                 }
                 Spacer(Modifier.width(12.dp))
@@ -461,7 +468,7 @@ fun PluginsScreen(
                     // name: at its side it left the name no room at all.
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(native?.displayName() ?: k?.name ?: p.id, style = MaterialTheme.typography.titleSmall, color = c.title,
+                            Text(native?.name ?: k?.name ?: p.id, style = MaterialTheme.typography.titleSmall, color = c.title,
                                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             Spacer(Modifier.width(6.dp))
                             Text("v${p.version}", style = MaterialTheme.typography.labelSmall, color = c.textTertiary, maxLines = 1, softWrap = false)
@@ -488,10 +495,6 @@ fun PluginsScreen(
                             }
                         }
                         u.trouble?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.dnd, modifier = Modifier.padding(top = 2.dp)) }
-                    }
-                    // What the module found when it checked (a signed release; this app verified).
-                    native?.checks()?.forEach { line ->
-                        Text(line.text, style = MaterialTheme.typography.bodySmall, color = if (line.warning) c.dnd else c.textTertiary, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             }

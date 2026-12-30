@@ -28,12 +28,12 @@ switched on automatically when the server reports the plugin as active (`GET /pl
 ```kotlin
 interface MattyPlugin {
     val id: String                    // Mattermost plugin id, e.g. "com.example.polls"
-    val name: String
-    val description: String
+    val name: String                  // what the plugin is called, on the Plugins screen
+    val description: String           // what it adds, in a short sentence, under the name there
+    val icon: Int?                    // its own icon there, a drawable; null: the panel's
     val formerIds: Set<String>        // ids the plugin had before: their /plug/<id>/ links open here too
-    @Composable fun displayName(): String // the name on the Plugins screen, if it can change
-                                          // (Matty Plugin: what the server calls it); else name
-    @Composable fun panelTitle(): String  // the header button's name, if it can change; else panel.title
+    @Composable fun panelTitle(): String  // the header button's name, if it can change (Matty
+                                          // Plugin: what the server calls it); else panel.title
 
     val postTypes: Set<String>        // custom post types you draw
     @Composable fun PostContent(post: Post, host: PluginHost)
@@ -51,9 +51,9 @@ interface MattyPlugin {
     @Composable fun notice(): String?                          // a standing line on the Plugins screen
                                                                // (Matty Plugin: the server's is too old)
     @Composable fun checks(): List<PluginCheck>                // what you found when you checked, one line
-                                                               // each, on the Plugins screen and in Settings
-                                                               // (there a row under its title, with a green
-                                                               // mark only when passed: what you checked holds)
+                                                               // each, in Settings, Verification: a row under
+                                                               // its title, with a green mark only when
+                                                               // passed (what you checked holds)
                                                                // (Matty Plugin: a signed release; this app
                                                                // verified by the server)
     @Composable fun update(): PluginUpdate?                    // a newer release of your plugin, for system
@@ -223,10 +223,11 @@ class PollsPlugin(private val c: AppContainer) : MattyPlugin {
 `plugins/villanet/` is the reference module, for [Matty Plugin](https://github.com/vvilla-01/matty-plugin)
 (id `ceo.villa.matty`), Matty's companion on the server, for live streams. Mattermost lists it as
 "Matty". A server gives it a name of its own (System Console › Plugins › Matty › Name and artwork),
-which the module shows wherever a person reads it (the Plugins screen, the panel's header button
-and title, "Live on Acme TV", "Acme TV is locked." from a server that named it Acme TV),
-from `name` in `GET /api/v1/access`, and "Matty" until the server says. Words about the software
-itself (that it is too old, which release it is) say "Matty Plugin" whatever the server calls it.
+which the module shows wherever a person reads it (the panel's header button and title, "Live on
+Acme TV", "Acme TV is locked." from a server that named it Acme TV), from `name` in
+`GET /api/v1/access`, and "Matty" until the server says. The Plugins screen and words about the
+software itself (that it is too old, which release it is) say "Matty Plugin" whatever the server
+calls it.
 This version works with Matty Plugin 4.0.0 or newer (contract revision 4); voice channels need
 4.3.0, the voice server's own mute, the update line, the Admin page's card and a minimum Matty
 need 4.4.0, last online and Twitch inside Matty need 4.6.0, the kept top clips need 4.7.0,
@@ -643,8 +644,7 @@ Server admin.
 Three checks, shown together in Settings → Verification: the app's own under a seal, the other two
 a row each with a green, red or grey mark. The panel's menu has the same in small
 (`MiniVerification`): the seal, a mark for each check, and words only for a check that hasn't
-passed; a tap opens the whole card in a sheet. The second and third are also said, in one line each, on the
-Plugins screen under the plugin. Green is only for what was checked and holds
+passed; a tap opens the whole card in a sheet. Green is only for what was checked and holds
 (`PluginCheck.passed`), as the server stands now: a pass given to an earlier version of the app, or
 a release the server no longer reports, does not count. What is not known yet is grey, or red where
 the server refuses a Matty it has not checked.

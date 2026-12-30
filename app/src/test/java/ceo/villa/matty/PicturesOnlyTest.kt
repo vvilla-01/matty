@@ -44,7 +44,7 @@ class PicturesOnlyTest {
     @Test
     fun `the app's picture loader goes by it`() {
         val app = File("src/main/java/ceo/villa/matty/MattyApp.kt").readText()
-        assertTrue("OkHttpNetworkFetcherFactory(callFactory = { imageHttp }, cacheStrategy = { ceo.villa.matty.data.net.PicturesOnly })" in app)
+        assertTrue("OkHttpNetworkFetcherFactory(callFactory = { pictures }, cacheStrategy = { ceo.villa.matty.data.net.PicturesOnly })" in app)
     }
 
     @Test

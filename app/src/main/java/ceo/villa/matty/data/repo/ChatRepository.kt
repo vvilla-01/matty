@@ -686,8 +686,11 @@ class ChatRepository(
                     webappPlugins.value = list
                     // A plugin no longer running requires nothing of the app.
                     appNeeds.listed(list.mapTo(HashSet()) { it.id })
-                    // Nor has one copies of pictures.
-                    if (list.none { it.id == ceo.villa.matty.plugins.villanet.VILLANET_ID }) client.copies.withdrawn()
+                    // Nor has one copies of pictures, or asks Giphy for anybody.
+                    if (list.none { it.id == ceo.villa.matty.plugins.villanet.VILLANET_ID }) {
+                        client.copies.withdrawn()
+                        client.gifs.withdrawn()
+                    }
                 }
                 return@launch
             }

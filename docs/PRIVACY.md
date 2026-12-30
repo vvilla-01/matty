@@ -398,7 +398,7 @@ than its Site URL's.
 
 **Everything else.** Matty connects to the servers you add, plus Giphy when you open the GIF
 picker (trending once, and a search only when you stop typing or press Search; what it found is kept only while
-the picker is open), Twitch while you watch a Twitch stream inside Matty (above), the sign-in pages of GitLab, Twitch, Steam or Hytale while you use them (above), GitHub in a browser tab when you tap **Get the update** or a line saying a newer Matty
+the picker is open; or your server in its place, see below), Twitch while you watch a Twitch stream inside Matty (above), the sign-in pages of GitLab, Twitch, Steam or Hytale while you use them (above), GitHub in a browser tab when you tap **Get the update** or a line saying a newer Matty
 Plugin is out, and to the sites that pictures in messages live on: a picture somebody posts or links to
 from another site is loaded from that site, which shows it your address and when you looked
 (never your sign-in). If your server's image proxy is on (System Console › Environment › Image
@@ -414,3 +414,13 @@ card, and then in their app if you have it. With push notifications on, the Unif
 as above. No analytics, no crash reporting, no third-party SDKs that phone home. Links in messages
 open only if they're web or mail links. Notification actions are bound to the server they came
 from.
+
+**GIF search.** With Matty Plugin 4.14.0 or newer on your server, the server asks Giphy in your phone's
+place, unless an admin switched that off. Giphy then sees the server, the key and what is searched for, and
+not your phone, and the previews come through the server too. The key is the server's, or your own if you
+typed one in Settings: Matty then sends that one to your server. The plugin keeps nothing of this, but the
+log of a proxy in front of your server can hold the key and what was searched for. When the server can't
+reach Giphy, Matty says so and doesn't ask Giphy itself. It does once the server answers that it no longer
+asks Giphy, also in the moment its plugin starts again. Without all this, Matty asks Giphy from your phone,
+which shows Giphy your address and what you search for. The previews stay in the cache of pictures like any
+other picture. A GIF that was sent is a picture from another site, as above.

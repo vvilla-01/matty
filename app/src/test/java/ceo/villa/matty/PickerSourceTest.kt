@@ -70,7 +70,7 @@ class PickerSourceTest {
 
     @Test
     fun aSearchNoLongerKeptTakesItsGridWithIt() {
-        assertTrue(body("fun ExpressionPicker(").contains("GifFeed(giphy, { repo.giphyKey }, scope, onDrop = { gifGrids.remove(it) })"))
+        assertTrue(body("fun ExpressionPicker(").contains("GifFeed(giphy, { repo.client }, { repo.giphyKey }, scope, onDrop = { gifGrids.remove(it) })"))
     }
 
     @Test

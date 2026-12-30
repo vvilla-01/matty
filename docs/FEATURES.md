@@ -24,7 +24,7 @@ ready).
 
 | | Official Android app | Matty |
 |---|---|---|
-| GIF picker | ✗ (desktop/web only) | ✓ Same Giphy setup as desktop: the server's key, posted as `![gif](url)` |
+| GIF picker | ✗ (desktop/web only) | ✓ Same Giphy setup as desktop: the server's key, posted as `![gif](url)`; searched by the server where its Matty Plugin does that |
 | Layout | List of channels | Discord-style: team rail, swipe panels, member list, tabs |
 | Web plugins | Features disappear | Native modules (Matty Plugin first), plus commands, buttons, menus, dialogs for every plugin |
 | Custom post types | "Unsupported" | Rendered natively when a module exists; a readable fallback when not |
@@ -239,7 +239,8 @@ ready).
   asked sparingly: trending once a sheet, a search when you stop typing for a moment or press
   Search, from two letters, 50 GIFs at a time, and recent searches not asked again while the
   sheet is open; when Giphy's limit for the key is reached, the picker says so and asks nothing
-  more for a while
+  more for a while. With Matty Plugin 4.14.0 or newer the server asks Giphy, previews included, so
+  Giphy doesn't see who searches (on unless an admin switched it off)
 - Colorful names, double-tap reactions, quick-reaction bar
 
 **Plugins** — see [docs/PLUGINS.md](PLUGINS.md)
@@ -255,8 +256,8 @@ ready).
   Plugin Management does on the web
 - **[Matty Plugin](https://github.com/vvilla-01/matty-plugin)**, Matty's companion on the server (id
   `ceo.villa.matty`), shown under the name that server gives it ("Matty" unless its admins chose
-  another) on the Plugins screen, the panel's header button and title and the panel's sentences
-  that name it (lines about the software itself, such as its release or that it needs an update,
+  another) on the panel's header button and title and in the panel's sentences that name it (the
+  Plugins hub, and lines about the software itself, such as its release or that it needs an update,
   say "Matty Plugin" whatever the server calls it): live Broadcast Box streams over WHEP/WebRTC, laid out for the window: a feed of
   streams (a grid when there's room), the stream you're watching pinned with what else is live under
   it (side by side on a wide window), full screen when you turn the phone or tap the picture, a
@@ -355,9 +356,8 @@ ready).
   signed with the same two keys as the app (RSA and ML-DSA), and, when the server asks, proves
   itself to it with the phone's hardware key attestation. Settings → Verification shows all three,
   the first under a seal, with the fingerprints of the certificates this copy is signed with, to
-  compare with the published ones; the lines about the plugin's release and the app check are also on
-  the Plugins screen. The panel's menu shows it all in small, the seal and a mark for each check, and
-  a tap there opens the whole in a sheet. When the server's admins change what its check
+  compare with the published ones. The panel's menu shows it all in small, the seal and a mark for
+  each check, and a tap there opens the whole in a sheet. When the server's admins change what its check
   accepts, the app proves itself again by itself, and a server that refuses it is shown on every
   tab of the panel with **Try again**
 
