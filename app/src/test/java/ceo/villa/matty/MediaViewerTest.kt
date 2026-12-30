@@ -29,10 +29,10 @@ class MediaViewerTest {
     /** The player hides its controls before anybody listens, so nothing says that they aren't up as it starts. */
     @Test
     fun theDotsDoNotStayOnAPlayingVideo() {
-        assertTrue(viewer.contains("val dots = chrome && (!current.video || (controls || arriving) && roomForDotsOverVideo())"))
+        assertTrue(viewer.contains("val dots = chrome && (!current.video || (controlsUp || arriving) && roomForDotsOverVideo())"))
         assertTrue(viewer.contains("{ arriving = true; delay(DOTS_MS); arriving = false }"))
-        assertTrue(viewer.contains("if (onScreen) { chrome = it; controls = it }"))
-        assertTrue("a player takes its controls along", viewer.contains("else if (playerHold === h) { playerHold = null; controls = false }"))
+        assertTrue(viewer.contains("if (onScreen) { chrome = it; controlsUp = it }"))
+        assertTrue("a player takes its controls along", viewer.contains("else if (playerHold === h) { playerHold = null; controlsUp = false }"))
     }
 
     @Test

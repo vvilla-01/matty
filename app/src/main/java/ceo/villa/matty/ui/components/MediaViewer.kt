@@ -183,7 +183,7 @@ fun AnimatedVisibilityScope.MediaViewer(nav: Navigator, items: List<MediaItem>, 
     // One tap hides everything but the picture (top bar and system bars); another brings it back.
     var chrome by remember { mutableStateOf(true) }
     // The controls of the video on screen are up. They start hidden, and its player says nothing of that.
-    var controls by remember { mutableStateOf(false) }
+    var controlsUp by remember { mutableStateOf(false) }
     // The photo on screen is zoomed in: one-finger drags pan it rather than turning the page.
     var zoomed by remember { mutableStateOf(false) }
     // The player of the video on screen, for the small player to take along.
@@ -234,9 +234,9 @@ fun AnimatedVisibilityScope.MediaViewer(nav: Navigator, items: List<MediaItem>, 
             val spot = from?.of(item.place)
             if (item.video) {
                 // A video grown out of its message plays once it is there.
-                VideoPage(item, spot, playing = onScreen && staying && !apart, onControlsVisible = { if (onScreen) { chrome = it; controls = it } }, onHold = { h, here ->
+                VideoPage(item, spot, playing = onScreen && staying && !apart, onControlsVisible = { if (onScreen) { chrome = it; controlsUp = it } }, onHold = { h, here ->
                     // Two pages change over in any order: the one that goes takes only its own away.
-                    if (here) playerHold = h else if (playerHold === h) { playerHold = null; controls = false }
+                    if (here) playerHold = h else if (playerHold === h) { playerHold = null; controlsUp = false }
                 })
             } else {
                 ZoomablePhoto(
@@ -279,7 +279,7 @@ fun AnimatedVisibilityScope.MediaViewer(nav: Navigator, items: List<MediaItem>, 
                 // Over a video only for a moment, and then with its controls: they would lie on the picture as it plays.
                 var arriving by remember { mutableStateOf(true) }
                 LaunchedEffect(pager.currentPage) { arriving = true; delay(DOTS_MS); arriving = false }
-                val dots = chrome && (!current.video || (controls || arriving) && roomForDotsOverVideo())
+                val dots = chrome && (!current.video || (controlsUp || arriving) && roomForDotsOverVideo())
                 AnimatedVisibility(dots, modifier = Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
                     // There they stand above its controls: the seek bar's line is 76 dp up.
                     val up by animateDpAsState(if (current.video) DotsOverVideo else 18.dp, label = "dots")
