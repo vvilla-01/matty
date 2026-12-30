@@ -84,6 +84,8 @@ data class VnAnnouncement(
     val finished: Boolean = false,
     /** The newest copy, or why there is none. */
     val last: VnAnnounceCopy? = null,
+    /** Whether it is the one the plugin came with, unchanged. */
+    val readyMade: Boolean = false,
     /** "Team / Channel" by id; "" for one that can't be found. */
     val channelNames: Map<String, String> = emptyMap(),
 )
@@ -194,6 +196,6 @@ internal fun announcementSent(a: VnAnnouncement, was: JsonObject?): JsonObject {
 }
 
 /** What the server says about an announcement and takes from nobody. */
-private val SAID_ONLY = setOf("next", "finished", "last", "channelNames", "dueFrom", "madeBy", "madeAt", "changedBy", "changedAt")
+private val SAID_ONLY = setOf("next", "finished", "last", "readyMade", "channelNames", "dueFrom", "madeBy", "madeAt", "changedBy", "changedAt")
 
 private fun unknown(sent: JsonElement?, known: Set<String>): Map<String, JsonElement> = (sent as? JsonObject).orEmpty().filterKeys { it !in known }

@@ -43,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,9 +54,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -63,6 +69,7 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import ceo.villa.matty.container
 import ceo.villa.matty.data.api.AttachmentAction
+import ceo.villa.matty.data.api.AttachmentField
 import ceo.villa.matty.data.api.FileInfo
 import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.data.api.MessageAttachment
@@ -90,6 +97,7 @@ import coil3.compose.SubcomposeAsyncImage
 import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // ---- emoji --------------------------------------------------------------------------------
@@ -113,14 +121,25 @@ fun EmojiGlyph(name: String, size: Dp, modifier: Modifier = Modifier) {
 
 // ---- images & GIFs ------------------------------------------------------------------------
 
+/**
+ * A picture in a message. One that stands in a [link] is a button mostly: a tap goes where the link does, and it is
+ * drawn as wide as its writer says ([size]), in its own shape and on nothing; until it is there, its words are.
+ */
 @Composable
-fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp = 300.dp, maxHeight: Dp = 320.dp, contentScale: ContentScale = ContentScale.Fit) {
+fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp = 300.dp, maxHeight: Dp = 320.dp, contentScale: ContentScale = ContentScale.Fit, link: String? = null, size: MdSize? = null) {
     val repo = LocalRepo.current
     val actions = LocalActions.current
     val settings by LocalContext.current.container.settings.state.collectAsState()
     val waits = rememberPictureWaits(url)
+    // Whether the picture is drawn, and whether it is long in coming: one kept in memory comes at once, with nothing flashing up before it.
+    var there by remember(url) { mutableStateOf(false) }
+    var late by remember(url) { mutableStateOf(false) }
+    var failed by remember(url) { mutableStateOf(false) }
+    if (link != null && !waits) LaunchedEffect(url) { delay(150); late = true }
+    val words = link != null && !there && (waits || late || failed)
+    val haptics = LocalHapticFeedback.current
     val src = remember(url, waits) { if (waits) null else repo.client.proxiedImage(url, repo.imageProxyEnabled) }
-    val ratio = if (meta != null && meta.width > 0 && meta.height > 0) meta.width.toFloat() / meta.height else 16f / 9f
+    val ratio = shapeOf(meta, size)
     val isGif = meta?.format == "gif" || url.contains(".gif", true) || url.contains("giphy.com", true)
     val context = LocalContext.current
     // No request at all for an address that isn't loaded (src is null): only the placeholder.
@@ -130,23 +149,41 @@ fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp
     // Full screen it opens out of this very place.
     val spots = remember { PictureSpots() }
     PlaceWhileHere(spots, url)
+    val widest = if (link == null) maxWidth else min(maxWidth, linkedWidth(meta, size))
+    // One that isn't loaded, or can't be, has only its words to show, all of them.
+    val bare = link != null && (waits || failed)
     Box(
-        Modifier.widthIn(max = maxWidth).heightIn(max = maxHeight).aspectRatio(ratio.coerceIn(0.5f, 3f), matchHeightConstraintsFirst = ratio < 1f)
+        (if (bare) Modifier.widthIn(max = maxWidth) else Modifier.widthIn(max = widest).heightIn(max = maxHeight).aspectRatio(ratio.coerceIn(0.5f, if (link == null) 3f else 6f), matchHeightConstraintsFirst = ratio < 1f))
             .pictureSpot(spots, url, cropped = contentScale == ContentScale.Crop)
-            .clip(RoundedCornerShape(PictureCorner)).background(Matty.colors.pill)
-            .combinedClickable(
-                onClickLabel = if (waits) "Load the picture" else null,
-                onClick = { if (waits) TappedPictures.add(url) else actions.openPicture(url, alt, spots) },
-                onLongClick = ceo.villa.matty.ui.LocalMessageLongPress.current,
+            .clip(RoundedCornerShape(PictureCorner)).background(if (link == null || words) Matty.colors.pill else Color.Transparent)
+            .then(
+                // As the words of a link: a tap opens it, a long press says where it goes. A picture that waits needn't be there for that.
+                if (link != null) Modifier.combinedClickable(
+                    onClickLabel = "Open the link", role = Role.Button,
+                    onClick = { actions.openShown(alt, link) },
+                    onLongClickLabel = "Show the link",
+                    onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); actions.showLink(link) },
+                )
+                else Modifier.combinedClickable(
+                    onClickLabel = if (waits) "Load the picture" else null,
+                    onClick = { if (waits) TappedPictures.add(url) else actions.openPicture(url, alt, spots) },
+                    onLongClick = ceo.villa.matty.ui.LocalMessageLongPress.current,
+                )
             ),
     ) {
-        if (waits) WaitingPicture(url, Modifier.align(Alignment.Center)) else Icon(Icons.Outlined.Image, null, tint = Matty.colors.textTertiary, modifier = Modifier.align(Alignment.Center))
+        when {
+            link != null -> if (words) Text(alt.ifBlank { link }, style = MaterialTheme.typography.titleSmall, color = Matty.colors.link, textAlign = TextAlign.Center,
+                maxLines = if (bare) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.Center).padding(12.dp, if (bare) 14.dp else 0.dp))
+            waits -> WaitingPicture(url, Modifier.align(Alignment.Center))
+            else -> Icon(Icons.Outlined.Image, null, tint = Matty.colors.textTertiary, modifier = Modifier.align(Alignment.Center))
+        }
         // Whole, inside its own shape (a 16:9 box when its size is unknown); any bars are the tile's colour.
-        if (model != null) AsyncImage(
+        if (model != null && !bare) AsyncImage(
             model = model, contentDescription = alt.ifBlank { null }, contentScale = contentScale, modifier = Modifier.fillMaxSize(),
-            onSuccess = { spots.of(url).painter = it.painter },
+            onSuccess = { spots.of(url).painter = it.painter; there = true },
+            onError = { failed = true },
         )
-        if (isGif && !waits) {
+        if (isGif && !waits && link == null) {
             Text(
                 "GIF", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color(0x99000000), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
@@ -154,6 +191,21 @@ fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp
         }
     }
 }
+
+/** How wide a picture is for its height: as the server measured it, else as its writer says, else like a screen. */
+internal fun shapeOf(meta: PostImage?, size: MdSize?): Float = when {
+    meta != null && meta.width > 0 && meta.height > 0 -> meta.width.toFloat() / meta.height
+    size != null && size.width > 0 && size.height > 0 -> size.width.toFloat() / size.height
+    else -> 16f / 9f
+}
+
+/** How wide a picture in a link is drawn at most: as its writer says, else in its own size; never too narrow to tap. */
+internal fun linkedWidth(meta: PostImage?, size: MdSize?): Dp = when {
+    size != null && size.width > 0 -> size.width.dp
+    size != null && size.height > 0 -> (size.height * shapeOf(meta, null)).dp
+    meta != null && meta.width > 0 -> meta.width.dp
+    else -> Dp.Infinity
+}.coerceAtLeast(96.dp)
 
 /**
  * A GIF, animated or (with autoplay off) as its first frame. An animation can't be kept in memory
@@ -386,6 +438,18 @@ private fun parseColor(s: String, fallback: Color): Color = when (s.lowercase())
     else -> runCatching { Color(android.graphics.Color.parseColor(if (s.startsWith("#")) s else "#$s")) }.getOrDefault(fallback)
 }
 
+/** A card's fields as they are drawn, row by row: two short ones that follow each other share one, as in Mattermost. */
+internal fun fieldRows(fields: List<AttachmentField>, pairs: Boolean): List<List<AttachmentField>> {
+    val rows = ArrayList<List<AttachmentField>>()
+    var i = 0
+    while (i < fields.size) {
+        val two = pairs && fields[i].short && fields.getOrNull(i + 1)?.short == true
+        rows += fields.subList(i, if (two) i + 2 else i + 1)
+        i += rows.last().size
+    }
+    return rows
+}
+
 @Composable
 private fun AttachmentCard(post: Post, a: MessageAttachment) {
     val c = Matty.colors
@@ -410,11 +474,15 @@ private fun AttachmentCard(post: Post, a: MessageAttachment) {
                 )
                 if (a.text.isNotBlank()) MarkdownText(a.text, style = MaterialTheme.typography.bodyMedium, images = images)
                 a.fields?.takeIf { it.isNotEmpty() }?.let { fields ->
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        fields.forEach { f ->
-                            Column(if (f.short) Modifier.widthIn(min = 120.dp, max = 180.dp) else Modifier.fillMaxWidth()) {
-                                if (f.title.isNotBlank()) Text(f.title, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, fontWeight = FontWeight.SemiBold)
-                                MarkdownText(f.valueText, style = MaterialTheme.typography.bodyMedium, images = images)
+                    // Side by side only while a column has room for its words: not with very large letters.
+                    val pairs = LocalDensity.current.fontScale < 1.4f
+                    fieldRows(fields, pairs).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { f ->
+                                Column(Modifier.weight(1f)) {
+                                    if (f.title.isNotBlank()) Text(f.title, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, fontWeight = FontWeight.SemiBold)
+                                    MarkdownText(f.valueText, style = MaterialTheme.typography.bodyMedium, images = images)
+                                }
                             }
                         }
                     }

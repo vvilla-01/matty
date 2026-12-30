@@ -52,6 +52,7 @@ internal object AnnounceWords {
     const val END = "The last day can’t be before the first."
     const val PAST = "That date and time has passed. Choose a time from now on."
     const val NO_TIME_LEFT = "That schedule has no time left to post: its last day has passed."
+    const val READY_MADE = "Comes with Matty. Change it, pause it or delete it as you like."
     const val OFF = "Posting announcements is off on this server, so nothing is posted. A test still goes to your own messages."
 }
 
@@ -171,9 +172,12 @@ internal fun announceProblem(typed: VnAnnouncement, was: VnAnnouncement?, now: L
 
 private val SCHEME = Regex("\\]\\(\\s*<?([A-Za-z][A-Za-z0-9+.-]*):|(?:^|[^A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*)://")
 
+/** A whole https link. A link inside one, as in the one Obtainium's own site gives, is that page's to open. */
+private val WEB_LINK_IN_TEXT = Regex("(^|[^A-Za-z0-9+.-])https?://[^\\s<>()\\[\\]]*", RegexOption.IGNORE_CASE)
+
 /** A sentence for each kind of link in it that most apps won't open, Matty among them. The server warns of the same as it saves. */
 internal fun linkWarnings(a: VnAnnouncement): List<String> = markedTexts(a)
-    .flatMap { text -> SCHEME.findAll(text).map { m -> (m.groupValues[1].ifEmpty { m.groupValues[2] }).lowercase(Locale.ROOT) } }
+    .flatMap { text -> SCHEME.findAll(WEB_LINK_IN_TEXT.replace(text, "$1 ")).map { m -> (m.groupValues[1].ifEmpty { m.groupValues[2] }).lowercase(Locale.ROOT) } }
     .filter { it != "http" && it != "https" && it != "mailto" }.distinct().sorted()
     .map { "Links that start $it:// open only where an app takes them, and Matty opens only https, http and email links. Link to an https page that opens the app instead." }
 
@@ -215,13 +219,24 @@ internal fun zoneShown(zone: String): String = zone.trim().removePrefix("Etc/").
 internal fun dayShown(date: String, locale: Locale = Locale.getDefault()): String =
     dayTyped(date)?.let { DateTimeFormatter.ofPattern("EEE d MMM uuuu", locale).format(it) } ?: date
 
+/** "Every day", "Every 3 days", or, for whole weeks, with the weekday they fall on: "Every 2 weeks on Saturday". */
+private fun everyWords(s: VnAnnounceSchedule): String {
+    val weekday = dayTyped(s.date)?.dayOfWeek?.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+    return when {
+        s.every == 1 -> "Every day"
+        weekday == null || s.every <= 0 || s.every % 7 != 0 -> "Every ${s.every} days"
+        s.every == 7 -> "Every $weekday"
+        else -> "Every ${s.every / 7} weeks on $weekday"
+    }
+}
+
 /** "Every Monday and Thursday at 09:00, Europe/London, until Mon 1 Mar 2027". */
 internal fun scheduleWords(s: VnAnnounceSchedule, locale: Locale = Locale.getDefault()): String {
     val until = if (s.kind != ANNOUNCE_ONCE && s.end.isNotBlank()) ", until ${dayShown(s.end, locale)}" else ""
     val where = if (s.zone.isNotBlank()) ", ${zoneShown(s.zone)}" else ""
     return when (s.kind) {
         ANNOUNCE_ONCE -> "Once, on ${dayShown(s.date, locale)} at ${s.time}$where"
-        ANNOUNCE_DAYS -> "${if (s.every == 1) "Every day" else "Every ${s.every} days"} at ${s.time} from ${dayShown(s.date, locale)}$where$until"
+        ANNOUNCE_DAYS -> "${everyWords(s)} at ${s.time} from ${dayShown(s.date, locale)}$where$until"
         else -> {
             val days = s.weekdays.distinct().sortedBy { WEEK.indexOf(it) }.mapNotNull(::dayName)
             val named = if (days.size <= 1) days.joinToString("") else days.dropLast(1).joinToString(", ") + " and " + days.last()

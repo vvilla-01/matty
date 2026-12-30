@@ -159,7 +159,7 @@ private fun MdBlockView(b: MdBlock, style: TextStyle, color: Color, images: Map<
             }
         }
         is MdBlock.Table -> TableBlock(b, style, color)
-        is MdBlock.Image -> PostMediaImage(url = b.url, meta = images[b.url], alt = b.alt)
+        is MdBlock.Image -> PostMediaImage(url = b.url, meta = images[b.url], alt = b.alt, link = b.link, size = b.size)
         MdBlock.Rule -> HorizontalDivider(color = c.divider, modifier = Modifier.padding(vertical = 6.dp))
     }
 }

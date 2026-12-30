@@ -262,7 +262,8 @@ internal class MdMarks(private val src: String, private val from: Int = 0, priva
     /** Where the web address in angle brackets that starts at [at] has its ">", or -1. */
     fun angled(at: Int): Int = if (src[at] != '<' || lastAngle < at || MdPiece.address(src, at + 1, to) < 0) -1 else src.indexOf('>', at)
 
-    class Link(val textEnd: Int, val url: String, val end: Int)
+    /** [size]: how large a picture is to be drawn, where its address says so ("cat.gif =200x100"). */
+    class Link(val textEnd: Int, val url: String, val end: Int, val size: MdSize? = null)
 
     /** The Markdown link `[words](address)` that starts at [at], or null. */
     fun link(at: Int): Link? {
@@ -275,9 +276,24 @@ internal class MdMarks(private val src: String, private val from: Int = 0, priva
         val close = if (paired in 0 until gap) paired else titleEnd(gap) ?: src.indexOf(')', j + 2)
         var url = src.substring(j + 2, close).trim()
         val sp = url.indexOf(' ')
+        val size = if (sp > 0) sizeSaid(url, sp + 1) else null
         if (sp > 0) url = url.substring(0, sp)
         url = url.removePrefix("<").removeSuffix(">")
-        return if (url.isEmpty()) null else Link(j, url, close + 1)
+        return if (url.isEmpty()) null else Link(j, url, close + 1, size)
+    }
+
+    /** The size at [at] in [s], as Mattermost writes one: "=200x100", "=200", "=200x" or "=x100", of four digits at most; null when none is. */
+    private fun sizeSaid(s: String, at: Int): MdSize? {
+        if (at >= s.length || s[at] != '=') return null
+        var i = at + 1
+        fun number(): Int {
+            val start = i
+            while (i < s.length && s[i] in '0'..'9') i++
+            return if (i - start in 1..4) s.substring(start, i).toInt() else 0
+        }
+        val width = number()
+        val height = if (i < s.length && s[i] == 'x') { i++; number() } else 0
+        return if (i < s.length && s[i] != ' ' || width == 0 && height == 0) null else MdSize(width, height)
     }
 
     /** Where the link ends whose title, `"words"`, stands after the space at [gap]; null when none does. */

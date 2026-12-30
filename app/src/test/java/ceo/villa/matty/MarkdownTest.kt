@@ -4,6 +4,7 @@ import ceo.villa.matty.plugins.villanet.VillaNetApi
 import ceo.villa.matty.ui.chat.Markdown
 import ceo.villa.matty.ui.chat.MdBlock
 import ceo.villa.matty.ui.chat.MdInline
+import ceo.villa.matty.ui.chat.MdSize
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -60,7 +61,7 @@ class MarkdownTest {
         fun picture(n: Int) = MdBlock.Image("$n", "https://x.example/$n.gif")
         assertEquals(listOf<MdBlock>(picture(1), picture(2)), parsed("![1](https://x.example/1.gif)![2](https://x.example/2.gif)"))
         assertEquals(listOf(picture(1), words(":)")), parsed("![1](https://x.example/1.gif):)"))
-        assertEquals(listOf<MdBlock>(gif), parsed("![Cat Please GIF]($cat =200x200)"), "with a size")
+        assertEquals(listOf<MdBlock>(gif.copy(size = MdSize(200, 200))), parsed("![Cat Please GIF]($cat =200x200)"), "with a size")
         assertEquals(listOf(words("di"), MdBlock.Image("Cat [HD] GIF", cat)), parsed("di ![Cat [HD] GIF]($cat)"))
     }
 
@@ -105,12 +106,45 @@ class MarkdownTest {
         fun link(picture: Boolean) = MdInline.Link(cat, listOf(MdInline.Text("cat")), picture)
         val table = parsed("| a |\n|---|\n| di ![cat]($cat) |").single() as MdBlock.Table
         assertEquals(listOf(MdInline.Text("di "), link(true)), table.rows.single().single())
-        assertEquals(listOf(MdInline.Link("https://x.example", listOf(link(true)))), (parsed("[![cat]($cat)](https://x.example)").single() as MdBlock.Paragraph).inlines)
         assertEquals(listOf(MdInline.Text("di "), link(false), MdInline.Text(" da")), (Markdown.parse("di ![cat]($cat) da").single() as MdBlock.Paragraph).inlines)
         assertEquals(listOf<MdBlock>(MdBlock.Image("cat", cat)), Markdown.parse("![cat]($cat)"), "alone on its line it always was a picture")
         val asked = ArrayList<String>()
         Markdown.parse("a ![b](https://b.example/1.png) [c](https://c.example/2.png) ![d](https://d.example/3.png) e") { asked += it; true }
         assertEquals(listOf("https://b.example/1.png", "https://d.example/3.png"), asked)
+    }
+
+    @Test fun aPictureInALinkIsAPictureThatLeadsThere() {
+        val to = "https://x.example/get"
+        val button = MdBlock.Image("cat", cat, link = to)
+        assertEquals(listOf<MdBlock>(button), parsed("[![cat]($cat)]($to)"))
+        assertEquals(listOf(words("Get it:"), button, words("now")), parsed("Get it: [![cat]($cat)]($to) now"))
+        val sized = button.copy(size = MdSize(300, 83))
+        assertEquals(listOf<MdBlock>(sized, sized), parsed("[![cat]($cat =300x83)]($to) [![cat]($cat =300x83)]($to)"), "two buttons on one line")
+        assertEquals(listOf<MdBlock>(button.copy(alt = "image")), parsed("[![]($cat)]($to)"), "one with no words")
+        assertEquals(listOf(MdBlock.Paragraph(listOf(MdInline.Bold(listOf(MdInline.Text("di")))))) + button, parsed("**di [![cat]($cat)]($to)**"))
+
+        // Where no picture is drawn its words lead where it would have.
+        val link = MdInline.Link(to, listOf(MdInline.Link(cat, listOf(MdInline.Text("cat")))))
+        assertEquals(listOf(link), (Markdown.parse("[![cat]($cat)]($to)").single() as MdBlock.Paragraph).inlines)
+        val table = parsed("| a |\n|---|\n| [![cat]($cat)]($to) |").single() as MdBlock.Table
+        assertEquals(listOf(MdInline.Link(to, listOf(MdInline.Text("cat")), picture = true, shows = cat)), table.rows.single().single())
+        val many = parsed("[![cat]($cat)]($to) ".repeat(Markdown.MOST_BLOCKS / 10 + 1))
+        assertEquals(Markdown.MOST_BLOCKS / 10, many.count { it == button })
+        assertEquals(MdInline.Link(to, listOf(MdInline.Text("cat"))), (many.last() as MdBlock.Paragraph).inlines.first { it is MdInline.Link })
+
+        // With words of its own beside the picture, a link stays a link.
+        assertEquals(MdInline.Link(to, listOf(MdInline.Text("see "), MdInline.Link(cat, listOf(MdInline.Text("cat")), picture = true))),
+            (parsed("[see ![cat]($cat)]($to)").single() as MdBlock.Paragraph).inlines.single())
+    }
+
+    @Test fun aPicturesSizeIsReadAsMattermostWritesOne() {
+        fun size(s: String) = (parsed("di ![cat]($cat $s)").last() as? MdBlock.Image)?.also { assertEquals(cat, it.url) }?.size
+        assertEquals(MdSize(200, 100), size("=200x100"))
+        assertEquals(MdSize(200, 0), size("=200"))
+        assertEquals(MdSize(200, 0), size("=200x"))
+        assertEquals(MdSize(0, 100), size("=x100"))
+        assertEquals(MdSize(200, 100), size("=200x100 \"cat\""))
+        for (none in listOf("=", "=x", "=0x0", "=99999", "=200y100", "=-5x5", "200x100", "\"=200x100\"")) assertEquals(null, size(none), none)
     }
 
     @Test fun whatOnlyLooksLikeAPictureStaysText() {

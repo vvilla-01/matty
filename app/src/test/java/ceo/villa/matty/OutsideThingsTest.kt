@@ -159,7 +159,7 @@ class OutsideThingsTest {
         for (url in listOf(icon, badge, "http://a.example/b.gif", "file:///sdcard/b.gif", "b.gif")) assertFalse(url, apart(url))
         val view = source("ui/chat/MarkdownView.kt")
         assertTrue("Markdown.parse(text, apart)" in view)
-        assertTrue("drawn like any other picture, by the same switch", "is MdBlock.Image -> PostMediaImage(url = b.url, meta = images[b.url], alt = b.alt)" in view)
+        assertTrue("drawn like any other picture, by the same switch", "is MdBlock.Image -> PostMediaImage(url = b.url, meta = images[b.url], alt = b.alt, link = b.link, size = b.size)" in view)
     }
 
     @Test(timeout = 60_000) fun `an address whose site is far too long to be one is not read as a picture`() {

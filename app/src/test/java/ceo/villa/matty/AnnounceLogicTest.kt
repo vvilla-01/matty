@@ -162,6 +162,10 @@ class AnnounceLogicTest {
         assertEquals("Every Monday, Thursday and Sunday at 09:00, America/New York, until Mon 1 Mar 2027", scheduleWords(s.copy(weekdays = listOf(0, 1, 4), zone = "America/New_York", end = "2027-03-01"), uk))
         assertEquals("Every 3 days at 09:00 from Mon 5 Oct 2026, Europe/London", scheduleWords(s.copy(kind = ANNOUNCE_DAYS, every = 3), uk))
         assertEquals("Every day at 09:00 from Mon 5 Oct 2026, Europe/London", scheduleWords(s.copy(kind = ANNOUNCE_DAYS, every = 1), uk))
+        val weeks = s.copy(kind = ANNOUNCE_DAYS, every = 14)
+        assertEquals("Every 2 weeks on Monday at 09:00 from Mon 5 Oct 2026, Europe/London", scheduleWords(weeks, uk))
+        assertEquals("Every Monday at 09:00 from Mon 5 Oct 2026, Europe/London", scheduleWords(weeks.copy(every = 7), uk))
+        assertEquals("a day not chosen yet names no weekday", "Every 14 days at 09:00 from , Europe/London", scheduleWords(weeks.copy(date = ""), uk))
         assertEquals("Once, on Mon 5 Oct 2026 at 09:00, Europe/London", scheduleWords(s.copy(kind = ANNOUNCE_ONCE, end = "2026-11-01"), uk))
     }
 
@@ -223,6 +227,11 @@ class AnnounceLogicTest {
         val warned = linkWarnings(good.copy(message = "[join](steam://run/1) or mumble://den, [again](Steam://x)"))
         assertEquals(2, warned.size)
         assertTrue(warned[0].startsWith("Links that start mumble:// open only"))
+        // A link inside an https link is that page's to open.
+        fun kinds(text: String) = linkWarnings(good.copy(message = text)).size
+        assertEquals(0, kinds("[Add it](https://apps.example.com/redirect.html?r=obtainium://add/https://example.com/molly)"))
+        assertEquals(1, kinds("https://example.com/?r=fdroid://repo obtainium://add/example.com"))
+        assertEquals("one whose words are a web link", 1, kinds("[https://example.com](tel:+1234)"))
     }
 
     // ---- as people will see it
@@ -265,7 +274,7 @@ class AnnounceLogicTest {
     fun whatThisAppDoesNotKnowGoesBackAsItCame() {
         val raw = Json.parseToJsonElement(
             """{"id":"a1","name":"Old","paused":true,"channels":["ch1"],"message":"Hi","card":{"title":"T","sparkle":{"n":1}},"notify":"","schedule":{"kind":"weekly","zone":"UTC","date":"2026-10-05","time":"09:00","weekdays":[1],"skip":["2026-12-25"]},
-                "removePrevious":false,"pinNewest":false,"mood":"calm","dueFrom":5,"madeBy":"u1","madeAt":5,"changedBy":"u1","changedAt":6,"next":7,"finished":false,"last":{"at":5,"state":"posted"},"channelNames":{"ch1":"Den"}}""",
+                "removePrevious":false,"pinNewest":false,"mood":"calm","dueFrom":5,"madeBy":"u1","madeAt":5,"changedBy":"u1","changedAt":6,"next":7,"finished":false,"readyMade":true,"last":{"at":5,"state":"posted"},"channelNames":{"ch1":"Den"}}""",
         ).jsonObject
         val sent = announcementSent(good.copy(id = "a1", name = "New", card = VnCard(title = "T2")), raw)
         assertEquals("New", sent["name"]!!.jsonPrimitive.content)
@@ -273,7 +282,7 @@ class AnnounceLogicTest {
         assertEquals("T2", sent["card"]!!.jsonObject["title"]!!.jsonPrimitive.content)
         assertEquals(raw["card"]!!.jsonObject["sparkle"], sent["card"]!!.jsonObject["sparkle"])
         assertEquals(raw["schedule"]!!.jsonObject["skip"], sent["schedule"]!!.jsonObject["skip"])
-        listOf("dueFrom", "madeBy", "madeAt", "changedBy", "changedAt", "next", "finished", "last", "channelNames").forEach { assertFalse(it, it in sent) }
+        listOf("dueFrom", "madeBy", "madeAt", "changedBy", "changedAt", "next", "finished", "last", "readyMade", "channelNames").forEach { assertFalse(it, it in sent) }
         assertFalse("nothing is made up for a new one", "mood" in announcementSent(good, null))
     }
 
