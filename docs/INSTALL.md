@@ -4,8 +4,9 @@
 
 Matty needs Android 17. It talks to any Mattermost server from v9 on, and is tested on v12.
 
-Some of it needs [Matty Plugin](https://github.com/vvilla-01/matty-plugin) on the server: live streams, clips and the rest
-of its panel from version 4.0.0, push notifications from 4.1.0.
+Live streams, clips, voice channels, the soundboard, awards and push notifications need
+[Matty Plugin](https://github.com/vvilla-01/matty-plugin) 4.3.0 or newer on the server, best the newest, which needs
+Mattermost 12.2.
 
 ## With Obtainium
 
@@ -24,8 +25,9 @@ Download the APK from [Releases](https://github.com/vvilla-01/matty/releases/lat
 
 ## Notifications
 
-Matty needs neither Google nor a standing connection for them. They come through a UnifiedPush app on the phone, such as
-ntfy, encrypted end to end. Switch them on in Settings → Notifications.
+Where the server's Matty Plugin has push notifications on, Matty needs neither Google nor a standing connection: they come
+through a UnifiedPush app on the phone, such as ntfy, encrypted end to end. Switch them on in Settings → Notifications.
+Elsewhere Matty stays connected in the background instead, which is on from the start.
 
 ## Verify
 

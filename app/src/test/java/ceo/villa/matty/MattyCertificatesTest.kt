@@ -25,7 +25,7 @@ class MattyCertificatesTest {
     @Test
     fun theDocsPublishTheSame() {
         val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "app/src/main").isDirectory }
-        assumeTrue("Matty's docs aren't at hand", File(root, "docs/INSTALL.md").isFile)
+        assumeTrue("Matty's README isn't at hand", File(root, "README.md").isFile)
         val block = "```\nceo.villa.matty\n${MattyCertificates.RSA_SHA256}\n${MattyCertificates.MLDSA_SHA256}\n```\n"
         val text = File(root, "docs/INSTALL.md").readText()
         assertTrue("docs/INSTALL.md doesn't name AppVerifier BG", "AppVerifier BG" in text)

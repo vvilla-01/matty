@@ -1,7 +1,7 @@
 <br>
 
 <p align="center">
-  <img src="docs/icon.svg" width="96" alt="">
+  <picture><img src="docs/icon.svg" width="96" alt=""></picture>
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
   </a>
 </p>
 
-<p align="center"><sub>Android 17 · <a href="https://github.com/ImranR98/Obtainium/releases/latest">Get Obtainium</a> · <a href="https://github.com/vvilla-01/matty/releases/latest">Download APK</a></sub></p>
+<p align="center">Android 17 · <a href="https://github.com/ImranR98/Obtainium/releases/latest">Get Obtainium</a> · <a href="https://github.com/vvilla-01/matty/releases/latest">Download APK</a></p>
 
 <br>
 
@@ -49,8 +49,8 @@
 
 <br>
 
-<p align="center">
+<p align="center"><sub>
   <a href="docs/INSTALL.md">Install</a> · <a id="verify" href="docs/INSTALL.md#verify">Verify</a> · <a href="docs/FEATURES.md">Features</a> · <a href="docs/PRIVACY.md">Privacy</a> · <a href="docs/BUILDING.md">Building</a>
-</p>
+</sub></p>
 
-<p align="center"><sub>Not affiliated with Mattermost, Inc. · <a href="LICENSE">Public domain</a></sub></p>
+<p align="center"><sub>Not affiliated with Mattermost, Inc.<br><a href="LICENSE">Public domain</a> · <a href="THIRD_PARTY_NOTICES.md">Notices</a></sub></p>
