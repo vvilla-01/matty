@@ -453,6 +453,9 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   where it, a stream or a voice channel can't be reached for want of it. A server on the internet
   needs none of this
 - Matty stays on the page you are on when you change the text size, bold text or the phone's language
+- While Matty starts, its logo spins from the tap on its icon until your chats are there, in a glow of
+  your accent colour, as when Matty Plasma's Bigscreen starts. With animations switched off in
+  Android's settings it stands still
 - When Matty opens while its server can't be reached, it shows "Couldn't connect" with **Try again** and **Sign out**, keeps trying by itself, and opens the chat as soon as the server answers.
 - A server whose Matty Plugin (4.4.0 or newer) has a **Minimum Matty version** newer than this
   one is closed behind an "Update Matty" page that cannot be dismissed: "<server> needs Matty
