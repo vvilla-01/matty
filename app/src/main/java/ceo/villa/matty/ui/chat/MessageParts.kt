@@ -114,6 +114,9 @@ fun EmojiGlyph(name: String, size: Dp, modifier: Modifier = Modifier) {
 
 // ---- images & GIFs ------------------------------------------------------------------------
 
+/** Whether the picture at [url] is a GIF by its address, also where the server's image proxy has that inside its own. */
+internal fun looksGif(url: String): Boolean = url.contains(".gif", true) || url.contains("giphy.com", true)
+
 /** A message's picture from another site, or one its text shows; [images] are the sizes the server measured of the message's pictures. */
 @Composable
 fun PostMediaImage(url: String, images: Map<String, PostImage>, alt: String = "", maxWidth: Dp = 300.dp, maxHeight: Dp = 320.dp, contentScale: ContentScale = ContentScale.Fit) {
@@ -130,7 +133,7 @@ fun PostMediaImage(url: String, images: Map<String, PostImage>, alt: String = ""
     // Its own shape is known here from then on: an edited message can come without the sizes it had.
     var own by remember(address) { mutableStateOf(container.mediaShapes.shape(address)) }
     val ratio by animateFloatAsState(shapeOf(meta) ?: own ?: (16f / 9f), tween(TILE_RESIZE_MS), label = "pictureShape")
-    val isGif = meta?.format == "gif" || url.contains(".gif", true) || url.contains("giphy.com", true)
+    val isGif = meta?.format == "gif" || looksGif(url)
     val context = LocalContext.current
     // Read as large as its box can get, not as the box is at that moment: that may still take the picture's shape.
     val largest = with(LocalDensity.current) { coil3.size.Size(maxWidth.roundToPx(), maxHeight.roundToPx()) }

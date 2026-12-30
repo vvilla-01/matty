@@ -189,6 +189,14 @@ where your file manager
 and other apps allowed to see videos can find it. It stays there after you sign out; delete it
 like any other video. Your server notes that you downloaded that clip.
 
+**Downloading a picture or a GIF.** Only when you tap **Download** with it full screen. An
+attachment comes from your server with your session. A GIF or picture from another site is saved
+from the copy Matty already has on the phone to show it; if that is gone, it is loaded once more the
+same way (from your server's copy or image proxy where it has one, else from that site, which never
+gets your session). It goes to the phone's shared Downloads/Matty folder, a picture from another
+site under a random name, where your file manager and other apps allowed to see pictures can find
+it. It stays there after you sign out; delete it like any other picture.
+
 **Reporting a clip.** Only when you tap the flag on a clip and then **Report**. Matty tells your
 server which clip, with your session; your server keeps that you reported it and when, and shows
 its admins how many people did.
@@ -308,7 +316,7 @@ could load it. The colors you choose are kept by the plugin with your account.
 
 **Levels.** Only on a server whose Matty Plugin is 4.8.0 or newer and whose admins have levels on.
 Matty sends nothing for them: the plugin works them out on your server from the messages posted
-there, and Matty only reads everybody's level, a profile's rank card and the Chat board.
+there, and Matty only reads everybody's level, the rank and progress on a profile and the Chat board.
 
 **Checking the app and the plugin.** How this copy of Matty is signed is read from Android on
 the phone, and sent nowhere on its own. Whether your server's Matty Plugin is a signed release is
@@ -357,8 +365,9 @@ when the admin taps Copy, marked as sensitive so the clipboard does not show it.
 
 **The plugin's settings and people.** Only for a system admin, and only to that server's Matty
 Plugin, which checks it. A password or key typed in Plugin settings is in memory until it is saved or
-discarded, never on the phone's storage; one that is saved already is never sent to the phone, and the
-page is kept out of screenshots. The settings file and the airtime export stay in the System Console,
+discarded, never on the phone's storage. **Test these settings** sends it to that server before you
+save, which uses it for the test and does not keep it. One that is saved already is never sent to the
+phone, and the page is kept out of screenshots. The settings file and the airtime export stay in the System Console,
 as they hold keys. The pages about people show what the System Console shows (who is let in, who made
 or reported clips, who connected an account); Matty keeps none of it once you leave the server. The
 preview of an announcement loads the pictures you typed the addresses of. A picture uploaded for one
