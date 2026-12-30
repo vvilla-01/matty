@@ -33,6 +33,19 @@ import ceo.villa.matty.ui.theme.Matty
 internal fun pictureWaits(url: String, remote: Boolean, tapped: Boolean, own: (String) -> Boolean): Boolean =
     !remote && !tapped && !own(url.trim())
 
+/**
+ * What the server measured of the picture at [url], in a message whose pictures measure [images]; null
+ * when it measured nothing. While its image proxy is on, every picture's address in a message leads
+ * through it. A message loaded later gives the sizes under those addresses too, but one posted just now
+ * still under the pictures' own: Mattermost measures it first and changes the addresses after.
+ */
+internal fun measureOf(url: String, images: Map<String, PostImage>, client: MattermostClient): PostImage? =
+    images[url] ?: client.behindProxy(url)?.let { images[it] }
+
+/** The shape (width over height) the server [measured], null when it measured none. */
+internal fun shapeOf(measured: PostImage?): Float? =
+    measured?.takeIf { it.width > 0 && it.height > 0 }?.let { it.width.toFloat() / it.height }
+
 /** A picture with a side shorter than this is a small one, as Mattermost has it: an icon, a badge. */
 private const val SMALL_PICTURE = 48
 
@@ -49,7 +62,7 @@ internal fun standsApart(url: String, size: PostImage?): Boolean {
 
 /** [standsApart] for a message whose pictures measure [images]. One that is never loaded doesn't: its words link to it. */
 internal fun apartIn(images: Map<String, PostImage>, client: MattermostClient, proxy: Boolean): (url: String) -> Boolean =
-    { url -> standsApart(url, images[url]) && standsApart(client.behindProxy(url) ?: url, null) && client.proxiedImage(url, proxy) != null }
+    { url -> standsApart(url, measureOf(url, images, client)) && standsApart(client.behindProxy(url) ?: url, null) && client.proxiedImage(url, proxy) != null }
 
 /** [apartIn] for what is drawn here. Without [images] (a channel's header, a dialog) the text is no message, and none does. */
 @Composable
