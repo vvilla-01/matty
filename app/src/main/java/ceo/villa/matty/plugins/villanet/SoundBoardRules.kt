@@ -168,15 +168,19 @@ internal fun nextChangeAt(waits: Waits, now: Long): Long? {
     return listOfNotNull(own?.endsAt, second, wait.until, busy.until).filter { it > now }.minOrNull()
 }
 
-/** How much of the reader's own sound has played: all of it once it is over. */
-internal fun playedOf(phase: BoardPhase): Float = (phase as? BoardPhase.Playing)?.done ?: 1f
-
-/** How much of a wait is left: nothing where there is none. */
-internal fun leftOf(phase: BoardPhase): Float = when (phase) {
+/**
+ * How full the bar on the reader's own sound is. The one bar says both how far the sound is and how
+ * long they wait after it: it fills while the sound plays, is full as it ends, and empties the way it
+ * came until they may play again.
+ */
+internal fun barOf(phase: BoardPhase): Float = when (phase) {
+    is BoardPhase.Playing -> phase.done
     is BoardPhase.Cooldown -> phase.left
-    is BoardPhase.Busy -> phase.left
     else -> 0f
 }
+
+/** How much is left of somebody else's sound, which is on no tile. */
+internal fun othersLeft(phase: BoardPhase): Float = (phase as? BoardPhase.Busy)?.left ?: 0f
 
 internal const val WHY_BLOCKED = "blocked"
 internal const val WHY_NOT_IN_VOICE = "not_in_voice"
