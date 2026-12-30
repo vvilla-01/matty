@@ -107,26 +107,45 @@ class GifFeed(
             } catch (e: Exception) {
                 r.error = sentenceFor(e)
             } finally {
-                // Not once these results were let go of ([startOver]).
+                // Not once these results were let go of.
                 if (wanted == q && kept(q) === r) show(r)
             }
         }
     }
 
     /**
-     * Somebody else is asked from now on, the server or Giphy itself: what the other one found goes,
-     * because its previews would go on being loaded there, and what is shown is asked for again.
+     * The server asks Giphy from now on: what Giphy itself found goes, because its previews would go
+     * on being loaded from there, and what is shown is asked for again.
      */
-    fun startOver() {
-        listOf(first, trendingFirst, more).forEach { it?.cancel() }
-        trending = null
-        onDrop("")
-        searches.keys.forEach(onDrop)
-        searches.clear()
+    fun serverTookOver() {
+        listOf(first, trendingFirst).forEach { it?.cancel() }
+        letGo()
         val target = wanted ?: return
         wanted = null
         _view.value = GifView(target)
         want(target, now = phase != Phase.Waiting)
+    }
+
+    /**
+     * The server no longer asks Giphy, and has no previews of what it found either. A search under
+     * way sees to itself ([GiphyClient.page]). Otherwise Giphy is asked for nothing before somebody
+     * searches or tries again: a server whose plugin only starts again is back in a moment.
+     */
+    fun serverLeft() {
+        letGo()
+        val target = wanted ?: return
+        _view.value = GifView(target)
+        if ((if (target.isEmpty()) trendingFirst else first)?.isActive == true) return
+        phase = Phase.Failed
+        _view.value = GifView(target, emptyList(), LEFT_SENTENCE, failed = true)
+    }
+
+    private fun letGo() {
+        more?.cancel()
+        trending = null
+        onDrop("")
+        searches.keys.forEach(onDrop)
+        searches.clear()
     }
 
     private fun want(target: String, now: Boolean, retry: Boolean = now) {
@@ -213,6 +232,9 @@ class GifFeed(
 
         /** When the server asks Giphy in this phone's place and doesn't say what is wrong: another key would change nothing. */
         const val SERVER_SENTENCE = "GIFs aren't loading. Your server asks Giphy for them. Try again in a moment."
+
+        /** When the server stopped asking Giphy while its GIFs were shown. */
+        const val LEFT_SENTENCE = "Your server isn't searching Giphy right now. Try again to search from this phone."
 
         fun sentenceFor(e: Exception) = when (e) {
             is GiphyLimited -> LIMIT_SENTENCE

@@ -119,7 +119,7 @@ fun ExpressionPicker(
     val scope = rememberCoroutineScope()
     val gifGrids = remember { HashMap<String, LazyStaggeredGridState>() }
     val gifFeed = remember { GifFeed(giphy, { repo.client }, { repo.giphyKey }, scope, onDrop = { gifGrids.remove(it) }) }
-    LaunchedEffect(gifFeed) { repo.client.gifs.route.drop(1).collect { gifFeed.startOver() } }
+    LaunchedEffect(gifFeed) { repo.client.gifs.route.drop(1).collect { if (it != null) gifFeed.serverTookOver() else gifFeed.serverLeft() } }
     var gifText by remember { mutableStateOf("") }
     if (startOnGif) KeyboardBackOnClose()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {

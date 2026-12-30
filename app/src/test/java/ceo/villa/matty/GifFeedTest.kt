@@ -1,6 +1,7 @@
 package ceo.villa.matty
 
 import ceo.villa.matty.data.giphy.GifFeed
+import ceo.villa.matty.data.giphy.GifView
 import ceo.villa.matty.data.giphy.GiphyAnswer
 import ceo.villa.matty.data.giphy.GiphyClient
 import ceo.villa.matty.data.giphy.GiphyFetcher
@@ -620,9 +621,9 @@ class GifFeedTest {
     }
 
     @Test
-    fun onceSomebodyElseIsAskedWhatWasFoundGoesAndWhatIsShownIsAskedForAgain() = test { sheet ->
+    fun onceTheServerIsAskedWhatWasFoundGoesAndWhatIsShownIsAskedForAgain() = test { sheet ->
         val feed = sheet()
-        feed.startOver()
+        feed.serverTookOver()
         settle()
         assertEquals("a sheet whose GIF tab was never open asks for nothing", 0, giphy.urls.size)
         feed.open("")
@@ -630,7 +631,7 @@ class GifFeedTest {
         feed.search("cats")
         settle()
         dropped.clear()
-        feed.startOver()
+        feed.serverTookOver()
         assertNull("nothing of the old answer is left on screen", feed.view.value.gifs)
         settle()
         assertEquals(50, feed.view.value.gifs!!.size)
@@ -643,14 +644,14 @@ class GifFeedTest {
     }
 
     @Test
-    fun aPageUnderWayWhenSomebodyElseIsAskedShowsNothingOfTheOldAnswer() = test { sheet ->
+    fun aPageUnderWayWhenTheServerTakesOverShowsNothingOfTheOldAnswer() = test { sheet ->
         val feed = sheet()
         feed.search("cats")
         settle()
         giphy.hold = CompletableDeferred()
         feed.more()
         settle()
-        feed.startOver()
+        feed.serverTookOver()
         settle()
         assertEquals(1, giphy.cancelled)
         assertNull(feed.view.value.gifs)
@@ -661,10 +662,61 @@ class GifFeedTest {
         giphy.hold = CompletableDeferred()
         feed.open("")
         settle()
-        feed.startOver()
+        feed.serverTookOver()
         settle()
         assertEquals(2, giphy.cancelled)
         assertEquals(2, giphy.trendings.size)
+    }
+
+    @Test
+    fun aServerThatLeavesHasNobodyAskGiphyByThemselves() = test { sheet ->
+        val feed = sheet()
+        feed.serverLeft()
+        feed.open("")
+        settle()
+        feed.search("cats")
+        settle()
+        giphy.hold = CompletableDeferred()
+        feed.more()
+        settle()
+        val before = giphy.urls.size
+        dropped.clear()
+        feed.serverLeft()
+        settle()
+        assertEquals("the page under way is ended, and shows nothing of the old answer", 1, giphy.cancelled)
+        assertEquals(GifView("cats", emptyList(), GifFeed.LEFT_SENTENCE, failed = true), feed.view.value)
+        assertEquals("and nothing is asked", before, giphy.urls.size)
+        assertEquals(setOf("", "cats"), dropped.toSet())
+        giphy.hold = null
+        // Trying again asks. So does the server coming back, by itself.
+        feed.search("cats")
+        settle()
+        assertEquals(50, feed.view.value.gifs!!.size)
+        feed.serverLeft()
+        feed.serverTookOver()
+        settle()
+        assertEquals(50, feed.view.value.gifs!!.size)
+        assertEquals(before + 2, giphy.urls.size)
+    }
+
+    @Test
+    fun aSearchThatHearsThatTheServerLeftGoesOnByItself() = test { sheet ->
+        val feed = sheet()
+        for ((text, q) in listOf("" to "", "cats" to "cats")) {
+            giphy.hold = CompletableDeferred()
+            val before = giphy.urls.size
+            feed.search(text)
+            settle()
+            feed.serverLeft()
+            settle()
+            assertNull(feed.view.value.gifs)
+            giphy.hold!!.complete(Unit)
+            settle()
+            assertEquals(q, feed.view.value.query)
+            assertEquals(50, feed.view.value.gifs!!.size)
+            assertEquals("asked once, not again", before + 1, giphy.urls.size)
+        }
+        assertEquals(0, giphy.cancelled)
     }
 
     @Test
@@ -672,7 +724,7 @@ class GifFeedTest {
         val feed = sheet()
         feed.type("cats")
         settle()
-        feed.startOver()
+        feed.serverTookOver()
         settle()
         assertEquals(0, giphy.urls.size)
         clock.advance(700)
