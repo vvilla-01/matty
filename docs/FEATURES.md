@@ -171,6 +171,10 @@ ready).
   server wait for a tap, and GIF search is turned off
 - GIFs, pictures and link previews from other sites come from your server's own copy where it has one
   (Matty Plugin 4.12.0, while its admins have copies of pictures on), and load as before where it has none
+- Every picture and GIF in the chat and the GIF picker has a small mark in its corner that says which way it
+  came: a faint shield for one your server handed out (a file, its copy, through its image proxy), a yellow
+  triangle for one straight from another site, which saw your phone's address. It goes by who really
+  answered, is drawn over the picture and never in it, and is left out on a card's tiny icons and full screen
 - **Even out volume** (Settings › Chat, on from the start): loud passages in live streams, clips and
   chat videos are turned down, never up, to the level Matty on the computer turns them down to. Voice
   and Twitch keep their own volume. A video in chat can go on in a small player while you read on, and pauses when you leave Matty
@@ -196,7 +200,8 @@ ready).
   and out again, with a slight bounce), single tap hides everything but the photo; a post's photos and
   videos open together, to swipe through left and right, dots at the bottom saying where you are among
   them. The one you tap grows out of its place in the message, and the one you were at last shrinks
-  back into its own; a video starts once it is there
+  back into its own; a video starts once it is there, and shows its thumbnail again when it has
+  ended, in the small player too
 - **Download** in that viewer saves to Downloads/Matty: attachments, and also GIFs and pictures from
   other sites, as the file they are shown from (a GIF your server keeps as WebP is saved as WebP; SVG
   drawings aren't saved)
@@ -244,8 +249,10 @@ ready).
   the Plugins hub) and People, a search over every account, deactivated ones too. A person's page,
   read fresh from the server each time, shows their sign-in method, two-factor and role, and
   offers: sign out one device ("Windows 10 · Chrome", "Android · Matty", "Linux · Matty") or
-  everywhere (personal access tokens are left to the System Console), send a reset email or set a new password (typed, or made on the phone to the server's
-  rules, then optionally signing them out everywhere), turn off two-factor, deactivate or
+  everywhere (personal access tokens are left to the System Console), send a reset email or set a
+  new password (typed, or made on the phone: 43 characters with extended ones such as Æ and ¶ among
+  them, at least 300 bits of entropy within the server's rules; then optionally signing them out
+  everywhere), turn off two-factor, deactivate or
   reactivate, make or remove system admin, and remove them from a team. Every action asks first
   and goes straight to the server, which checks it; never for your own account or a bot, and
   never a permanent delete
@@ -294,12 +301,14 @@ ready).
   three clips the server keeps past their time carry a trophy badge "Top 1" to "Top 3" on their
   tile and their card in chat, the list says "The 3 most upvoted clips are kept." under New and
   Top), a viewer with one play and pause button in the middle (shown while the clip is paused and
-  for a moment after a tap; at its end the clip goes back to its start and waits there) that a tap
+  for a moment after a tap; at its end the clip shows its thumbnail and waits at its start) that a tap
   beside it or Back closes, a frame of its own video for a clip the server has no picture for,
-  the clip's length at the bottom right of its card in chat, a thumbs-up pill
-  with its count and, for a linked reader on a server whose admins allow it, **Download** (the
-  clip is saved to Movies/Matty under the server's name for it, a long title shortened, with its
-  progress on the button), a flag that reports somebody else's clip to the server's admins, Twitch lives (from Matty Plugin 4.6.0, while its admins have **Play
+  the clip's length at the bottom right of its card in chat; under the video only the clip's name,
+  whose it is, a big thumbs-up pill with its count and three dots, which hold the rest (how long and
+  how old the clip is, when it goes, what was on, **Share**, **Delete** and, for a linked
+  reader, **Report**, which tells the server's admins about somebody else's clip, and **Download**
+  on a server whose admins allow it: the clip is saved to Movies/Matty under the server's name for
+  it, a long title shortened, with its size in the row and a ring round the dots for how far it has got), Twitch lives (from Matty Plugin 4.6.0, while its admins have **Play
   Twitch streams inside Matty** on, its Site URL is one Twitch's player accepts, the server's
   address is its Site URL's host and the reader may watch its streams) played in Twitch's own
   player on a screen of their own inside Matty, full screen when you turn the phone sideways,
@@ -460,6 +469,9 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   where it, a stream or a voice channel can't be reached for want of it. A server on the internet
   needs none of this
 - Matty stays on the page you are on when you change the text size, bold text or the phone's language
+- While Matty starts, its logo spins from the tap on its icon until your chats are there, in a glow of
+  your accent colour, as when Matty Plasma's Bigscreen starts. With animations switched off in
+  Android's settings it stands still
 - When Matty opens while its server can't be reached, it shows "Couldn't connect" with **Try again** and **Sign out**, keeps trying by itself, and opens the chat as soon as the server answers.
 - A server whose Matty Plugin (4.4.0 or newer) has a **Minimum Matty version** newer than this
   one is closed behind an "Update Matty" page that cannot be dismissed: "<server> needs Matty

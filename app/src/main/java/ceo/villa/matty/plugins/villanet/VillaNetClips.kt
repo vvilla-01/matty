@@ -80,7 +80,7 @@ internal data class ClipShown(val clip: VnClip?, val closed: ClipOpen?)
  * What the viewer shows once the clip has been asked about ([opened]; [playFailed] when it was
  * asked because its video wouldn't play). A clip whose video failed, or that couldn't be asked
  * about again, keeps everything known about it ([known], or the clip the server just gave): its
- * title, streamer line, thumbs up, Share and Download stay, and only the video says it didn't
+ * title, streamer line, thumbs up and the dots stay, and only the video says it didn't
  * load. A clip that is gone, or that the reader may not watch, is not shown.
  */
 internal fun clipShownAfter(opened: ClipOpen, playFailed: Boolean, known: VnClip?): ClipShown =

@@ -1,0 +1,5 @@
+<resources>
+    <!-- The start window of the System theme by night. -->
+    <style name="Theme.Matty.Start.System" parent="Theme.Matty" />
+    <style name="Theme.Matty.Start.SystemDim" parent="Theme.Matty.Start.Dim" />
+</resources>

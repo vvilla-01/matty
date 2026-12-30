@@ -74,7 +74,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -88,6 +87,7 @@ import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.FieldHint
+import ceo.villa.matty.ui.components.MarkedImage
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.theme.Matty
 import coil3.compose.AsyncImage
@@ -400,11 +400,10 @@ private fun ColumnScope.GifTab(
                 items(list, key = { it.id }) { g ->
                     val w = g.preview.width.toFloatOrNull() ?: 1f
                     val h = g.preview.height.toFloatOrNull() ?: 1f
-                    AsyncImage(
-                        model = g.preview.address, contentDescription = g.title, contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().aspectRatio((w / h).coerceIn(0.5f, 2.5f)).clip(RoundedCornerShape(14.dp))
+                    Box(
+                        Modifier.fillMaxWidth().aspectRatio((w / h).coerceIn(0.5f, 2.5f)).clip(RoundedCornerShape(14.dp))
                             .background(c.pill).clickable { onGif(g) },
-                    )
+                    ) { MarkedImage(g.preview.address, g.title) }
                 }
             }
             view.error?.let {

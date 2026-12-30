@@ -19,14 +19,11 @@ internal const val CLIP_SAVED = "Saved to Movies/Matty."
  */
 internal fun clipDownloadShown(clip: VnClip?, access: VnAccess?): Boolean = clip?.canDownload == true && access?.linked == true
 
-/** What the Download button says: "Download", or while the clip comes down, how far it has got. */
-internal fun downloadWords(percent: Int?): String = if (percent == null) "Download" else "$percent%"
+/** Under Download: how big the file is ([bytes]; null when the server didn't say), or while the clip comes down, how far it has got. */
+internal fun downloadHint(percent: Int?, bytes: Long): String? = if (percent == null) sizeWords(bytes) else "$percent%"
 
-/** What a tap on the button does, and what a screen reader hears it called: while the clip comes down, it stops it. */
+/** What a tap on Download does, in its own words: while the clip comes down, it stops it. */
 internal fun downloadTapWords(percent: Int?): String = if (percent == null) "Download" else "Cancel download"
-
-/** The widest words the button can show: it keeps their width, so it never narrows while it counts. */
-internal val DOWNLOAD_RESERVED = listOf(downloadWords(null), downloadWords(100))
 
 /** Only for reading the query of a path the server gave: never asked. */
 private val SOMEWHERE = "https://somewhere.invalid/".toHttpUrl()

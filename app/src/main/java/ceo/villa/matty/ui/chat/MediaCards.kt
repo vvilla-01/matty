@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,8 +34,9 @@ import androidx.compose.ui.unit.dp
 import ceo.villa.matty.ui.LocalActions
 import ceo.villa.matty.ui.LocalMessageLongPress
 import ceo.villa.matty.ui.LocalRepo
+import ceo.villa.matty.ui.components.MarkedImage
+import ceo.villa.matty.ui.components.SmallWayMarkSize
 import ceo.villa.matty.ui.theme.Matty
-import coil3.compose.AsyncImage
 
 /** YouTube's red and Spotify's green, for small marks only. */
 private val YouTubeRed = Color(0xFFFF0000)
@@ -79,7 +78,7 @@ private fun YouTubeCard(card: MediaCard, link: MediaLink.YouTube) {
         // Dark under the picture, so a card without one is a dark tile with the play mark; Crop
         // trims the bars a thumbnail carries above and below.
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color(0xFF141414))) {
-            if (src != null) AsyncImage(model = src, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (src != null) MarkedImage(src)
             Box(Modifier.align(Alignment.Center).size(52.dp).background(YouTubeRed, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(32.dp))
             }
@@ -122,7 +121,7 @@ private fun SpotifyCard(card: MediaCard, link: MediaLink.Spotify) {
         // The artwork is square whatever size the page gives for it; the note shows until it is in.
         Box(Modifier.size(72.dp).clip(RoundedCornerShape(8.dp)).background(SpotifyGreen.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.MusicNote, null, tint = SpotifyGreen, modifier = Modifier.size(32.dp))
-            if (src != null) AsyncImage(model = src, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (src != null) MarkedImage(src, markSize = SmallWayMarkSize)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

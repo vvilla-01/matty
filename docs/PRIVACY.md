@@ -201,9 +201,9 @@ gets your session). It goes to the phone's shared Downloads/Matty folder, a pict
 site under a random name, where your file manager and other apps allowed to see pictures can find
 it. It stays there after you sign out; delete it like any other picture.
 
-**Reporting a clip.** Only when you tap the flag on a clip and then **Report**. Matty tells your
-server which clip, with your session; your server keeps that you reported it and when, and shows
-its admins how many people did.
+**Reporting a clip.** Only when you tap the three dots under a clip, **Report this clip** and
+then **Report**. Matty tells your server which clip, with your session; your server keeps that
+you reported it and when, and shows its admins how many people did.
 
 **Requests the app didn't decide to make.** A picture, a video or a download is an address
 somebody else chose. Those are loaded with the session token only (and only for your server's
@@ -214,7 +214,9 @@ the app ask a server or one of its plugins for something on your behalf.
 links** shows the site a link really goes to before anything opens (a link whose words name another
 site is always asked about). **Load pictures from other sites**, switched off, leaves GIFs and
 pictures that are not on your server waiting for a tap, so that no other site learns that you looked,
-and turns GIF search off.
+and turns GIF search off. The mark in a picture's corner says which it was: a shield when your server handed
+it out, a yellow triangle when it came straight from its site, which then saw your phone's address. Which site
+or server that was is kept with the picture in the app's picture cache, and goes with it.
 
 **Links to videos in other apps.** Matty asks Android whether OpenTubeX or FreeTube is installed. A link to
 a video that you tap goes to them as Settings → Chat has it. They get the address and nothing else. Matty

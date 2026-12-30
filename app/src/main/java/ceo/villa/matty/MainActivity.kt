@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,7 +16,9 @@ import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import ceo.villa.matty.ui.MattyRoot
+import ceo.villa.matty.ui.StartWindow
 import ceo.villa.matty.ui.lock.SecureWindow
+import ceo.villa.matty.ui.startTheme
 import ceo.villa.matty.ui.theme.MattyTheme
 import ceo.villa.matty.ui.theme.isDark
 import ceo.villa.matty.ui.theme.styleSystemBars
@@ -25,6 +28,8 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     /** Intents (notification taps, shares, SSO callbacks) waiting for the UI to consume. */
     val pendingIntent = mutableStateOf<Intent?>(null)
+    /** Android's start window, once it is handed over. */
+    val startWindow = StartWindow()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // The app starts here (or in ConnectionService), never when a push starts the process.
@@ -39,6 +44,7 @@ class MainActivity : ComponentActivity() {
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         styleSystemBars(container.settings.state.value.theme.isDark(systemDark))
         super.onCreate(savedInstanceState)
+        splashScreen.setOnExitAnimationListener(startWindow::handOver)
         // Recreated (after the process was killed): the screens aren't restored, so neither is
         // an orientation a full-screen stream asked for.
         if (savedInstanceState != null) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -73,6 +79,8 @@ class MainActivity : ComponentActivity() {
         if (asked) pendingIntent.value = intent
         setContent {
             val settings by container.settings.state.collectAsState()
+            // For the next start: Android draws its start window before Matty can say anything.
+            LaunchedEffect(settings.theme, settings.systemDim) { splashScreen.setSplashScreenTheme(startTheme(settings.theme, settings.systemDim)) }
             MattyTheme(settings.theme, settings.accent, settings.systemDim) {
                 // Taps are silent, over a stream and in voice above all, whatever the phone's touch
                 // sounds: Compose would click for each, on a message that does nothing too.

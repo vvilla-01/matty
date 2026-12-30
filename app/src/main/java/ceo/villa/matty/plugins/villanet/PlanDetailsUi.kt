@@ -68,6 +68,7 @@ import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.chat.timeLabel
 import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.Avatar
+import ceo.villa.matty.ui.components.MarkedImage
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.sheetVerticalScroll
 import ceo.villa.matty.ui.theme.Matty
@@ -103,19 +104,20 @@ internal fun categoryIcon(category: String): ImageVector = when (category) {
 /**
  * The picture of the title [ref], as the plugin relays it, over the icon of its kind: what stays
  * when there is no picture, and when the server doesn't give it. Says nothing to a screen reader:
- * the title is always written beside it.
+ * the title is always written beside it. [inChat] it has the mark of a message's pictures.
  */
 @Composable
 internal fun TitlePicture(
     plugin: VillaNetPlugin, ref: String, category: String, size: String, modifier: Modifier,
-    shape: Shape = PosterShape, iconSize: Dp = 20.dp, onFailed: () -> Unit = {},
+    shape: Shape = PosterShape, iconSize: Dp = 20.dp, inChat: Boolean = false, onFailed: () -> Unit = {},
 ) {
     val c = Matty.colors
     val url = if (ref.isEmpty()) null else plugin.asking?.mediaImageUrl(ref, size)
     var failed by remember(url) { mutableStateOf(false) }
     Box(modifier.clip(shape).background(c.selected), contentAlignment = Alignment.Center) {
         Icon(categoryIcon(category), null, tint = c.icon, modifier = Modifier.size(iconSize))
-        if (url != null && !failed) AsyncImage(
+        if (url != null && !failed && inChat) MarkedImage(url, onError = { failed = true; onFailed() })
+        else if (url != null && !failed) AsyncImage(
             model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
             onError = { failed = true; onFailed() },
         )

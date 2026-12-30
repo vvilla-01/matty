@@ -92,6 +92,9 @@ class PictureCopies(server: HttpUrl) {
 
         /** Whether [url] is a message's picture that some server may have a copy of. */
         fun isMarked(url: HttpUrl): Boolean = url.fragment?.startsWith(MARKED) == true
+
+        /** The server named by [url]'s mark; null without one. */
+        fun serverIn(url: HttpUrl): HttpUrl? = url.fragment?.takeIf { isMarked(url) }?.removePrefix(MARKED)?.toWebUrlOrNull()
     }
 }
 
@@ -128,7 +131,8 @@ internal class CopiesFirst(private val client: () -> MattermostClient?) : Interc
         return c.copies.of(asked.url, c.behindProxy(asked.url.toString()))
     }
 
-    private companion object {
+    internal companion object {
+        /** The header by which an answer says that it is a copy. */
         const val MARK = "X-Matty-Picture"
     }
 }

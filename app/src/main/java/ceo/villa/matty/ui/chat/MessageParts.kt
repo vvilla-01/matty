@@ -79,8 +79,10 @@ import ceo.villa.matty.data.api.PostEmbed
 import ceo.villa.matty.data.api.PostImage
 import ceo.villa.matty.data.emoji.EmojiStore
 import ceo.villa.matty.data.net.Downloader
+import ceo.villa.matty.data.net.PictureWay
 import ceo.villa.matty.ui.LocalActions
 import ceo.villa.matty.ui.LocalRepo
+import ceo.villa.matty.ui.components.MarkedImage
 import ceo.villa.matty.ui.components.PictureCorner
 import ceo.villa.matty.ui.components.PictureSpots
 import ceo.villa.matty.ui.components.PillButton
@@ -88,6 +90,8 @@ import ceo.villa.matty.ui.components.PlaceWhileHere
 import ceo.villa.matty.ui.components.PlayArrowSize
 import ceo.villa.matty.ui.components.PlayDisc
 import ceo.villa.matty.ui.components.PlayDiscSize
+import ceo.villa.matty.ui.components.SmallWayMarkSize
+import ceo.villa.matty.ui.components.WayMark
 import ceo.villa.matty.ui.components.leftBar
 import ceo.villa.matty.ui.components.menuChoiceName
 import ceo.villa.matty.ui.components.pictureSpot
@@ -140,6 +144,8 @@ fun PostMediaImage(url: String, images: Map<String, PostImage>, alt: String = ""
     var there by remember(url) { mutableStateOf(false) }
     var late by remember(url) { mutableStateOf(false) }
     var failed by remember(url) { mutableStateOf(false) }
+    // Which way it came, for the mark in its corner.
+    var way by remember(url) { mutableStateOf<PictureWay?>(null) }
     if (link != null && !waits) LaunchedEffect(url) { delay(150); late = true }
     val words = link != null && !there && (waits || late || failed)
     val haptics = LocalHapticFeedback.current
@@ -199,6 +205,7 @@ fun PostMediaImage(url: String, images: Map<String, PostImage>, alt: String = ""
             onSuccess = {
                 spots.of(url).painter = it.painter
                 there = true
+                way = src?.let { from -> container.pictureWays.of(from, repo.client.origin) }
                 val image = it.result.image
                 // One that is cropped fills its box as it is, so it learns nothing.
                 if (contentScale == ContentScale.Fit && image.width > 0 && image.height > 0) {
@@ -208,14 +215,9 @@ fun PostMediaImage(url: String, images: Map<String, PostImage>, alt: String = ""
                     if (shapeOf(meta) == null) container.mediaShapes.learn(address, seen)
                 }
             },
-            onError = { failed = true },
+            onError = { failed = true; way = null },
         )
-        if (isGif && !waits && link == null) {
-            Text(
-                "GIF", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color(0x99000000), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-            )
-        }
+        if (model != null && !bare) WayMark(way, shape = if (contentScale == ContentScale.Fit) own ?: shape else null)
     }
 }
 
@@ -345,6 +347,7 @@ private fun MediaTile(f: FileInfo, modifier: Modifier, spots: PictureSpots, onOp
         val mini = rememberMiniPreview(f)
         var arrived by remember(f.id) { mutableStateOf(false) }
         var covered by remember(f.id) { mutableStateOf(false) }
+        var shape by remember(f.id) { mutableStateOf<Float?>(null) }
         if (arrived && !covered) androidx.compose.runtime.LaunchedEffect(f.id) { kotlinx.coroutines.delay(250); covered = true }
         if (!covered) {
             if (mini != null) androidx.compose.foundation.Image(mini, null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
@@ -360,6 +363,7 @@ private fun MediaTile(f: FileInfo, modifier: Modifier, spots: PictureSpots, onOp
                 spots.of(f.id).painter = it.painter
                 if (it.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE) covered = true else arrived = true
                 val image = it.result.image
+                if (image.width > 0 && image.height > 0) shape = image.width.toFloat() / image.height
                 if (f.isVideo && (f.width <= 0 || f.height <= 0)) {
                     if (model !is ceo.villa.matty.data.net.VideoStill) stills.learn(f.id, image.width, image.height)
                 } else {
@@ -372,6 +376,8 @@ private fun MediaTile(f: FileInfo, modifier: Modifier, spots: PictureSpots, onOp
                 Icon(Icons.Outlined.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(PlayArrowSize))
             }
         }
+        // A file on the server, and a video's still is taken from it.
+        if (arrived || covered) WayMark(PictureWay.Server, shape = shape)
     }
 }
 
@@ -528,8 +534,7 @@ private fun AttachmentCard(post: Post, a: MessageAttachment) {
                 }
             }
             if (a.thumbUrl.isNotBlank()) rememberSidePicture(a.thumbUrl)?.let { thumb ->
-                AsyncImage(model = thumb, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.padding(12.dp).size(56.dp).clip(RoundedCornerShape(10.dp)))
+                Box(Modifier.padding(12.dp).size(56.dp).clip(RoundedCornerShape(10.dp))) { MarkedImage(thumb, markSize = SmallWayMarkSize) }
             }
         }
     }

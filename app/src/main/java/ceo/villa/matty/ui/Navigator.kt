@@ -37,7 +37,7 @@ data class MediaItem(
     val title: String,
     val fileId: String? = null,
     val mime: String = "",
-    /** A still for a video that isn't the one on screen: anything the image loader shows. */
+    /** A still for a video that isn't the one on screen, or that has ended: anything the image loader shows. */
     val poster: Any? = null,
 ) {
     /** Its place among a message's pictures ([PictureSpots]). */

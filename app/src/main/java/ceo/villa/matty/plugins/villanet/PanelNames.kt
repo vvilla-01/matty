@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -67,7 +68,7 @@ internal fun ClippedBy(plugin: VillaNetPlugin, clip: VnClip) {
     val snap by plugin.snapshot.collectAsState()
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            "${clip.streamer.name} · clipped by ${clip.clipper.name}", color = Matty.colors.textSecondary, style = MaterialTheme.typography.bodySmall,
+            clipByLine(clip), color = Matty.colors.textSecondary, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
         )
         AwardBadges(clapperOf(snap, clip.clipper.userId), 14.sp, leaves = PANEL_NAME_LEAST)

@@ -328,7 +328,7 @@ private fun VideoPage(item: MediaItem, spot: PictureSpot?, playing: Boolean, onC
                 onDispose { onHold(hold, false) }
             }
             val headers = ceo.villa.matty.data.net.TransportPolicy.mediaHeaders(item.url, repo.client.origin, repo.client.token)
-            VideoPlayer(item.url, headers, Modifier.fillMaxSize(), onControlsVisible = onControlsVisible, hold = hold)
+            VideoPlayer(item.url, headers, Modifier.fillMaxSize(), onControlsVisible = onControlsVisible, hold = hold, poster = item.poster)
         }
         // Not the page on screen: a still, so a video beside the current photo neither plays nor
         // holds a player. It stays over the player too until that has a picture of its own, or the
