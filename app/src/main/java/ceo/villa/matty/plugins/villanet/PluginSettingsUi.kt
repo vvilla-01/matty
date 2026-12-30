@@ -214,10 +214,9 @@ private fun ColumnScope.SectionPage(
     )
     section.fields.forEach { field ->
         key(field.key) {
-            if (field.kind == SettingKind.Test) return@key TestCard(field, s.test?.takeIf { it.key == field.key }, s.canTest(section)) { onTest(field.key) }
-            val edited = field.key in s.drafts
-            SettingCard(
-                field, shownValue(field, s.drafts), edited, enabled = !s.saving,
+            if (field.kind == SettingKind.Test) TestCard(field, s.test?.takeIf { it.key == field.key }, s.canTest(section)) { onTest(field.key) }
+            else SettingCard(
+                field, shownValue(field, s.drafts), edited = field.key in s.drafts, enabled = !s.saving,
                 removing = field.secret && s.drafts[field.key] == "",
                 problem = problems[field.key], refused = s.refused[field.key], moved = field.key in s.moved,
                 onChange = { editing.edit(field.key, it) }, onUndo = { editing.undo(field.key) }, onRemove = { editing.remove(field.key) },
