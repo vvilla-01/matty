@@ -1,6 +1,7 @@
 package ceo.villa.matty.data.giphy
 
 import ceo.villa.matty.data.api.GiphyGif
+import ceo.villa.matty.data.api.MattermostClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -40,6 +41,8 @@ data class GifView(
  */
 class GifFeed(
     private val client: GiphyClient,
+    /** The server of the chat the sheet is over, which may ask Giphy in this phone's place. */
+    private val server: () -> MattermostClient?,
     private val key: () -> String,
     private val scope: CoroutineScope,
     private val lang: String = Locale.getDefault().language,
@@ -98,15 +101,51 @@ class GifFeed(
         more = scope.launch {
             show(r, loadingMore = true)
             try {
-                r.add(client.page(key(), q.ifEmpty { null }, r.next, lang))
+                r.add(client.page(server(), key(), q.ifEmpty { null }, r.next, lang))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 r.error = sentenceFor(e)
             } finally {
-                if (wanted == q) show(r)
+                // Not once these results were let go of.
+                if (wanted == q && kept(q) === r) show(r)
             }
         }
+    }
+
+    /**
+     * The server asks Giphy from now on: what Giphy itself found goes, because its previews would go
+     * on being loaded from there, and what is shown is asked for again.
+     */
+    fun serverTookOver() {
+        listOf(first, trendingFirst).forEach { it?.cancel() }
+        letGo()
+        val target = wanted ?: return
+        wanted = null
+        _view.value = GifView(target)
+        want(target, now = phase != Phase.Waiting)
+    }
+
+    /**
+     * The server no longer asks Giphy, and has no previews of what it found either. A search under
+     * way sees to itself ([GiphyClient.page]). Otherwise Giphy is asked for nothing before somebody
+     * searches or tries again: a server whose plugin only starts again is back in a moment.
+     */
+    fun serverLeft() {
+        letGo()
+        val target = wanted ?: return
+        _view.value = GifView(target)
+        if ((if (target.isEmpty()) trendingFirst else first)?.isActive == true) return
+        phase = Phase.Failed
+        _view.value = GifView(target, emptyList(), LEFT_SENTENCE, failed = true)
+    }
+
+    private fun letGo() {
+        more?.cancel()
+        trending = null
+        onDrop("")
+        searches.keys.forEach(onDrop)
+        searches.clear()
     }
 
     private fun want(target: String, now: Boolean, retry: Boolean = now) {
@@ -135,7 +174,7 @@ class GifFeed(
             _view.value = GifView(target)
             val r = Results(target)
             try {
-                r.add(client.page(key(), target, 0, lang))
+                r.add(client.page(server(), key(), target, 0, lang))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -157,7 +196,7 @@ class GifFeed(
         trendingFirst = scope.launch {
             val r = Results("")
             val failed = try {
-                r.add(client.page(key(), null, 0, lang))
+                r.add(client.page(server(), key(), null, 0, lang))
                 null
             } catch (e: CancellationException) {
                 throw e
@@ -191,7 +230,17 @@ class GifFeed(
         const val LIMIT_SENTENCE = "Giphy's limit for this key was reached. Try again in a few minutes, or set your own key in Settings."
         const val FAILED_SENTENCE = "GIFs aren't loading. Try again, or set your own Giphy key in Settings."
 
-        fun sentenceFor(e: Exception) = if (e is GiphyLimited) LIMIT_SENTENCE else FAILED_SENTENCE
+        /** When the server asks Giphy in this phone's place and doesn't say what is wrong: another key would change nothing. */
+        const val SERVER_SENTENCE = "GIFs aren't loading. Your server asks Giphy for them. Try again in a moment."
+
+        /** When the server stopped asking Giphy while its GIFs were shown. */
+        const val LEFT_SENTENCE = "Your server isn't searching Giphy right now. Try again to search from this phone."
+
+        fun sentenceFor(e: Exception) = when (e) {
+            is GiphyLimited -> LIMIT_SENTENCE
+            is GifsRefused -> e.sentence.ifEmpty { SERVER_SENTENCE }
+            else -> FAILED_SENTENCE
+        }
 
         /** What is searched for [text]: trimmed, single spaces, lower case; under 2 characters, trending (""). */
         fun normalise(text: String): String {

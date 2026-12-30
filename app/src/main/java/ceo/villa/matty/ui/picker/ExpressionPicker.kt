@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -94,7 +95,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Discord's expression picker: emoji (Mattermost's set plus the server's custom emoji) and
- * GIFs (Giphy, through the key the server hands out, exactly like the desktop app).
+ * GIFs (Giphy, through the key the server hands out, exactly like the desktop app, and through the
+ * server itself where its Matty plugin does that).
  */
 @Composable
 fun ExpressionPicker(
@@ -116,7 +118,8 @@ fun ExpressionPicker(
     val giphy = LocalContext.current.container.giphy
     val scope = rememberCoroutineScope()
     val gifGrids = remember { HashMap<String, LazyStaggeredGridState>() }
-    val gifFeed = remember { GifFeed(giphy, { repo.giphyKey }, scope, onDrop = { gifGrids.remove(it) }) }
+    val gifFeed = remember { GifFeed(giphy, { repo.client }, { repo.giphyKey }, scope, onDrop = { gifGrids.remove(it) }) }
+    LaunchedEffect(gifFeed) { repo.client.gifs.route.drop(1).collect { if (it != null) gifFeed.serverTookOver() else gifFeed.serverLeft() } }
     var gifText by remember { mutableStateOf("") }
     if (startOnGif) KeyboardBackOnClose()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
@@ -395,11 +398,10 @@ private fun ColumnScope.GifTab(
                 modifier = Modifier.weight(1f).nestedScroll(gifScroll.connection), overscrollEffect = gifScroll.overscroll,
             ) {
                 items(list, key = { it.id }) { g ->
-                    val img = g.images.fixedWidthSmall.takeIf { it.url.isNotBlank() } ?: g.images.fixedHeight
-                    val w = img.width.toFloatOrNull() ?: 1f
-                    val h = img.height.toFloatOrNull() ?: 1f
+                    val w = g.preview.width.toFloatOrNull() ?: 1f
+                    val h = g.preview.height.toFloatOrNull() ?: 1f
                     AsyncImage(
-                        model = img.webp.ifBlank { img.url }, contentDescription = g.title, contentScale = ContentScale.Crop,
+                        model = g.preview.address, contentDescription = g.title, contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxWidth().aspectRatio((w / h).coerceIn(0.5f, 2.5f)).clip(RoundedCornerShape(14.dp))
                             .background(c.pill).clickable { onGif(g) },
                     )
