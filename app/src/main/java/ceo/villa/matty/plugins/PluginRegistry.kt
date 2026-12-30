@@ -69,9 +69,12 @@ class PluginInstall(val title: String, val text: String, val start: () -> Unit)
 interface MattyPlugin {
     /** The Mattermost plugin id, e.g. "ceo.villa.matty". */
     val id: String
-    /** The module's name before it knows better: see [displayName]. */
+    /** What the plugin itself is called, whatever a server names it: the Plugins screen lists it so. */
     val name: String
+    /** What it adds, in one short sentence: under the name there. */
     val description: String
+    /** The plugin's own icon, a drawable in its own colours, beside the name there; null shows the [panel]'s. */
+    val icon: Int? get() = null
 
     /**
      * Ids the server plugin had before, that links posted then name (`/plug/<id>/...`): they
@@ -80,13 +83,9 @@ interface MattyPlugin {
     val formerIds: Set<String> get() = emptySet()
 
     /**
-     * What a person sees the module called (the Plugins screen), which may change while it runs:
-     * the Matty plugin says what the server calls it. [name] when it can't change.
+     * What the panel's button in the channel header is called, which may change while it runs: the
+     * Matty plugin says what the server calls it. [PluginPanel.title] when it can't change.
      */
-    @Composable
-    fun displayName(): String = name
-
-    /** What the panel's button in the channel header is called; [PluginPanel.title] when it can't change. */
     @Composable
     fun panelTitle(): String = panel?.title.orEmpty()
 
@@ -114,8 +113,8 @@ interface MattyPlugin {
 
     /**
      * What the module found when it checked the server's plugin, or the app against it, one line
-     * each: where the plugin is listed, and in Settings (the Matty plugin: whether its release is
-     * signed, and whether the server verified this app). Empty when there is nothing to say.
+     * each, for Settings, Verification (the Matty plugin: whether its release is signed, and
+     * whether the server verified this app). Empty when there is nothing to say.
      */
     @Composable
     fun checks(): List<PluginCheck> = emptyList()

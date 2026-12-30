@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Matty Plugin's own icon, as Mattermost lists it: assets/icon.svg of matty-plugin, shape for shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp" android:height="40dp"
+    android:viewportWidth="72" android:viewportHeight="72">
+    <group android:translateX="-18" android:translateY="-18">
+        <path android:fillColor="#FFFFFFFF" android:strokeColor="#FFC4C9D0" android:strokeWidth="3"
+            android:pathData="M19.5,54 a34.5,34.5 0 1,0 69,0 a34.5,34.5 0 1,0 -69,0 Z" />
+        <path android:fillColor="#FF000000" android:fillType="evenOdd"
+            android:pathData="M32,76 Q41.63,71.67 52.18,71.63 A20,20 0 1,0 36.37,55.82 Q36.33,66.37 32,76 Z M44.5,52 a11.5,11.5 0 1,0 23,0 a11.5,11.5 0 1,0 -23,0 Z" />
+    </group>
+</vector>
