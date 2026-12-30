@@ -331,7 +331,7 @@ fun PlanPostCard(plugin: VillaNetPlugin, post: Post, host: PluginHost) {
         val live = card.state == PlanState.Live
         val ref = p?.media?.ref.orEmpty()
         Column(Modifier.widthIn(max = 340.dp).fillMaxWidth().clip(Matty.CardShape).background(c.card).then(tap)) {
-            if (p != null && ref.isNotEmpty()) TitlePicture(plugin, ref, p.category, "backdrop", Modifier.fillMaxWidth().aspectRatio(2f), shape = RectangleShape, iconSize = 36.dp)
+            if (p != null && ref.isNotEmpty()) TitlePicture(plugin, ref, p.category, "backdrop", Modifier.fillMaxWidth().aspectRatio(2f), shape = RectangleShape, iconSize = 36.dp, inChat = true)
             Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${plugin.displayName()} plan", color = c.textSecondary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))

@@ -160,6 +160,10 @@ ready).
   server wait for a tap, and GIF search is turned off
 - GIFs, pictures and link previews from other sites come from your server's own copy where it has one
   (Matty Plugin 4.12.0, while its admins have copies of pictures on), and load as before where it has none
+- Every picture and GIF in the chat and the GIF picker has a small mark in its corner that says which way it
+  came: a faint shield for one your server handed out (a file, its copy, through its image proxy), a yellow
+  triangle for one straight from another site, which saw your phone's address. It goes by who really
+  answered, is drawn over the picture and never in it, and is left out on a card's tiny icons and full screen
 - **Even out volume** (Settings › Chat, on from the start): loud passages in live streams, clips and
   chat videos are turned down, never up, to the level Matty on the computer turns them down to. Voice
   and Twitch keep their own volume. A video in chat can go on in a small player while you read on, and pauses when you leave Matty
