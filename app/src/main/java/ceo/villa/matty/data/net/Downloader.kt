@@ -6,6 +6,12 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import ceo.villa.matty.data.api.MattermostClient
+import ceo.villa.matty.data.media.MediaKind
+import ceo.villa.matty.data.media.pictureMime
+import coil3.ImageLoader
+import coil3.fetch.SourceFetchResult
+import coil3.request.Options
+import coil3.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -15,7 +21,7 @@ import java.io.OutputStream
 import java.util.concurrent.CancellationException
 
 /**
- * Saves Mattermost file attachments to Downloads/Matty, and the Matty plugin's clips to Movies/Matty.
+ * Saves Mattermost file attachments and the pictures in messages to Downloads/Matty, and the Matty plugin's clips to Movies/Matty.
  *
  * It goes through Matty's own hardened HTTP client rather than the system DownloadManager:
  * DownloadManager replays custom headers (the session token) on every redirect hop and keeps
@@ -39,23 +45,47 @@ class Downloader(private val context: Context) {
             if (!resp.isSuccessful) throw IOException("The server answered ${resp.code}")
             val body = resp.body ?: throw IOException("Empty download")
             val type = mime.ifBlank { body.contentType()?.toString() ?: "application/octet-stream" }
-            val resolver = context.contentResolver
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, name)
-                put(MediaStore.Downloads.MIME_TYPE, type)
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Matty")
-                put(MediaStore.Downloads.IS_PENDING, 1)
-            }
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("Couldn't create the file")
-            try {
-                resolver.openOutputStream(uri)?.use { out -> body.byteStream().copyTo(out) } ?: throw IOException("Couldn't write the file")
-                resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-            } catch (e: Exception) {
-                resolver.delete(uri, null, null)
-                throw e
-            }
-            uri
+            toDownloads(name, type, body.byteStream())
         }
+    }
+
+    /**
+     * Saves a picture or GIF in a message that is no attachment, shown from [address], to
+     * Downloads/Matty. It is the file [images] shows it from, still on the phone or loaded again
+     * the way it loads every picture: the server's copy first, and the session's token to nobody else.
+     *
+     * The address is one somebody posted. So only what is a picture by its own bytes is saved, not
+     * whatever else the server answers there, and under a random name, as [MediaNames] gives. Anything
+     * else is [NotSavable], an SVG among it: Matty draws one, but where it is opened next it can run scripts.
+     */
+    suspend fun savePicture(images: ImageLoader, address: String): Uri = withContext(Dispatchers.IO) {
+        val found = images.components.newFetcher(address.toUri(), Options(context), images)?.first?.fetch() as? SourceFetchResult
+            ?: throw IOException("Not the address of a picture")
+        found.source.use { picture ->
+            val bytes = picture.source()
+            val type = pictureMime(bytes.peek().inputStream().readNBytes(MediaKind.HEAD)) ?: throw NotSavable()
+            toDownloads(MediaNames.random(type, ""), type, bytes.inputStream())
+        }
+    }
+
+    /** Writes [input] to Downloads/Matty as [name], pending until it is whole and taken away again if it fails. */
+    private fun toDownloads(name: String, type: String, input: InputStream): Uri {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, type)
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Matty")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("Couldn't create the file")
+        try {
+            resolver.openOutputStream(uri)?.use { out -> input.copyTo(out) } ?: throw IOException("Couldn't write the file")
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
+        }
+        return uri
     }
 
     /**
@@ -85,6 +115,9 @@ class Downloader(private val context: Context) {
         }
         return uri
     }
+
+    /** Not a picture of a kind that is saved. */
+    class NotSavable : IOException("Not a picture of a kind that is saved")
 
     companion object {
         /**

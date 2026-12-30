@@ -57,6 +57,8 @@ class BoardRulesTest {
         assertEquals("Chat was switched off: the first with anybody on it", BoardTab.Snoopers, boardOpened(tabs, "Chat", b))
         assertEquals(BoardTab.Snoopers, boardOpened(tabs, null, b))
         assertEquals(BoardTab.Streamers, boardOpened(tabs, null, b.copy(month = listOf(VnLeader(1, "Dave", 60)))))
+        val apps = VnBoards(watchBoards = true, achievementKinds = listOf(hours), achievements = listOf(VnAchiever("u-bob")))
+        assertEquals("only an app has been opened", BoardTab.Achievements, boardOpened(boardTabs(apps, clipsOn = true, chatOn = true, own = true), null, apps))
         assertEquals("nobody anywhere", BoardTab.Streamers, boardOpened(tabs, null, VnBoards(watchBoards = true)))
         assertEquals(BoardTab.Streamers, boardOpened(tabs, "nonsense", VnBoards()))
     }
@@ -135,14 +137,16 @@ class BoardRulesTest {
     @Test
     fun theBoardsTabsShowThatThereAreMore() {
         val ui = panelSource()
-        val at = ui.indexOf("private fun BoardTabRow(").also { assertTrue(it >= 0) }
+        val at = ui.indexOf("private fun BoardChips(").also { assertTrue(it >= 0) }
         val row = ui.substring(at, ui.indexOf("\n}\n", at))
-        assertTrue(row.contains("Modifier.bleed(16.dp).horizontalScroll(row).selectableGroup().padding(start = 16.dp, end = 16.dp,"))
+        assertTrue(row.contains("modifier.bleed(16.dp).height(CHIPS_HEIGHT).horizontalScroll(row).selectableGroup().padding(start = 16.dp, end = 16.dp,"))
+        // Again when the board is open: the finger that turned the page may have held the row until then.
+        assertTrue(row.contains("LaunchedEffect(start, end, row.viewportSize, open) {"))
         assertTrue(row.contains("inView(row.value, row.viewportSize, start, end, with(density) { TAB_PEEK.roundToPx() }).coerceIn(0, row.maxValue)"))
         // More than the 8dp between two tabs, or it would be the gap alone.
         assertTrue(ui.contains("private val TAB_PEEK = 32.dp"))
         // A request to be brought into view would move the panel's pages by what the row has no room for.
-        assertTrue("bringIntoView(" !in row)
+        assertTrue("bringIntoView(" !in ui)
     }
 
     @Test

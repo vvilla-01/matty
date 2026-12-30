@@ -20,8 +20,8 @@ import org.junit.Test
 import java.io.File
 
 /**
- * The plugin's panel: a swipe across the page turns to the tab beside it (Live, Clips, Plans,
- * Boards), and a row on the page that scrolls sideways itself keeps its own swipes.
+ * The plugin's panel: a swipe across the page turns to the one beside it, and a row on the page
+ * that scrolls sideways itself keeps its own swipes. Which pages there are: [PanelPagesTest].
  */
 class SwipedTabsTest {
     /** A frame every 16 ms, as fast as the test can take them. */
@@ -147,6 +147,37 @@ class SwipedTabsTest {
         }
         assertEquals(3, a.open)
         assertNull("and the glide leaves it alone", a.between)
+    }
+
+    @Test
+    fun pagesThatComeOrGoLeaveASwipeItsWayUnlessItsOwnMove() {
+        val a = pages(1)
+        a.touched()
+        a.drag(400f)
+        a.lay(count = 6, open = 1)
+        assertEquals("more after it: nothing moves", 1.4f, a.between!!, 0.0001f)
+        a.lay(count = 6, open = 2)
+        assertNull("the open one stands elsewhere now", a.between)
+        assertEquals(2, a.open)
+        a.drag(400f)
+        a.lay(count = 3, open = 2)
+        assertNull("the one it was going to is gone", a.between)
+        assertEquals(0f, a.drag(400f))
+    }
+
+    @Test
+    fun aPageKnowsWhetherItWasSwipedTo() {
+        val a = pages(1)
+        a.swipe(600f)
+        assertTrue(a.swipedTo)
+        a.swipe(100f)
+        assertTrue("let go before it turned: still", a.swipedTo)
+        a.lay(count = 5, open = 4)
+        assertTrue("it only stands elsewhere", a.swipedTo)
+        a.goTo(1)
+        assertFalse(a.swipedTo)
+        a.swipe(100f)
+        assertFalse(a.swipedTo)
     }
 
     @Test
@@ -319,13 +350,13 @@ class SwipedTabsTest {
     fun thePanelsTabsAreTurnedByASwipeAndByTheirButtons() {
         val panel = panelSource()
         assertTrue("var tab by pages" in panel)
-        assertTrue("PanelPage.Tabs -> SwipedTabs(pages) { page ->" in panel)
+        assertTrue("PanelPage.Tabs -> SwipedTabs(pages.strip, id = pages::idOf, over = {" in panel)
         assertTrue("the bubble goes with the finger", "onTab = { tab = it }, between = { pages.between }" in panel)
         // Only a page that shows is there: the stream's picture and what is seen of the clips depend on it.
         val main = generateSequence(File("").absoluteFile) { it.parentFile }
             .map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
         val swiped = File(main, "ui/components/SwipedTabs.kt").readText()
-        assertTrue("for (tab in shown) key(tab) {" in swiped)
+        assertTrue("for (tab in shown) key(id(tab)) {" in swiped)
         assertTrue("Pager(" !in swiped)
     }
 

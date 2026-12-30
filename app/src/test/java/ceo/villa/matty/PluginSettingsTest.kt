@@ -13,11 +13,13 @@ import ceo.villa.matty.plugins.villanet.SettingKind
 import ceo.villa.matty.plugins.villanet.SettingsEditing
 import ceo.villa.matty.plugins.villanet.SettingsPort
 import ceo.villa.matty.plugins.villanet.SettingsRead
+import ceo.villa.matty.plugins.villanet.TEST_UNREADABLE
 import ceo.villa.matty.plugins.villanet.VillaNetApi
 import ceo.villa.matty.plugins.villanet.VillaNetException
 import ceo.villa.matty.plugins.villanet.VnSettingOption
 import ceo.villa.matty.plugins.villanet.VnSettingsForm
 import ceo.villa.matty.plugins.villanet.VnSettingsSaved
+import ceo.villa.matty.plugins.villanet.VnSettingsTested
 import ceo.villa.matty.plugins.villanet.SignInService
 import ceo.villa.matty.plugins.villanet.adminPlaceOf
 import ceo.villa.matty.plugins.villanet.drafted
@@ -37,6 +39,8 @@ import ceo.villa.matty.plugins.villanet.settingsBody
 import ceo.villa.matty.plugins.villanet.settingsForm
 import ceo.villa.matty.plugins.villanet.settingsOffered
 import ceo.villa.matty.plugins.villanet.settingsReadOf
+import ceo.villa.matty.plugins.villanet.testBody
+import ceo.villa.matty.plugins.villanet.testSettings
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -67,12 +71,13 @@ class PluginSettingsTest {
     private val number = { v: Int -> """{"key":"N","name":"Every","type":"number","value":$v}""" }
     private val text = { v: String -> """{"key":"T","name":"Address","type":"text","value":"$v"}""" }
     private val secret = { set: Boolean -> """{"key":"P","name":"Password","type":"text","secret":true${if (set) ""","set":true""" else ""}}""" }
+    private val tryOut = """{"key":"Try","name":"Test these","type":"test","help":"Sends one.","route":"/admin/some/test"}"""
 
     // ---- reading the form --------------------------------------------------------------------------
 
     @Test
     fun theFormIsReadAsTheServerDescribesIt() {
-        assertEquals(listOf("origin", "access", "appcheck"), read.sections.map { it.key })
+        assertEquals(listOf("origin", "access", "appcheck", "ntfy"), read.sections.map { it.key })
         assertEquals(SettingKind.Text, field("BroadcastBoxURL").kind)
         assertEquals("http://192.168.1.20:8080", field("BroadcastBoxURL").value)
         assertEquals(SettingKind.Number to "10", field("PollIntervalSeconds").let { it.kind to it.value })
@@ -82,6 +87,7 @@ class PluginSettingsTest {
         assertEquals(SettingKind.LongText, field("AppCheckComputers").kind)
         assertEquals(SettingKind.Minimum, field("MinimumAppVersion").kind)
         assertEquals(listOf("Results"), read.section("appcheck")?.console)
+        assertEquals(SettingKind.Test to "/admin/ntfy/test", field("NtfyTest").let { it.kind to it.route })
         val password = field("BasicAuthPassword")
         assertTrue(password.secret && password.saved)
         assertEquals("", password.value)
@@ -105,6 +111,17 @@ class PluginSettingsTest {
         val leaked = settingsReadOf(small("r", """{"key":"P","name":"Password","type":"text","secret":true,"set":true,"value":"hunter2"}"""))!!
         assertEquals("", leaked.field("P")!!.value)
         assertFalse(leaked.toString().contains("hunter2"))
+    }
+
+    /** The route comes from the server: nothing but one of the plugin's own for admins is ever asked. */
+    @Test
+    fun aTestGoesOnlyToARouteOfThePlugin() {
+        fun of(route: String) = settingsReadOf(small("r", """{"key":"Try","name":"Test these","type":"test","route":"$route"}"""))!!.sections.single()
+        assertEquals("/admin/some/test", of("/admin/some/test").fields.single().route)
+        for (odd in listOf("", "/admin", "/admin/", "/me/link", "admin/some/test", "/admin/../me/link", "/admin/%2e%2e/me", "/admin/some/test?x=1", "/admin//test", "https://elsewhere.example/admin/test")) {
+            assertEquals(odd, 0, of(odd).fields.size)
+            assertEquals(odd, listOf("Test these"), of(odd).console)
+        }
     }
 
     @Test
@@ -185,6 +202,18 @@ class PluginSettingsTest {
         assertTrue(settingsBody(read, mapOf("AppCheck" to "off"), confirm = true).toString().endsWith(""""confirm":true}"""))
     }
 
+    @Test
+    fun aTestSendsWhatIsUnsavedInItsOwnSection() {
+        val r = settingsReadOf(form("""{"revision":"r","sections":[
+            {"key":"s","title":"S","settings":[${number(10)},${text("x")},${secret(true)},{"key":"B","name":"On","type":"bool","value":false},$tryOut]},
+            {"key":"t","title":"T","settings":[{"key":"O","name":"Other","type":"text","value":""}]}]}"""))!!
+        assertEquals("""{"changes":{}}""", testBody(r, r.section("s")!!, emptyMap()).toString())
+        assertEquals(
+            """{"changes":{"N":15,"T":"y","P":"typed","B":true}}""",
+            testBody(r, r.section("s")!!, mapOf("N" to " 15", "T" to "y", "P" to "typed", "B" to "true", "O" to "elsewhere", "Try" to "x")).toString(),
+        )
+    }
+
     // ---- somebody else at the same time --------------------------------------------------------------
 
     @Test
@@ -207,7 +236,7 @@ class PluginSettingsTest {
 
     @Test
     fun theListIsSearchedByTitleAndByWhatIsInASection() {
-        assertEquals(3, sectionRows(read, emptyMap(), "").size)
+        assertEquals(4, sectionRows(read, emptyMap(), "").size)
         val url = sectionRows(read, mapOf("PollIntervalSeconds" to "15"), "broadcast box u").single()
         assertEquals("origin" to "Broadcast Box URL", url.key to url.note)
         assertEquals(1, url.edited)
@@ -261,12 +290,15 @@ class PluginSettingsTest {
     /** The server as a test has it answer, and what the app was told. */
     private class Port(var form: () -> VnSettingsForm) : SettingsPort {
         var onSave: suspend (JsonObject) -> VnSettingsSaved = { VnSettingsSaved() }
+        var onTest: suspend () -> VnSettingsTested = { VnSettingsTested("It arrived.") }
+        val tests = mutableListOf<String>()
         val bodies = mutableListOf<String>()
         val notices = mutableListOf<String>()
         var reads = 0
         var saves = 0
         override suspend fun read(): VnSettingsForm { reads++; return form() }
         override suspend fun save(body: JsonObject): VnSettingsSaved { bodies += body.toString(); return onSave(body) }
+        override suspend fun test(route: String, body: JsonObject): VnSettingsTested { tests += "$route $body"; return onTest() }
         override fun words(failure: String, e: Throwable) = (e as? VillaNetException)?.serverMessage ?: failure
         override fun notice(text: String) { notices += text }
         override fun saved() { saves++ }
@@ -584,6 +616,7 @@ class PluginSettingsTest {
         val port = object : SettingsPort {
             override suspend fun read(): VnSettingsForm { gate.await(); return small("a", number(10)) }
             override suspend fun save(body: JsonObject) = VnSettingsSaved()
+            override suspend fun test(route: String, body: JsonObject) = VnSettingsTested()
             override fun words(failure: String, e: Throwable) = failure
             override fun notice(text: String) {}
             override fun saved() {}
@@ -596,6 +629,106 @@ class PluginSettingsTest {
         opening.join()
         assertNull(e.state.read)
         assertFalse(e.state.loading)
+    }
+
+    @Test
+    fun aTestSaysHowItWentUntilSomethingChanges() = runBlocking {
+        val port = Port { small("a", number(10), text("x"), secret(true), tryOut) }
+        val e = SettingsEditing(port)
+        e.opened("s")
+        val said = { e.state.test?.let { Triple(it.running, it.done, it.failed) } }
+        e.test("Try")
+        assertEquals(Triple(false, "It arrived.", ""), said())
+        e.edit("T", "y")
+        assertNull("it was about what stood there before", e.state.test)
+        port.onTest = { VnSettingsTested("One arrived.", "The other did not.") }
+        e.test("Try")
+        assertEquals(Triple(false, "One arrived.", "The other did not."), said())
+        assertEquals("nothing was saved, and the changes are still there", mapOf("T" to "y"), e.state.drafts)
+        assertEquals(listOf("""/admin/some/test {"changes":{}}""", """/admin/some/test {"changes":{"T":"y"}}"""), port.tests)
+        // Each of these changes what it was about, or what is looked at.
+        for (change in listOf<suspend () -> Unit>({ e.remove("P") }, { e.undo("P") }, { e.show(null) }, { e.load() }, { e.save() })) {
+            e.test("Try")
+            assertNotNull(e.state.test)
+            change()
+            assertNull(e.state.test)
+        }
+        assertEquals(1, port.bodies.size)
+        // It is no setting: nothing makes it one, and no setting is a test.
+        e.edit("Try", "x")
+        assertEquals(emptyMap<String, String>(), e.state.drafts)
+        val asked = port.tests.size
+        e.test("T"); e.test("Gone")
+        assertEquals(asked, port.tests.size)
+    }
+
+    @Test
+    fun aTestWaitsForWhatCannotBeSentAndForASave() = runBlocking {
+        val port = Port { form("""{"revision":"a","sections":[{"key":"s","title":"S","settings":[${number(10)},$tryOut]},{"key":"t","title":"T","settings":[{"key":"M","name":"Other","type":"number","value":1}]}]}""") }
+        val e = SettingsEditing(port)
+        e.test("Try")
+        e.opened("s")
+        val section = e.state.read!!.section("s")!!
+        assertTrue(e.state.canTest(section))
+        e.edit("N", "ten")
+        assertFalse(e.state.canTest(section))
+        e.test("Try")
+        assertEquals(emptyList<String>(), port.tests)
+        // What is wrong in another section is not in its way.
+        e.undo("N"); e.edit("M", "ten")
+        e.test("Try")
+        assertEquals(1, port.tests.size)
+        e.undo("M"); e.edit("N", "15")
+        val gate = CompletableDeferred<VnSettingsSaved>()
+        port.onSave = { gate.await() }
+        val saving = launch(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { e.save() }
+        assertFalse(e.state.canTest(section))
+        e.test("Try")
+        assertEquals(1, port.tests.size)
+        gate.complete(VnSettingsSaved(1, form = port.form()))
+        saving.join()
+    }
+
+    @Test
+    fun aTestThatAnswersLateIsNotTakenForWhatStandsThereNow() = runBlocking {
+        val port = Port { small("a", text("x"), tryOut) }
+        val gate = CompletableDeferred<VnSettingsTested>()
+        port.onTest = { gate.await() }
+        val e = SettingsEditing(port)
+        e.opened("s")
+        val testing = launch(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { e.test("Try") }
+        assertTrue(e.state.test!!.running)
+        e.test("Try")
+        assertEquals("a second tap asks for no second one", 1, port.tests.size)
+        e.edit("T", "y")
+        gate.complete(VnSettingsTested("It arrived."))
+        testing.join()
+        assertNull(e.state.test)
+        assertEquals(mapOf("T" to "y"), e.state.drafts)
+    }
+
+    @Test
+    fun aTestThatWasRefusedSaysWhyAtTheButton() = runBlocking {
+        val port = Port { small("a", text("x"), tryOut) }
+        val e = SettingsEditing(port)
+        e.opened("s")
+        e.edit("T", "y")
+        port.onTest = { throw refusal("", 400, "The address must start with https://.") }
+        e.test("Try")
+        assertEquals("" to "The address must start with https://.", e.state.test?.let { it.done to it.failed })
+        assertNull("the page itself is all right", e.state.trouble)
+        port.onTest = { throw IOException("gone") }
+        e.test("Try")
+        assertEquals("Couldn't run the test", e.state.test?.failed)
+        port.onTest = { VnSettingsTested(" ", "") }
+        e.test("Try")
+        assertEquals(TEST_UNREADABLE, e.state.test?.failed)
+        assertEquals(mapOf("T" to "y"), e.state.drafts)
+        // One who is no system admin any more is shown nothing.
+        port.onTest = { throw refusal("", 403, "Only a system admin can see or change the settings.") }
+        e.test("Try")
+        assertNull(e.state.read)
+        assertEquals("Only a system admin can see or change the settings.", e.state.trouble)
     }
 
     // ---- on the wire -------------------------------------------------------------------------------
@@ -615,6 +748,21 @@ class PluginSettingsTest {
             assertEquals(1, api.saveSettings(settingsBody(r, mapOf("AppCheck" to "require"), confirm = true)).changed)
             assertEquals(listOf("GET", "PUT", "PUT"), server.asked.map { it.method })
             assertTrue(server.asked.all { it.path == "/plugins/ceo.villa.matty/api/v1/admin/settings/form" })
+        }
+    }
+
+    @Test
+    fun aTestIsAskedForWhereTheFormSays() = runBlocking {
+        FakePluginServer { q -> FakePluginServer.Answer(200, fixture(if (q.method == "GET") "admin-settings-form.json" else "admin-ntfy-test.json")) }.use { server ->
+            val api = VillaNetApi(server.client())
+            val r = settingsReadOf(api.settingsForm())!!
+            val button = r.field("NtfyTest")!!
+            val tested = api.testSettings(button.route, testBody(r, r.sectionOf("NtfyTest")!!, mapOf("NtfyServer" to "https://ntfy.example.org", "AppCheck" to "off")))
+            assertTrue(tested.done.startsWith("ntfy has taken the test for Server."))
+            assertTrue(tested.failed.startsWith("Members: "))
+            val asked = server.asked.last()
+            assertEquals("POST" to "/plugins/ceo.villa.matty/api/v1/admin/ntfy/test", asked.method to asked.path)
+            assertEquals("""{"changes":{"NtfyServer":"https://ntfy.example.org"}}""", asked.body)
         }
     }
 

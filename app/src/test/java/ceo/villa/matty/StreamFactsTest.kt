@@ -1,7 +1,11 @@
 package ceo.villa.matty
 
+import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.plugins.VoiceState
+import ceo.villa.matty.plugins.villanet.LinkedAccount
 import ceo.villa.matty.plugins.villanet.PlayingGroup
+import ceo.villa.matty.plugins.villanet.SignInService
+import ceo.villa.matty.plugins.villanet.VillaNetApi
 import ceo.villa.matty.plugins.villanet.VnAccounts
 import ceo.villa.matty.plugins.villanet.VnHytaleService
 import ceo.villa.matty.plugins.villanet.VnHytaleStatus
@@ -12,22 +16,25 @@ import ceo.villa.matty.plugins.villanet.VnSteamService
 import ceo.villa.matty.plugins.villanet.VnSteamStatus
 import ceo.villa.matty.plugins.villanet.VillaNetException
 import ceo.villa.matty.plugins.villanet.VnStream
+import ceo.villa.matty.plugins.villanet.VnTwitchChannel
+import ceo.villa.matty.plugins.villanet.VnTwitchService
 import ceo.villa.matty.plugins.villanet.VnVoice
 import ceo.villa.matty.plugins.villanet.VnVoiceChannel
 import ceo.villa.matty.plugins.villanet.VnVoicePerson
 import ceo.villa.matty.plugins.villanet.VnWatcher
 import ceo.villa.matty.plugins.villanet.alsoTwitchUrl
-import ceo.villa.matty.plugins.villanet.hytaleNameOf
+import ceo.villa.matty.plugins.villanet.cardPictureUrl
 import ceo.villa.matty.plugins.villanet.inGameNow
 import ceo.villa.matty.plugins.villanet.lastedShort
 import ceo.villa.matty.plugins.villanet.lastedWords
+import ceo.villa.matty.plugins.villanet.linkedAccounts
+import ceo.villa.matty.plugins.villanet.linkedSaid
 import ceo.villa.matty.plugins.villanet.liveForWords
 import ceo.villa.matty.plugins.villanet.liveSince
 import ceo.villa.matty.plugins.villanet.othersWords
 import ceo.villa.matty.plugins.villanet.playingGroups
 import ceo.villa.matty.plugins.villanet.profileLiveLine
 import ceo.villa.matty.plugins.villanet.steamProfileUrl
-import ceo.villa.matty.plugins.villanet.steamRowOf
 import ceo.villa.matty.plugins.villanet.streamDescription
 import ceo.villa.matty.plugins.villanet.partsThatFit
 import ceo.villa.matty.plugins.villanet.uptimeOf
@@ -38,6 +45,7 @@ import ceo.villa.matty.plugins.villanet.watchersShown
 import ceo.villa.matty.plugins.villanet.playTroubleWords
 import ceo.villa.matty.plugins.villanet.watchingCount
 import ceo.villa.matty.plugins.villanet.watchingWords
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -221,21 +229,51 @@ class StreamFactsTest {
     private val page = "https://steamcommunity.com/profiles/76561197960287930"
 
     @Test
-    fun aSteamAccountIsShownOutOfAGameTooAndNothingIsSaidOfOffline() {
-        val row = steamRowOf(accounts("d" to steam(name = "Dave", state = "away", url = page)), "d")!!
-        assertEquals("Dave", row.name)
-        assertEquals("Away on Steam", row.line)
-        assertEquals(page, row.url)
+    fun anAccountHasItsNameAPageAndHowTheyAreOnSteam() {
+        val row = linkedAccounts(accounts("d" to steam(name = "Dave", state = "away", url = page)), "d").single()
+        assertEquals(LinkedAccount(SignInService.Steam, "Dave", "Away on Steam", page), row)
         for (quiet in listOf("offline", "", "something new")) {
-            val r = steamRowOf(accounts("d" to steam(name = "Dave", state = quiet, url = page)), "d")!!
-            assertEquals(quiet, "Steam account", r.line)
-            assertFalse(r.online)
+            assertEquals(quiet, "Steam profile", linkedAccounts(accounts("d" to steam(name = "Dave", state = quiet, url = page)), "d").single().line)
         }
-        assertNull("in a game: the card above says it", steamRowOf(accounts("d" to steam("Arma 3", name = "Dave")), "d"))
-        assertNull(steamRowOf(accounts("d" to steam(name = "Dave", state = "online"), on = false), "d"))
-        assertNull(steamRowOf(accounts("d" to steam(name = " ")), "d"))
-        assertNull(steamRowOf(accounts(), "d"))
-        assertNull(steamRowOf(null, "d"))
+        assertEquals("the game itself has a line of its own", "In a game on Steam", linkedAccounts(accounts("d" to steam("Arma 3", name = "Dave")), "d").single().line)
+        assertEquals("a profile without a name", "Steam", linkedAccounts(accounts("d" to steam(name = " ", url = page)), "d").single().name)
+        // Switched off on the server, nothing to call it by, nobody connected, nothing read yet.
+        assertEquals(emptyList<LinkedAccount>(), linkedAccounts(accounts("d" to steam(name = "Dave", state = "online"), on = false), "d"))
+        assertEquals(emptyList<LinkedAccount>(), linkedAccounts(accounts("d" to steam(name = " ")), "d"))
+        assertEquals(emptyList<LinkedAccount>(), linkedAccounts(accounts(), "d"))
+        assertEquals(emptyList<LinkedAccount>(), linkedAccounts(null, "d"))
+    }
+
+    @Test
+    fun theThreeServicesStandInOneOrderEachWhileTheServerHasItOn() {
+        val all = VnPersonAccounts(VnSteamStatus("Dave", page, "online"), VnHytaleStatus("Dave_H"), VnTwitchChannel("dave_tv", "Dave_TV"))
+        val a = accounts("d" to all).copy(hytale = VnHytaleService(true), twitch = VnTwitchService(true))
+        val rows = linkedAccounts(a, "d")
+        assertEquals(listOf(SignInService.Steam, SignInService.Twitch, SignInService.Hytale), rows.map { it.service })
+        assertEquals(listOf("Dave", "Dave_TV", "Dave_H"), rows.map { it.name })
+        // Hytale has no page: its name is copied.
+        assertEquals(listOf(page, "https://www.twitch.tv/dave_tv", null), rows.map { it.url })
+        assertEquals("Connected: Steam, Twitch and Hytale", linkedSaid(rows))
+        assertEquals("Connected: Twitch", linkedSaid(rows.filter { it.service == SignInService.Twitch }))
+        assertEquals(listOf(SignInService.Steam, SignInService.Hytale), linkedAccounts(a.copy(twitch = VnTwitchService(false)), "d").map { it.service })
+        assertEquals(listOf(SignInService.Steam, SignInService.Twitch), linkedAccounts(a.copy(hytale = VnHytaleService(false)), "d").map { it.service })
+        assertEquals(emptyList<LinkedAccount>(), linkedAccounts(a, "nobody"))
+        // Only a login Twitch could have given is made an address, and it names a channel without a name.
+        fun channel(login: String, name: String) = linkedAccounts(a.copy(people = mapOf("d" to VnPersonAccounts(twitch = VnTwitchChannel(login, name)))), "d")
+        assertEquals("dave_tv", channel("dave_tv", " ").single().name)
+        for (bad in listOf("", "dave/../x", "dave tv", "dave?x=1")) assertEquals(bad, emptyList<LinkedAccount>(), channel(bad, "Dave"))
+    }
+
+    @Test
+    fun aStreamsPictureIsItsCoverOrThePreviewAdminsAllow() {
+        val api = VillaNetApi(MattermostClient("https://chat.example.test", "token", OkHttpClient()))
+        val live = VnStream("h", stillVersion = "s1", previewVersion = "p1", thumbnailVersion = "t1")
+        assertTrue(cardPictureUrl(api, live, true)!!.endsWith("/stills?handle=h&v=s1"))
+        assertTrue(cardPictureUrl(api, live.copy(source = "twitch"), true)!!.endsWith("/twitch/preview?handle=h&v=p1"))
+        for (on in listOf(true, false)) assertTrue(cardPictureUrl(api, live.copy(alwaysOn = true), on)!!.endsWith("/channel/thumbnail?handle=h&v=t1"))
+        assertNull(cardPictureUrl(api, live, false))
+        assertNull(cardPictureUrl(api, live.copy(source = "twitch"), false))
+        for (none in listOf(VnStream("h"), VnStream("h", source = "twitch"), VnStream("h", alwaysOn = true))) assertNull(cardPictureUrl(api, none, true))
     }
 
     @Test
@@ -244,16 +282,6 @@ class StreamFactsTest {
         for (bad in listOf("", "http://steamcommunity.com/profiles/76561197960287930", "https://steamcommunity.com/profiles/x", "$page?next=evil", "https://steamcommunity.com.evil.org/profiles/76561197960287930", "https://steamcommunity.com/id/dave")) {
             assertNull(bad, steamProfileUrl(bad))
         }
-    }
-
-    @Test
-    fun aHytaleNameIsShownWhileTheServerHasHytaleOn() {
-        val a = accounts("d" to VnPersonAccounts(hytale = VnHytaleStatus("Dave_H")), "e" to VnPersonAccounts(hytale = VnHytaleStatus(" ")))
-        assertEquals("Dave_H", hytaleNameOf(a, "d"))
-        assertNull(hytaleNameOf(a, "e"))
-        assertNull(hytaleNameOf(a, "nobody"))
-        assertNull(hytaleNameOf(a.copy(hytale = VnHytaleService(false)), "d"))
-        assertNull(hytaleNameOf(null, "d"))
     }
 
     @Test fun aNarrowLineLeavesOutWholeParts() {

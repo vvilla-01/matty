@@ -121,6 +121,9 @@ fun EmojiGlyph(name: String, size: Dp, modifier: Modifier = Modifier) {
 
 // ---- images & GIFs ------------------------------------------------------------------------
 
+/** Whether the picture at [url] is a GIF by its address, also where the server's image proxy has that inside its own. */
+internal fun looksGif(url: String): Boolean = url.contains(".gif", true) || url.contains("giphy.com", true)
+
 /**
  * A picture in a message. One that stands in a [link] is a button mostly: a tap goes where the link does, and it is
  * drawn as wide as its writer says ([size]), in its own shape and on nothing; until it is there, its words are.
@@ -140,7 +143,7 @@ fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp
     val haptics = LocalHapticFeedback.current
     val src = remember(url, waits) { if (waits) null else repo.client.proxiedImage(url, repo.imageProxyEnabled) }
     val ratio = shapeOf(meta, size)
-    val isGif = meta?.format == "gif" || url.contains(".gif", true) || url.contains("giphy.com", true)
+    val isGif = meta?.format == "gif" || looksGif(url)
     val context = LocalContext.current
     // No request at all for an address that isn't loaded (src is null): only the placeholder.
     val model = remember(src, settings.autoplayGifs) {
