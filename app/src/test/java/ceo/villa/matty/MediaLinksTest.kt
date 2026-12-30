@@ -462,7 +462,7 @@ class MediaLinksTest {
         assertFalse(cards.contains(".width >"))
         // The link card keeps its crop; the others draw whole.
         val parts = code("ui/chat/MessageParts.kt")
-        assertTrue(parts.any { it.startsWith("PostMediaImage(img, images[img], maxWidth = 320.dp, maxHeight = 200.dp, contentScale = ContentScale.Crop)") })
+        assertTrue(parts.any { it.startsWith("PostMediaImage(img, images, maxWidth = 320.dp, maxHeight = 200.dp, contentScale = ContentScale.Crop)") })
     }
 
     @Test

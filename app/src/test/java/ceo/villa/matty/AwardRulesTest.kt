@@ -21,6 +21,7 @@ import ceo.villa.matty.plugins.villanet.mayChoose
 import ceo.villa.matty.plugins.villanet.moved
 import ceo.villa.matty.plugins.villanet.newAwards
 import ceo.villa.matty.plugins.villanet.progressRows
+import ceo.villa.matty.plugins.villanet.quickest
 import ceo.villa.matty.plugins.villanet.shownAwards
 import ceo.villa.matty.plugins.villanet.stepName
 import ceo.villa.matty.plugins.villanet.stepShort
@@ -43,6 +44,8 @@ class AwardRulesTest {
     private val podium = VnAchievementKind("podium", "Podium", "months", listOf(1, 3), listOf("On the podium 1 month", "On the podium 3 months"))
     private val thumbs = VnAchievementKind("thumbs", "Thumbs up", "thumbs", listOf(10, 50), listOf("10 thumbs up", "50 thumbs up"))
     private val radio = VnAchievementKind("ch-1a2b", "Lo-fi radio", "hours", listOf(10), listOf("Lo-fi radio: 10 hours"))
+    private val phone = VnAchievementKind("android", "Matty for Android", "app", listOf(1), listOf("Official Matty for Android"))
+    private val computer = VnAchievementKind("plasma", "Matty Plasma", "app", listOf(1), listOf("Official Matty Plasma"))
 
     private fun held(vararg ids: String) = ids.map { VnAwardHeld(id = it, kind = it.substringBefore(':'), label = it) }
 
@@ -159,6 +162,22 @@ class AwardRulesTest {
         assertEquals(listOf(0.62f, 1f, 0.4f, 0f), rows.map { it.share })
         assertEquals("Streamed 50 hours", rows[0].title)
         assertEquals("0 of 1 month", progressRows(listOf(podium), emptyList(), listOf(VnProgress("podium", 0, 1))).single().words)
+    }
+
+    @Test
+    fun anOfficialAppIsOpenedOrItIsNot() {
+        assertEquals(listOf("Official", "Official"), listOf(stepShort(phone, 1), stepShort(computer, 1)))
+        assertEquals(listOf("Matty for Android", "Matty Plasma"), listOf(phone, computer).map(::familyHead))
+        assertEquals(listOf("Opened the official app", "Opened the official app"), listOf(phone, computer).map(::familyCounts))
+        assertEquals("Matty Plasma", awardNameOf("ach:plasma", listOf(phone, computer), emptyList()))
+        // No hours and no "0 of 1": what there is to do, until it is done.
+        val rows = progressRows(listOf(phone, computer), listOf(VnStepHeld("android", 1)), listOf(VnProgress("android", 1, 0), VnProgress("plasma", 0, 1)))
+        assertEquals(listOf("Official Matty for Android", "Next: Official Matty Plasma"), rows.map { it.title })
+        assertEquals(listOf("All done", "Open the official app on your computer to get it"), rows.map { it.words })
+        assertEquals("Yours once this phone's Matty passes the app check in Settings > Verification", progressRows(listOf(phone), emptyList(), listOf(VnProgress("android", 0, 1))).single().words)
+        // The quickest there is, for a board nobody is on yet; a server that checks no app has none to open.
+        assertEquals("The quickest is opening the official Matty app.", quickest(listOf(hours, phone)))
+        assertEquals("The first comes at 10 hours streamed or watched.", quickest(listOf(hours, radio)))
     }
 
     @Test

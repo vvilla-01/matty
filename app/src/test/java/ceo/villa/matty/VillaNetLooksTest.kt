@@ -545,7 +545,7 @@ class VillaNetLooksTest {
         assertTrue(follow.contains("if (s?.levels == null) levelShelf?.clear()"))
         assertTrue(plugin.contains("internal fun levelsOn(): Boolean = _outdated.value == null && levelsOffered(_access.value?.version) && _snapshot.value?.levels != null"))
         assertTrue(plugin.contains("internal fun looksOn(): Boolean = _outdated.value == null && looksOffered(_access.value?.version) && _snapshot.value?.looks != null"))
-        val cards = body(source("plugins/villanet/VillaNetLooksUi.kt"), "internal fun VillaNetProfileCards(")
+        val cards = body(source("plugins/villanet/VillaNetLooksUi.kt"), "internal fun VillaNetProfileLevel(")
         assertTrue(cards.contains("val levelsOn = snap?.levels != null && levelsOffered(access?.version)"))
         assertTrue(cards.contains("val looksOn = snap?.looks != null && looksOffered(access?.version)"))
     }

@@ -146,7 +146,7 @@ internal fun PluginSettingsScreen(plugin: VillaNetPlugin, host: PluginHost, of: 
         // A new section starts at its top; the list is found where it was left.
         section != null -> key(section.key) {
             AdminFrame(section.title, { back() }, subtitle = SETTINGS_TITLE, bottom = bottom) {
-                SectionPage(s, section, editing, plugin, host)
+                SectionPage(s, section, editing, plugin, host) { key -> feature.doing { it.test(key) } }
             }
         }
         else -> AdminFrame(
@@ -203,7 +203,9 @@ private fun Note(text: String) = MattyCard(Modifier.fillMaxWidth()) {
 }
 
 @Composable
-private fun ColumnScope.SectionPage(s: SettingsShown, section: SettingSection, editing: SettingsEditing, plugin: VillaNetPlugin, host: PluginHost) {
+private fun ColumnScope.SectionPage(
+    s: SettingsShown, section: SettingSection, editing: SettingsEditing, plugin: VillaNetPlugin, host: PluginHost, onTest: (String) -> Unit,
+) {
     val c = Matty.colors
     val problems = s.problems
     s.note?.let { Note(it) }
@@ -212,9 +214,9 @@ private fun ColumnScope.SectionPage(s: SettingsShown, section: SettingSection, e
     )
     section.fields.forEach { field ->
         key(field.key) {
-            val edited = field.key in s.drafts
-            SettingCard(
-                field, shownValue(field, s.drafts), edited, enabled = !s.saving,
+            if (field.kind == SettingKind.Test) TestCard(field, s.test?.takeIf { it.key == field.key }, s.canTest(section)) { onTest(field.key) }
+            else SettingCard(
+                field, shownValue(field, s.drafts), edited = field.key in s.drafts, enabled = !s.saving,
                 removing = field.secret && s.drafts[field.key] == "",
                 problem = problems[field.key], refused = s.refused[field.key], moved = field.key in s.moved,
                 onChange = { editing.edit(field.key, it) }, onUndo = { editing.undo(field.key) }, onRemove = { editing.remove(field.key) },
@@ -232,6 +234,24 @@ private fun ColumnScope.SectionPage(s: SettingsShown, section: SettingSection, e
         "Only in the System Console: ${console.joinToString(", ")}.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
         modifier = Modifier.padding(horizontal = 8.dp),
     )
+}
+
+/** The button that tries the section out as it stands here, and how that went. */
+@Composable
+private fun TestCard(field: SettingField, test: SettingsTest?, enabled: Boolean, onTest: () -> Unit) {
+    val c = Matty.colors
+    val into = remember { BringIntoViewRequester() }
+    val said = test?.takeIf { !it.running }
+    LaunchedEffect(said) { if (said != null) into.bringIntoView() }
+    MattyCard(Modifier.fillMaxWidth().bringIntoViewRequester(into)) {
+        val running = test?.running == true
+        PillButton(field.name, Modifier.fillMaxWidth(), enabled = enabled || running, loading = running, onClick = onTest)
+        if (said != null) Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+            if (said.done.isNotEmpty()) Text(said.done, style = MaterialTheme.typography.bodyMedium, color = c.text)
+            if (said.failed.isNotEmpty()) Text(said.failed, style = MaterialTheme.typography.bodyMedium, color = c.destructive)
+        }
+        if (field.help.isNotBlank()) Help(field.help)
+    }
 }
 
 /** One setting: how it is changed, what it is for, and what there is to say of the change. */

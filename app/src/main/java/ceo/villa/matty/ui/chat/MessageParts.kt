@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -113,19 +114,33 @@ fun EmojiGlyph(name: String, size: Dp, modifier: Modifier = Modifier) {
 
 // ---- images & GIFs ------------------------------------------------------------------------
 
+/** Whether the picture at [url] is a GIF by its address, also where the server's image proxy has that inside its own. */
+internal fun looksGif(url: String): Boolean = url.contains(".gif", true) || url.contains("giphy.com", true)
+
+/** A message's picture from another site, or one its text shows; [images] are the sizes the server measured of the message's pictures. */
 @Composable
-fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp = 300.dp, maxHeight: Dp = 320.dp, contentScale: ContentScale = ContentScale.Fit) {
+fun PostMediaImage(url: String, images: Map<String, PostImage>, alt: String = "", maxWidth: Dp = 300.dp, maxHeight: Dp = 320.dp, contentScale: ContentScale = ContentScale.Fit) {
     val repo = LocalRepo.current
     val actions = LocalActions.current
-    val settings by LocalContext.current.container.settings.state.collectAsState()
+    val container = LocalContext.current.container
+    val settings by container.settings.state.collectAsState()
     val waits = rememberPictureWaits(url)
     val src = remember(url, waits) { if (waits) null else repo.client.proxiedImage(url, repo.imageProxyEnabled) }
-    val ratio = if (meta != null && meta.width > 0 && meta.height > 0) meta.width.toFloat() / meta.height else 16f / 9f
-    val isGif = meta?.format == "gif" || url.contains(".gif", true) || url.contains("giphy.com", true)
+    val meta = remember(url, images, repo) { measureOf(url, images, repo.client) }
+    // One the server hasn't measured (a message on its way, a site that was slow to answer) takes the
+    // shape of the picture itself once that is in, as a file's tile does, instead of standing between bars.
+    val address = remember(url, repo) { repo.client.behindProxy(url).orEmpty().ifEmpty { url } }
+    // Its own shape is known here from then on: an edited message can come without the sizes it had.
+    var own by remember(address) { mutableStateOf(container.mediaShapes.shape(address)) }
+    val ratio by animateFloatAsState(shapeOf(meta) ?: own ?: (16f / 9f), tween(TILE_RESIZE_MS), label = "pictureShape")
+    val isGif = meta?.format == "gif" || looksGif(url)
     val context = LocalContext.current
+    // Read as large as its box can get, not as the box is at that moment: that may still take the picture's shape.
+    val largest = with(LocalDensity.current) { coil3.size.Size(maxWidth.roundToPx(), maxHeight.roundToPx()) }
     // No request at all for an address that isn't loaded (src is null): only the placeholder.
-    val model = remember(src, settings.autoplayGifs) {
-        src?.let { if (isGif) gifRequest(context, it, settings.autoplayGifs) else ImageRequest.Builder(context).data(it).build() }
+    val model = remember(src, settings.autoplayGifs, largest) {
+        val request = src?.let { if (isGif) gifRequest(context, it, settings.autoplayGifs) else ImageRequest.Builder(context).data(it).build() }
+        if (contentScale == ContentScale.Fit) request?.newBuilder()?.size(largest)?.build() else request
     }
     // Full screen it opens out of this very place.
     val spots = remember { PictureSpots() }
@@ -141,10 +156,20 @@ fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp
             ),
     ) {
         if (waits) WaitingPicture(url, Modifier.align(Alignment.Center)) else Icon(Icons.Outlined.Image, null, tint = Matty.colors.textTertiary, modifier = Modifier.align(Alignment.Center))
-        // Whole, inside its own shape (a 16:9 box when its size is unknown); any bars are the tile's colour.
+        // Whole, inside its own shape (a 16:9 box until that is known); any bars are the tile's colour.
         if (model != null) AsyncImage(
             model = model, contentDescription = alt.ifBlank { null }, contentScale = contentScale, modifier = Modifier.fillMaxSize(),
-            onSuccess = { spots.of(url).painter = it.painter },
+            onSuccess = {
+                spots.of(url).painter = it.painter
+                val image = it.result.image
+                // One that is cropped fills its box as it is, so it learns nothing.
+                if (contentScale == ContentScale.Fit && image.width > 0 && image.height > 0) {
+                    val shape = own ?: (image.width.toFloat() / image.height)
+                    own = shape
+                    // Kept for the next time it is drawn, and for the message that takes this one's place once it is sent.
+                    if (shapeOf(meta) == null) container.mediaShapes.learn(address, shape)
+                }
+            },
         )
         if (isGif && !waits) {
             Text(
@@ -337,7 +362,7 @@ fun humanSize(bytes: Long): String = when {
 @Composable
 fun EmbedView(embed: PostEmbed, images: Map<String, PostImage>, card: MediaCard? = null) {
     when (embed.type) {
-        "image" -> PostMediaImage(embed.url, images[embed.url])
+        "image" -> PostMediaImage(embed.url, images)
         "opengraph" -> {
             if (card != null && card.embed == embed) { MediaCardView(card); return }
             val og = remember(embed) {
@@ -364,7 +389,7 @@ private fun OpenGraphCard(og: OpenGraph, url: String, images: Map<String, PostIm
             if (og.description.isNotBlank()) Text(og.description, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (img != null) {
                 Spacer(Modifier.height(4.dp))
-                PostMediaImage(img, images[img], maxWidth = 320.dp, maxHeight = 200.dp, contentScale = ContentScale.Crop)
+                PostMediaImage(img, images, maxWidth = 320.dp, maxHeight = 200.dp, contentScale = ContentScale.Crop)
             }
         }
     }
@@ -419,7 +444,7 @@ private fun AttachmentCard(post: Post, a: MessageAttachment) {
                         }
                     }
                 }
-                if (a.imageUrl.isNotBlank()) PostMediaImage(a.imageUrl, images[a.imageUrl], maxWidth = 360.dp)
+                if (a.imageUrl.isNotBlank()) PostMediaImage(a.imageUrl, images, maxWidth = 360.dp)
                 a.actions?.takeIf { it.isNotEmpty() }?.let { acts ->
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         acts.forEach { act -> AttachmentActionView(post, act) }

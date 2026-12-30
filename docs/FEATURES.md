@@ -174,10 +174,14 @@ ready).
 - In the box, an emoji's `:name:` shows as the emoji itself, a server's custom emoji as its
   picture, as soon as its closing colon is there; the message still sends the name, so every
   Mattermost app shows it
-- Full-screen photo viewer: pinch or double-tap to zoom, single tap hides everything but the photo;
-  a post's photos and videos open together, to swipe through left and right, its bar saying where
-  you are among them ("2 of 5") and never the file's name. The one you tap grows out of its place in
-  the message, and the one you were at last shrinks back into its own; a video starts once it is there
+- Full-screen photo viewer: pinch or double-tap to zoom (a double tap zooms in on the spot you tapped,
+  and out again, with a slight bounce), single tap hides everything but the photo; a post's photos and
+  videos open together, to swipe through left and right, dots at the bottom saying where you are among
+  them. The one you tap grows out of its place in the message, and the one you were at last shrinks
+  back into its own; a video starts once it is there
+- **Download** in that viewer saves to Downloads/Matty: attachments, and also GIFs and pictures from
+  other sites, as the file they are shown from (a GIF your server keeps as WebP is saved as WebP; SVG
+  drawings aren't saved)
 
 **Social**
 - Team rail with unread pills and mention badges; Home space for DMs and groups. The tab pill's
@@ -256,8 +260,9 @@ ready).
   it (side by side on a wide window), full screen when you turn the phone or tap the picture, a
   mini player on the other tabs and an app-wide player bar (just above the message or tab pill)
   once you leave, pull to refresh, one floating header row with the tabs (Live, Clips, Plans,
-  Boards), a swipe left or right across the page to the tab beside it (a row that scrolls sideways
-  itself, such as who is in voice, goes to its end first), and a red
+  Boards), a swipe left or right across the page to the tab beside it and on through the boards,
+  one by one, and back (a row that scrolls sideways itself, such as who is in voice, goes to its
+  end first), and a red
   count of who's live on its header button, which the panel opens out of and closes back into; the
   bearer-token unlock, the panel's More menu (who you are to the plugin, and **Link my stream**
   for a reader let in, with the same token form as the unlock; from Matty Plugin 4.8.0, "Member"
@@ -279,13 +284,15 @@ ready).
   address is its Site URL's host and the reader may watch its streams) played in Twitch's own
   player on a screen of their own inside Matty, full screen when you turn the phone sideways,
   its cached files deleted when the screen closes, and otherwise opened in
-  the Twitch app or the browser, native clip and plan cards in chat (a clip pops out right over the chat), LIVE rings on streamers' avatars, a Mumble mic on the avatars of people in voice chat (in chat, the member list, DMs and profiles, beside their presence dot), what people are playing on Steam under their names in the member list and DMs, Discord-style ("Playing ELDEN RING", in place of the plugin's "Live now" badge while they stream it), with the game on their profile, awards and trophies on
+  the Twitch app or the browser, native clip and plan cards in chat (a clip pops out right over the chat), LIVE rings on streamers' avatars, a Mumble mic on the avatars of people in voice chat (in chat, the member list, DMs and profiles, beside their presence dot), what people are playing on Steam under their names in the member list and DMs, Discord-style ("Playing ELDEN RING", in place of the plugin's "Live now" badge while they stream it), with the game on their profile, small Steam, Twitch and
+  Hytale icons beside the @username of those who connected them (Twitch from Matty Plugin 4.14.0), where a tap lists the accounts
+  and opens one, or copies the Hytale name, the picture of their stream on their profile while they are live, awards and trophies on
   profiles (crowns, monthly medals, Top Snooper, Best Clipper, biggest fans, achievement coins —
   the same record the web shows, with the plugin's own artwork, each a square tile with a number
   on its corner when they have it more than once; a tap on one says what it is for, and when), levels for chatting (from Matty
   Plugin 4.8.0, while its admins have them on: "Lv N" after the name of everybody but bots and
-  guests in post headers and the member list, a rank card on every profile and your You page with
-  their level in a ring that fills on the way to the next, the rank and the messages that counted, and a Chat board on the
+  guests in post headers and the member list, their level beside the name on every profile and your You page, in
+  a small ring that fills on the way to the next, where a tap says how much is left, the rank and the messages that counted, and a Chat board on the
   Boards tab), your look (from Matty Plugin 4.8.0, while its admins have profile looks on, under
   **Your look** on Your profile, which shows your row in the member list and a message of yours in
   the dark and the light theme over a round button for each part, filled with what is chosen: a
@@ -386,7 +393,9 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
 - **Boards and awards**: boards for Streamers, Snoopers, Clippers, Chat and Achievements, with your
   own row lit up, the medals of the months that are over and each streamer's biggest fan. The awards
   somebody shows stand beside their name in chat, the member list, stream cards, boards and clips.
-  Choose which of yours show, or leave it on Automatic, and see how far your next achievement is
+  Choose which of yours show, or leave it on Automatic, and see how far your next achievement is.
+  There is one for opening the official Matty for Android and one for Matty Plasma (Matty Plugin
+  4.14.0), which the server gives by itself once the app has proved what it is
 - **Your stream and accounts** (the panel's More menu; needs Matty Plugin 4.11.0): your stream's
   title, whether clips of it may be made and downloaded, wiping what is kept for clipping, showing
   your stream in the list again, linking another stream or unlinking it. Connect Twitch, Steam and
@@ -402,7 +411,9 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   watch, the rest to its settings or status.
   - **Plugin settings** (Matty Plugin 4.10.0) has every setting, with search. Changes are marked,
     kept while you move about and sent with one Save; when somebody else changed the settings
-    meanwhile, yours stay and Matty shows what changed. A saved password or key is never shown
+    meanwhile, yours stay and Matty shows what changed. A saved password or key is never shown.
+    Under ntfy, **Test these settings** (Matty Plugin 4.14.0) sends a test with what is entered, before
+    you save it, and says what ntfy answered
   - **Plugin status** shows how push notifications, talking from Matty, the app check, recorded
     airtime and remembered titles stand
   - **People and moderation**: who may watch, clips and reports, preview pictures, sounds, connected

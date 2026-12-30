@@ -88,10 +88,15 @@ interface MattyPlugin {
     @Composable fun adminNews(): AdminNews?                    // whether something waits there, for the dot
                                                                // beside Server admin
     @Composable fun ProfileExtras(userId: String, host: PluginHost)
-    @Composable fun ProfileCards(userId: String, host: PluginHost, onSheet: Boolean) // cards under who
-                                                               // they are, on a profile sheet (where
-                                                               // onSheet says so) and on your You page
-                                                               // (Matty Plugin: the rank card)
+    @Composable fun ProfileBesideName(userId: String, host: PluginHost, modifier: Modifier) // something
+                                                               // small at the end of the line with
+                                                               // their name, on a profile sheet and
+                                                               // on your You page (Matty Plugin: their
+                                                               // level in a ring)
+    @Composable fun ProfileBesideHandle(userId: String, host: PluginHost, modifier: Modifier) // right
+                                                               // after their @username on both (Matty
+                                                               // Plugin: the icons of the services they
+                                                               // connected)
     @Composable fun YourProfile(host: PluginHost)              // what you can change about yourself, on
                                                                // Your profile under your name and
                                                                // pictures (Matty Plugin: your look)
@@ -446,7 +451,7 @@ and accounts need 4.11.0, and work hours and free times need 4.14.0. It covers:
   the front when it moved meanwhile, and when a profile or the Boards tab opens and the copy is
   behind. Neither is kept on the device. Everybody listed has "Lv N" after their name in post
   headers and member rows, and any other account that is neither a bot nor a guest "Lv 0"; a
-  profile's rank card asks `GET /api/v1/levels/person?id=` as it opens and whenever the levels
+  profile's level asks `GET /api/v1/levels/person?id=` as it opens and whenever the levels
   move while it is open. The Boards tab has a Chat board from `chat` and `chatTotal` in `/boards`,
   with "Top 10 of 25" under it when it shows fewer than everybody. **Your look** on Your
   profile sends `PUT /api/v1/me/look` (`DELETE` clears it: **Reset** sends that, and then the
@@ -625,7 +630,10 @@ module's own admin pages, which are panels of the plugin's route for system admi
   Changes are kept in memory and sent together with `PUT` and the revision they were made from. A
   revision that is no longer the current one is a conflict: the edits stay, the new values are shown
   under them. A `confirm` refusal is asked about, a `bad_setting` one stands at its setting. A secret
-  is never sent by the server, only that one is set. A section's `console` names what is only in the
+  is never sent by the server, only that one is set. A `test` (from plugin 4.14.0; ntfy has one) is a
+  button: it sends the section's unsaved changes with `POST` to the `route` it names, always one of
+  the plugin's own under `/admin/`, saves nothing, and shows the answer's `done` and `failed` until
+  something in the section changes. A section's `console` names what is only in the
   System Console, or, where Matty has a page for it, leads there (`adminPlaceOf`)
 - **Plugin status** (`AdminStatusUi.kt`) reads the System Console's own cards: `/admin/push`,
   `/admin/voice`, `/admin/appcheck`, `/admin/airtime/status` and `/admin/media/cache`
@@ -703,6 +711,12 @@ was more recent, and Refresh proves it at once (a server that keeps dropping its
 proved to five times, half a minute apart, then not again for ten minutes); a refusal on any request is heard at
 once, and the panel then shows it on every tab instead of what the server refuses, until a
 request is answered again. The web panel is never refused.
+
+A pass with Matty's own certificate also earns the person the achievement `android`, "Official Matty
+for Android", from Matty Plugin 4.14.0 (Matty Plasma's proof earns `plasma`). The app does nothing for
+it and is told nothing of it: it comes with the boards like any other. Such a family counts in the unit
+`app`: opened or not, one step and one coin (`AwardRules.kt`, `VillaNetAwards.kt`). For a family this app
+has no coin of, `coin()` draws the 24/7 channels'.
 
 What it cannot do: Android attests an app's first certificate, the RSA one, never the ML-DSA one,
 so the post-quantum signature protects installs and updates on the phone but cannot be proved to a
