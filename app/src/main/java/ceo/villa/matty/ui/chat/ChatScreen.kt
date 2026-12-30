@@ -103,6 +103,7 @@ import ceo.villa.matty.data.repo.PagedTo
 import ceo.villa.matty.ui.ConnectionLine
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.Navigator
+import ceo.villa.matty.ui.OtherWays
 import ceo.villa.matty.ui.Route
 import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.Avatar
@@ -113,6 +114,8 @@ import ceo.villa.matty.ui.components.Pill
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.components.sheetVerticalScroll
 import ceo.villa.matty.ui.picker.ExpressionPicker
+import ceo.villa.matty.ui.realHost
+import ceo.villa.matty.ui.rememberLinkWays
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.launch
 
@@ -846,6 +849,10 @@ fun MessageActionsSheet(
                     if (inThread) nav.selectChannel(post.channelId) else nav.openChannel(post.channelId)
                 }
                 if (post.message.isNotBlank()) ActionRow(Icons.Outlined.ContentCopy, "Copy text") { clipboard.setText(AnnotatedString(post.message)); close() }
+                // The other apps for a link that is drawn as a card, whose address isn't there to hold down.
+                val previews = LocalContext.current.container.settings.state.collectAsState().value.linkPreviews
+                val linked = remember(post.metadata.embeds, previews) { cardAddress(post, previews) }
+                OtherWays(rememberLinkWays(linked).others, site = linked?.let(::realHost)) { app -> close(); linked?.let { nav.openIn(it, app) } }
                 if (!pending) ActionRow(Icons.Outlined.Link, "Copy link") {
                     val team = repo.channels.value[post.channelId]?.teamId?.let { id -> repo.teams.value.firstOrNull { it.id == id } }
                         ?: repo.teams.value.firstOrNull { it.id == repo.currentTeamId.value } ?: repo.teams.value.firstOrNull()

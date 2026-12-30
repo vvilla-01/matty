@@ -26,6 +26,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.clip
@@ -346,13 +348,18 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
         }
         nav.heldLink?.let { url ->
             val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            val ways = rememberLinkWays(url)
             MattyDialog("Link", onDismiss = { nav.heldLink = null }, icon = Icons.Outlined.Link, actions = {
                 TextButton(onClick = { nav.heldLink = null; clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)) }) { Text("Copy link") }
                 // Seen in full is agreed to, unless what was seen doesn't say where it goes: then openUrl asks.
-                TextButton(onClick = { nav.heldLink = null; if (saysItsSite(url)) nav.openAgreed(OutsideLink(url)) else nav.openUrl(url) }) { Text("Open") }
+                TextButton(onClick = { nav.heldLink = null; if (saysItsSite(url)) nav.openAgreed(OutsideLink(url)) else nav.openUrl(url) }) { Text(openWords(ways.app)) }
             }) {
-                Text(url, style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary, maxLines = 6,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(url, style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary, maxLines = 6,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if (ways.others.isNotEmpty()) Spacer(Modifier.height(8.dp))
+                    OtherWays(ways.others) { app -> nav.heldLink = null; if (saysItsSite(url)) nav.openAgreed(OutsideLink(url, app = app)) else nav.openIn(url, app) }
+                }
             }
         }
         serverSwitch.Question()

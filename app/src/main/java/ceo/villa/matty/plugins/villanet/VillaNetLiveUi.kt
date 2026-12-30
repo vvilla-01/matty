@@ -130,6 +130,7 @@ import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.theme.Matty
 import ceo.villa.matty.ui.theme.VillaNetRed
+import ceo.villa.matty.ui.twitchWords
 import coil3.compose.AsyncImage
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
@@ -521,7 +522,7 @@ private fun StreamHero(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHos
     val outside = s.isTwitch && !plugin.twitchHereNow()
     Column(
         modifier.fillMaxWidth().padding(bottom = 20.dp).clip(VideoShape)
-            .combinedClickable(onClickLabel = if (outside) "Open on Twitch" else "Watch", onLongClickLabel = ABOUT_STREAM, onLongClick = about) { openStream(plugin, host, s) }
+            .combinedClickable(onClickLabel = if (outside) twitchWords(twitchChannelUrl(s.twitchLogin)) else "Watch", onLongClickLabel = ABOUT_STREAM, onLongClick = about) { openStream(plugin, host, s) }
             .semantics { contentDescription = streamDescription(s, now, voiceHere(snap, s.userId)) },
     ) {
         StreamThumb(api, host, s, livePreviews, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(VideoShape), twitchOutside = outside, uptime = uptimeOf(s, now))
@@ -560,7 +561,7 @@ private fun StreamRow(plugin: VillaNetPlugin, api: VillaNetApi, host: PluginHost
     Row(
         modifier.fillMaxWidth().padding(bottom = 4.dp).heightIn(min = 72.dp).clip(Matty.RowShape)
             .combinedClickable(
-                onClickLabel = when { outside -> "Open on Twitch"; s.isTwitch -> "Watch"; else -> "Switch to this stream" },
+                onClickLabel = when { outside -> twitchWords(twitchChannelUrl(s.twitchLogin)); s.isTwitch -> "Watch"; else -> "Switch to this stream" },
                 onLongClickLabel = ABOUT_STREAM, onLongClick = { plugin.watching.show(s, inPanel = true) },
             ) { openStream(plugin, host, s) }
             .semantics { contentDescription = streamDescription(s, now, voiceHere(snap, s.userId)) }

@@ -191,7 +191,7 @@ internal fun LinkedAccountIcons(plugin: VillaNetPlugin, userId: String, host: Pl
                         when {
                             // Android says itself that it was copied.
                             account.url == null -> clipboard.setText(AnnotatedString(account.name))
-                            // Twitch's app when it is there.
+                            // OpenTubeX or Twitch's app when it is there.
                             account.service == SignInService.Twitch -> openOutside(context, account.url)
                             else -> host.openUrl(account.url)
                         }

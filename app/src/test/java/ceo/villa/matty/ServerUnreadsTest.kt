@@ -31,6 +31,7 @@ import ceo.villa.matty.data.session.AppSettings
 import ceo.villa.matty.data.session.SavedServer
 import ceo.villa.matty.data.session.ServerPolicy
 import ceo.villa.matty.data.session.SessionStore
+import ceo.villa.matty.data.session.YouTubeApp
 import ceo.villa.matty.ui.activity.keptFromCaptures
 import ceo.villa.matty.ui.activity.stateLine
 import ceo.villa.matty.ui.activity.whereOf
@@ -272,10 +273,14 @@ class ServerUnreadsTest {
         assertFalse(first.confirmLinks)
         assertFalse("a test, which nobody is in unasked", first.avifTest)
         assertTrue("on from the start, as on the computer", first.evenVolume)
-        kept.settings().update { it.copy(photoQuality = PhotoQuality.Original, messagePreviews = false, confirmLinks = true, remotePictures = false, evenVolume = false, avifTest = true) }
+        assertTrue("used where it is installed", first.youTubeApp == YouTubeApp.Automatic && first.openTubeXLinks)
+        kept.settings().update { it.copy(photoQuality = PhotoQuality.Original, messagePreviews = false, confirmLinks = true, remotePictures = false, evenVolume = false, avifTest = true,
+            youTubeApp = YouTubeApp.FreeTube, openTubeXLinks = false) }
         val again = kept.settings().state.value
         assertEquals(PhotoQuality.Original, again.photoQuality)
         assertTrue(!again.messagePreviews && again.confirmLinks && !again.remotePictures && !again.evenVolume && again.avifTest)
+        assertTrue(again.youTubeApp == YouTubeApp.FreeTube && !again.openTubeXLinks)
+        assertEquals("a choice that a later Matty made", YouTubeApp.Automatic, Prefs().apply { values["youtube_app"] = "Other" }.settings().state.value.youTubeApp)
         assertTrue("0.1.42 had it off, and wrote that down with any other setting: nobody's choice", Prefs().apply { values["even_volume"] = false }.settings().state.value.evenVolume)
     }
 

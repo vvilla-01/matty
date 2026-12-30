@@ -497,8 +497,8 @@ and accounts need 4.11.0, and work hours and free times need 4.14.0. It covers:
   is starting; closing it, minimising Matty or the player's renderer dying (then "The player
   stopped." with **Try again**) ends it. A refusal shows "Couldn't start the player: " and the
   server's sentence. Otherwise, and with an older plugin, a tap opens `https://www.twitch.tv/<login>`
-  with `ACTION_VIEW`, so the Twitch app takes it when installed (a Custom Tab only when nothing
-  else can)
+  in OpenTubeX when it is installed (unless that is off in Settings), else with `ACTION_VIEW`, so the
+  Twitch app takes it when installed (a Custom Tab only when nothing else can)
 - Kept on the device (with the messages, under "Keep recent messages"): the boards (with
   everybody's awards) and the banners as last answered, with their tags, in one encrypted file
   in the server's own chats folder, written about 1.5 s after a change. They go on the shelves

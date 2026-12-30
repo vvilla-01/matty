@@ -441,13 +441,35 @@ class Navigator(
     /** Opens [link], which the person has seen where it goes and agreed to. */
     fun openAgreed(link: OutsideLink) {
         agreed = link.url
-        try { if (link.inApp) openInApp(link.url) else openUrl(link.url) } finally { agreed = null }
+        try {
+            when {
+                link.app != null -> openIn(link.url, link.app)
+                link.inApp -> openInApp(link.url)
+                else -> openUrl(link.url)
+            }
+        } finally { agreed = null }
     }
 
+    /** While a link opens as every other one, whatever app Settings has for it. */
+    private var usualWay = false
+
+    /** Opens [url] in [app], picked for this one link. */
+    fun openIn(url: String, app: LinkApp) {
+        if (asks(url, inApp = true, app)) return
+        val link = videoLinkOf(url)
+        if (app != LinkApp.Usual && link != null && app.open(context, link)) return
+        agreed = url
+        usualWay = true
+        try { if (url.toWebUrlOrNull()?.isHttps == true) openInApp(url) else openUrl(url) } finally { agreed = null; usualWay = false }
+    }
+
+    /** Whether [url] went to the app that Settings has for such links. */
+    private fun handedOn(url: String): Boolean = !usualWay && openInLinkApp(context, url)
+
     /** Whether [url] waits for a yes first; then the question is up. */
-    private fun asks(url: String, inApp: Boolean): Boolean {
+    private fun asks(url: String, inApp: Boolean, app: LinkApp? = null): Boolean {
         if (agreed != null || !asksBefore(url, c.settings.value.confirmLinks, repo.client::isSameOrigin)) return false
-        outsideLink = OutsideLink(url, inApp)
+        outsideLink = OutsideLink(url, inApp, app)
         return true
     }
 
@@ -473,6 +495,7 @@ class Navigator(
             Regex("^/[^/]+/messages/@([a-zA-Z0-9._\\-]+)").find(path)?.let { m -> openUsername(m.groupValues[1]); return }
         }
         if (asks(target, inApp = false)) return
+        if (handedOn(target)) return
         // One with no scheme is https: the same reading a link's words are checked against (LinkHosts.kt).
         val uri = runCatching { Uri.parse(asOpened(target)) }.getOrNull() ?: return
         // Message text, attachments and link previews are written by other people: only web
@@ -482,7 +505,7 @@ class Navigator(
                 CustomTabsIntent.Builder()
                     .setDefaultColorSchemeParams(CustomTabColorSchemeParams.Builder().setToolbarColor(0xFF000000.toInt()).build())
                     .setShowTitle(true).build()
-                    .apply { intent.addCategory(Intent.CATEGORY_BROWSABLE) }
+                    .apply { intent.addCategory(Intent.CATEGORY_BROWSABLE); if (straysToLinkApp(context, uri, usualWay)) intent.toBrowser() }
                     .launchUrl(context, uri)
             }.onFailure { browse(uri) }
             "mailto", "tel" -> browse(uri)
@@ -492,10 +515,13 @@ class Navigator(
 
     /**
      * A YouTube or Spotify card's own address (https, built by Matty from the link's checked id):
-     * to their app when it is installed, so it plays there; in a Custom Tab otherwise.
+     * to the app that Settings has for YouTube, or to their own when it is installed, so it plays
+     * there; in a Custom Tab otherwise.
      */
     override fun openInApp(url: String) {
         if (url.toWebUrlOrNull()?.isHttps != true || asks(url, inApp = true)) return
+        if (handedOn(url)) return
+        if (straysToLinkApp(context, Uri.parse(url), usualWay)) return openUrl(url)
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
         if (context !is android.app.Activity) view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

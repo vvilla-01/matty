@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.theme.Matty
 import ceo.villa.matty.ui.theme.VillaNetRed
+import ceo.villa.matty.ui.twitchWords
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.memory.MemoryCache
@@ -148,7 +149,7 @@ private fun AlsoOnTwitch(page: String) {
     val context = LocalContext.current
     val c = Matty.colors
     Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = "Open on Twitch", role = Role.Button) { openOutside(context, page) }.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable(onClickLabel = twitchWords(page), role = Role.Button) { openOutside(context, page) }.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(ALSO_ON_TWITCH, color = c.title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))

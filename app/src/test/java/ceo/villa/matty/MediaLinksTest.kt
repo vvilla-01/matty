@@ -49,6 +49,9 @@ class MediaLinksTest {
         val list = "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI"
         assertEquals("https://www.youtube.com/playlist?list=$list", canonical("https://www.youtube.com/playlist?list=$list&si=x"))
         assertEquals("https://music.youtube.com/playlist?list=$list", canonical("https://music.youtube.com/playlist?list=$list"))
+        // Two names under "embed" are as long as a video's id.
+        assertEquals("https://www.youtube.com/playlist?list=$list", canonical("https://www.youtube-nocookie.com/embed/videoseries?list=$list"))
+        assertEquals(null, mediaLinkOf("https://www.youtube.com/embed/live_stream?channel=UC1"))
         // The kind drives the card's tag.
         assertEquals(MediaLink.YouTube.Kind.Shorts, (mediaLinkOf("https://youtube.com/shorts/$id") as MediaLink.YouTube).kind)
         assertEquals(MediaLink.YouTube.Kind.Live, (mediaLinkOf("https://youtube.com/live/$id") as MediaLink.YouTube).kind)

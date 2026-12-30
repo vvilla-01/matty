@@ -73,7 +73,7 @@ private fun YouTubeCard(card: MediaCard, link: MediaLink.YouTube) {
     val src = rememberPicture(card)
     Column(
         Modifier.widthIn(max = 320.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.card)
-            .combinedClickable(onClickLabel = "Open in YouTube", onClick = { actions.openInApp(link.canonical) }, onLongClick = longPress)
+            .combinedClickable(onClickLabel = "Open the link", onClick = { actions.openInApp(link.canonical) }, onLongClick = longPress)
             .semantics(mergeDescendants = true) {},
     ) {
         // Dark under the picture, so a card without one is a dark tile with the play mark; Crop
