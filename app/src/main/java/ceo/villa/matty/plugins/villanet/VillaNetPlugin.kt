@@ -46,11 +46,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
  */
 class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     override val id = VILLANET_ID
-    /** Until the server says what it calls the plugin: see [displayName]. */
-    override val name = PRODUCT_NAME
+    /** The plugin itself, where plugins are listed. What this server calls it is [displayName]. */
+    override val name = ADMIN_PRODUCT
+    override val icon = ceo.villa.matty.R.drawable.vn_plugin
     /** Links posted before 4.0.0 name the plugin's earlier id, and stand for the same clips and plans. */
     override val formerIds = setOf(PREDECESSOR_ID)
-    override val description = "Watch live streams, browse and vote on clips, see who is live, join voice channels and talk, and join planned streams."
+    override val description = "Matty's companion on your server: live streams, clips, plans, voice channels and awards."
     override val postTypes = setOf(POST_CLIP, POST_PLAN)
 
     var api: VillaNetApi? = null; private set
@@ -73,8 +74,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
      */
     val shownName: String get() = nameOf(_access.value)
 
+    /** [shownName] for a screen, everywhere but in the list of plugins, which has [name]. */
     @Composable
-    override fun displayName(): String {
+    fun displayName(): String {
         val a by access.collectAsState()
         return nameOf(a)
     }
@@ -1014,7 +1016,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         )
     }
 
-    /** What the app found of the plugin's release and of itself here, where the plugin is listed, in Settings, Verification, and as marks in the panel's menu. */
+    /** What the app found of the plugin's release and of itself here: in Settings, Verification, and as marks in the panel's menu. */
     @Composable
     override fun checks(): List<ceo.villa.matty.plugins.PluginCheck> {
         val found by release.collectAsState()
