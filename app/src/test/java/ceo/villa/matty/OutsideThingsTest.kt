@@ -6,7 +6,9 @@ import ceo.villa.matty.plugins.Ongoing
 import ceo.villa.matty.ui.asksBefore
 import ceo.villa.matty.ui.chat.TappedPictures
 import ceo.villa.matty.ui.chat.apartIn
+import ceo.villa.matty.ui.chat.measureOf
 import ceo.villa.matty.ui.chat.pictureWaits
+import ceo.villa.matty.ui.chat.shapeOf
 import ceo.villa.matty.ui.chat.standsApart
 import ceo.villa.matty.ui.components.dockLine
 import ceo.villa.matty.ui.components.videoClock
@@ -159,7 +161,46 @@ class OutsideThingsTest {
         for (url in listOf(icon, badge, "http://a.example/b.gif", "file:///sdcard/b.gif", "b.gif")) assertFalse(url, apart(url))
         val view = source("ui/chat/MarkdownView.kt")
         assertTrue("Markdown.parse(text, apart)" in view)
-        assertTrue("drawn like any other picture, by the same switch", "is MdBlock.Image -> PostMediaImage(url = b.url, meta = images[b.url], alt = b.alt)" in view)
+        assertTrue("drawn like any other picture, by the same switch", "is MdBlock.Image -> PostMediaImage(b.url, images, alt = b.alt)" in view)
+    }
+
+    @Test fun `a picture posted just now has the size the server measured, though the message leads through its image proxy`() {
+        val client = MattermostClient("https://chat.example/mm", "token", OkHttpClient())
+        val gif = "https://media.giphy.com/media/x/200.gif?cid=1&rid=200.gif"
+        val icon = "https://a.example/i.png"
+        fun behind(route: String, url: String) = "https://chat.example/mm/$route?url=" + java.net.URLEncoder.encode(url, "UTF-8")
+        for (route in listOf("api/v4/image", "plugins/ceo.villa.matty/api/v1/picture")) {
+            val shown = behind(route, gif)
+            val size = PostImage(200, 150, "gif")
+            // Mattermost measures a new message first and changes the addresses in it after, so what it sends out
+            // has the size under the picture's own address. Loaded later, the same message has it under the new one.
+            assertEquals("posted just now", size, measureOf(shown, mapOf(gif to size), client))
+            assertEquals("loaded later", size, measureOf(shown, mapOf(shown to size), client))
+            assertEquals("no image proxy", size, measureOf(gif, mapOf(gif to size), client))
+            assertNull("another picture's size", measureOf(shown, mapOf(icon to size), client))
+            assertNull(measureOf(shown, emptyMap(), client))
+            // An icon posted just now stays among its words, as it does later.
+            val apart = apartIn(mapOf(icon to PostImage(16, 16, "png"), gif to size), client, proxy = true)
+            assertFalse("an icon", apart(behind(route, icon)))
+            assertTrue(apart(shown))
+        }
+        assertNull("no one address", measureOf("https://chat.example/mm/api/v4/image?url=", mapOf(gif to PostImage(2, 1, "gif")), client))
+    }
+
+    @Test fun `a picture the server hasn't measured takes its own shape once it is in, not a box with bars`() {
+        assertEquals(4f / 3f, shapeOf(PostImage(200, 150, "gif"))!!, 0.001f)
+        for (nothing in listOf(null, PostImage(), PostImage(200, 0, "gif"), PostImage(0, 150, "gif"))) assertNull("$nothing", shapeOf(nothing))
+        val parts = source("ui/chat/MessageParts.kt")
+        val picture = parts.substring(parts.indexOf("fun PostMediaImage("), parts.indexOf("fun FileAttachments("))
+        // The server's size first, then the shape learned from the picture, and only until that is in a 16:9 box.
+        assertTrue("shapeOf(meta) ?: container.mediaShapes.shape(address) ?: (16f / 9f)" in picture)
+        assertTrue("val meta = remember(url, images, repo) { measureOf(url, images, repo.client) }" in picture)
+        // A message on its way has the picture's own address and the one that comes back has the proxy's: one shape for both.
+        assertTrue("val address = remember(url, repo) { repo.client.behindProxy(url).orEmpty().ifEmpty { url } }" in picture)
+        assertTrue("if (contentScale == ContentScale.Fit && shapeOf(meta) == null && image.height > 0) container.mediaShapes.learn(address, image.width.toFloat() / image.height)" in picture)
+        assertTrue("val shapesLearned by container.mediaShapes.version.collectAsState()" in picture)
+        assertTrue("val ratio by animateFloatAsState(shape, tween(TILE_RESIZE_MS)" in picture)
+        for (file in listOf("ui/chat/MessageParts.kt", "ui/chat/MarkdownView.kt")) assertFalse("$file: sizes are looked up in one place", Regex("""images\[""").containsMatchIn(source(file)))
     }
 
     @Test(timeout = 60_000) fun `an address whose site is far too long to be one is not read as a picture`() {

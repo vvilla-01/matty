@@ -7,7 +7,8 @@ import kotlinx.coroutines.flow.update
 
 /**
  * The true shapes of pictures whose stored size is not the shape they show at (an upload whose
- * size ignores its turn), learned when one is decoded or measured before it is sent, by file id.
+ * size ignores its turn), learned when one is decoded or measured before it is sent, by file id;
+ * and those of other sites' pictures the server hasn't measured, by the picture's own address.
  * The first shape learned for a file is kept: a tile takes it once, and a later decode at another
  * scale never moves it again. Which pictures have been decoded is kept too, so a picture whose
  * shape is just what its tile guessed counts as [known]. [version] moves each time a file is first
