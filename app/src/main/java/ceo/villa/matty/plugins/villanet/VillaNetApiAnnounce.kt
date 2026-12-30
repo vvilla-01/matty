@@ -43,14 +43,15 @@ data class VnCard(
 internal const val ANNOUNCE_ONCE = "once"
 internal const val ANNOUNCE_DAYS = "days"
 internal const val ANNOUNCE_WEEKLY = "weekly"
+internal const val ANNOUNCE_MONTHLY = "monthly"
 
 @Serializable
 data class VnAnnounceSchedule(
-    /** [ANNOUNCE_ONCE], [ANNOUNCE_DAYS] or [ANNOUNCE_WEEKLY]. */
+    /** [ANNOUNCE_ONCE], [ANNOUNCE_DAYS], [ANNOUNCE_WEEKLY] or [ANNOUNCE_MONTHLY]. */
     val kind: String = ANNOUNCE_WEEKLY,
     /** The time zone the dates and the time are in, "Europe/London". */
     val zone: String = "",
-    /** The day it is posted on, or the first one: "2026-10-05". */
+    /** The day it is posted on, or the first one: "2026-10-05". For [ANNOUNCE_MONTHLY] also which weekday of the month: here the first Monday. */
     val date: String = "",
     /** "09:00". */
     val time: String = "",
@@ -84,6 +85,8 @@ data class VnAnnouncement(
     val finished: Boolean = false,
     /** The newest copy, or why there is none. */
     val last: VnAnnounceCopy? = null,
+    /** Whether it is the one the plugin came with, unchanged. */
+    val readyMade: Boolean = false,
     /** "Team / Channel" by id; "" for one that can't be found. */
     val channelNames: Map<String, String> = emptyMap(),
 )
@@ -194,6 +197,6 @@ internal fun announcementSent(a: VnAnnouncement, was: JsonObject?): JsonObject {
 }
 
 /** What the server says about an announcement and takes from nobody. */
-private val SAID_ONLY = setOf("next", "finished", "last", "channelNames", "dueFrom", "madeBy", "madeAt", "changedBy", "changedAt")
+private val SAID_ONLY = setOf("next", "finished", "last", "readyMade", "channelNames", "dueFrom", "madeBy", "madeAt", "changedBy", "changedAt")
 
 private fun unknown(sent: JsonElement?, known: Set<String>): Map<String, JsonElement> = (sent as? JsonObject).orEmpty().filterKeys { it !in known }

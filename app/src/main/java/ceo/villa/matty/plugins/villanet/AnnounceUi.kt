@@ -90,7 +90,7 @@ private fun AnnouncementList(plugin: VillaNetPlugin, host: PluginHost, onClose: 
         if (d.announcements.isEmpty()) item(key = "none") { PageLine("An announcement is a message the bot posts in the channels you choose, once or again and again.") }
         items(d.announcements, key = { "a:" + it.view.id }) { a ->
             val v = a.view
-            ModerationRow(v.name, listOf(stateWords(v, d.on, now), scheduleWords(v.schedule), channelsWords(v)).joinToString("\n"), enabled = !work.busy, onOpen = { chosen = a }) {
+            ModerationRow(v.name, listOfNotNull(stateWords(v, d.on, now), scheduleWords(v.schedule), channelsWords(v), AnnounceWords.READY_MADE.takeIf { v.readyMade }).joinToString("\n"), enabled = !work.busy, onOpen = { chosen = a }) {
                 Icon(if (v.paused) Icons.Outlined.PauseCircleOutline else Icons.Outlined.Campaign, null, tint = Matty.colors.icon, modifier = Modifier.size(24.dp))
             }
         }
