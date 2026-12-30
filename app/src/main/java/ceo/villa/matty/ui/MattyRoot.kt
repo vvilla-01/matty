@@ -46,7 +46,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -241,7 +240,12 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
     CompositionLocalProvider(LocalRepo provides repo, LocalActions provides nav, LocalNotices provides notices) {
         if (!ready) {
             val unreached by repo.unreached.collectAsState()
-            Splash(repo.server.url, fatal, unreached, onRetry = { container.sessions.activate(repo.server) }, onSignOut = { container.sessions.signOut() })
+            // Not reached because Android keeps Matty from the local network: that is said, and asked for.
+            // Known before the start fails, so that its page says so from the first.
+            val url = repo.server.url
+            val kept by remember(url) { container.localNetwork.keptFrom(url) }.collectAsState(false)
+            // Until there is an answer, StartCover is all there is to see.
+            fatal?.let { NotStarted(it, blocked = unreached && kept, onRetry = { container.sessions.activate(repo.server) }, onSignOut = { container.sessions.signOut() }) }
             return@CompositionLocalProvider
         }
         if (addingServer) {
@@ -369,6 +373,7 @@ private fun Session(activity: MainActivity, repo: ChatRepository, nav: Navigator
             }
         }
     }
+    StartCover(activity.startWindow, waiting = !ready && fatal == null)
 }
 
 @Composable
@@ -464,36 +469,30 @@ private fun handleIntent(intent: Intent, nav: Navigator, repo: ChatRepository, o
     @Suppress("UNUSED_EXPRESSION") c
 }
 
+/** In place of the chats when the start failed, with what to do about it; [blocked] when Android keeps Matty from the local network. */
 @Composable
-private fun Splash(url: String, error: String?, unreached: Boolean, onRetry: () -> Unit, onSignOut: () -> Unit) {
+private fun NotStarted(error: String, blocked: Boolean, onRetry: () -> Unit, onSignOut: () -> Unit) {
     val c = Matty.colors
     val network = LocalContext.current.container.localNetwork
-    // Not reached because Android keeps Matty from the local network: that is said, and asked for.
-    val kept by remember(url) { network.keptFrom(url) }.collectAsState(false)
-    val blocked = error != null && unreached && kept
     // Allowed, or on another network: tried again at once.
     var waits by remember { mutableStateOf(false) }
-    LaunchedEffect(blocked) { if (blocked) waits = true else if (waits) { waits = false; if (error != null) onRetry() } }
+    LaunchedEffect(blocked) { if (blocked) waits = true else if (waits) { waits = false; onRetry() } }
     Column(Modifier.fillMaxSize().background(c.background).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Box(Modifier.size(112.dp).background(c.pill, CircleShape), contentAlignment = Alignment.Center) {
             Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(112.dp), colorFilter = ColorFilter.tint(c.icon))
         }
         Spacer(Modifier.height(28.dp))
-        if (error == null) {
-            LoadingIndicator(Modifier.size(48.dp))
-        } else {
-            Text(if (error == TwoFactor.SET_UP_ON_WEB) "Two-factor authentication needed" else "Couldn't connect", style = MaterialTheme.typography.titleMedium, color = c.title)
-            Spacer(Modifier.height(6.dp))
-            Text(if (blocked) localNetworkWords(LocalNetwork.SERVER_NEEDS) else error, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(20.dp))
-            if (blocked) {
-                PillButton("Allow", primary = true, modifier = Modifier.fillMaxWidth(), height = 56.dp, onClick = network::ask)
-                Spacer(Modifier.height(10.dp))
-            }
-            PillButton("Try again", primary = !blocked, modifier = Modifier.fillMaxWidth(), height = if (blocked) 48.dp else 56.dp, onClick = onRetry)
+        Text(if (error == TwoFactor.SET_UP_ON_WEB) "Two-factor authentication needed" else "Couldn't connect", style = MaterialTheme.typography.titleMedium, color = c.title)
+        Spacer(Modifier.height(6.dp))
+        Text(if (blocked) localNetworkWords(LocalNetwork.SERVER_NEEDS) else error, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(20.dp))
+        if (blocked) {
+            PillButton("Allow", primary = true, modifier = Modifier.fillMaxWidth(), height = 56.dp, onClick = network::ask)
             Spacer(Modifier.height(10.dp))
-            PillButton("Sign out", modifier = Modifier.fillMaxWidth(), onClick = onSignOut)
         }
+        PillButton("Try again", primary = !blocked, modifier = Modifier.fillMaxWidth(), height = if (blocked) 48.dp else 56.dp, onClick = onRetry)
+        Spacer(Modifier.height(10.dp))
+        PillButton("Sign out", modifier = Modifier.fillMaxWidth(), onClick = onSignOut)
     }
 }
 

@@ -1,0 +1,6 @@
+<resources>
+    <!-- The ground of the start window: the background of the look Matty opens in (ui/theme/Theme.kt). -->
+    <color name="start_oled">#000000</color>
+    <color name="start_dim">#131316</color>
+    <color name="start_light">#FFFFFF</color>
+</resources>
