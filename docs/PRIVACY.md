@@ -189,6 +189,14 @@ where your file manager
 and other apps allowed to see videos can find it. It stays there after you sign out; delete it
 like any other video. Your server notes that you downloaded that clip.
 
+**Downloading a picture or a GIF.** Only when you tap **Download** with it full screen. An
+attachment comes from your server with your session. A GIF or picture from another site is saved
+from the copy Matty already has on the phone to show it; if that is gone, it is loaded once more the
+same way (from your server's copy or image proxy where it has one, else from that site, which never
+gets your session). It goes to the phone's shared Downloads/Matty folder, a picture from another
+site under a random name, where your file manager and other apps allowed to see pictures can find
+it. It stays there after you sign out; delete it like any other picture.
+
 **Reporting a clip.** Only when you tap the flag on a clip and then **Report**. Matty tells your
 server which clip, with your session; your server keeps that you reported it and when, and shows
 its admins how many people did.
@@ -308,7 +316,7 @@ could load it. The colors you choose are kept by the plugin with your account.
 
 **Levels.** Only on a server whose Matty Plugin is 4.8.0 or newer and whose admins have levels on.
 Matty sends nothing for them: the plugin works them out on your server from the messages posted
-there, and Matty only reads everybody's level, a profile's rank card and the Chat board.
+there, and Matty only reads everybody's level, the rank and progress on a profile and the Chat board.
 
 **Checking the app and the plugin.** How this copy of Matty is signed is read from Android on
 the phone, and sent nowhere on its own. Whether your server's Matty Plugin is a signed release is
@@ -331,6 +339,9 @@ session, for 30 days at most or until the session ends: whether it passed and wh
 version, the security level and boot state, what the app said of itself, and, when it passed, the
 certificate digest it passed with and, for a phone whose system is signed with a key of its own
 (GrapheneOS's, say), that key's digest. Its admins can see that list; the chain itself is not kept.
+From Matty Plugin 4.14.0, on a server whose admins have achievements on, a pass with Matty's own
+certificate also gives you the achievement "Official Matty for Android". The server keeps for good
+that you have it and since when, and shows everybody on it that you do.
 
 **Installing a plugin update.** Only for a system admin of a server, and only when they tap
 **Install** beside "Matty Plugin 4.5.0 is available" and say yes: Matty asks that server's Matty

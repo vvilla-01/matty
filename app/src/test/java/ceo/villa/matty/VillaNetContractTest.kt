@@ -40,6 +40,7 @@ import ceo.villa.matty.plugins.villanet.lookPicturesOffered
 import ceo.villa.matty.plugins.villanet.mayDo
 import ceo.villa.matty.plugins.villanet.personLookOf
 import ceo.villa.matty.plugins.villanet.personLooksOf
+import ceo.villa.matty.plugins.villanet.linkedAccounts
 import ceo.villa.matty.plugins.villanet.rankWords
 import ceo.villa.matty.plugins.villanet.voiceByeOffered
 import ceo.villa.matty.plugins.villanet.voiceTcpOn
@@ -492,14 +493,14 @@ class VillaNetContractTest {
         // are the server's; the app gives each a tile with its figures and nothing more.
         val tiles = VillaNetAwardLogic.tilesFor(b, "u-bob")
         assertEquals(
-            listOf("Runner-up", "Champion", "Top Snooper", "Best Clipper", "Biggest fan of Dave", "On the podium 1 month", "Monthly champion", "Monthly runner-up"),
+            listOf("Runner-up", "Champion", "Top Snooper", "Best Clipper", "Biggest fan of Dave", "On the podium 1 month", "Official Matty for Android", "Monthly champion", "Monthly runner-up"),
             tiles.map { it.title },
         )
         assertEquals(
-            listOf("All time · 1h", "${b.monthLabel} · 10m", "All time · 25h watching others", "All time · 12 upvotes on 3 clips", "25 hours watching", "Achievement"),
-            tiles.take(6).map { it.detail },
+            listOf("All time · 1h", "${b.monthLabel} · 10m", "All time · 25h watching others", "All time · 12 upvotes on 3 clips", "25 hours watching", "Achievement", "Achievement"),
+            tiles.take(7).map { it.detail },
         )
-        assertEquals(List(8) { 1 }, tiles.map { it.count })
+        assertEquals(List(9) { 1 }, tiles.map { it.count })
         // And who is whose biggest fan, the other way round, from the list.
         assertEquals("Bob Turner", VillaNetAwardLogic.biggestFan(b, "u-dave")?.fan)
         assertTrue(VillaNetAwardLogic.tilesFor(b, "u-nobody").isEmpty())
@@ -555,9 +556,13 @@ class VillaNetContractTest {
         assertEquals(null, steamGameOf(a, "acerin00000000000000000000"))
         assertEquals("offline", a.people.getValue("acerin00000000000000000000").steam?.state)
 
+        // Who connected what, for the icons beside their @username: Bob nothing but Twitch.
+        assertEquals(listOf("Dave", "Dave_TV", "Steve_Hytale"), linkedAccounts(a, "acdave00000000000000000000").map { it.name })
+        assertEquals("https://www.twitch.tv/bob_tv", linkedAccounts(a, "acbobk00000000000000000000").single().url)
+
         // What each is doing is the server's line, printed: Dave's stream is of the very game
         // Steam has him in, Boss is in a game with nothing on the air, and Bob, connected to
-        // nothing, is there for what their own stream says. Erin, in no game, is live with a movie
+        // Twitch alone, is there for what their own stream says. Erin, in no game, is live with a movie
         // tagged in What's on?: that is what she is streaming (the server's line since 3.6.1), and
         // it comes from the panel, by whatever name this server gives it.
         fun doing(kind: UserActivity.Kind, title: String, source: String) = PersonFacts(activity = UserActivity(kind, title, source))
@@ -903,10 +908,12 @@ class VillaNetContractTest {
         assertEquals(Triple("u-bob", 12, 3), b.bestClipper?.let { Triple(it.userId, it.upvotes, it.clips) })
         assertEquals("a clip by its id, asked for only by those who may watch it", "00000000000000a1", b.bestClipper?.bestClip?.id)
         // The achievements there are, with the server's name for every step, and who stands on which.
-        assertEquals(listOf("streamed" to "hours", "podium" to "months"), b.achievementKinds.map { it.id to it.unit })
+        assertEquals(listOf("streamed" to "hours", "podium" to "months", "android" to "app", "plasma" to "app"), b.achievementKinds.map { it.id to it.unit })
         b.achievementKinds.forEach { assertEquals("a name for every step of ${it.id}", it.tiers.size, it.names.size) }
         assertEquals(listOf("u-bob", "u-dave"), ladder(b.achievementKinds[1], b.achievements).last().people.map { it.userId })
         assertEquals("On the podium 1 month", stepName(b.achievementKinds[1], 1))
+        assertEquals("Matty Plasma", b.achievementKinds.last().name)
+        assertEquals(listOf("u-dave"), ladder(b.achievementKinds.last(), b.achievements).single().people.map { it.userId })
         assertEquals(listOf(BoardTab.Streamers, BoardTab.Snoopers, BoardTab.Clippers, BoardTab.Achievements), boardTabs(b, clipsOn = false, chatOn = false, own = false))
         // Switched off, a board is absent, and its tab with it.
         val quiet = decoded("boards-quiet.json", VnBoards.serializer())

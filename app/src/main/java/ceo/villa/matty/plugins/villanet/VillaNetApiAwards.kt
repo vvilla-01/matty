@@ -37,7 +37,7 @@ data class VnBestClipper(
 @Serializable
 data class VnClipRef(val id: String = "")
 
-/** One family of achievements: what it counts ([unit]: hours, months or thumbs), its steps, and each step's name. */
+/** One family of achievements: what it counts ([unit]: hours, months, thumbs, or app for an official app), its steps, and each step's name. */
 @Serializable
 data class VnAchievementKind(
     val id: String = "",
