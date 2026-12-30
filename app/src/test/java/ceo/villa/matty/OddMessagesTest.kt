@@ -44,10 +44,13 @@ import ceo.villa.matty.ui.chat.MdPiece
 import ceo.villa.matty.ui.chat.MediaCard
 import ceo.villa.matty.ui.chat.Mentions
 import ceo.villa.matty.ui.chat.buildInline
+import ceo.villa.matty.ui.chat.Quotes
 import ceo.villa.matty.ui.chat.drawnAttachments
 import ceo.villa.matty.ui.chat.highlightCode
 import ceo.villa.matty.ui.chat.linkTextNamesAnotherHost
 import ceo.villa.matty.ui.chat.mediaLinkOf
+import ceo.villa.matty.ui.chat.quoteKey
+import ceo.villa.matty.ui.chat.readQuote
 import ceo.villa.matty.ui.chat.readable
 import ceo.villa.matty.ui.chat.spotifySnippet
 import ceo.villa.matty.ui.chat.textBesideCard
@@ -124,6 +127,14 @@ class OddMessagesTest {
             textBesideCard(text, card)
             Mentions.unknown(listOf(text), { false })
             MdPiece.emojiNames(text)
+            readQuote(text)
+            readQuote("> x\n\n$text")
+            quoteKey(text) { null }
+            // Quoted almost as it was said, by the last of many who said it.
+            val said = List(20) { Post(id = "p$it", rootId = "root", userId = "u", createAt = it.toLong(), message = "x$text") }
+            val reply = Post(id = "reply", rootId = "root", createAt = 100, message = "> ${text.take(text.length / 2)}b\n\nlol")
+            Quotes().run { read(said + reply, setOf("root"), setOf("root")); of(reply) }
+            Markdown.plain(text, whole = true) { null }
         }
     }
 

@@ -416,7 +416,7 @@ class Navigator(
         openFocus(postFocus(post, repo.collapsedThreads, repo.channels.value.containsKey(post.channelId), ++focusAsked))
 
     /** The thread of [rootId], at the message [postId]. */
-    fun openPostInThread(postId: String, channelId: String, rootId: String) =
+    override fun openPostInThread(postId: String, channelId: String, rootId: String) =
         openFocus(threadFocus(postId, channelId, rootId, ++focusAsked))
 
     private fun openFocus(f: PostFocus) {

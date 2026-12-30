@@ -269,6 +269,61 @@ class ChatServerTest {
     private fun thread(id: String, channel: String, unread: Int = 1, following: Boolean = true) =
         UserThread(id = id, unreadReplies = unread, isFollowing = following, post = Post(id = id, channelId = channel))
 
+    @Test fun theThreadOfAQuoteComesWholeAndOnce() {
+        fun page(more: Boolean, vararg ids: String) = 200 to
+            """{"has_next":$more,"order":[],"posts":{${ids.joinToString(",") { """"$it":{"id":"$it","channel_id":"c1","user_id":"bob","root_id":"${if (it == "r1") "" else "r1"}","create_at":${it.drop(1)},"update_at":5,"message":"words $it"}""" }}}}"""
+        var down = true
+        lateinit var repo: ChatRepository
+        answer = { line, _ -> when {
+            "/posts/r1/thread" !in line -> null
+            down -> 502 to "{}"
+            "fromPost=p3" in line -> {
+                // While the answer is on its way one is deleted and one changed.
+                repo.removeLocal("p4")
+                repo.posts.value += "p5" to Post(id = "p5", rootId = "r1", channelId = "c1", updateAt = 6, message = "changed")
+                page(false, "r1", "p4", "p5", "p6")
+            }
+            else -> page(true, "r1", "p2", "p3")
+        } }
+        repo = repo()
+        fun ask() = runBlocking { repo.askWholeThread("r1")?.join() }
+        val loads = { asked.count { "/posts/r1/thread" in it } }
+        ask()
+        assertTrue(repo.posts.value.isEmpty())
+        assertTrue(repo.wholeThreads.value.isEmpty())
+        down = false
+        ask(); ask()
+        assertEquals(setOf("r1", "p2", "p3", "p5", "p6"), repo.posts.value.keys)
+        assertEquals("changed", repo.posts.value["p5"]!!.message)
+        assertEquals(setOf("r1"), repo.wholeThreads.value)
+        assertEquals("one that failed, then two pages, then none", 3, loads())
+        // What came for a quote is no message of the channel's list, nor the thread as it is opened.
+        assertTrue(repo.timelines.value["c1"]!!.order.isEmpty())
+        assertTrue(repo.threadOrders.value.isEmpty())
+    }
+
+    @Test fun aThreadLongerThanIsAskedForIsNotTakenForWhole() {
+        answer = { line, _ -> if ("/posts/r1/thread" !in line) null else (if ("fromPost" in line) "p3" else "p2").let { id ->
+            200 to """{"has_next":true,"order":[],"posts":{"$id":{"id":"$id","channel_id":"c1","root_id":"r1","create_at":${id.drop(1)}}}}"""
+        } }
+        val repo = repo()
+        repeat(2) { runBlocking { repo.askWholeThread("r1", max = 4, perPage = 2)?.join() } }
+        assertEquals(setOf("p2", "p3"), repo.posts.value.keys)
+        assertEquals(2, asked.count { "/posts/r1/thread" in it })
+        assertTrue(repo.wholeThreads.value.isEmpty())
+    }
+
+    @Test fun withAPageComeTheWholeThreadsOfItsReplies() {
+        answer = { line, _ -> if (!line.startsWith("GET /channels/c1/posts")) null else 200 to
+            """{"order":["a","b"],"posts":{"a":{"id":"a","channel_id":"c1","root_id":"r1","create_at":9},"b":{"id":"b","channel_id":"c1","create_at":8},"r1":{"id":"r1","channel_id":"c1","create_at":1}}}""" }
+        val repo = repo()
+        repo.timelines.value = emptyMap()
+        runBlocking { repo.openChannel("c1") }
+        assertEquals(setOf("r1"), repo.wholeThreads.value)
+        assertEquals(listOf("a", "b"), repo.timelines.value["c1"]!!.order.take(2))
+        assertNull(repo.askWholeThread("r1"))
+    }
+
     @Test fun whatWasReadLeavesTheThreadsUnreadList() {
         val l = listOf(thread("a", "c1", 3), thread("b", "c2", 2), thread("c", "c1", 1))
         assertEquals(listOf(0, 2, 1), threadsRead(l, "a", "c1", 0, 0).map { it.unreadReplies })

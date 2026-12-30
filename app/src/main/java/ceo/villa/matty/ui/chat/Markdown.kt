@@ -426,8 +426,11 @@ object Markdown {
         return out
     }
 
-    /** Plain text for previews and notifications. A picture among words is named there, as its words are what there is to read of it. */
-    fun plain(text: String, emojiLookup: (String) -> String?): String = buildString {
+    /**
+     * Plain text for previews and notifications. A picture among words is named there, as its words are what there is to read of it.
+     * [whole]: with every word of its lists, tables and code, for a place that stands in for the text itself.
+     */
+    fun plain(text: String, whole: Boolean = false, emojiLookup: (String) -> String?): String = buildString {
         fun walk(list: List<MdInline>) {
             list.forEach { el ->
                 when (el) {
@@ -445,18 +448,27 @@ object Markdown {
                 }
             }
         }
-        parse(text).forEach { b ->
-            if (isNotEmpty()) append(' ')
-            when (b) {
-                is MdBlock.Paragraph -> walk(b.inlines)
-                is MdBlock.Heading -> walk(b.inlines)
-                is MdBlock.Code -> append(b.code.lineSequence().firstOrNull().orEmpty())
-                is MdBlock.Quote -> append("“…”")
-                is MdBlock.ListBlock -> append("• …")
-                is MdBlock.Table -> append("[table]")
-                is MdBlock.Image -> append("GIF")
-                MdBlock.Rule -> {}
+        fun blocks(list: List<MdBlock>) {
+            list.forEach { b ->
+                if (isNotEmpty() && !endsWith(' ')) append(' ')
+                when (b) {
+                    is MdBlock.Paragraph -> walk(b.inlines)
+                    is MdBlock.Heading -> walk(b.inlines)
+                    is MdBlock.Code -> if (whole) append(b.code.trim().replace('\n', ' ')) else append(b.code.lineSequence().firstOrNull().orEmpty())
+                    is MdBlock.Quote -> if (whole) blocks(b.blocks) else append("“…”")
+                    is MdBlock.ListBlock -> if (whole) b.items.forEachIndexed { i, item ->
+                        if (isNotEmpty() && !endsWith(' ')) append(' ')
+                        val done = b.tasks.getOrNull(i)
+                        // "24. December" is a list to Markdown.
+                        append(if (done != null) (if (done) "☑ " else "☐ ") else if (b.ordered) "${b.start + i}. " else "• ")
+                        blocks(item)
+                    } else append("• …")
+                    is MdBlock.Table -> if (whole) (listOf(b.header) + b.rows).flatten().forEachIndexed { i, cell -> if (i > 0) append(" · "); walk(cell) } else append("[table]")
+                    is MdBlock.Image -> append("GIF")
+                    MdBlock.Rule -> {}
+                }
             }
         }
+        blocks(parse(text))
     }.trim()
 }

@@ -1080,6 +1080,7 @@ class ChatRepository(
             try {
                 val list = client.channelPosts(channelId, collapsed = collapsedThreads)
                 mergePosts(list)
+                noteWholeThreads(list)
                 noteHeard(channelId, list)
                 timelines.update {
                     val cur = it[channelId]
@@ -1314,6 +1315,7 @@ class ChatRepository(
         try {
             val list = client.channelPosts(channelId, before = oldest, perPage = perPage, collapsed = collapsedThreads)
             mergePosts(list)
+            noteWholeThreads(list)
             // Started afresh meanwhile (restored, reloaded from the newest page, dropped): this
             // page continues the old stretch and would leave a hole in the new one, and the
             // "loading" there now is the reload's own.
@@ -1623,6 +1625,49 @@ class ChatRepository(
         }
     }
 
+    /** Threads with all of their messages in [posts]: they came with a page of their channel, or on their own ([askWholeThread]). */
+    val wholeThreads = MutableStateFlow<Set<String>>(emptySet())
+    private val threadsAsked: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** Deleted since the session began: an answer that was on its way then still has them. */
+    private val removed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** With a reply in a page of a channel ([list]) Mattermost sends its whole thread, unless threads are folded away. */
+    private fun noteWholeThreads(list: PostList) {
+        if (collapsedThreads) return
+        val roots = list.order.mapNotNull { list.posts[it]?.rootId?.ifEmpty { null } }
+        if (roots.isNotEmpty()) wholeThreads.update { it + roots }
+    }
+
+    /**
+     * Asks for the thread of [rootId], up to [max] messages, into [posts] and nowhere else: for the
+     * message that one of its replies quotes. Once for each thread, and again only if it did not
+     * come. A longer one is never in [wholeThreads].
+     */
+    fun askWholeThread(rootId: String, max: Int = JUMP_MAX, perPage: Int = JUMP_PAGE): Job? {
+        if (rootId in wholeThreads.value || !threadsAsked.add(rootId)) return null
+        return scope.launch {
+            try {
+                var last: Post? = null
+                var asked = 0
+                while (asked < max) {
+                    val list = client.thread(rootId, last?.id, last?.createAt ?: 0, perPage)
+                    // What changed or was deleted while this was on its way stays so.
+                    val held = posts.value
+                    mergePosts(list.copy(posts = list.posts.filter { (id, p) -> id !in removed && held[id].let { it == null || it.updateAt < p.updateAt } }))
+                    asked += perPage
+                    last = list.posts.values.filter { it.id != rootId }.maxWithOrNull(compareBy({ it.createAt }, { it.id }))
+                    if (!list.hasNext || last == null) {
+                        wholeThreads.update { it + rootId }
+                        break
+                    }
+                }
+            } catch (e: Exception) {
+                threadsAsked -= rootId
+                if (e is CancellationException) throw e
+            }
+        }
+    }
+
     /** One pending "viewed" per channel: marking B read must never cancel marking A read. */
     private val viewJobs = HashMap<String, Job>()
 
@@ -1782,6 +1827,7 @@ class ChatRepository(
         // so only for that message. Shown inline (threads not folded away) they would otherwise
         // stay on screen, and be kept on the device.
         val gone = posts.value.values.filter { it.rootId == id }.mapTo(HashSet()) { it.id } + id
+        removed += gone
         posts.update { it - gone }
         sendStates.update { it - gone }
         outbox.remove(gone)

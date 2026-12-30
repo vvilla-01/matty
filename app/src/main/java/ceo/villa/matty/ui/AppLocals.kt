@@ -12,6 +12,8 @@ interface ChatActions {
     fun openChannel(channelId: String)
     fun openChannelByName(name: String)
     fun openThread(rootId: String)
+    /** The thread of [rootId], at the message [postId]. */
+    fun openPostInThread(postId: String, channelId: String, rootId: String) = openThread(rootId)
     fun openUrl(url: String)
     /** A YouTube or Spotify card's link: in their app when it is installed, otherwise as [openUrl] opens it. */
     fun openInApp(url: String) = openUrl(url)
