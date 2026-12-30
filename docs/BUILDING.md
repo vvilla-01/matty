@@ -85,7 +85,7 @@ app/src/main/java/ceo/villa/matty/
   data/repo/       ChatRepository — the live state of one server
   data/session/    saved servers (Keystore-sealed tokens), device settings
   data/emoji/      Mattermost's emoji set (assets/emoji.tsv)
-  data/giphy/      Giphy client for the GIF picker
+  data/giphy/      Giphy client for the GIF picker, and the server that asks Giphy in its place
   plugins/         MattyPlugin API, registry, and built-in modules (villanet/)
   push/            UnifiedPush: the connector, Web Push decryption, registering with the server
   service/         background connection + notifications
