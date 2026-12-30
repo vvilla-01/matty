@@ -232,8 +232,8 @@ This version works with Matty Plugin 4.0.0 or newer (contract revision 4); voice
 4.3.0, the voice server's own mute, the update line, the Admin page's card and a minimum Matty
 need 4.4.0, last online and Twitch inside Matty need 4.6.0, the kept top clips need 4.7.0,
 levels, looks, the WHIP address, members, voice over TCP, the phone's `bye`, announcements and the
-history cleanup need 4.8.0, changing the plugin's settings needs 4.10.0, and the reader's own stream
-and accounts need 4.11.0. It covers:
+history cleanup need 4.8.0, changing the plugin's settings needs 4.10.0, the reader's own stream
+and accounts need 4.11.0, and work hours and free times need 4.14.0. It covers:
 
 - The client contract it shares with the plugin (the plugin's `contract/README.md`): the app is
   written for one revision of it, says so when the server's plugin is older ("Matty Plugin needs an
@@ -538,6 +538,15 @@ and accounts need 4.11.0. It covers:
     (`soundsAsGood`). The plugin's times stay on its own clock, which its answers and events tell
     (`clockAhead`), so that a wait is as long here as there; the bars are drawn from that clock on
     every frame
+  - when everybody is free (`FreeTimesFeature.kt`), from plugin 4.14.0, whose snapshot then carries
+    `freeTimes`, for a reader who is linked or may join plans. `GET /free-times?zone=` as Plans opens
+    and whenever `freeTimes` or `schedule` in the snapshot moves while it is open (and every five
+    minutes while nothing was read, or a time it said has passed), and with `&at=` and `&plan=` 300 ms
+    after the last change of a time in the plan editor, or of those two, where a question that is
+    overtaken is cancelled on the wire. The server works it out and the app only words it
+    (`FreeTimesLogic.kt`, the contract's words). The reader's own hours are the page
+    `Route.Plugin(id, mapOf("hours" to "1"))`: `GET`, `PUT` and `DELETE /me/hours`, held in memory
+    while it is open and never written down
 - LIVE rings on streamers' avatars and a "Live on <name>" card with **Watch** on their profiles
 - The composer guard that refuses a bare Broadcast Box token
 - The three checks below, through `checks()`

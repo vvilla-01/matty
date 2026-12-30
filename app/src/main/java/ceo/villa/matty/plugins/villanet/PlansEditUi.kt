@@ -323,7 +323,7 @@ private fun PlanEditor(plugin: VillaNetPlugin, draft: PlanDraft) {
     }) {
         TitleFields(plugin, draft, "What are you streaming?")
         Spacer(Modifier.height(16.dp))
-        WhenFields(draft)
+        WhenFields(plugin, draft)
         Trouble(draft.trouble)
     }
 }
@@ -468,7 +468,7 @@ private const val PICK_TIME = 2
 
 /** The day and the time of [draft], each with Material's own picker, in the phone's time zone. */
 @Composable
-private fun WhenFields(draft: PlanDraft) {
+private fun WhenFields(plugin: VillaNetPlugin, draft: PlanDraft) {
     val c = Matty.colors
     var picking by rememberSaveable { mutableStateOf(0) }
     val zone = ZoneId.systemDefault()
@@ -479,6 +479,7 @@ private fun WhenFields(draft: PlanDraft) {
         PillButton(day, icon = Icons.Outlined.CalendarMonth, enabled = !draft.busy, modifier = Modifier.semantics { contentDescription = "Day: $day" }) { picking = PICK_DAY }
         PillButton(time, icon = Icons.Outlined.Schedule, enabled = !draft.busy, modifier = Modifier.semantics { contentDescription = "Time: $time" }) { picking = PICK_TIME }
     }
+    FreeAtTime(plugin, draft.startsAt, draft.plan?.id, now, enabled = !draft.busy) { draft.startAt(it) }
     val wrong = startTrouble(draft.startsAt, draft.plan?.startsAt, now)
     Text(wrong ?: startNote(draft.startsAt, now, zone), color = if (wrong != null) c.error else c.textSecondary, style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
@@ -496,8 +497,9 @@ private fun WhenFields(draft: PlanDraft) {
     }
 }
 
+/** The days to choose from, [days], with [day] chosen. [title] says which day is asked for, where that isn't plain. */
 @Composable
-internal fun DayPicker(day: LocalDate, days: ClosedRange<LocalDate>, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+internal fun DayPicker(day: LocalDate, days: ClosedRange<LocalDate>, onDismiss: () -> Unit, title: String? = null, onPick: (LocalDate) -> Unit) {
     val c = Matty.colors
     // A calendar needs height: on a phone on its side the date is typed instead.
     val short = LocalConfiguration.current.screenHeightDp < 480
@@ -522,7 +524,13 @@ internal fun DayPicker(day: LocalDate, days: ClosedRange<LocalDate>, onDismiss: 
             val picked = state.selectedDateMillis
             TextButton(onClick = { if (picked != null) onPick(pickerDay(picked)) }, enabled = picked != null) { Text("OK") }
         },
-    ) { DatePicker(state, Modifier.verticalScroll(rememberScrollState()), colors = colors, showModeToggle = !short) }
+    ) {
+        DatePicker(state, Modifier.verticalScroll(rememberScrollState()), colors = colors, showModeToggle = !short, title = {
+            // Where Material's own stands.
+            val place = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp)
+            if (title != null) Text(title, place) else DatePickerDefaults.DatePickerTitle(state.displayMode, place)
+        })
+    }
 }
 
 @Composable

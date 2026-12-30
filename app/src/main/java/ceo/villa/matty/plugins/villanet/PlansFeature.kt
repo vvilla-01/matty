@@ -213,7 +213,11 @@ internal class PlansFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
 
     // ---- what is open ----------------------------------------------------------------------------
 
-    fun planNew() { _editing.value = aside.plan(null) ?: PlanDraft(null, defaultStart(System.currentTimeMillis(), ZoneId.systemDefault())) }
+    /** The editor for a new plan, or the one that was left; at [start] when a time was chosen already. */
+    fun planNew(start: Long? = null) {
+        _editing.value = (aside.plan(null) ?: PlanDraft(null, start ?: defaultStart(System.currentTimeMillis(), ZoneId.systemDefault())))
+            .also { if (start != null) it.startAt(start) }
+    }
     fun change(p: VnPlan) { _editing.value = aside.plan(p) ?: PlanDraft(p, p.startsAt) }
     fun closeEditor() { _editing.value = null }
 

@@ -2,6 +2,8 @@ package ceo.villa.matty.ui
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -60,6 +62,15 @@ fun rememberListOnPage(name: String = "list"): LazyListState {
     val list = rememberLazyListState(place[0], place[1])
     DisposableEffect(list) { onDispose { place[0] = list.firstVisibleItemIndex; place[1] = list.firstVisibleItemScrollOffset } }
     return list
+}
+
+/** The same for a grid of cards. */
+@Composable
+fun rememberGridOnPage(name: String): LazyStaggeredGridState {
+    val place = rememberOnPage(name) { IntArray(2) }
+    val grid = rememberLazyStaggeredGridState(place[0], place[1])
+    DisposableEffect(grid) { onDispose { place[0] = grid.firstVisibleItemIndex; place[1] = grid.firstVisibleItemScrollOffset } }
+    return grid
 }
 
 /** Where the person is in [repo]'s session, and what the pages open there hold. */

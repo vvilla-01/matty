@@ -96,7 +96,7 @@ class PagesKeptTest {
 
     /** Two things of a page under one name would each be given the other's: "Who may watch" reads two lists. */
     @Test fun eachThingAPageHoldsHasANameOfItsOwn() {
-        val named = Regex("(?:rememberRead<\\w+>\\(plugin, |rememberOnPage\\(|rememberQuery\\(|rememberListOnPage\\()\"([^\"]+)\"")
+        val named = Regex("(?:rememberRead<\\w+>\\(plugin, |rememberOnPage\\(|rememberQuery\\(|rememberListOnPage\\(|rememberGridOnPage\\()\"([^\"]+)\"")
         val names = File(app, "java").walkTopDown().filter { it.extension == "kt" }.flatMap { f -> named.findAll(f.readText()).map { it.groupValues[1] } }.toList()
         assertTrue("$names", names.containsAll(listOf("let in", "everybody", "found", "clips")))
         assertEquals("$names", names.distinct(), names)
