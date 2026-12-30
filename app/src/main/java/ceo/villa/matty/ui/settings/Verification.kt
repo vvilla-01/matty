@@ -17,16 +17,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -83,9 +79,9 @@ import ceo.villa.matty.container
 import ceo.villa.matty.plugins.PluginCheck
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.components.ActionRow
-import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.PillButton
+import ceo.villa.matty.ui.components.RowsSheet
 import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.theme.Matty
 import ceo.villa.matty.ui.theme.MattyColors
@@ -110,43 +106,29 @@ import kotlin.math.sin
  */
 @Composable
 internal fun Verification(nav: Navigator) {
+    val plugins by LocalContext.current.container.plugins.active.collectAsState()
     SectionLabel("Verification")
-    Checks(nav)
-}
-
-/** The same card on a page of its own, which [MiniVerification] opens. */
-@Composable
-fun VerificationScreen(nav: Navigator) {
-    Column(Modifier.fillMaxSize().background(Matty.colors.background).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        FloatingTopBar("Verification", onBack = { nav.pop() })
-        Column(Modifier.padding(16.dp)) { Checks(nav) }
-    }
-}
-
-@Composable
-private fun Checks(nav: Navigator) {
-    val ctx = LocalContext.current
-    val self by SelfCheck.verdict.collectAsState()
-    val plugins by ctx.container.plugins.active.collectAsState()
     VerificationCard(
-        self = self,
-        // Read before the verdict is said, so it is there with it.
-        keys = remember(self) { signingKeys(SelfCheck.record, BuildConfig.DEBUG) },
-        packageName = ctx.packageName,
         checks = plugins.flatMap { it.checks() },
         onCheck = if (plugins.isEmpty()) null else ({ plugins.forEach { it.checkAgain() } }),
-        onCompare = { nav.openUrl(BuildConfig.REPO_URL.trimEnd('/') + "#verify") },
+        openUrl = nav::openUrl,
     )
 }
 
+/** The same card in a sheet, over the page whose [MiniVerification] was tapped: with one plugin's [checks]. */
 @Composable
-internal fun VerificationCard(
-    self: SelfVerdict?, keys: List<SigningKey>, packageName: String, checks: List<PluginCheck>,
-    onCheck: (() -> Unit)?, onCompare: () -> Unit,
-) {
+fun VerificationSheet(checks: List<PluginCheck>, onCheck: () -> Unit, openUrl: (String) -> Unit, onDismiss: () -> Unit) =
+    RowsSheet("Verification", onDismiss = onDismiss) { VerificationCard(checks, onCheck, openUrl, Matty.colors.background) }
+
+@Composable
+private fun VerificationCard(checks: List<PluginCheck>, onCheck: (() -> Unit)?, openUrl: (String) -> Unit, color: Color = Matty.colors.card) {
+    val self by SelfCheck.verdict.collectAsState()
+    // Read before the verdict is said, so it is there with it.
+    val keys = remember(self) { signingKeys(SelfCheck.record, BuildConfig.DEBUG) }
+    val packageName = LocalContext.current.packageName
     val c = Matty.colors
     val seal = sealOf(self, c)
-    MattyCard(Modifier.fillMaxWidth(), padding = PaddingValues(0.dp)) {
+    MattyCard(Modifier.fillMaxWidth(), padding = PaddingValues(0.dp), color = color) {
         Row(
             Modifier.fillMaxWidth().clipToBounds().guilloche(seal.line, 20.dp, SEAL).padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 18.dp).semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically,
@@ -167,7 +149,7 @@ internal fun VerificationCard(
         }
         if (keys.isNotEmpty()) {
             HorizontalDivider(color = c.divider)
-            Certificates(keys, packageName, onCompare)
+            Certificates(keys, packageName) { openUrl(BuildConfig.REPO_URL.trimEnd('/') + "#verify") }
         }
         if (onCheck != null) {
             HorizontalDivider(color = c.divider)
@@ -178,8 +160,9 @@ internal fun VerificationCard(
 
 /**
  * The card in small, for a plugin's own menu: the seal with the app's verdict, and a mark for each
- * of that plugin's [checks]. What was found is said in words only where it is not as it should be;
- * the rest, and all of it, is on the page a tap opens ([onOpen]).
+ * of that plugin's [checks]. What was found is said in words only for a check that hasn't passed,
+ * as a grey mark alone doesn't tell one on its way from one this phone could not make. A tap
+ * ([onOpen]) is for [VerificationSheet], which has the rest.
  */
 @Composable
 fun MiniVerification(checks: List<PluginCheck>, modifier: Modifier = Modifier, onOpen: () -> Unit) {
@@ -216,8 +199,8 @@ fun MiniVerification(checks: List<PluginCheck>, modifier: Modifier = Modifier, o
                         }
                     }
                 }
-                checks.filter { it.warning }.forEach {
-                    Text(it.text, style = MaterialTheme.typography.bodySmall, color = c.dnd, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                checks.filter { !it.passed }.forEach {
+                    Text(it.text, style = MaterialTheme.typography.bodySmall, color = if (it.warning) c.dnd else c.textSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

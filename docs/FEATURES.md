@@ -348,7 +348,7 @@ ready).
   the first under a seal, with the fingerprints of the certificates this copy is signed with, to
   compare with the published ones; the lines about the plugin's release and the app check are also on
   the Plugins screen. The panel's menu shows it all in small, the seal and a mark for each check, and
-  a tap there opens the whole. When the server's admins change what its check
+  a tap there opens the whole in a sheet. When the server's admins change what its check
   accepts, the app proves itself again by itself, and a server that refuses it is shown on every
   tab of the panel with **Try again**
 

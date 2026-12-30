@@ -125,6 +125,7 @@ import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.components.SwipedTabs
 import ceo.villa.matty.ui.components.rememberTabPages
 import ceo.villa.matty.ui.settings.MiniVerification
+import ceo.villa.matty.ui.settings.VerificationSheet
 import ceo.villa.matty.ui.theme.Matty
 import ceo.villa.matty.ui.theme.VillaNetRed
 import ceo.villa.matty.ui.theme.VillaNetRedOnBlack
@@ -594,6 +595,7 @@ private fun PanelMenu(plugin: VillaNetPlugin, host: PluginHost, me: VnAccess) {
     var open by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var linking by remember { mutableStateOf(false) }
+    var verifying by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     Box {
         PillIconButton(Icons.Outlined.MoreVert, "More") { open = true }
@@ -611,7 +613,7 @@ private fun PanelMenu(plugin: VillaNetPlugin, host: PluginHost, me: VnAccess) {
             }
             // Whether this Matty is the official build, which release this server presents, and
             // whether it verified this app. As wide as a menu's rows get, so nothing moves as they come.
-            MiniVerification(plugin.checks(), Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp).width(264.dp)) { open = false; host.openVerification() }
+            MiniVerification(plugin.checks(), Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp).width(264.dp)) { open = false; verifying = true }
             // Where streaming software publishes, as the server's admin set it: a tap copies it.
             whipShown(me)?.let { address ->
                 DropdownMenuItem(
@@ -656,6 +658,7 @@ private fun PanelMenu(plugin: VillaNetPlugin, host: PluginHost, me: VnAccess) {
     // Closes by itself once linked: the menu then offers Unlink.
     if (linking && linkOffered(me)) LinkStreamDialog(plugin, "Link your stream", null) { linking = false }
     if (confirm) UnlinkDialog(plugin, host) { confirm = false }
+    if (verifying) VerificationSheet(plugin.checks(), plugin::checkAgain, host::openUrl) { verifying = false }
 }
 
 /** A full-panel message under the header; it scrolls, so a short window never squeezes it. */

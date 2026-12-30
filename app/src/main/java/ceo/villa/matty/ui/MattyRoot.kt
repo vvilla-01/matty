@@ -101,7 +101,6 @@ import ceo.villa.matty.ui.profile.ProfileSheet
 import ceo.villa.matty.ui.settings.LicencesScreen
 import ceo.villa.matty.ui.settings.PluginsScreen
 import ceo.villa.matty.ui.settings.SettingsScreen
-import ceo.villa.matty.ui.settings.VerificationScreen
 import ceo.villa.matty.ui.theme.Matty
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Extension
@@ -385,7 +384,6 @@ private fun RouteScreen(nav: Navigator, route: Route, onAddServer: () -> Unit) {
         Route.Settings -> SettingsScreen(nav)
         Route.Plugins -> PluginsScreen(nav)
         Route.Licences -> LicencesScreen(nav)
-        Route.Verification -> VerificationScreen(nav)
         is Route.Plugin -> {
             // Follows the server's plugin list: a plugin switched off closes its panel, and one
             // whose list arrives a moment after the link was tapped opens when it does.

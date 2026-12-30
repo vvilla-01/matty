@@ -114,10 +114,10 @@ class VerificationTest {
         assertTrue(green[1], green[1].startsWith("check.passed ->"))
     }
 
-    /** The plugin menu's small card: the same seal and marks, and in words what is not as it should be. */
+    /** The plugin menu's small card: the same seal and marks, and in words what hasn't passed, a warning or not. */
     @Test fun theSmallCardDrawsTheSameVerdicts() {
         val mini = source.joinToString("\n").substringAfter("fun MiniVerification(").substringBefore("\n}\n")
-        for (part in listOf("SelfCheck.verdict", "sealOf(self, c)", "selfTitle(self)", "markOf(check, c)", "checks.filter { it.warning }", "contentDescription = miniWords("))
+        for (part in listOf("SelfCheck.verdict", "sealOf(self, c)", "selfTitle(self)", "markOf(check, c)", "checks.filter { !it.passed }", "contentDescription = miniWords("))
             assertTrue(part, mini.contains(part))
     }
 
