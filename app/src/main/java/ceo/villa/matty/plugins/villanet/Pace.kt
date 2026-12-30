@@ -2,7 +2,9 @@ package ceo.villa.matty.plugins.villanet
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
@@ -61,6 +63,51 @@ internal class SingleFlight(
         queued = false
         lastStart = null
     }
+}
+
+/**
+ * Something asked for from a page that goes on when the page is left, one at a time: asked for again
+ * while it runs, what comes of it is the answer to both. Once it is done nothing of the answer is
+ * kept here, as it may be a secret.
+ *
+ * Not thread-safe: everything happens on the scope's one thread.
+ */
+internal class SeenThrough<T> {
+    private class Run<T>(val work: Deferred<T>) {
+        var waiting = 0
+        var told = false
+    }
+
+    private var run: Run<T>? = null
+
+    /**
+     * What came of [work], which runs on [scope]. [alone] is told instead when everybody who asked
+     * has gone by then.
+     */
+    suspend fun ask(scope: CoroutineScope, alone: (T) -> Unit, work: suspend () -> T): T {
+        val on = run?.takeIf { it.work.isActive } ?: Run(scope.async { work() }).also { run = it }
+        on.waiting++
+        try {
+            return on.work.await()
+        } catch (e: CancellationException) {
+            if (on.waiting == 1) scope.launch {
+                val answer = on.work.await()
+                over(on)
+                if (on.waiting == 0 && !on.told) { on.told = true; alone(answer) }
+            }
+            throw e
+        } finally {
+            on.waiting--
+            over(on)
+        }
+    }
+
+    private fun over(on: Run<T>) {
+        if (run === on && !on.work.isActive) run = null
+    }
+
+    /** Another server is on screen: what was asked of the one before is no answer there. */
+    fun forget() { run = null }
 }
 
 /**

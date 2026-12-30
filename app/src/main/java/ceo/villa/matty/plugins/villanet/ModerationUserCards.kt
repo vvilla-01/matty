@@ -53,6 +53,7 @@ private const val PERSON_FOR_MS = 60_000L
 @Stable
 internal class PersonAbout(val userId: String, val work: PageWork, private val changes: () -> Int) {
     val letIn = PageRead<PersonLetIn>()
+    val setUp = PageRead<PersonSetUp>()
     val points = PageRead<PersonPoints>()
     val clipping = PageRead<PersonClipping>()
     val sharing = PageRead<PersonSharing>()
@@ -73,6 +74,7 @@ internal class PersonAbout(val userId: String, val work: PageWork, private val c
             read({ refusalOf(repo, failure, it) }) { load(api ?: throw NotAnswering(plugin.shownName)) }
         coroutineScope {
             launch { letIn.of("Couldn't read who is let in") { personLetIn(it.letInList(), userId) } }
+            launch { setUp.of("Couldn't read who can't set up streaming") { personSetUp(it.publishKeys(), userId) } }
             launch { clipping.of("Couldn't read the clips") { personClipping(it.clipsAdmin(), userId) } }
             launch { sharing.of("Couldn't read the preview pictures") { personSharing(it.stillsAdmin(), userId) } }
             launch { sounds.of("Couldn't read the sounds") { personSounds(it.adminSounds(), userId) } }
@@ -94,6 +96,10 @@ internal class PersonAbout(val userId: String, val work: PageWork, private val c
 /** On the let-in list, as [entry] says, or not (null). [readOnly]: the list can't be changed just now. */
 internal data class PersonLetIn(val entry: VnLetInPerson?, val readOnly: Boolean)
 internal fun personLetIn(d: VnLetInList, userId: String) = PersonLetIn(d.people.firstOrNull { it.userId == userId }, d.readOnly)
+
+/** [makes]: this server makes people's bearer tokens. [kept]: an admin unlinked this person, who can't set up streaming again until one allows it. */
+internal data class PersonSetUp(val makes: Boolean, val kept: VnLetInPerson?)
+internal fun personSetUp(d: VnPublishKeys, userId: String) = PersonSetUp(d.on, d.blocked.firstOrNull { it.userId == userId })
 
 /** [xp] is null when the server didn't say; [line] is all it did. */
 internal data class PersonPoints(val on: Boolean, val xp: Long?, val line: String)
@@ -182,8 +188,10 @@ internal fun PersonAdminCards(plugin: VillaNetPlugin, userId: String, host: Plug
             }
         }
         ActionRow(Icons.Outlined.LinkOff, "Unlink their stream", "It stops counting as theirs", tint = Matty.colors.destructive, enabled = free) {
-            asking = Asking(unlinkWords(who)) { work.run("unlink", "Couldn't unlink their stream") { a -> unlinkedWords(who, a.unlinkPerson(usernameOf(repo, userId)), plugin.shownName) } }
+            asking = Asking(unlinkWords(who, makes = about.setUp.value?.makes == true)) { work.run("unlink", "Couldn't unlink their stream") { a -> unlinkedWords(who, a.unlinkPerson(usernameOf(repo, userId)), plugin.shownName) } }
         }
+        // Only while there is something to give back: nearly nobody is kept from it, and an older plugin knows nothing of it.
+        about.setUp.value?.kept?.let { ActionRow(Icons.Outlined.LockOpen, "Let them set up streaming again", keptFromSetUpLine(it.copy(name = "")), enabled = free) { allowSetUp(work, userId, who) } }
 
         if (levels) Part(about.points, Icons.Outlined.MilitaryTech, "XP") { d ->
             ActionRow(Icons.Outlined.Edit, "Set their XP", d.line, enabled = free) { setting = true }
@@ -211,7 +219,7 @@ internal fun PersonAdminCards(plugin: VillaNetPlugin, userId: String, host: Plug
             SoundsRow(d.stopped, enabled = free) { if (d.stopped) letPlaySounds(work, repo, userId, who) else asking = Asking(blockSoundsWords(who)) { stopSounds(work, repo, userId, who) } }
         }
 
-        val unread = listOf(about.letIn, about.clipping, about.sharing, about.sounds) + about.accounts.values + listOfNotNull(about.points.takeIf { levels })
+        val unread = listOf(about.letIn, about.setUp, about.clipping, about.sharing, about.sounds) + about.accounts.values + listOfNotNull(about.points.takeIf { levels })
         if (unread.any { it.failed != null }) ActionRow(Icons.Outlined.ErrorOutline, "Try again", "Not everything could be read") { tries++ }
     }
 

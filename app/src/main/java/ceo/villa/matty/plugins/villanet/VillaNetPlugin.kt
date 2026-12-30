@@ -814,20 +814,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // playing stream plays on until the next answer, which is asked for in a moment.
         if (now.access == "unknown" && before != null) { unknownAgain?.request(); return }
         unknownAgain?.cancel()
-        // A link's answer doesn't say which plugin it is, or its name; that was learnt before.
-        val next = now.copy(
-            contract = if (now.contract == 0) before?.contract ?: 0 else now.contract,
-            version = now.version.ifEmpty { before?.version.orEmpty() },
-            name = now.name.ifBlank { before?.name.orEmpty() },
-            release = now.release ?: before?.release,
-            app = now.app ?: before?.app,
-            // An answer that says which plugin it is says whether a newer one is out; a link's doesn't.
-            update = if (now.version.isEmpty()) before?.update else now.update,
-            // And whether it keeps copies of pictures.
-            pictures = if (now.version.isEmpty()) before?.pictures else now.pictures,
-            // And whether it asks Giphy for the GIF picker.
-            gifSearch = if (now.version.isEmpty()) before?.gifSearch == true else now.gifSearch,
-        )
+        val next = accessAfter(before, now)
         _access.value = next
         offerCopies(next)
         offerGifs(next)
@@ -1571,6 +1558,25 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         return changeLink(a) { a.link(clean) }
     }
 
+    /** The server has answered with the reader's bearer token, and counts it as seen from then on. */
+    internal fun tokenAnswered() = _access.update { held -> held?.copy(publishKey = held.publishKey?.copy(replaced = false)) }
+
+    /**
+     * Has the server make the reader a bearer token and link its stream: null once it is linked, else
+     * what to say. A refusal that means the offer no longer stands has the reader's access read again.
+     */
+    internal suspend fun setUpStreaming(): String? {
+        val a = asking ?: return VillaNetApi.notAnswering(shownName)
+        return changeLink(a) {
+            try {
+                a.setUpStreaming()
+            } catch (e: VillaNetException) {
+                if (api === a && offerOver(e.code)) resync()
+                throw e
+            }
+        }
+    }
+
     suspend fun unlink(): String? {
         val a = api ?: return VillaNetApi.notAnswering(shownName)
         watching.unlinking(true)
@@ -1763,7 +1769,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // And signing in to a Twitch, Steam or Hytale account to connect it.
         else if (SignInService.of(args[CONNECT_ARG]) != null) VillaNetColors { SignInService.of(args[CONNECT_ARG])?.let { ConnectScreen(this, host, it, onClose) } }
         // And the reader's own page: their stream, accounts, awards and sounds.
-        else if (args[YOU_ARG] != null) VillaNetColors { YouScreen(this, host, onClose) }
+        else if (args[YOU_ARG] != null) VillaNetColors { YouScreen(this, host, args, onClose) }
         // And when they work, for the free times in Plans.
         else if (args[HOURS_ARG] != null) VillaNetColors { HoursScreen(this, onClose) }
         // And a system admin's: the plugin's settings, how it stands, and the history cleanup.

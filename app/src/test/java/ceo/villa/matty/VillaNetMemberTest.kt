@@ -6,6 +6,7 @@ import ceo.villa.matty.plugins.villanet.CAN_VOTE
 import ceo.villa.matty.plugins.villanet.JoinPill
 import ceo.villa.matty.plugins.villanet.PanelPage
 import ceo.villa.matty.plugins.villanet.VnAccess
+import ceo.villa.matty.plugins.villanet.accessAfter
 import ceo.villa.matty.plugins.villanet.accessLine
 import ceo.villa.matty.plugins.villanet.joinPillOf
 import ceo.villa.matty.plugins.villanet.linkOffered
@@ -44,6 +45,25 @@ class VillaNetMemberTest {
         assertFalse(watcher.everybody)
         assertEquals(emptyList<String>(), watcher.can)
         assertEquals("", watcher.whip)
+    }
+
+    /** A link's or an unlink's answer names no version, and with it says nothing of what was learnt before: none of that is taken back. */
+    @Test
+    fun aLinksAnswerTakesNothingBackThatItDoesntSay() {
+        val before = member.copy(gifSearch = true)
+        val now = accessAfter(before, access("""{"streamKey":"x-y","access":"linked","configured":true}"""))
+        assertTrue(now.linked)
+        assertEquals("4.8.0" to "Matty", now.version to now.name)
+        assertEquals(4, now.contract)
+        assertTrue(now.gifSearch)
+        assertEquals("the address to stream to stands on", "https://tv.example.com/api/whip", whipShown(now))
+        // It is for a reader who may watch, and isn't kept for one who no longer may.
+        assertEquals("", accessAfter(before, access("""{"access":"locked","configured":true}""")).whip)
+        // An answer that says which plugin it is is the whole of it.
+        val without = accessAfter(before, watcher)
+        assertEquals("", without.whip)
+        assertFalse(without.gifSearch)
+        assertEquals("", accessAfter(null, access("""{"access":"linked","configured":true}""")).whip)
     }
 
     @Test

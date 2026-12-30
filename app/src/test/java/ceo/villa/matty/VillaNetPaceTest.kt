@@ -4,12 +4,15 @@ import ceo.villa.matty.plugins.villanet.ArrivalOrder
 import ceo.villa.matty.plugins.villanet.Later
 import ceo.villa.matty.plugins.villanet.OnceLater
 import ceo.villa.matty.plugins.villanet.PairState
+import ceo.villa.matty.plugins.villanet.SeenThrough
 import ceo.villa.matty.plugins.villanet.SingleFlight
 import ceo.villa.matty.plugins.villanet.VillaNetException
 import ceo.villa.matty.plugins.villanet.VnAccess
 import ceo.villa.matty.plugins.villanet.askWhilePlaying
 import ceo.villa.matty.plugins.villanet.pairState
 import ceo.villa.matty.plugins.villanet.worthAnotherTry
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,6 +83,53 @@ class VillaNetPaceTest {
         yield()
         assertEquals(null, rounds.lastStart)
         assertEquals(false, rounds.running)
+    }
+
+    @Test
+    fun whatIsAskedTwiceIsDoneOnceAndAnswersBoth() = runBlocking {
+        val done = CompletableDeferred<String>()
+        val alone = ArrayList<String>()
+        var runs = 0
+        val work = SeenThrough<String>()
+        val first = async { work.ask(this@runBlocking, { alone += it }) { runs++; done.await() } }
+        val second = async { work.ask(this@runBlocking, { alone += it }) { runs++; "another" } }
+        delay(20)
+        assertFalse("the second waits for the first", second.isCompleted)
+        done.complete("Too busy.")
+        assertEquals("and is told what came of it, not that it went well", listOf("Too busy.", "Too busy."), listOf(first.await(), second.await()))
+        assertEquals(1, runs)
+        assertEquals("both were there to hear it", emptyList<String>(), alone)
+
+        // It is over, so the next one asked for is done.
+        assertEquals("again", work.ask(this, { alone += it }) { runs++; "again" })
+        assertEquals(2, runs)
+    }
+
+    @Test
+    fun whatIsLeftAloneIsDoneAllTheSameAndToldOnce() = runBlocking {
+        val done = CompletableDeferred<String>()
+        val alone = ArrayList<String>()
+        val work = SeenThrough<String>()
+        val first = async { work.ask(this@runBlocking, { alone += it }) { done.await() } }
+        val second = async { work.ask(this@runBlocking, { alone += it }) { "never" } }
+        delay(10)
+        first.cancelAndJoin()
+        second.cancelAndJoin()
+        assertEquals("not before it is done", emptyList<String>(), alone)
+        done.complete("Made.")
+        delay(10)
+        assertEquals(listOf("Made."), alone)
+
+        // One of the two stays: it is told, and nobody else.
+        val then = CompletableDeferred<String>()
+        val leaves = async { work.ask(this@runBlocking, { alone += it }) { then.await() } }
+        val stays = async { work.ask(this@runBlocking, { alone += it }) { "never" } }
+        delay(10)
+        leaves.cancelAndJoin()
+        then.complete("Made again.")
+        assertEquals("Made again.", stays.await())
+        delay(10)
+        assertEquals(listOf("Made."), alone)
     }
 
     @Test

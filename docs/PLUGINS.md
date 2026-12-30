@@ -233,7 +233,8 @@ This version works with Matty Plugin 4.0.0 or newer (contract revision 4); voice
 need 4.4.0, last online and Twitch inside Matty need 4.6.0, the kept top clips need 4.7.0,
 levels, looks, the WHIP address, members, voice over TCP, the phone's `bye`, announcements and the
 history cleanup need 4.8.0, changing the plugin's settings needs 4.10.0, the reader's own stream
-and accounts need 4.11.0, and work hours and free times need 4.14.0. It covers:
+and accounts need 4.11.0, work hours and free times need 4.14.0, and a bearer token made by the
+server needs 4.15.0. It covers:
 
 - The client contract it shares with the plugin (the plugin's `contract/README.md`): the app is
   written for one revision of it, says so when the server's plugin is older ("Matty Plugin needs an
@@ -252,6 +253,29 @@ and accounts need 4.11.0, and work hours and free times need 4.14.0. It covers:
 - Who is live, in voice and wearing the plugin's badge straight from the snapshot's `people` index:
   the app never works those out from the cards or the voice roster
 - The bearer-token unlock (`POST /api/v1/me/link`), with the plugin's own refusal wording
+- A bearer token the server makes (**Set up streaming**, from plugin 4.15.0). What is offered follows
+  `publishKey` in `/access` and nothing else, neither the plugin's version nor `whip`: an older plugin
+  sends none, and everything stays as it was (`VillaNetMember.kt`)
+  - `canMake`, for a reader with no stream linked: a second button beside the token form (`LinkForm`),
+    which sends `POST /api/v1/me/publish-key`. The server asks Broadcast Box for a while (it gives up
+    after 45 s), so the call runs on the session's scope and outlives the page. Its answer is a link's,
+    without the address to stream to, so `/access` is read before the lock opens. Then the page "Your
+    stream and accounts" opens at the token: at once from whatever of the module's is on screen, or else
+    the next time that is, with a notice meanwhile. The `streamKey` in the answer is not read. A refusal
+    shows the server's sentence where a refused token's stands, and one that ends the offer (`off`,
+    `blocked`, `guest`, `linked`, `not_made`) has `/access` read again
+  - `made`, for a reader whose linked stream was made there: the address and the token on that page
+    (`BearerTokenUi.kt`). The token is a password. `POST /me/publish-key/show` or `/new` is sent only
+    for a press on Show, Copy or Make a new one, and the answer is held in the memory of the open page
+    alone (`TokenCard`, above the page's rows, so that scrolling ends nothing): for 15 seconds at most,
+    never in saved state, a log, a notice or an address, and dropped when Matty leaves the front, the
+    row the screen or the page closes. `/new` runs on the session's scope: when the page has gone by
+    then, a notice says that there is a new token, or why there isn't. The window is kept out of
+    screenshots while it can be read, and every copy of it carries `ClipDescription.EXTRA_IS_SENSITIVE`.
+    `VnBearerToken` is no data class, so that its `toString` can't have the token in it
+  - `replaced`, beside `made`: a card on the Live tab and on that page. The server takes it back with its
+    first answer that has the new token, and also says it in that answer (`replaced` of `/show`). The app
+    goes on until the token really was shown or copied, and on the open page for as long as it is open
 - Push notifications, from plugin 4.1.0 and only while `push.state` in `/access` is `on`
   (`push/PushCenter.kt`, not this module: it works for every saved server, not only the one on
   screen, through a one-off client for that server). At every app start for each saved server,
@@ -442,7 +466,8 @@ and accounts need 4.11.0, and work hours and free times need 4.14.0. It covers:
     decides. With `awards`, they may choose which of their awards show beside their name. Words in `can` that
     Matty has no use for are left alone
   - Every reader let in, by the list or by that setting, has **Link my stream** in the More menu:
-    the dialog "Link Stream" with the lock screen's token form, which closes once the link succeeds
+    the dialog "Link Stream" with the lock screen's token form, which closes once the link succeeds,
+    or once the server has made them a stream (above)
 - Levels and profile looks, from plugin 4.8.0 and each only while the snapshot carries its word
   (`levels`, `looks`: the admins have them on). `GET /api/v1/levels` and `GET /api/v1/looks` are
   read with the tag of the copy held (`If-None-Match`; a `304` keeps it): at once with no copy
@@ -641,7 +666,9 @@ module's own admin pages, which are panels of the plugin's route for system admi
   `/admin/voice`, `/admin/appcheck`, `/admin/airtime/status` and `/admin/media/cache`
 - **People and moderation** (`ModerationPages.kt`): who may watch, clips and reports, preview
   pictures, sounds, connected accounts, chat levels and announcements. The hook `AdminUserCards` puts
-  the same for one person on their page under People
+  the same for one person on their page under People. Whom an admin unlinked and kept from setting up
+  streaming (`GET /admin/publish-keys`, from plugin 4.15.0) stands under the people let in, with **Allow
+  again** (`DELETE /admin/publish-keys?userId=`); an older plugin answers 404, and nothing is shown
 - **History cleanup** (`HistoryCleanupUi.kt`, from plugin 4.8.0): the rules, a count of what would go,
   and confirming, pausing and resuming it. Only the plugin's nightly run deletes
 

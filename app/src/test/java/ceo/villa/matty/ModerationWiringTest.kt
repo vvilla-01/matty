@@ -67,6 +67,24 @@ class ModerationWiringTest {
         assertTrue("they were found", seen >= 15)
     }
 
+    /** Whom an admin unlinked: a list under the people let in, there only while somebody is on it, and the same on the person's own page. */
+    @Test
+    fun whoCantSetUpStreamingStandsUnderTheListOfPeopleLetIn() {
+        val page = part(source("ModerationAccessUi.kt"), "internal fun AccessPage(", "\n}\n")
+        assertTrue("KeepRead(plugin, repo, keys, work, refreshes," in page)
+        assertTrue("if (kept.isNotEmpty() || keys.failed != null) item(key = \"kept\")" in page)
+        assertTrue(page.indexOf("letInLine(p)") < page.indexOf("keptFromSetUpLine(p)"))
+        assertTrue("allowSetUp(work, p.userId, who)" in page && "Text(ALLOW_AGAIN)" in page)
+        assertTrue("about.setUp.value?.kept?.let { ActionRow(" in source("ModerationUserCards.kt"))
+        // In large text the button stands under the words, which it would leave no room for beside them.
+        val row = part(source("ModerationPages.kt"), "internal fun ModerationRow(", "\n}\n")
+        assertTrue("val under = trailing != null && LocalDensity.current.fontScale > 1.3f" in row)
+        assertTrue(row.indexOf("if (under) Box(") < row.indexOf("if (!under) trailing?.invoke()"))
+        // The question before unlinking says it only where the server makes tokens.
+        assertTrue("unlinkWords(name, makes = keys.value?.on == true)" in page)
+        assertTrue("unlinkWords(who, makes = about.setUp.value?.makes == true)" in source("ModerationUserCards.kt"))
+    }
+
     @Test
     fun theButtonOfAQuestionIsAllThatRunsIt() {
         val ask = part(source("ModerationPages.kt"), "internal fun AskFirst(", "\n}\n")
