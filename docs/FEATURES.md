@@ -185,7 +185,8 @@ ready).
   and out again, with a slight bounce), single tap hides everything but the photo; a post's photos and
   videos open together, to swipe through left and right, dots at the bottom saying where you are among
   them. The one you tap grows out of its place in the message, and the one you were at last shrinks
-  back into its own; a video starts once it is there
+  back into its own; a video starts once it is there, and shows its thumbnail again when it has
+  ended, in the small player too
 - **Download** in that viewer saves to Downloads/Matty: attachments, and also GIFs and pictures from
   other sites, as the file they are shown from (a GIF your server keeps as WebP is saved as WebP; SVG
   drawings aren't saved)
@@ -283,7 +284,7 @@ ready).
   three clips the server keeps past their time carry a trophy badge "Top 1" to "Top 3" on their
   tile and their card in chat, the list says "The 3 most upvoted clips are kept." under New and
   Top), a viewer with one play and pause button in the middle (shown while the clip is paused and
-  for a moment after a tap; at its end the clip goes back to its start and waits there) that a tap
+  for a moment after a tap; at its end the clip shows its thumbnail and waits at its start) that a tap
   beside it or Back closes, a frame of its own video for a clip the server has no picture for,
   the clip's length at the bottom right of its card in chat, a thumbs-up pill
   with its count and, for a linked reader on a server whose admins allow it, **Download** (the
