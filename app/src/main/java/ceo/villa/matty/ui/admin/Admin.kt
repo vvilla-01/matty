@@ -172,28 +172,41 @@ private const val LOWER = "abcdefghijklmnopqrstuvwxyz"
 private const val UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 private const val DIGITS = "0123456789"
 
+/**
+ * The extended ASCII characters (Latin-1, above 127) Make one draws from as well: every one that
+ * can be seen and stays the same character wherever a password is pasted. Left out are the space
+ * and the hyphen nobody sees, the ones Unicode's compatibility forms turn into others
+ * (¨ª¯²³´µ¸¹º¼½¾), and © and ®, which chats draw as emoji. For the server none of them is a letter
+ * or a symbol: its rules count plain ASCII only. Each is two bytes in UTF-8.
+ */
+const val PASSWORD_EXTENDED = "¡¢£¤¥¦§«¬°±¶·»¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ"
+
 /** The most of a password Mattermost takes, in UTF-8 bytes. */
 const val PASSWORD_MAX_BYTES = 72
 
 fun passwordTooLong(password: String): Boolean = password.toByteArray(Charsets.UTF_8).size > PASSWORD_MAX_BYTES
 
 /**
- * Make one: max(16, the server's PasswordMinimumLength) characters, at most 64, drawn with
- * [random] (a [SecureRandom]): one of each class [config] (`/config/client`) requires, the rest
- * from all four, then shuffled.
+ * How many characters Make one makes. Drawn from 152, that is 311 bits of entropy, and never under
+ * 305 once the server's rules have had their say: [makePassword] promises 300 (AdminTest counts them).
+ */
+const val PASSWORD_MADE_LENGTH = 43
+
+/**
+ * Make one: [PASSWORD_MADE_LENGTH] characters, each drawn with [random] (a [SecureRandom]) from
+ * all of them alike. One the server would refuse is thrown away whole and drawn anew, so every
+ * password it takes is as likely as the next: longer than [PASSWORD_MAX_BYTES], shorter than
+ * [config]'s (`/config/client`) PasswordMinimumLength, both in bytes as the server counts, or
+ * without a small letter, a capital, a number and a symbol, whichever of them it asks for.
  */
 fun makePassword(config: Map<String, String>, random: Random = SecureRandom()): String {
-    val length = maxOf(16, config["PasswordMinimumLength"]?.toIntOrNull() ?: 0).coerceAtMost(64)
-    fun one(from: String) = from[random.nextInt(from.length)]
-    val chars = ArrayList<Char>(length)
-    if (config["PasswordRequireLowercase"] == "true") chars += one(LOWER)
-    if (config["PasswordRequireUppercase"] == "true") chars += one(UPPER)
-    if (config["PasswordRequireNumber"] == "true") chars += one(DIGITS)
-    if (config["PasswordRequireSymbol"] == "true") chars += one(PASSWORD_SYMBOLS)
-    val all = LOWER + UPPER + DIGITS + PASSWORD_SYMBOLS
-    while (chars.size < length) chars += one(all)
-    chars.shuffle(random)
-    return chars.joinToString("")
+    val least = (config["PasswordMinimumLength"]?.toIntOrNull() ?: 0).coerceAtMost(PASSWORD_MAX_BYTES)
+    val classes = listOf(LOWER, UPPER, DIGITS, PASSWORD_SYMBOLS)
+    val all = classes.joinToString("") + PASSWORD_EXTENDED
+    while (true) {
+        val made = String(CharArray(PASSWORD_MADE_LENGTH) { all[random.nextInt(all.length)] })
+        if (made.toByteArray(Charsets.UTF_8).size in least..PASSWORD_MAX_BYTES && classes.all { made.any(it::contains) }) return made
+    }
 }
 
 /** A refusal as the page says it: the server's sentence in one paragraph, or null when it gave none. */
