@@ -97,11 +97,24 @@ class FreeTimesLogicTest {
         val five = clocks("alice" to -300, "bob" to 60, "carol" to 120, "dave" to 540, "erin" to 600)
         assertEquals("15:00 for Alice · 21:00 for Bob · 22:00 for Carol · and 2 more", clocksWords(at(1, 20), five, people, me, zone))
         assertEquals("15:00 for Alice · 21:00 for Bob · 22:00 for Carol", clocksWords(at(1, 20), five.take(3), people, me, zone))
+        assertEquals("three on one clock too", "21:00 for 3 people", clocksWords(at(1, 20), clocks("bob" to 60, "carol" to 60, "erin" to 60), people, me, zone))
+    }
+
+    @Test
+    fun aHolidayThatIsAllThereIsToSayIsSaidOnce() {
+        fun line(out: List<String>, holiday: List<String>, of: List<VnFreePerson> = people) =
+            askedLine(VnFreeTimes(of, asked = VnFreeAsked(at(1, 20), out, holiday, clocks("dave" to 60))), me, zone)
+        assertEquals(AskedLine("Bob is on holiday then", "21:00 for Dave"), line(ids("bob"), ids("bob")))
+        assertEquals(AskedLine("You’re on holiday then", "21:00 for Dave"), line(ids("me"), ids("me")))
+        assertEquals(AskedLine("Bob and you are on holiday then", "21:00 for Dave"), line(ids("bob", "me"), ids("bob", "me")))
+        assertEquals(AskedLine("Bob and Erin aren’t free then", "Bob is on holiday · 21:00 for Dave"), line(ids("bob", "erin"), ids("bob")))
+        assertEquals(AskedLine("3 of 6 aren’t free then", "3 people are on holiday · 21:00 for Dave"), line(ids("bob", "erin", "me"), ids("bob", "erin", "me")))
+        assertEquals(AskedLine("Nobody’s free then", "Alice and Bob are on holiday · 21:00 for Somebody"), line(ids("alice", "bob"), ids("alice", "bob"), people.take(2)))
     }
 
     @Test
     fun theQuietLineHoldsTheHolidayAndThenTheClocks() {
-        assertEquals("Bob is on holiday · 21:00 for Bob", asideWords(at(1, 20), ids("bob"), clocks("bob" to 60), people, me, zone))
+        assertEquals("Bob is on holiday · 21:00 for Erin", asideWords(at(1, 20), ids("bob"), clocks("erin" to 60), people, me, zone))
         assertEquals("Bob is on holiday", asideWords(at(1, 20), ids("bob"), emptyList(), people, me, zone))
         assertEquals("", asideWords(at(1, 20), emptyList(), emptyList(), people, me, zone))
     }
@@ -120,8 +133,8 @@ class FreeTimesLogicTest {
 
     @Test
     fun theChosenTimeHasItsLineOnceThereIsSomebodyToCompareWith() {
-        val asked = VnFreeAsked(at(1, 20), ids("bob"), ids("bob"), clocks("bob" to 60))
-        assertEquals(AskedLine("Bob isn’t free then", "Bob is on holiday · 21:00 for Bob"), askedLine(VnFreeTimes(people, asked = asked), me, zone))
+        val asked = VnFreeAsked(at(1, 20), ids("bob"), clocks = clocks("bob" to 60))
+        assertEquals(AskedLine("Bob isn’t free then", "21:00 for Bob"), askedLine(VnFreeTimes(people, asked = asked), me, zone))
         assertNull("one alone", askedLine(VnFreeTimes(people.take(1), asked = asked), me, zone))
         assertNull("too far ahead for an answer", askedLine(VnFreeTimes(people), me, zone))
     }
@@ -139,7 +152,7 @@ class FreeTimesLogicTest {
         val better = VnFreeStart(at(2, 20), at(2, 18), at(3, 0), ids("bob"), ids("bob"), clocks("bob" to 60))
         val free = taken(VnFreeTimes(people, asked = VnFreeAsked(at(1, 20), ids("bob", "erin"), better = better)), better)
         assertEquals(VnFreeAsked(at(2, 20), ids("bob"), ids("bob"), clocks("bob" to 60)), free.asked)
-        assertEquals("Bob isn’t free then", askedLine(free, me, zone)?.words)
+        assertEquals("Bob is on holiday then", askedLine(free, me, zone)?.words)
     }
 
     // ---- the two weeks ----
@@ -220,7 +233,7 @@ class FreeTimesLogicTest {
         assertEquals("Mon Oct 5, 17:30", bestWhen(pick.start, chicago))
         assertEquals("17:00 to 20:30", stretchWords(pick))
         assertEquals("18:30 for Carol · 23:30 for Bob", asideWords(pick.start, pick.holiday, pick.clocks, free.people, me, chicago))
-        assertEquals("Carol is on holiday · 18:00 for Carol · 23:00 for Bob", free.days[12].best?.let { asideWords(it.start, it.holiday, it.clocks, free.people, me, chicago) })
+        assertEquals("Carol is on holiday · 23:00 for Bob", free.days[12].best?.let { asideWords(it.start, it.holiday, it.clocks, free.people, me, chicago) })
         assertEquals(AskedLine("Bob and Carol aren’t free then", "21:00 for Carol · 02:00 Thu for Bob"), askedLine(free, me, chicago))
         assertEquals("one of them reading it", "Bob and you aren’t free then", askedLine(free, "uid-carol", chicago)?.words)
         assertEquals("Tue 18:30 · Everyone’s free", betterWords(checkNotNull(free.asked?.better), free.people, me, checkNotNull(free.asked).start - 5 * 86_400_000L, chicago))

@@ -186,6 +186,9 @@ class HoursLogicTest {
         assertEquals("one chosen by an older name", listOf("Europe/London", "US/Central"), found("", now = "US/Central").take(2))
         assertEquals("which nobody is offered", emptyList<String>(), found("central"))
         assertEquals("nothing chosen", "Europe/London", found("", now = "").first())
+        val australia = listOf("Australia/ACT", "Australia/Perth", "Australia/Queensland")
+        assertEquals("a state only once it is searched for", listOf("Australia/Perth"), placesFound("", "Australia/Perth", "", australia))
+        assertEquals(listOf("Australia/Queensland"), placesFound("queens", "Australia/Perth", "", australia))
     }
 
     @Test

@@ -95,13 +95,16 @@ internal fun zoneName(zone: String): ZoneName = zone.trim().removePrefix("Etc/")
 /** Older names for zones that have a city's name as well ("US/Central"): in a list of cities they are only in the way. */
 private val COUNTRIES = listOf("Brazil/", "Canada/", "Chile/", "Mexico/", "US/")
 
+/** Those of Australia’s states, which stand among its cities: only somebody who searches for one sees it. */
+private val STATES = listOf("ACT", "LHI", "NSW", "North", "Queensland", "South", "Tasmania", "Victoria", "West", "Yancowinna").map { "Australia/$it" }
+
 /**
  * The zones that [query] finds, by place, and first those whose place begins with it. Before anything
  * is searched for, the phone's own ([here]) and the one chosen [now] stand on top.
  */
 internal fun placesFound(query: String, here: String, now: String, all: Collection<String> = ZoneId.getAvailableZoneIds()): List<String> {
     val typed = Normalizer.normalize(query.trim(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
-    val found = zoneChoices(typed, all).filter { z -> COUNTRIES.none(z::startsWith) }.sortedWith(compareBy({ zoneName(it).place.lowercase() }, { it }))
+    val found = zoneChoices(typed, all).filter { z -> COUNTRIES.none(z::startsWith) && (typed.isNotEmpty() || z !in STATES) }.sortedWith(compareBy({ zoneName(it).place.lowercase() }, { it }))
     return if (typed.isEmpty()) likelyFirst(if (zoneOf(now) != null) found + now else found, if (sameZone(here, now)) now else here, now).distinctBy(::zoneName)
     else found.partition { zoneName(it).place.startsWith(typed, ignoreCase = true) }.let { (begins, holds) -> begins + holds }
 }

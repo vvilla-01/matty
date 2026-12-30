@@ -40,10 +40,15 @@ internal fun suitsWords(out: List<String>, people: List<VnFreePerson>, me: Strin
     else -> "${people.size - out.size} of ${people.size} free"
 }
 
-/** Who isn’t free at the time somebody is choosing. */
-internal fun askedWords(out: List<String>, people: List<VnFreePerson>, me: String): String = when {
+/** Whether the one or two who aren’t free are all away on [holiday]: then that is what is said of them, and once. */
+private fun onlyAway(out: List<String>, holiday: List<String>, people: List<VnFreePerson>): Boolean =
+    out.size in 1..2 && out.size < people.size && holiday.size == out.size
+
+/** Who isn’t free at the time somebody is choosing, or who is on [holiday] then where that is all of them. */
+internal fun askedWords(out: List<String>, people: List<VnFreePerson>, me: String, holiday: List<String> = emptyList()): String = when {
     out.isEmpty() -> "Everyone’s free then"
     out.size >= people.size -> "Nobody’s free then"
+    onlyAway(out, holiday, people) -> holidayWords(out, people, me) + " then"
     out.size > 2 -> "${out.size} of ${people.size} aren’t free then"
     out == listOf(me) -> "You aren’t free then"
     else -> listed(named(out, people, me)) + (if (out.size == 1) " isn’t" else " aren’t") + " free then"
@@ -57,13 +62,14 @@ internal fun holidayWords(holiday: List<String>, people: List<VnFreePerson>, me:
     else -> listed(named(holiday, people, me)) + (if (holiday.size == 1) " is" else " are") + " on holiday"
 }
 
-/** What the clocks of people elsewhere read at [start]: "02:00 for Erin · 11:00 for Bob and Carol", with the weekday when it is another day there than in [zone]. */
+/** What the clocks of people elsewhere read at [start]: "02:00 for Erin · 11:00 for Bob and Carol · 13:00 for 3 people", with the weekday when it is another day there than in [zone]. */
 internal fun clocksWords(start: Long, clocks: List<VnFreeClock>, people: List<VnFreePerson>, me: String, zone: ZoneId, locale: Locale = Locale.getDefault()): String {
     val here = dayOf(start, zone)
     val groups = clocks.groupBy { it.offset }.toSortedMap().map { (offset, those) ->
         val there = Instant.ofEpochMilli(start).atOffset(ZoneOffset.ofTotalSeconds(offset * 60))
         val day = if (there.toLocalDate() == here) "" else " " + there.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
-        clockLabel(there.toLocalTime()) + day + " for " + listed(named(those.map { it.userId }, people, me))
+        val whose = if (those.size > 2) "${those.size} people" else listed(named(those.map { it.userId }, people, me))
+        clockLabel(there.toLocalTime()) + day + " for " + whose
     }
     val more = groups.size - CLOCKS_MOST
     return (groups.take(CLOCKS_MOST) + if (more > 0) listOf("and $more more") else emptyList()).joinToString(" · ")
@@ -90,7 +96,8 @@ internal data class AskedLine(val words: String, val aside: String)
 /** What the plan editor says of the time that [free] was asked about; null when there are too few people to say anything. */
 internal fun askedLine(free: VnFreeTimes, me: String, zone: ZoneId): AskedLine? {
     val asked = free.asked?.takeIf { free.people.size >= FREE_PEOPLE_LEAST } ?: return null
-    return AskedLine(askedWords(asked.out, free.people, me), asideWords(asked.start, asked.holiday, asked.clocks, free.people, me, zone))
+    val away = if (onlyAway(asked.out, asked.holiday, free.people)) emptyList() else asked.holiday
+    return AskedLine(askedWords(asked.out, free.people, me, asked.holiday), asideWords(asked.start, away, asked.clocks, free.people, me, zone))
 }
 
 /** The better time, on its chip: "Fri 20:00 · Everyone’s free", "Tomorrow 20:00 · All but Bob". It is within days of the one chosen, so its weekday says which day it is. */
