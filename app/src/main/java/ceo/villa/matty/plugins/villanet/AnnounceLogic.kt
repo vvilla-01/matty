@@ -230,6 +230,13 @@ private fun everyWords(s: VnAnnounceSchedule): String {
     }
 }
 
+/** "Every month on the first Saturday", by which weekday of its month the first day is. The fifth one is the last, which every month has. */
+private fun monthWords(s: VnAnnounceSchedule): String {
+    val first = dayTyped(s.date) ?: return "Every month"
+    val which = listOf("first", "second", "third", "fourth", "last")[(first.dayOfMonth - 1) / 7]
+    return "Every month on the $which ${first.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}"
+}
+
 /** "Every Monday and Thursday at 09:00, Europe/London, until Mon 1 Mar 2027". */
 internal fun scheduleWords(s: VnAnnounceSchedule, locale: Locale = Locale.getDefault()): String {
     val until = if (s.kind != ANNOUNCE_ONCE && s.end.isNotBlank()) ", until ${dayShown(s.end, locale)}" else ""
@@ -237,6 +244,7 @@ internal fun scheduleWords(s: VnAnnounceSchedule, locale: Locale = Locale.getDef
     return when (s.kind) {
         ANNOUNCE_ONCE -> "Once, on ${dayShown(s.date, locale)} at ${s.time}$where"
         ANNOUNCE_DAYS -> "${everyWords(s)} at ${s.time} from ${dayShown(s.date, locale)}$where$until"
+        ANNOUNCE_MONTHLY -> "${monthWords(s)} at ${s.time} from ${dayShown(s.date, locale)}$where$until"
         else -> {
             val days = s.weekdays.distinct().sortedBy { WEEK.indexOf(it) }.mapNotNull(::dayName)
             val named = if (days.size <= 1) days.joinToString("") else days.dropLast(1).joinToString(", ") + " and " + days.last()

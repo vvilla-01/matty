@@ -166,6 +166,11 @@ class AnnounceLogicTest {
         assertEquals("Every 2 weeks on Monday at 09:00 from Mon 5 Oct 2026, Europe/London", scheduleWords(weeks, uk))
         assertEquals("Every Monday at 09:00 from Mon 5 Oct 2026, Europe/London", scheduleWords(weeks.copy(every = 7), uk))
         assertEquals("a day not chosen yet names no weekday", "Every 14 days at 09:00 from , Europe/London", scheduleWords(weeks.copy(date = ""), uk))
+        val month = s.copy(kind = ANNOUNCE_MONTHLY)
+        assertEquals("Every month on the first Monday at 09:00 from Mon 5 Oct 2026, Europe/London", scheduleWords(month, uk))
+        assertEquals("Every month on the second Monday at 09:00 from Mon 12 Oct 2026, Europe/London, until Mon 1 Mar 2027", scheduleWords(month.copy(date = "2026-10-12", end = "2027-03-01"), uk))
+        assertEquals("a fifth one is the last", "Every month on the last Friday at 09:00 from Fri 30 Oct 2026, Europe/London", scheduleWords(month.copy(date = "2026-10-30"), uk))
+        assertEquals("a day not chosen yet names no weekday", "Every month at 09:00 from , Europe/London", scheduleWords(month.copy(date = ""), uk))
         assertEquals("Once, on Mon 5 Oct 2026 at 09:00, Europe/London", scheduleWords(s.copy(kind = ANNOUNCE_ONCE, end = "2026-11-01"), uk))
     }
 
