@@ -1,6 +1,5 @@
 package ceo.villa.matty.plugins.villanet
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -172,11 +171,11 @@ private fun everyFrame(share: () -> Float): FloatState {
 }
 
 /** As much as [share] says of what it is on in [color], from where a line of text starts. */
-private fun Modifier.filled(color: () -> Color, round: Boolean = false, share: () -> Float): Modifier = drawBehind {
+private fun Modifier.filled(color: Color, round: Boolean = false, share: () -> Float): Modifier = drawBehind {
     val wide = size.width * share()
     if (wide <= 0f) return@drawBehind
     val from = Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - wide else 0f, 0f)
-    drawRoundRect(color(), from, Size(wide, size.height), if (round) CornerRadius(size.height / 2) else CornerRadius.Zero)
+    drawRoundRect(color, from, Size(wide, size.height), if (round) CornerRadius(size.height / 2) else CornerRadius.Zero)
 }
 
 @Composable
@@ -328,7 +327,7 @@ private fun OthersLine(playing: Boolean, live: () -> BoardPhase) {
     // The same height without a line in it, so that nothing below moves.
     if (!playing) return Spacer(line)
     val left = everyFrame { othersLeft(live()) }
-    Box(line.clip(CircleShape).background(c.selected).filled({ c.accent }, round = true) { left.floatValue })
+    Box(line.clip(CircleShape).background(c.selected).filled(c.accent, round = true) { left.floatValue })
 }
 
 /** One sound of the board: its emoji, its name and how long it is. A tap plays it; the dots, or holding it, open what else can be done with it. */
@@ -345,8 +344,9 @@ private fun SoundTile(
     Box(modifier.clip(RoundedCornerShape(16.dp)).background(c.pill)) {
         if (playing || waited) {
             val bar = everyFrame { barOf(live()) }
-            val color = animateColorAsState(if (playing) c.accent.copy(alpha = 0.28f) else c.textSecondary.copy(alpha = 0.28f))
-            Box(Modifier.matchParentSize().filled({ color.value }) { bar.floatValue })
+            // Grey at once: the wait starts full also where the sound was stopped early, which would look like it playing out.
+            val color = if (playing) c.accent else c.textSecondary
+            Box(Modifier.matchParentSize().filled(color.copy(alpha = 0.28f)) { bar.floatValue })
         }
         Column(
             // Held, it opens the menu even while nothing can be played.
