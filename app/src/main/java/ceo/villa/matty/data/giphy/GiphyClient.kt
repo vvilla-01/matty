@@ -31,7 +31,9 @@ import kotlin.coroutines.resumeWithException
  * as `![title](fixed_height url)`, so every Mattermost client renders it.
  *
  * A server whose Matty plugin asks Giphy itself ([ServerGifs]) is asked in Giphy's place, with the
- * same key and the same question, and answers in the same form.
+ * same question, and answers in the same form. Its admin may have given it a key, which it then uses
+ * and tells nobody, and its rating counts. Only a key typed in Settings stays in use: it is told that
+ * the key is the person's own.
  *
  * Every Giphy call of the app goes through here. A 429 (the key's limit) stops every call with
  * that key for a cool-down, 2 minutes doubling up to 30 on each further 429, back to 2 after an
@@ -66,8 +68,8 @@ class GiphyClient(
      * give, and [IOException] for any other failure.
      */
     suspend fun page(from: MattermostClient?, key: String, query: String?, offset: Int, lang: String, rating: String = RATING, limit: Int = LIMIT): GiphyPage {
+        val typed = settingsKey()
         synchronized(cooling) {
-            val typed = settingsKey()
             if (seenSettingsKey != null && seenSettingsKey != typed) cooling.clear()
             seenSettingsKey = typed
             val left = (cooling[key]?.until ?: 0L) - now()
@@ -81,7 +83,8 @@ class GiphyClient(
         val n = synchronized(cooling) { ++requests }
         log(requestLine(n, query == null, offset))
         var here = from?.gifs?.page(query == null)
-        var answer = if (from != null && here != null) askServer(from, "$here?$question") else null
+        val own = if (typed.isNotBlank() && key == typed) "&own=1" else ""
+        var answer = if (from != null && here != null) askServer(from, "$here?$question$own") else null
         if (answer == null) {
             here = null
             answer = fetcher.get("https://api.giphy.com/v1/gifs/${if (query == null) "trending" else "search"}?$question")
@@ -101,7 +104,8 @@ class GiphyClient(
             val r = MattermostJson.decodeFromString(GiphyResponse.serializer(), shallowJson(answer.body))
             r.copy(data = r.data.map { it.copy(preview = previewOf(it, through)) })
         }
-        return GiphyPage(r.data, r.pagination?.totalCount, offset, r.data.size)
+        // The server leaves out what can't be shown from there, and says how far the list has moved on.
+        return GiphyPage(r.data, r.pagination?.totalCount?.takeIf { it > 0 }, offset, maxOf(r.data.size, r.pagination?.count ?: 0))
     }
 
     /**
@@ -185,7 +189,10 @@ class GiphyClient(
     }
 }
 
-/** One page of Giphy's answer: the GIFs, Giphy's total for the query (when given), where it began. */
+/**
+ * One page of Giphy's answer: the GIFs, Giphy's total for the query (when given), where it began, and
+ * how many places of the list it has.
+ */
 data class GiphyPage(val gifs: List<GiphyGif>, val total: Int?, val offset: Int, val count: Int)
 
 /** Giphy's limit for the key was reached; no call is made for [msLeft] more milliseconds. */

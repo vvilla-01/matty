@@ -416,11 +416,13 @@ open only if they're web or mail links. Notification actions are bound to the se
 from.
 
 **GIF search.** With Matty Plugin 4.14.0 or newer on your server, the server asks Giphy in your phone's
-place, unless an admin switched that off. Giphy then sees the server, the key and what is searched for, and
+place, unless an admin switched that off. Giphy then sees the server, a key and what is searched for, and
 not your phone, and the previews come through the server too. The key is the server's, or your own if you
-typed one in Settings: Matty then sends that one to your server. The plugin keeps nothing of this, but the
-log of a proxy in front of your server can hold the key and what was searched for. When the server can't
-reach Giphy, Matty says so and doesn't ask Giphy itself. It does once the server answers that it no longer
-asks Giphy, also in the moment its plugin starts again. Without all this, Matty asks Giphy from your phone,
-which shows Giphy your address and what you search for. The previews stay in the cache of pictures like any
-other picture. A GIF that was sent is a picture from another site, as above.
+typed one in Settings: Matty then sends that one to your server. The server keeps what was searched for,
+what was found and the previews for a while, unless an admin switched that off, and not who searched. The
+log of a proxy in front of your server can hold what was searched for, the key your phone sent, and your
+address. When the server can't reach Giphy, Matty says so and doesn't ask Giphy itself. It does once the
+server answers that it no longer asks Giphy, also in the moment its plugin starts again. Without all
+this, Matty asks Giphy from your phone, which shows Giphy your address and what you search for. The
+previews stay in the cache of pictures like any other picture. A GIF that was sent is a picture from
+another site, as above.
