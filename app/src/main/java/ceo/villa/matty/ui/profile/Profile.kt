@@ -275,21 +275,23 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 // Who they are, in one glance: name; handle and their local time; what they say
                 // about themselves. Then what can be done, and what they're up to.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(repo.nameOf(u), style = MaterialTheme.typography.headlineSmall, color = c.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
-                    // The awards they show beside their name.
-                    ceo.villa.matty.ui.home.AwardBadges(facts.awards, 20.sp, leaves = 160.dp, lead = 8.dp)
-                    if (u?.isBot == true) BotTag()
-                }
-                val zone = if (mine) null else u?.zoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
-                // Each piece wraps on its own, so at a large font the time moves down whole.
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("@${u?.username.orEmpty()}", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
-                    if (zone != null) LocalTime(zone)
-                    if (showsLastOnline(statuses[userId], u?.isBot == true, mine, lastActive)) LastOnline(lastActive)
+                NameBlock(userId, nav, plugins) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(repo.nameOf(u), style = MaterialTheme.typography.headlineSmall, color = c.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                        // The awards they show beside their name.
+                        ceo.villa.matty.ui.home.AwardBadges(facts.awards, 20.sp, leaves = 130.dp, lead = 8.dp)
+                        if (u?.isBot == true) BotTag()
+                    }
+                    val zone = if (mine) null else u?.zoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+                    // Each piece wraps on its own, so at a large font the time moves down whole.
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Handle("@${u?.username.orEmpty()}", userId, nav, plugins)
+                        if (zone != null) LocalTime(zone)
+                        if (showsLastOnline(statuses[userId], u?.isBot == true, mine, lastActive)) LastOnline(lastActive)
+                    }
                 }
                 // Their about line (and a bot's description), up to four lines; a tap shows the rest.
                 val bio = listOfNotNull(u?.position?.ifBlank { null }, if (u?.isBot == true) u.botDescription.ifBlank { null } else null)
@@ -333,8 +335,6 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
                     if (me?.isSystemAdmin == true && u != null && !u.isBot) ProfileAction("Manage", Icons.Outlined.AdminPanelSettings, tile) { nav.push(Route.ManageUser(userId)) }
                 }
                 Spacer(Modifier.height(12.dp))
-                // Their level, then the rest.
-                plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileCards(userId, nav, onSheet = true) } }
                 plugins.forEach { p -> p.ProfileExtras(userId, nav) }
             }
         }
@@ -342,6 +342,24 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
     // After the sheet: a window a plugin opens over it stays above it when a density change
     // builds both afresh, in this order.
     ProfileOvers(userId, nav, plugins)
+}
+
+/** Who somebody is ([content]: their name, their @username), and at its end what a plugin puts there (VillaNET: their level). */
+@Composable
+private fun NameBlock(userId: String, nav: Navigator, plugins: List<MattyPlugin>, content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f)) { content() }
+        plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileBesideName(userId, nav, Modifier.padding(start = 10.dp)) } }
+    }
+}
+
+/** Their @username (or [words] with it), and right after it what a plugin adds (VillaNET: the services they connected). */
+@Composable
+private fun Handle(words: String, userId: String, nav: Navigator, plugins: List<MattyPlugin>) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(words, style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary, modifier = Modifier.weight(1f, fill = false))
+        plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileBesideHandle(userId, nav, Modifier.padding(start = 4.dp)) } }
+    }
 }
 
 /**
@@ -445,11 +463,20 @@ fun YouScreen(nav: Navigator) {
                         }
                     }
                     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(repo.nameOf(u), style = MaterialTheme.typography.headlineSmall, color = c.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
-                            ceo.villa.matty.ui.home.AwardBadges(ceo.villa.matty.plugins.personOf(u.id).awards, 20.sp, leaves = 160.dp, lead = 8.dp)
+                        // As on the sheet, with your server's name for your clock.
+                        NameBlock(u.id, nav, plugins) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(repo.nameOf(u), style = MaterialTheme.typography.headlineSmall, color = c.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                                ceo.villa.matty.ui.home.AwardBadges(ceo.villa.matty.plugins.personOf(u.id).awards, 20.sp, leaves = 130.dp, lead = 8.dp)
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Handle("@${u.username}", u.id, nav, plugins)
+                                Text(repo.siteName, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+                            }
                         }
-                        Text("@${u.username} · ${repo.siteName}", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
                         // Why the last change to your banner failed, when it did.
                         plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileBannerNote(u.id, nav) } }
                         Spacer(Modifier.height(12.dp))
@@ -478,8 +505,6 @@ fun YouScreen(nav: Navigator) {
                 }
             }
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Your level.
-                plugins.forEach { p -> androidx.compose.runtime.key(p.id) { p.ProfileCards(u.id, nav, onSheet = false) } }
                 MattyCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                     ActionRow(Icons.Outlined.AccountCircle, "Your profile", "How others see you") { nav.push(Route.EditProfile) }
                     ActionRow(Icons.Outlined.Bookmark, "Saved messages") { nav.openActivity(ceo.villa.matty.ui.activity.ActivityPage.SAVED) }

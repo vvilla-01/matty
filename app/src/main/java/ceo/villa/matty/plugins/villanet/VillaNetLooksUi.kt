@@ -3,22 +3,22 @@ package ceo.villa.matty.plugins.villanet
 import android.graphics.drawable.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,7 +59,6 @@ import ceo.villa.matty.plugins.NAME_SCRIM_OPACITY
 import ceo.villa.matty.plugins.PersonLook
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.components.Avatar
-import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.nameColor
 import ceo.villa.matty.ui.home.LevelChip
 import ceo.villa.matty.ui.home.isGuest
@@ -72,15 +72,16 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Scale
 
-// ---- the profile's cards -------------------------------------------------------------------------
+// ---- the level on a profile ----------------------------------------------------------------------
 
 /**
- * On a profile sheet and your own You page: the rank card while levels are on (for anybody but a
- * bot or a guest). A system admin takes somebody else's look away with the button on their banner
- * ([VillaNetProfileBanner]); one's own is chosen on Your profile ([VillaNetYourLook]).
+ * At the end of the line with the name on a profile sheet and your own You page: their level while
+ * levels are on (for anybody but a bot or a guest). A system admin takes somebody else's look away
+ * with the button on their banner ([VillaNetProfileBanner]); one's own is chosen on Your profile
+ * ([VillaNetYourLook]).
  */
 @Composable
-internal fun VillaNetProfileCards(plugin: VillaNetPlugin, userId: String, host: PluginHost, onSheet: Boolean) {
+internal fun VillaNetProfileLevel(plugin: VillaNetPlugin, userId: String, host: PluginHost, modifier: Modifier = Modifier) {
     val access by plugin.access.collectAsState()
     val snap by plugin.snapshot.collectAsState()
     val outdated by plugin.outdated.collectAsState()
@@ -95,48 +96,50 @@ internal fun VillaNetProfileCards(plugin: VillaNetPlugin, userId: String, host: 
     // Something that shows the levels and looks has opened: what is behind is read.
     LaunchedEffect(plugin, userId) { plugin.peopleLookedAt() }
     if (!levelsOn || u == null || u.isBot || isGuest(u)) return
-    RankCard(plugin, userId, levels?.people?.get(userId) ?: 0, levels?.version.orEmpty(), personLookOf(looks?.people?.get(userId) ?: VnLook()), onSheet)
+    ProfileLevel(plugin, userId, levels?.people?.get(userId) ?: 0, levels?.version.orEmpty(), personLookOf(looks?.people?.get(userId) ?: VnLook()), modifier)
 }
 
 /**
- * The rank card: their level in a ring that fills on the way to the next, what is left to it, and
- * their rank and counted messages, as the server works them out (`GET /levels/person`), asked as
- * the card opens and whenever the levels change while it is open. Until it answers, the level from
- * the list ([listed]). The ring is in their accent, when they chose one.
+ * Their level in a small ring that fills on the way to the next, in their accent when they chose
+ * one, and nothing else: a tap says the rest (what is left to the next level, their rank and
+ * counted messages) in a small window under it. The figures are the server's (`GET /levels/person`),
+ * asked as the profile opens and whenever the levels change while it is open; until it answers, the
+ * level is the one from the list ([listed]).
  */
 @Composable
-private fun RankCard(plugin: VillaNetPlugin, userId: String, listed: Int, version: String, look: PersonLook?, onSheet: Boolean) {
+private fun ProfileLevel(plugin: VillaNetPlugin, userId: String, listed: Int, version: String, look: PersonLook?, modifier: Modifier) {
     val c = Matty.colors
     var person by remember(userId) { mutableStateOf<VnLevelPerson?>(null) }
     LaunchedEffect(plugin, userId, version) { plugin.levelPerson(userId)?.let { person = it } }
     val words = rankWords(listed, person)
     val ring = (if (c.isDark) look?.accentOnDark else look?.accentOnLight) ?: c.accent
-    MattyCard(
-        Modifier.fillMaxWidth().padding(bottom = if (onSheet) 10.dp else 0.dp).semantics(mergeDescendants = true) {},
-        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp), color = if (onSheet) c.pill else c.card,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LevelRing(person?.level ?: listed, words.progress, ring, c.selected)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                // The standing goes under the level when large text leaves no room beside it.
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-                    Text(words.title, color = c.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(end = 12.dp))
-                    if (words.standing.isNotEmpty()) Text(words.standing, color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
-                }
-                words.toNext?.let { Text(it, color = c.textSecondary, style = MaterialTheme.typography.bodySmall) }
+    var open by remember(userId) { mutableStateOf(false) }
+    // The room around it that a tap lights up reaches into the margin, so that the ring ends where the cards do.
+    Box(modifier.offset(x = 6.dp)) {
+        Column(
+            Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "More about it", role = Role.Button) { open = true }
+                .padding(horizontal = 6.dp, vertical = 4.dp).semantics(mergeDescendants = true) { contentDescription = words.said },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            LevelRing(person?.level ?: listed, words.progress, ring, if (c.isDark) c.selected else c.rim)
+            Text("Level", color = c.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {})
+        }
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(24.dp), containerColor = c.pill) {
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp).semantics(mergeDescendants = true) {}) {
+                Text(words.title, color = c.title, style = MaterialTheme.typography.titleSmall)
+                words.lines.forEach { Text(it, color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp)) }
             }
         }
     }
 }
 
-/** [level] in a ring filled as far as [progress] says. The number keeps its size with larger text, which the words beside it follow; they say it to a screen reader. */
+/** [level] in a ring filled as far as [progress] says. The number keeps its size with larger text, as the ring does. */
 @Composable
 private fun LevelRing(level: Int, progress: Float, color: Color, track: Color) {
-    val number = with(LocalDensity.current) { (if (level > 99) 13.dp else 17.dp).toSp() }
-    Box(Modifier.size(48.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+    val number = with(LocalDensity.current) { (if (level > 99) 12.dp else 15.dp).toSp() }
+    Box(Modifier.size(40.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val line = Stroke(4.dp.toPx(), cap = StrokeCap.Round)
+            val line = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
             val edge = line.width / 2
             val room = Size(size.width - line.width, size.height - line.width)
             drawArc(track, 0f, 360f, false, Offset(edge, edge), room, style = line)

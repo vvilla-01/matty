@@ -40,6 +40,7 @@ import ceo.villa.matty.plugins.villanet.lookPicturesOffered
 import ceo.villa.matty.plugins.villanet.mayDo
 import ceo.villa.matty.plugins.villanet.personLookOf
 import ceo.villa.matty.plugins.villanet.personLooksOf
+import ceo.villa.matty.plugins.villanet.linkedAccounts
 import ceo.villa.matty.plugins.villanet.rankWords
 import ceo.villa.matty.plugins.villanet.voiceByeOffered
 import ceo.villa.matty.plugins.villanet.voiceTcpOn
@@ -555,9 +556,13 @@ class VillaNetContractTest {
         assertEquals(null, steamGameOf(a, "acerin00000000000000000000"))
         assertEquals("offline", a.people.getValue("acerin00000000000000000000").steam?.state)
 
+        // Who connected what, for the icons beside their @username: Bob nothing but Twitch.
+        assertEquals(listOf("Dave", "Dave_TV", "Steve_Hytale"), linkedAccounts(a, "acdave00000000000000000000").map { it.name })
+        assertEquals("https://www.twitch.tv/bob_tv", linkedAccounts(a, "acbobk00000000000000000000").single().url)
+
         // What each is doing is the server's line, printed: Dave's stream is of the very game
         // Steam has him in, Boss is in a game with nothing on the air, and Bob, connected to
-        // nothing, is there for what their own stream says. Erin, in no game, is live with a movie
+        // Twitch alone, is there for what their own stream says. Erin, in no game, is live with a movie
         // tagged in What's on?: that is what she is streaming (the server's line since 3.6.1), and
         // it comes from the panel, by whatever name this server gives it.
         fun doing(kind: UserActivity.Kind, title: String, source: String) = PersonFacts(activity = UserActivity(kind, title, source))

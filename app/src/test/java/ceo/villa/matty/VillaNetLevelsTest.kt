@@ -43,7 +43,7 @@ import java.io.File
 
 /**
  * Levels in the app (Matty Plugin 4.8.0): the contract's shapes as the app reads them, when
- * `GET /levels` is asked, who shows which level, the rank card's words, the Chat board, and the
+ * `GET /levels` is asked, who shows which level, a profile's words for one, the Chat board, and the
  * chip's place in a post header and a member row. The answers are written here as the contract
  * gives them, until the plugin's own fixtures are copied in.
  */
@@ -307,15 +307,18 @@ class VillaNetLevelsTest {
     }
 
     @Test
-    fun theRankCardSaysTheServersFigures() {
+    fun theLevelOnAProfileSaysTheServersFigures() {
         val before = rankWords(2, null)
         assertEquals("Level 2", before.title)
         assertNull(before.toNext)
+        assertEquals("nothing more to say until the server answers", "Level 2", before.said)
         val w = rankWords(0, VnLevelPerson(level = 3, xp = 455, levelXP = 55, nextXP = 255, rank = 4, messages = 31))
         assertEquals("Level 3", w.title)
         assertEquals(55f / 255f, w.progress, 1e-6f)
         assertEquals("55 of 255 XP to level 4", w.toNext)
         assertEquals("Rank 4 · 31 messages", w.standing)
+        assertEquals(listOf("55 of 255 XP to level 4", "Rank 4 · 31 messages"), w.lines)
+        assertEquals("Level 3. 55 of 255 XP to level 4. Rank 4 · 31 messages", w.said)
         assertEquals("Not ranked yet", rankWords(0, VnLevelPerson()).standing)
         assertEquals("Rank 1 · 1 message", rankWords(0, VnLevelPerson(level = 1, rank = 1, messages = 1, nextXP = 155)).standing)
     }

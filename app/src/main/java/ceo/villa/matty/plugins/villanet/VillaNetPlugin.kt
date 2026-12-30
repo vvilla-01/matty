@@ -371,7 +371,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         if (looksOn()) lookShelf?.lookedAt()
     }
 
-    /** What [userId]'s rank card shows, from the server; null when levels are off or it did not answer. */
+    /** What [userId]'s profile says of their level, from the server; null when levels are off or it did not answer. */
     internal suspend fun levelPerson(userId: String): VnLevelPerson? {
         val a = api?.takeIf { levelsOn() && !closed() } ?: return null
         return runCatchingCancellable { a.levelPerson(userId) }.getOrNull()
@@ -1858,7 +1858,10 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     override fun ProfileExtras(userId: String, host: PluginHost) = VillaNetProfileExtras(this, userId, host)
 
     @Composable
-    override fun ProfileCards(userId: String, host: PluginHost, onSheet: Boolean) = VillaNetProfileCards(this, userId, host, onSheet)
+    override fun ProfileBesideName(userId: String, host: PluginHost, modifier: androidx.compose.ui.Modifier) = VillaNetProfileLevel(this, userId, host, modifier)
+
+    @Composable
+    override fun ProfileBesideHandle(userId: String, host: PluginHost, modifier: androidx.compose.ui.Modifier) = LinkedAccountIcons(this, userId, host, modifier)
 
     @Composable
     override fun YourProfile(host: PluginHost) = VillaNetYourLook(this, host)

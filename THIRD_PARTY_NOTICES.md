@@ -9,7 +9,12 @@ The parts below are other people's work. They keep their own licences, in the re
 | --- | --- | --- |
 | `app/src/main/assets/emoji.tsv` | Mattermost's emoji list (`webapp/channels/src/utils/emoji.json`, © Mattermost, Inc.), rearranged as a table. It is itself derived from [iamcal/emoji-data](https://github.com/iamcal/emoji-data) (MIT) and Unicode data. | Apache-2.0 |
 | `app/src/main/assets/emoji.list` | Which characters together are one emoji: the `meta` table of the font in AndroidX's `emoji2-bundled` 1.7.0, © The Android Open Source Project, without the font (`tools/emoji`). | Apache-2.0 |
+| The Steam and Twitch icons in `ServiceIcons.kt` | [Simple Icons](https://github.com/simple-icons/simple-icons) 16.42.0. | CC0-1.0 |
 | `gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar` | The Gradle wrapper, © the Gradle authors, unchanged. | Apache-2.0 |
+
+The Steam, Twitch and Hytale icons name the services a person connected. The marks belong to Valve Corporation, Twitch
+Interactive, Inc. and Hypixel Studios, who neither made nor endorse Matty. The Hytale icon is a plain drawing made for Matty
+after Hytale's emblem.
 
 ## In the APK
 
