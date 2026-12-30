@@ -113,6 +113,9 @@ fun EmojiGlyph(name: String, size: Dp, modifier: Modifier = Modifier) {
 
 // ---- images & GIFs ------------------------------------------------------------------------
 
+/** Whether the picture at [url] is a GIF by its address, also where the server's image proxy has that inside its own. */
+internal fun looksGif(url: String): Boolean = url.contains(".gif", true) || url.contains("giphy.com", true)
+
 @Composable
 fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp = 300.dp, maxHeight: Dp = 320.dp, contentScale: ContentScale = ContentScale.Fit) {
     val repo = LocalRepo.current
@@ -121,7 +124,7 @@ fun PostMediaImage(url: String, meta: PostImage?, alt: String = "", maxWidth: Dp
     val waits = rememberPictureWaits(url)
     val src = remember(url, waits) { if (waits) null else repo.client.proxiedImage(url, repo.imageProxyEnabled) }
     val ratio = if (meta != null && meta.width > 0 && meta.height > 0) meta.width.toFloat() / meta.height else 16f / 9f
-    val isGif = meta?.format == "gif" || url.contains(".gif", true) || url.contains("giphy.com", true)
+    val isGif = meta?.format == "gif" || looksGif(url)
     val context = LocalContext.current
     // No request at all for an address that isn't loaded (src is null): only the placeholder.
     val model = remember(src, settings.autoplayGifs) {
