@@ -5,5 +5,24 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
+        <!-- What Android shows from the tap on the icon until Matty draws: its logo, spinning, also when
+             a notification or another app opens Matty. -->
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/spinning_mark</item>
+        <item name="android:windowSplashScreenBackground">@color/start_oled</item>
+        <item name="android:windowSplashScreenBehavior">icon_preferred</item>
     </style>
+
+    <!-- The start window alone, in the themes other than OLED black (ui/StartCover.kt, startTheme). Android
+         remembers these by name, so a name must stay. -->
+    <style name="Theme.Matty.Start.Dim" parent="Theme.Matty">
+        <item name="android:windowSplashScreenBackground">@color/start_dim</item>
+    </style>
+    <style name="Theme.Matty.Start.Light" parent="Theme.Matty">
+        <item name="android:windowSplashScreenBackground">@color/start_light</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <!-- By day; values-night has them by night. -->
+    <style name="Theme.Matty.Start.System" parent="Theme.Matty.Start.Light" />
+    <style name="Theme.Matty.Start.SystemDim" parent="Theme.Matty.Start.Light" />
 </resources>
