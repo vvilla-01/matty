@@ -100,9 +100,24 @@ internal fun sizeWords(bytes: Long): String? {
     }
 }
 
-/** Under a clip in the viewer: "0:45 · 3 days ago · goes in 27 days · 38 MB". */
+/** Under a clip's name in the viewer: "Alice · clipped by Bob"; "Clipped by Alice" for somebody's clip of their own stream. */
+internal fun clipByLine(clip: VnClip): String {
+    val whose = clip.streamer.name.ifBlank { clip.streamer.displayName }
+    val by = clip.clipper.name.ifBlank { clip.clipper.displayName }
+    return when {
+        by.isBlank() -> whose
+        whose.isBlank() || (clip.clipper.userId.isNotEmpty() && clip.clipper.userId == clip.streamer.userId) -> "Clipped by $by"
+        else -> "$whose · clipped by $by"
+    }
+}
+
+/** How long a clip is, how old, and until when it is there: "0:45 · 3 days ago · goes in 27 days". */
 internal fun clipFactsLine(clip: VnClip, now: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-    listOfNotNull(clipTime(clip.durationMs), agoWords(clip.createdAt, now), goesWords(clip.expiresAt, now, zone), sizeWords(clip.bytes)).joinToString(" · ")
+    listOfNotNull(clipTime(clip.durationMs), agoWords(clip.createdAt, now), goesWords(clip.expiresAt, now, zone)).joinToString(" · ")
+
+/** All there is to know about a clip, behind the viewer's dots, a line each: its facts, what was on, and what the stream was called. */
+internal fun clipDetails(clip: VnClip, now: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+    listOfNotNull(clipFactsLine(clip, now, zone), tagLine(clip.tag), clip.streamNote.trim().ifEmpty { null }?.let { "“$it”" }).joinToString("\n")
 
 /** On a clip's tile: "3 days ago · 38 MB". */
 internal fun clipTileLine(clip: VnClip, now: Long): String = listOfNotNull(agoWords(clip.createdAt, now), sizeWords(clip.bytes)).joinToString(" · ")

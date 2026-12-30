@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -58,10 +57,12 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.TextButton
 import ceo.villa.matty.ui.NoticesHere
 import ceo.villa.matty.ui.components.MattyDialog
@@ -93,18 +94,21 @@ import androidx.compose.animation.togetherWith
 import ceo.villa.matty.container
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.plugins.PluginHost
+import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.ChannelPickerSheet
 import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.PillIconButton
+import ceo.villa.matty.ui.components.RowsSheet
 import ceo.villa.matty.ui.components.VideoPlayer
 import ceo.villa.matty.ui.theme.Matty
 import ceo.villa.matty.ui.theme.VillaNetRed
@@ -264,6 +268,9 @@ private fun duration(ms: Long): String = clipTime(ms)
 /** The thumb of a clip the reader gave one: the red that reads on the ground it is on. */
 private fun votedTint(dark: Boolean): Color = if (dark) VillaNetRedOnBlack else VillaNetRed
 
+/** The ground of a card that has only [ClipClosed]'s white words to show, in the light theme too. */
+private val ClosedGround = Color(0xFF1C1C20)
+
 /**
  * Where the video would be, when there is none to play: why, and what can be done about it. Small
  * enough for the 16:9 box on an upright phone, button and all.
@@ -290,9 +297,10 @@ internal fun androidx.compose.foundation.layout.BoxScope.ClipClosed(icon: ImageV
 
 /**
  * A clip, popped out over whatever it was opened from (the Clips tab, or the chat it was shared
- * in). The thumbs up is the big button under the video, so it's one tap while it plays. The video
- * has one play-and-pause button and nothing else; a tap anywhere but on the card closes it, as
- * Back does.
+ * in): the video, its name, whose it is, and the thumbs up as the one big button in the middle, so
+ * it's one tap while it plays. All else there is to know or do is behind the dots beside it (see
+ * [ClipMoreSheet]). The video has one play-and-pause button and nothing else; a tap anywhere but
+ * on the card closes it, as Back does.
  */
 @Composable
 internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String, onUnlock: () -> Unit, onClose: () -> Unit) {
@@ -390,7 +398,8 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
     // instead of starting the clip over.
     val video = remember(api) {
         androidx.compose.runtime.movableContentOf { m: Modifier ->
-            Box(m.aspectRatio(16f / 9f).background(Color.Black)) {
+            // With nothing known of the clip this box is the whole card, which black on black wouldn't show.
+            Box(m.aspectRatio(16f / 9f).background(if (clip == null && closed != null) ClosedGround else Color.Black)) {
                 val cl = clip
                 when (val why = closed) {
                     // Drawn through a TextureView (clippable), so the card's rounded corners round the video too.
@@ -412,51 +421,41 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
         }
     }
     val title = clip?.title?.ifBlank { "Untitled clip" } ?: "Clip"
-    val header: @Composable () -> Unit = {
+    val downloads by plugin.clipDownloads.collectAsState()
+    // The rest about this clip is open; not of the next one, nor of one that has gone meanwhile.
+    var more by remember(clip?.id) { mutableStateOf(false) }
+    val words: @Composable () -> Unit = {
         val cl = clip
-        // At the top: beside the middle of a long name in large text they would be out of sight.
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                // The one place that has a long name in full; what is under the video scrolls.
-                Text(title, color = c.title, style = MaterialTheme.typography.titleMedium)
-                if (cl != null) ClippedBy(plugin, cl)
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (cl != null) {
+                // The one place that has a long name in full; it scrolls where there is no room.
+                Text(title, color = c.title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(2.dp))
+                ClippedBy(plugin, cl)
+            } else {
+                // The room of a name and a line, so that the card doesn't jump as they come.
+                Text("", style = MaterialTheme.typography.titleMedium, modifier = Modifier.clearAndSetSemantics {})
+                Spacer(Modifier.height(2.dp))
+                Text("", style = MaterialTheme.typography.bodySmall, modifier = Modifier.clearAndSetSemantics {})
             }
-            if (cl != null && cl.canShare) PillIconButton(Icons.Outlined.Share, "Share") { sharing = cl }
-            // Once reported it stays, filled and off: there is no taking a report back.
-            if (cl != null && clipReportShown(cl, access)) {
-                PillIconButton(
-                    if (cl.reported) Icons.Filled.Flag else Icons.Outlined.Flag,
-                    if (cl.reported) "Reported" else "Report this clip",
-                    enabled = !cl.reported && !reporting,
-                ) { confirmReport = cl }
-            }
-            if (cl != null && clipDeleteShown(cl, access, admin)) {
-                PillIconButton(Icons.Outlined.DeleteOutline, "Delete this clip", enabled = !deleting) { confirmDelete = cl }
-            }
-        }
-        // How long, how old, until when, how big; what was on; and what the stream was called.
-        if (cl != null) {
-            val facts = MaterialTheme.typography.bodySmall
-            Text(clipFactsLine(cl, rememberMinuteClock(plugin)), color = c.textSecondary, style = facts, modifier = Modifier.padding(top = 4.dp, end = 8.dp))
-            tagLine(cl.tag)?.let { Text(it, color = c.textSecondary, style = facts, modifier = Modifier.padding(top = 2.dp, end = 8.dp)) }
-            if (cl.streamNote.isNotBlank()) Text("“${cl.streamNote.trim()}”", color = c.textTertiary, style = facts, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp, end = 8.dp))
         }
     }
-    val downloads by plugin.clipDownloads.collectAsState()
-    // The thumbs up, and Download beside it for a linked reader of a clip that may be downloaded, centred.
-    val thumbs: @Composable (short: Boolean) -> Unit = { short ->
-        clip?.let { cl ->
-            // Under each other when large text leaves no room for both, so that neither is cut off.
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ThumbsUpButton(cl.voted, cl.upvotes, enabled = cl.canVote && mayDo(access, CAN_VOTE), busy = voting) { vote(cl) }
-                if (clipDownloadShown(cl, access)) ClipDownloadButton(downloads[cl.id], short) {
-                    if (downloads[cl.id] == null) plugin.downloadClip(cl) else plugin.cancelDownload(cl.id)
-                }
-            }
+    val buttons: @Composable () -> Unit = {
+        val cl = clip
+        // Until it is known, as high as the thumbs up.
+        if (cl == null) Spacer(Modifier.height(64.dp)) else ThumbsUpAndMore(
+            thumbsUp = { ThumbsUpButton(cl.voted, cl.upvotes, enabled = cl.canVote && mayDo(access, CAN_VOTE), busy = voting) { vote(cl) } },
+            more = { ClipMoreButton(downloads[cl.id]) { more = true } },
+        )
+    }
+    // What stands beside or under the video. A name too long for its room, in large text, scrolls; the buttons stay.
+    val rest: @Composable (Modifier) -> Unit = { m ->
+        // Nothing is known of a clip that is gone, locked or never came: the card is the video's box, which says so.
+        if (clip != null || closed == null) Column(
+            m.padding(horizontal = 12.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
+        ) {
+            Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) { words() }
+            buttons()
         }
     }
     val close by rememberUpdatedState(onClose)
@@ -473,34 +472,19 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
             Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } }.padding(12.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val panel = 300.dp
+            val panel = 240.dp
             if (maxWidth > maxHeight && maxWidth >= 600.dp) {
                 val videoWidth = minOf(maxWidth - panel, maxHeight * (16f / 9f))
-                val tall = videoWidth * (9f / 16f)
                 Row(card) {
                     video(Modifier.width(videoWidth))
-                    Column(
-                        Modifier.width(panel).height(tall).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 16.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        // Scrolls when large text makes it taller than its room; the buttons stay.
-                        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { header() }
-                        // On a small phone the two buttons under each other would take all of it, name and Share included.
-                        Box(Modifier.padding(end = 8.dp, top = 8.dp)) { thumbs(tall < 240.dp) }
-                    }
+                    rest(Modifier.width(panel).height(videoWidth * (9f / 16f)))
                 }
             } else {
-                // Room under the video for the title, its details and the buttons (about 230dp).
-                val width = minOf(maxWidth, 720.dp, (maxHeight - 230.dp).coerceAtLeast(120.dp) * (16f / 9f))
+                // Room under the video for a name of two lines, whose it is and the buttons (about 190dp).
+                val width = minOf(maxWidth, 720.dp, (maxHeight - 190.dp).coerceAtLeast(120.dp) * (16f / 9f))
                 Column(Modifier.width(width).then(card)) {
                     video(Modifier.fillMaxWidth())
-                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 16.dp)) {
-                        header()
-                        if (clip != null) {
-                            Spacer(Modifier.height(14.dp))
-                            Box(Modifier.padding(end = 8.dp)) { thumbs(false) }
-                        }
-                    }
+                    rest(Modifier.weight(1f, fill = false))
                 }
             }
             // A vote that didn't count, a report that was sent: told here, over the card, not behind this window.
@@ -508,6 +492,16 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
         }
     }
     // Composed after the viewer, so its window opens over it.
+    clip?.takeIf { more }?.let { cl ->
+        ClipMoreSheet(
+            cl, rememberMinuteClock(plugin), downloads[cl.id],
+            onDismiss = { more = false },
+            onShare = if (cl.canShare) ({ sharing = cl }) else null,
+            onDownload = if (clipDownloadShown(cl, access)) ({ if (downloads[cl.id] == null) plugin.downloadClip(cl) else plugin.cancelDownload(cl.id) }) else null,
+            onReport = if (clipReportShown(cl, access)) ({ if (!reporting) confirmReport = cl }) else null,
+            onDelete = if (clipDeleteShown(cl, access, admin)) ({ if (!deleting) confirmDelete = cl }) else null,
+        )
+    }
     confirmReport?.let { cl ->
         MattyDialog("Report this clip?", onDismiss = { confirmReport = null }, icon = Icons.Outlined.Flag, actions = {
             TextButton(onClick = { confirmReport = null }) { Text("Cancel") }
@@ -562,7 +556,7 @@ private fun ThumbsUpButton(voted: Boolean, count: Int, enabled: Boolean, busy: B
             // Heard as one: what it is and how many, then the action.
             .semantics(mergeDescendants = true) { contentDescription = thumbsUpDescription(count) }
             .alpha(if (enabled) 1f else 0.5f)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 28.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -578,34 +572,55 @@ private fun ThumbsUpButton(voted: Boolean, count: Int, enabled: Boolean, busy: B
     }
 }
 
-/**
- * Beside the thumbs up: Download, and while the clip comes down, how far it has got; a tap then
- * stops it. [short] of room it is its icon alone until then, so that both stay on one line.
- */
+/** The thumbs up in the middle of its line and the [more] button at the end of it, which a wide thumbs up (large text, a long count) makes room for. */
 @Composable
-private fun ClipDownloadButton(percent: Int?, short: Boolean, onClick: () -> Unit) {
-    val c = Matty.colors
-    Row(
-        Modifier.height(64.dp).clip(RoundedCornerShape(32.dp)).background(c.selected)
-            .clickable(onClickLabel = downloadTapWords(percent), onClick = onClick)
-            .then(if (percent == null && !short) Modifier else Modifier.semantics(mergeDescendants = true) {
-                contentDescription = downloadTapWords(percent)
-                if (percent != null) stateDescription = downloadWords(percent)
-            })
-            .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(if (percent == null) Icons.Outlined.Download else Icons.Outlined.Close, null, tint = c.title, modifier = Modifier.size(24.dp))
-        if (short && percent == null) return@Row
-        Spacer(Modifier.width(8.dp))
-        // Figures of one width, and room for the widest words laid out unseen: the pill keeps its
-        // width while the percentage counts, so the thumbs up beside it stays where it is.
-        val words = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
-        Box(contentAlignment = Alignment.Center) {
-            for (widest in if (short) DOWNLOAD_RESERVED.takeLast(1) else DOWNLOAD_RESERVED) Text(widest, style = words, maxLines = 1, modifier = Modifier.alpha(0f).clearAndSetSemantics {})
-            Text(downloadWords(percent), color = c.title, style = words, maxLines = 1)
+private fun ThumbsUpAndMore(thumbsUp: @Composable () -> Unit, more: @Composable () -> Unit) =
+    Layout(content = { Box { thumbsUp() }; Box { more() } }, modifier = Modifier.fillMaxWidth()) { (thumbsUpBox, moreBox), limits ->
+        val loose = limits.copy(minWidth = 0, minHeight = 0)
+        val dots = moreBox.measure(loose)
+        val beside = (limits.maxWidth - dots.width).coerceAtLeast(0)
+        val thumb = thumbsUpBox.measure(loose.copy(maxWidth = beside))
+        val height = maxOf(thumb.height, dots.height)
+        layout(limits.maxWidth, height) {
+            thumb.placeRelative(minOf((limits.maxWidth - thumb.width) / 2, beside - thumb.width), (height - thumb.height) / 2)
+            dots.placeRelative(limits.maxWidth - dots.width, (height - dots.height) / 2)
         }
     }
+
+/** Three quiet dots: everything about the clip but its thumbs up. While the clip comes down, a ring round them says how far it has got ([percent]). */
+@Composable
+private fun ClipMoreButton(percent: Int?, onClick: () -> Unit) {
+    val c = Matty.colors
+    Box(contentAlignment = Alignment.Center) {
+        // Before the first of the file, or where its length isn't known, it only turns.
+        val ring = Modifier.size(44.dp).clearAndSetSemantics {}
+        if (percent == 0) CircularProgressIndicator(ring, color = c.icon, strokeWidth = 3.dp, trackColor = c.selected)
+        else if (percent != null) CircularProgressIndicator({ percent / 100f }, ring, color = c.icon, strokeWidth = 3.dp, trackColor = c.selected)
+        PillIconButton(
+            Icons.Outlined.MoreHoriz, "More about this clip",
+            if (percent == null) Modifier else Modifier.semantics { stateDescription = "Downloading, $percent%" },
+            onClick = onClick,
+        )
+    }
+}
+
+/**
+ * Behind the dots in the clip viewer: what there is to know about [clip], and what else can be done
+ * with it. What is null isn't offered. A row closes the sheet; what it opens comes over the viewer.
+ */
+@Composable
+private fun ClipMoreSheet(
+    clip: VnClip, now: Long, percent: Int?, onDismiss: () -> Unit,
+    onShare: (() -> Unit)?, onDownload: (() -> Unit)?, onReport: (() -> Unit)?, onDelete: (() -> Unit)?,
+) = RowsSheet(clip.title.ifBlank { "Untitled clip" }, clipDetails(clip, now), onDismiss) {
+    if (onShare != null) ActionRow(Icons.Outlined.Share, "Share to a channel") { onDismiss(); onShare() }
+    if (onDownload != null) ActionRow(if (percent == null) Icons.Outlined.Download else Icons.Outlined.Close, downloadTapWords(percent), downloadHint(percent, clip.bytes)) { onDismiss(); onDownload() }
+    // Once reported it stays, filled and off: there is no taking a report back.
+    if (onReport != null) {
+        if (clip.reported) ActionRow(Icons.Filled.Flag, "Reported", "The admins will take a look", enabled = false) {}
+        else ActionRow(Icons.Outlined.Flag, "Report this clip") { onDismiss(); onReport() }
+    }
+    if (onDelete != null) ActionRow(Icons.Outlined.DeleteOutline, "Delete this clip", tint = Matty.colors.destructive) { onDismiss(); onDelete() }
 }
 
 @Composable
