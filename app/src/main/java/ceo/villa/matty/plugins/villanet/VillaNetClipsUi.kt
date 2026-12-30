@@ -405,7 +405,7 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
                 when (val why = closed) {
                     // Drawn through a TextureView (clippable), so the card's rounded corners round the video too.
                     null -> if (cl != null && !videoFailed) api.clipVideoUrl(cl.id).let { url ->
-                        VideoPlayer(url, api.mediaHeaders(url), Modifier.fillMaxSize(), startMs = cl.leadMs, controls = VideoControls.PlayPause, clippable = true, onError = {
+                        VideoPlayer(url, api.mediaHeaders(url), Modifier.fillMaxSize(), startMs = cl.leadMs, controls = VideoControls.PlayPause, clippable = true, poster = api.clipPicture(cl.id, cl.thumb), onError = {
                             // The player that failed leaves at once: the wait for why is a
                             // spinner, not a black box. The clip itself stays.
                             videoFailed = true

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,6 +52,8 @@ fun VideoPlayer(
     clippable: Boolean = false,
     /** Who may take the player along when this leaves the screen ([VideoDock]); null for a player that ends with it. */
     hold: PlayerHold? = null,
+    /** The video's thumbnail, anything the image loader shows: what is on screen once it has ended ([showEndStill]). */
+    poster: Any? = null,
 ) {
     val context = LocalContext.current
     val container = context.container
@@ -94,6 +97,7 @@ fun VideoPlayer(
         hold?.player = player
         onDispose { player.removeListener(heard); if (hold?.given != true) player.release() }
     }
+    val ended by waitsAtEnd(player, backToStart = controls == VideoControls.PlayPause)
     Box(modifier.background(Color.Black)) {
         AndroidView(
             factory = { ctx ->
@@ -107,6 +111,7 @@ fun VideoPlayer(
                 }
             },
             modifier = Modifier.fillMaxSize(),
+            update = { it.showEndStill(poster, ended) },
             // A player that goes on elsewhere mustn't keep this view.
             onRelease = { if (hold?.given == true) it.player = null },
         )

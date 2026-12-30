@@ -196,6 +196,8 @@ private fun AdminClipViewer(plugin: VillaNetPlugin, clip: VnClip, now: Long, sto
     val close by rememberUpdatedState(onClose)
     var failed by remember(clip.id) { mutableStateOf(false) }
     var tries by remember(clip.id) { mutableIntStateOf(0) }
+    // As it is now: its picture may be removed while it is open.
+    val shown by rememberUpdatedState(clip)
     // Movable, so that turning the phone carries the player across instead of starting the clip over.
     val video = remember(api, clip.id) {
         movableContentOf { m: Modifier ->
@@ -203,7 +205,7 @@ private fun AdminClipViewer(plugin: VillaNetPlugin, clip: VnClip, now: Long, sto
                 if (failed) EmptyState(Icons.Outlined.Movie, "This clip didn't load") { PillButton("Try again") { failed = false; tries++ } }
                 else androidx.compose.runtime.key(tries) {
                     val url = api.adminClipVideoUrl(clip.id)
-                    VideoPlayer(url, api.mediaHeaders(url), Modifier.fillMaxSize(), startMs = clip.leadMs, controls = VideoControls.PlayPause, clippable = true, onError = { failed = true })
+                    VideoPlayer(url, api.mediaHeaders(url), Modifier.fillMaxSize(), startMs = clip.leadMs, controls = VideoControls.PlayPause, clippable = true, poster = api.adminClipPicture(shown), onError = { failed = true })
                 }
             }
         }
