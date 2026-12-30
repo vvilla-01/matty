@@ -188,13 +188,18 @@ internal fun withLevelsAndLooks(base: Map<String, PersonFacts>, levels: Map<Stri
  */
 internal fun unlistedFacts(levelsOn: Boolean): PersonFacts? = if (levelsOn) PersonFacts(level = 0) else null
 
-// ---- the rank card ------------------------------------------------------------------------------
+// ---- the level on a profile ---------------------------------------------------------------------
 
-/** The rank card's figures, in words: [title] "Level 3", [progress] 0 to 1, [toNext] and [standing] beside the ring. */
-internal data class RankWords(val title: String, val progress: Float, val toNext: String?, val standing: String)
+/** Somebody's level, in words: [title] "Level 3", [progress] 0 to 1 for the ring, and [toNext] and [standing] for who asks for more. */
+internal data class RankWords(val title: String, val progress: Float, val toNext: String?, val standing: String) {
+    /** Under [title] in the window the ring opens. */
+    val lines: List<String> get() = listOfNotNull(toNext, standing.ifEmpty { null })
+    /** The ring to a screen reader, which hears everything at once. */
+    val said: String get() = (listOf(title) + lines).joinToString(". ")
+}
 
 /**
- * What the rank card says: the level from the list ([listed], 0 for somebody not on it) until the
+ * What a profile says of a level: the level from the list ([listed], 0 for somebody not on it) until the
  * server's figures ([person]) are in, and then theirs.
  */
 internal fun rankWords(listed: Int, person: VnLevelPerson?): RankWords {

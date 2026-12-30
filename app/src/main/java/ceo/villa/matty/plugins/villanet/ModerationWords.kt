@@ -279,7 +279,8 @@ internal fun steamPageOf(p: VnConnectedPerson): String? = p.url.takeIf { STEAM_P
 private val STEAM_PAGE = Regex("https://steamcommunity\\.com/profiles/[0-9]{1,20}/?")
 
 /** Twitch's page for the account, from its login name alone. */
-internal fun twitchPageOf(p: VnConnectedPerson): String? = p.login.takeIf { TWITCH_LOGIN.matches(it) }?.let { "https://www.twitch.tv/$it" }
+internal fun twitchPageOf(p: VnConnectedPerson): String? = twitchPage(p.login)
+internal fun twitchPage(login: String): String? = login.takeIf { TWITCH_LOGIN.matches(it) }?.let { "https://www.twitch.tv/$it" }
 private val TWITCH_LOGIN = Regex("[A-Za-z0-9_]{1,25}")
 
 internal fun disconnectWords(service: SignInService, who: String, block: Boolean): AskWords {

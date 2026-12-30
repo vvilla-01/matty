@@ -72,8 +72,6 @@ class VillaNetAwardsTest {
         assertEquals("Alice · 41 hours", fan.detail)
         assertEquals("Biggest fan: Alice, 41 hours", fan.says)
         assertEquals(FanOf("alice", "Alice", 41), fan.fan)
-        // Six awards: his fan isn't one of his.
-        assertEquals(6, VillaNetAwardLogic.held(tiles))
     }
 
     @Test fun alice() {
@@ -118,7 +116,6 @@ class VillaNetAwardsTest {
         assertEquals(2, tiles[0].count)
         assertEquals("Dave · 41 hours\nErin · 1 hour", tiles[0].detail)
         assertEquals("Biggest fan of 2 streamers: Dave, 41 hours. Erin, 1 hour", tiles[0].says)
-        assertEquals(3, VillaNetAwardLogic.held(tiles))
         // Of many, the first are named. All of them count.
         val many = tiles("x", VnBoards(people = mapOf("x" to VnRecord((1..30L).map { fan("S$it", 41 - it) })))).single()
         assertEquals(30, many.count)

@@ -40,32 +40,45 @@ internal fun playingGroups(playing: Map<String, String>, nameOf: (String) -> Str
         }
         .sortedWith(compareByDescending<PlayingGroup> { it.people.size }.thenBy { it.key.isEmpty() }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.game })
 
-/** One of somebody's accounts on their profile: [name] and the [line] under it, and its page on Steam ([url]) if it has one. */
-internal data class SteamRow(val name: String, val line: String, val online: Boolean, val url: String?)
-
 private val STEAM_PROFILE = Regex("\\Ahttps://steamcommunity\\.com/profiles/[0-9]{17}/?\\z")
 
 /** [url] when it is a profile on Steam, which the server builds from a SteamID; anything else isn't followed. */
 internal fun steamProfileUrl(url: String): String? = url.takeIf { STEAM_PROFILE.matches(it) }
 
 /**
- * [userId]'s Steam account while they aren't in a game (that has a line of its own): online, busy
- * or away as Steam says. Offline, private and not known read the same, so nothing is said of them.
+ * An account somebody connected, for its icon beside their @username and its row in the list behind
+ * that: their name there, a [line] about it, and its page ([url]). Without a page, the name is what
+ * a tap copies.
  */
-internal fun steamRowOf(a: VnAccounts?, userId: String): SteamRow? {
-    val steam = a?.people?.get(userId)?.steam?.takeIf { a.steam.on && !it.inGame } ?: return null
-    val state = when (steam.state) {
-        "online" -> "Online"
-        "busy" -> "Busy"
-        "away" -> "Away"
-        else -> null
+internal data class LinkedAccount(val service: SignInService, val name: String, val line: String, val url: String?)
+
+/**
+ * What [userId] connected, of the services that are on: Steam, Twitch, Hytale. Of Steam it is said
+ * whether they are online, busy or away there; offline, private and not known read the same, so
+ * nothing is said of them. A Matty Plugin before 4.14.0 doesn't say who connected Twitch.
+ */
+internal fun linkedAccounts(a: VnAccounts?, userId: String): List<LinkedAccount> {
+    val person = a?.people?.get(userId) ?: return emptyList()
+    val steam = person.steam?.takeIf { a.steam.on }?.let { s ->
+        val state = when {
+            s.inGame -> "In a game"
+            s.state == "online" -> "Online"
+            s.state == "busy" -> "Busy"
+            s.state == "away" -> "Away"
+            else -> null
+        }
+        val url = steamProfileUrl(s.url)
+        val name = s.name.trim()
+        if (name.isEmpty() && url == null) null
+        else LinkedAccount(SignInService.Steam, name.ifEmpty { "Steam" }, if (state != null) "$state on Steam" else "Steam profile", url)
     }
-    val url = steamProfileUrl(steam.url)
-    val name = steam.name.trim()
-    if (name.isEmpty() && url == null && state == null) return null
-    return SteamRow(name.ifEmpty { "Steam" }, if (state != null) "$state on Steam" else "Steam account", state != null, url)
+    val twitch = person.twitch?.takeIf { a.twitch.on }?.let { t ->
+        twitchPage(t.login)?.let { LinkedAccount(SignInService.Twitch, t.name.trim().ifEmpty { t.login }, "Twitch channel", it) }
+    }
+    val hytale = person.hytale?.takeIf { a.hytale.on }?.name?.trim()?.ifEmpty { null }
+        ?.let { LinkedAccount(SignInService.Hytale, it, "Hytale username, tap to copy", null) }
+    return listOfNotNull(steam, twitch, hytale)
 }
 
-/** [userId]'s name in Hytale, or null when they haven't connected it, or the server has it off. */
-internal fun hytaleNameOf(a: VnAccounts?, userId: String): String? =
-    a?.takeIf { it.hytale.on }?.people?.get(userId)?.hytale?.name?.trim()?.ifEmpty { null }
+/** The icons to a screen reader: "Connected: Steam, Twitch and Hytale". */
+internal fun linkedSaid(accounts: List<LinkedAccount>): String = "Connected: ${listed(accounts.map { it.service.title })}"

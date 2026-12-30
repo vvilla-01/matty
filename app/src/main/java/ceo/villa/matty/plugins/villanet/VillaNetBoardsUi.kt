@@ -1,8 +1,11 @@
 package ceo.villa.matty.plugins.villanet
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +27,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -39,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -53,13 +59,16 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +77,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import ceo.villa.matty.plugins.PersonAward
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.components.Avatar
@@ -80,50 +90,57 @@ import ceo.villa.matty.ui.home.AwardBadges
 import ceo.villa.matty.ui.home.LevelChip
 import ceo.villa.matty.ui.theme.Matty
 import coil3.compose.AsyncImage
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
 
 // ---- boards -------------------------------------------------------------------------------
 
-/** The trophies: every board the server keeps, as tabs of their own, and the reader's own awards. [onClip] opens a clip. */
+/** Where the boards are scrolled to: each its own list, and the row of their chips, which is one for them all. */
+@Stable
+internal class BoardsPlace(val chips: ScrollState, private val lists: Map<BoardTab, LazyListState>) {
+    fun list(board: BoardTab): LazyListState = lists.getValue(board)
+
+    /** How far [board]'s list has moved the room it keeps for the chips from where that begins; null once it is scrolled away. */
+    fun chipsAt(board: BoardTab): Int? = list(board).layoutInfo.visibleItemsInfo.firstOrNull()?.takeIf { it.index == 0 }?.offset
+}
+
 @Composable
-internal fun BoardsTab(
-    plugin: VillaNetPlugin, host: PluginHost, snap: VnSnapshot?, snapError: String?, top: Dp, bottom: Dp, onClip: (String) -> Unit,
+internal fun rememberBoardsPlace(): BoardsPlace {
+    val chips = rememberScrollState()
+    val lists = BoardTab.entries.associateWith { rememberLazyListState() }
+    return remember(chips) { BoardsPlace(chips, lists) }
+}
+
+/** One board, a page of the panel; null while the boards aren't read, which it says. [onClip] opens a clip. */
+@Composable
+internal fun BoardPage(
+    plugin: VillaNetPlugin, host: PluginHost, snap: VnSnapshot?, snapError: String?, pages: PanelPages, board: BoardTab?, place: BoardsPlace,
+    top: Dp, bottom: Dp, onClip: (String) -> Unit,
 ) {
-    // The boards are not in the snapshot: the plugin reads them as the panel opens, and again
-    // each minute while this tab is on screen, since their seconds tick.
     val held by plugin.boards.collectAsState()
-    DisposableEffect(plugin) {
-        plugin.boardsShown(true)
-        onDispose { plugin.boardsShown(false) }
-    }
     if (snap == null) { SnapshotPending(plugin, snapError, Icons.Outlined.EmojiEvents, top); return }
     val boards = held.boards
-    if (boards == null) {
+    if (boards == null || board == null) {
         val failed = held.error
-        if (failed == null) CenteredLoading(Modifier.padding(top = top))
+        if (failed == null || boards != null) CenteredLoading(Modifier.padding(top = top))
         else PanelMessage(Icons.Outlined.EmojiEvents, "The boards aren't loading", plugin.repo?.failureText("Couldn't load the boards", failed) ?: "Couldn't load the boards", top) {
             PillButton("Try again") { plugin.reloadBoards() }
         }
         return
     }
     val access by plugin.access.collectAsState()
-    // The Chat board is there while levels are on.
-    val chatOn = snap.levels != null && levelsOffered(access?.version)
-    val tabs = boardTabs(boards, clipsOn = snap.clips?.enabled == true, chatOn = chatOn, own = mayDo(access, CAN_AWARDS))
-    // The board last looked at, on this device; one switched off meanwhile gives way to the first.
-    var chosen by rememberSaveable { mutableStateOf(boardOpened(tabs, plugin.awards.notes.board, boards)) }
-    val tab = if (chosen in tabs) chosen else tabs.first()
     val me = host.repo.myId
     // A readable column, centred when the window is wide.
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            Modifier.widthIn(max = 640.dp).fillMaxWidth(),
+            Modifier.widthIn(max = BOARD_WIDTH).fillMaxWidth(), state = place.list(board),
             contentPadding = PaddingValues(start = 16.dp, top = top, end = 16.dp, bottom = bottom),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (tabs.size > 1) item(key = "tabs") {
-                BoardTabRow(tabs, tab) { chosen = it; plugin.awards.notes.board = it.name }
-            }
-            when (tab) {
+            // The chips are over the pages, in the room this leaves them: see [BoardsOver].
+            if (pages.boards.size > 1) item(key = "chips") { Spacer(Modifier.height(CHIPS_HEIGHT)) }
+            when (board) {
                 BoardTab.Streamers -> streamers(host, snap, boards, me)
                 BoardTab.Snoopers -> snoopers(host, snap, boards, me, nameOf(access))
                 BoardTab.Clippers -> item(key = "clipper") {
@@ -134,7 +151,7 @@ internal fun BoardsTab(
                 BoardTab.Chat -> chat(host, snap, boards, me)
                 BoardTab.Achievements -> achievements(host, boards, me)
                 BoardTab.You -> item(key = "you") {
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { YouAwardsSection(plugin, host) }
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { YouAwardsSection(plugin, host, open = pages.board == board) }
                 }
             }
         }
@@ -142,27 +159,84 @@ internal fun BoardsTab(
 }
 
 /**
+ * Over the panel's pages while a board is on screen: the boards' chips, one row for them all. It
+ * comes in from Plans with the first board and scrolls up and down with the open one, but from one
+ * board to the next only the boards move, and the next chip lights up.
+ */
+@Composable
+internal fun BoardsOver(plugin: VillaNetPlugin, pages: PanelPages, place: BoardsPlace, top: Dp) {
+    if (!pages.boardsShow) return
+    // The boards are not in the snapshot: the plugin reads them as the panel opens, and again
+    // each minute while one is on screen, since their seconds tick.
+    DisposableEffect(plugin) {
+        plugin.boardsShown(true)
+        onDispose { plugin.boardsShown(false) }
+    }
+    // Boards opens the board last looked at, on this device: one that a swipe came to as well.
+    val board = pages.board
+    val held by plugin.boards.collectAsState()
+    LaunchedEffect(board, held.boards, pages.boards) { if (board != null && board != pages.byButton()) plugin.awards.notes.board = board.name }
+    // One board needs no chips, and until there are any there is nothing to choose.
+    val tabs = pages.boards
+    if (tabs.size < 2) return
+    val nearest = pages.nearest ?: tabs.first()
+    val scrolled = place.list(board ?: nearest)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        BoardChips(
+            tabs, nearest, board, place.chips,
+            Modifier.widthIn(max = BOARD_WIDTH).fillMaxWidth()
+                .layout { chips, room ->
+                    val p = chips.measure(room)
+                    layout(p.width, p.height) {
+                        val at = pages.strip.at
+                        val from = floor(at).toInt()
+                        // Each board has them as high up as its list is scrolled: on the way, from where one has them to where the other does.
+                        val gone = -top.roundToPx() - p.height
+                        fun up(page: Int) = pages.boardAt(page)?.let(place::chipsAt) ?: gone
+                        val y = if (at <= BOARDS) up(BOARDS) else lerp(up(from), up(ceil(at).toInt()), at - from)
+                        if (y > gone) p.placeRelative(((BOARDS - at).coerceAtLeast(0f) * pages.strip.width).roundToInt(), top.roundToPx() + y)
+                    }
+                }
+                // Read before the board they choose, and a finger on them scrolls it as anywhere else.
+                .semantics { isTraversalGroup = true; traversalIndex = -1f }
+                .scrollable(scrolled, Orientation.Vertical, reverseDirection = true)
+                .padding(horizontal = 16.dp),
+        ) { to ->
+            // The chips stay where the finger found them.
+            if (board != null && to != board) place.list(board).let { place.list(to).requestScrollToItem(it.firstVisibleItemIndex, it.firstVisibleItemScrollOffset) }
+            pages.goTo(to)
+        }
+    }
+}
+
+/** As wide as a board gets. */
+private val BOARD_WIDTH = 640.dp
+
+/** The boards' chips with what is over and under them: the room each board's list leaves for them. */
+private val CHIPS_HEIGHT = 50.dp
+
+/**
  * The boards' own tabs, which scroll sideways when they are wider than the phone, to the window's
- * edge. The chosen one is always in view, and the start of the next one with it: cut off just
+ * edge. The [chosen] one is always in view, and the start of the next one with it: cut off just
  * after a tab, nothing would say that there are more.
  */
 @Composable
-private fun BoardTabRow(tabs: List<BoardTab>, chosen: BoardTab, onChoose: (BoardTab) -> Unit) {
-    val row = rememberScrollState()
+private fun BoardChips(tabs: List<BoardTab>, chosen: BoardTab, open: BoardTab?, row: ScrollState, modifier: Modifier, onChoose: (BoardTab) -> Unit) {
     val widths = remember { mutableStateMapOf<BoardTab, Int>() }
     val density = LocalDensity.current
     val start = with(density) { 16.dp.roundToPx() + tabs.takeWhile { it != chosen }.sumOf { (widths[it] ?: 0) + 8.dp.roundToPx() } }
     val end = start + (widths[chosen] ?: 0)
     // By the row's own state, not a BringIntoViewRequester: that offers what the row has no room for
-    // to what is around it, as a finger's scroll does, and around it a swipe turns the panel's tabs.
-    LaunchedEffect(start, end, row.viewportSize) {
+    // to what is around it, as a finger's scroll does, and around it a swipe turns the panel's pages.
+    // Again once the board is [open]: a finger that turned the page from this very row held it until then.
+    LaunchedEffect(start, end, row.viewportSize, open) {
         if (row.viewportSize > 0 && chosen in widths) {
             val to = inView(row.value, row.viewportSize, start, end, with(density) { TAB_PEEK.roundToPx() }).coerceIn(0, row.maxValue)
             if (to != row.value) row.animateScrollTo(to)
         }
     }
     Row(
-        Modifier.bleed(16.dp).horizontalScroll(row).selectableGroup().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
+        modifier.bleed(16.dp).height(CHIPS_HEIGHT).horizontalScroll(row).selectableGroup().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         tabs.forEach { t ->
@@ -269,7 +343,7 @@ private fun LazyListScope.chat(host: PluginHost, snap: VnSnapshot, b: VnBoards, 
 
 private fun LazyListScope.achievements(host: PluginHost, b: VnBoards, me: String) {
     if (b.achievements.isEmpty()) {
-        nobody("Nobody has an achievement yet", "The first comes at 10 hours streamed or watched.")
+        nobody("Nobody has an achievement yet", quickest(b.achievementKinds))
         return
     }
     itemsIndexed(b.achievementKinds, key = { i, _ -> "ladder-$i" }) { _, kind -> LadderCard(host, kind, b.achievements, me) }

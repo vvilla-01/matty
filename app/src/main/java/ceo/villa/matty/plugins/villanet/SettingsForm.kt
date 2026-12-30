@@ -40,7 +40,7 @@ data class VnSettingsSection(
 data class VnSetting(
     val key: String = "",
     val name: String = "",
-    /** text | longtext | number | bool | dropdown | minimum */
+    /** text | longtext | number | bool | dropdown | minimum | test */
     val type: String = "",
     val help: String = "",
     val placeholder: String = "",
@@ -49,6 +49,8 @@ data class VnSetting(
     val value: JsonElement? = null,
     val secret: Boolean = false,
     val set: Boolean = false,
+    /** Where a `test` is sent, under the plugin's own address. */
+    val route: String = "",
 )
 
 @Serializable
@@ -63,14 +65,23 @@ data class VnSettingsSaved(
     val form: VnSettingsForm = VnSettingsForm(),
 )
 
+/** What a section's `test` answers: what worked, what did not, or both, each in the server's own words. */
+@Serializable
+data class VnSettingsTested(val done: String = "", val failed: String = "")
+
 internal suspend fun VillaNetApi.settingsForm(): VnSettingsForm = get("/admin/settings/form", VnSettingsForm.serializer())
 
 internal suspend fun VillaNetApi.saveSettings(body: JsonObject): VnSettingsSaved =
     put("/admin/settings/form", body, VnSettingsSaved.serializer()) ?: VnSettingsSaved()
 
+/** Tries settings out without saving them, at the [route] the form gave for it. */
+internal suspend fun VillaNetApi.testSettings(route: String, body: JsonObject): VnSettingsTested =
+    post(route, body, VnSettingsTested.serializer()) ?: VnSettingsTested()
+
 // ---- what the page works with ------------------------------------------------------------------
 
-internal enum class SettingKind { Text, LongText, Number, Switch, Choice, Minimum }
+/** [Test] is no setting but a button: it tries the others of its section out as they stand on the page. */
+internal enum class SettingKind { Text, LongText, Number, Switch, Choice, Minimum, Test }
 
 /**
  * One setting as the page shows it. [value] is always text ("true" and "false" for a switch), and
@@ -86,6 +97,8 @@ internal data class SettingField(
     val value: String = "",
     val secret: Boolean = false,
     val saved: Boolean = false,
+    /** Where a [SettingKind.Test] is sent. */
+    val route: String = "",
 )
 
 internal data class SettingSection(
@@ -99,9 +112,13 @@ internal data class SettingsRead(val revision: String, val sections: List<Settin
     fun sectionOf(key: String): SettingSection? = sections.firstOrNull { s -> s.fields.any { it.key == key } }
 }
 
+/** Where a test may be sent: what a server names is only ever one of the plugin's own routes for admins. */
+private val TestRoute = Regex("/admin(/[a-z0-9-]+)+")
+
 /** A setting this page can show, or null: a kind it does not know, or a value that is not of its kind. */
 private fun fieldOf(s: VnSetting): SettingField? {
     if (s.key.isBlank() || s.name.isBlank()) return null
+    if (s.type == "test") return if (TestRoute.matches(s.route)) SettingField(s.key, s.name, SettingKind.Test, s.help.trim(), route = s.route) else null
     val kind = when (s.type) {
         "text" -> SettingKind.Text
         "longtext" -> SettingKind.LongText
@@ -207,18 +224,27 @@ internal fun minimumValue(choice: MinimumChoice, now: String, saved: String = ""
 /** What a save sends: only what changed, from the values [read] was made of. */
 internal fun settingsBody(read: SettingsRead, drafts: SettingDrafts, confirm: Boolean): JsonObject = buildJsonObject {
     put("revision", read.revision)
-    put("changes", buildJsonObject {
-        drafts.forEach { (key, value) ->
-            val field = read.field(key) ?: return@forEach
-            when (field.kind) {
-                SettingKind.Number -> put(key, value.trim().toInt())
-                SettingKind.Switch -> put(key, value == "true")
-                SettingKind.Minimum -> put(key, value.trim())
-                else -> put(key, value)
-            }
-        }
-    })
+    put("changes", changesOf(read, drafts))
     put("confirm", confirm)
+}
+
+/** What a test of [section] sends: its own unsaved changes. Those of the other sections have no part in it. */
+internal fun testBody(read: SettingsRead, section: SettingSection, drafts: SettingDrafts): JsonObject = buildJsonObject {
+    put("changes", changesOf(read, drafts.filterKeys { key -> section.fields.any { it.key == key } }))
+}
+
+/** [drafts], each as its kind. */
+private fun changesOf(read: SettingsRead, drafts: SettingDrafts): JsonObject = buildJsonObject {
+    drafts.forEach { (key, value) ->
+        val field = read.field(key) ?: return@forEach
+        when (field.kind) {
+            SettingKind.Number -> put(key, value.trim().toInt())
+            SettingKind.Switch -> put(key, value == "true")
+            SettingKind.Minimum -> put(key, value.trim())
+            SettingKind.Test -> Unit
+            else -> put(key, value)
+        }
+    }
 }
 
 /** Changes made over an older read, kept over a newer one: [drafts], and those whose setting somebody changed meanwhile ([moved]). */

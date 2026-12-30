@@ -17,11 +17,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -47,11 +49,11 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.plugins.PluginHost
 import ceo.villa.matty.ui.components.RowsSheet
 import ceo.villa.matty.ui.theme.Matty
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -109,27 +111,26 @@ internal fun PlayingRow(host: PluginHost, groups: List<PlayingGroup>, gutter: Dp
 
 // ---- on a profile ---------------------------------------------------------------------------------------
 
-/** One line of [ProfileNow]: what it is, a line about it, and what stands at its end. */
+/** One line of [ProfileNow]: what it is and a line about it. */
 @Composable
-private fun ProfileLine(icon: ImageVector, title: String, line: String, tint: Color = Matty.colors.title, modifier: Modifier = Modifier, end: (@Composable () -> Unit)? = null) {
+private fun ProfileLine(icon: ImageVector, title: String, line: String, tint: Color, modifier: Modifier = Modifier) {
     val c = Matty.colors
-    Row(modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 8.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(38.dp).background(c.selected, CircleShape), contentAlignment = Alignment.Center) { Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp)) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (line.isNotEmpty()) Text(line, color = c.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        end?.let { Spacer(Modifier.width(8.dp)); it() }
     }
 }
 
 /**
  * Where somebody is just now, in one card on their profile: in voice (a tap opens the channel; everybody
- * signed in may see who is there), in a game on Steam, or else their Steam account, and their Hytale
- * username, to copy. The games and accounts are only for a reader who may watch: the server sends them
- * to nobody else, and what was held goes as the lock closes. No game art: that lives on Steam's
- * servers, which VillaNET doesn't relay. Nothing at all while there is nothing to say.
+ * signed in may see who is there), and in a game on Steam, which only a reader who may watch is shown:
+ * the server sends the games to nobody else, and what was held goes as the lock closes. The accounts
+ * they connected are the icons beside their @username ([LinkedAccountIcons]). No game art: that lives
+ * on Steam's servers, which VillaNET doesn't relay. Nothing at all while there is nothing to say.
  */
 @Composable
 internal fun ProfileNow(plugin: VillaNetPlugin, userId: String, host: PluginHost) {
@@ -140,55 +141,63 @@ internal fun ProfileNow(plugin: VillaNetPlugin, userId: String, host: PluginHost
     val accounts = held.takeIf { access?.canWatch == true }
     val voice = voiceHere(snap, userId)?.takeIf { outdated == null }
     val game = steamGameOf(accounts, userId)
-    val steam = steamRowOf(accounts, userId)
-    val hytale = hytaleNameOf(accounts, userId)
-    if (voice == null && game == null && steam == null && hytale == null) return
+    if (voice == null && game == null) return
     val c = Matty.colors
     Column(Modifier.fillMaxWidth().clip(Matty.CardShape).background(c.pill).padding(vertical = 4.dp)) {
         if (voice != null) {
             val open = voice.channel?.let { id -> Modifier.clickable(onClickLabel = "Voice channel", role = Role.Button) { openVoiceChannel(plugin, host, id) } } ?: Modifier
             // Only the channel: a game they are in has the next line.
-            ProfileLine(voiceIcon(voice.state), voiceWords(voice), voiceDetail(voice, null), tint = c.online, modifier = open.semantics(mergeDescendants = true) {})
+            ProfileLine(voiceIcon(voice.state), voiceWords(voice), voiceDetail(voice, null), tint = c.online, modifier = open)
         }
-        if (game != null) {
-            val on = accounts?.people?.get(userId)?.steam
-            val name = on?.name.orEmpty().trim()
-            ProfileLine(
-                Icons.Outlined.SportsEsports, game.ifEmpty { "In a game" }, (if (game.isEmpty()) "On Steam" else "Playing on Steam") + if (name.isEmpty()) "" else " · $name", tint = c.online,
-                end = steamProfileUrl(on?.url.orEmpty())?.let { { SteamPage(host, it, name) } },
-            )
-        }
-        if (steam != null) ProfileLine(Icons.Outlined.SportsEsports, steam.name, steam.line, tint = if (steam.online) c.title else c.textTertiary, end = steam.url?.let { { SteamPage(host, it, steam.name) } })
-        if (hytale != null) ProfileLine(Icons.Outlined.SportsEsports, hytale, "Hytale username") { CopyName(hytale) }
+        if (game != null) ProfileLine(Icons.Outlined.SportsEsports, game.ifEmpty { "In a game" }, if (game.isEmpty()) "On Steam" else "Playing on Steam", tint = c.online)
     }
 }
 
-/** Opens a Steam profile, whose address was checked by [steamProfileUrl]. */
+/**
+ * The icons of the services somebody connected, small and quiet, right after their @username. One
+ * button: a tap lists the accounts, each with its name there, and opens or copies the one picked.
+ * Only for a reader who may watch, as [ProfileNow]'s games are.
+ */
 @Composable
-internal fun SteamPage(host: PluginHost, url: String, name: String) =
-    RoundButton(Icons.AutoMirrored.Outlined.OpenInNew, if (name.isBlank() || name == "Steam") "Their Steam profile" else "$name's Steam profile") { host.openUrl(url) }
-
-@Composable
-private fun CopyName(name: String) {
-    val clipboard = LocalClipboardManager.current
-    var copied by remember(name) { mutableStateOf(false) }
-    LaunchedEffect(copied) { if (copied) { delay(COPIED_MS); copied = false } }
-    // Android says itself that it was copied; the tick is for the eye.
-    RoundButton(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, if (copied) "Copied" else "Copy their Hytale username") {
-        clipboard.setText(AnnotatedString(name))
-        copied = true
-    }
-}
-
-@Composable
-private fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+internal fun LinkedAccountIcons(plugin: VillaNetPlugin, userId: String, host: PluginHost, modifier: Modifier = Modifier) {
+    val access by plugin.access.collectAsState()
+    val held by plugin.accounts.collectAsState()
+    val accounts = remember(held, access?.canWatch, userId) { linkedAccounts(held.takeIf { access?.canWatch == true }, userId) }
+    if (accounts.isEmpty()) return
     val c = Matty.colors
-    Box(
-        Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label; role = Role.Button },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(40.dp).background(c.selected, CircleShape), contentAlignment = Alignment.Center) { Icon(icon, null, tint = c.title, modifier = Modifier.size(18.dp)) }
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var open by remember(userId) { mutableStateOf(false) }
+    // As tall as the @username beside them at any text size.
+    val size = with(LocalDensity.current) { 16.sp.toDp() }
+    Box(modifier) {
+        Row(
+            Modifier.clip(CircleShape).clickable(onClickLabel = "See the accounts", role = Role.Button) { open = true }.padding(horizontal = 4.dp, vertical = 2.dp)
+                .semantics(mergeDescendants = true) { contentDescription = linkedSaid(accounts) },
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) { accounts.forEach { Icon(serviceIcon(it.service), null, tint = c.textSecondary, modifier = Modifier.size(size)) } }
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(24.dp), containerColor = c.pill) {
+            accounts.forEach { account ->
+                DropdownMenuItem(
+                    text = {
+                        Column(Modifier.widthIn(max = 220.dp)) {
+                            Text(account.name, color = c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(account.line, color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    leadingIcon = { Icon(serviceIcon(account.service), null, tint = c.icon, modifier = Modifier.size(20.dp)) },
+                    onClick = {
+                        open = false
+                        when {
+                            // Android says itself that it was copied.
+                            account.url == null -> clipboard.setText(AnnotatedString(account.name))
+                            // Twitch's app when it is there.
+                            account.service == SignInService.Twitch -> openOutside(context, account.url)
+                            else -> host.openUrl(account.url)
+                        }
+                    },
+                )
+            }
+        }
     }
 }
-
-private const val COPIED_MS = 2_000L

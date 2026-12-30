@@ -118,6 +118,9 @@ object VillaNetAwardLogic {
         "podium" to listOf(R.drawable.vn_ach_podium_1, R.drawable.vn_ach_podium_2, R.drawable.vn_ach_podium_3, R.drawable.vn_ach_podium_4, R.drawable.vn_ach_podium_5, R.drawable.vn_ach_podium_6),
         "thumbs" to listOf(R.drawable.vn_ach_thumbs_1, R.drawable.vn_ach_thumbs_2, R.drawable.vn_ach_thumbs_3, R.drawable.vn_ach_thumbs_4, R.drawable.vn_ach_thumbs_5, R.drawable.vn_ach_thumbs_6),
         "channel" to listOf(R.drawable.vn_ach_channel_1, R.drawable.vn_ach_channel_2, R.drawable.vn_ach_channel_3, R.drawable.vn_ach_channel_4, R.drawable.vn_ach_channel_5, R.drawable.vn_ach_channel_6),
+        // Matty's official apps: one step, so one coin.
+        "android" to listOf(R.drawable.vn_ach_android_1),
+        "plasma" to listOf(R.drawable.vn_ach_plasma_1),
     )
 
     private fun plural(n: Long, word: String) = "$n $word" + if (n == 1L) "" else "s"
@@ -137,7 +140,8 @@ object VillaNetAwardLogic {
     fun coin(id: String, tier: Int): AwardMark.Art {
         val glyph = if (id in COINS) id else "channel"
         val list = COINS.getValue(glyph)
-        return if (tier >= 7) AwardMark.Art(list[4], studs = (tier - 5).coerceAtMost(3))
+        return if (list.size == 1) AwardMark.Art(list[0])
+        else if (tier >= 7) AwardMark.Art(list[4], studs = (tier - 5).coerceAtMost(3))
         else AwardMark.Art(list[tier.coerceIn(1, 6) - 1])
     }
 
@@ -202,9 +206,6 @@ object VillaNetAwardLogic {
                 AwardTile("own fan", AwardMark.Art(R.drawable.vn_fan_biggest), "Biggest fan", "${fan.fan} · $hours", 1, "Biggest fan: ${fan.fan}, $hours", fan = fan)
             })
     }
-
-    /** How many awards [tiles] stand for: three months won are three, and their own fan is none of theirs. */
-    fun held(tiles: List<AwardTile>): Int = tiles.sumOf { if (it.fan == null) it.count else 0 }
 
     private fun tilesOf(r: VnAwardRow): List<AwardTile> = when (r.kind) {
         "board" -> {
@@ -322,17 +323,13 @@ fun VillaNetAwardList(boards: VnBoards?, userId: String, name: String, avatarUrl
     val tiles = remember(boards, userId) { VillaNetAwardLogic.tilesFor(boards, userId) }
     if (tiles.isEmpty()) return
     val c = Matty.colors
-    val held = VillaNetAwardLogic.held(tiles)
     // By its key, so that the boards can change while one is picked.
     var picked by rememberSaveable(userId) { mutableStateOf<String?>(null) }
     val at = tiles.indexOfFirst { it.key == picked }.coerceAtLeast(0)
     val words = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().clip(Matty.CardShape).background(c.pill).padding(start = 14.dp, top = 14.dp, end = 14.dp)) {
-        Row(Modifier.padding(bottom = 10.dp).semantics(mergeDescendants = true) { heading() }) {
-            Text("$name awards", style = MaterialTheme.typography.titleSmall, color = c.title, modifier = Modifier.weight(1f))
-            if (held > 1) Text("$held", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-        }
+        Text("$name awards", style = MaterialTheme.typography.titleSmall, color = c.title, modifier = Modifier.padding(bottom = 10.dp).semantics { heading() })
         if (tiles.size == 1) Row(
             Modifier.fillMaxWidth().padding(bottom = 14.dp).clearAndSetSemantics { contentDescription = tiles[0].says },
             verticalAlignment = Alignment.CenterVertically,
