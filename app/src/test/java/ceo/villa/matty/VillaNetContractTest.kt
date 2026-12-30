@@ -72,6 +72,11 @@ import ceo.villa.matty.plugins.villanet.VillaNetApi
 import ceo.villa.matty.plugins.villanet.VillaNetAwardLogic
 import ceo.villa.matty.plugins.villanet.VnAccess
 import ceo.villa.matty.plugins.villanet.VnAccounts
+import ceo.villa.matty.plugins.villanet.VnBearerToken
+import ceo.villa.matty.plugins.villanet.VnPublishKeyWord
+import ceo.villa.matty.plugins.villanet.setUpOffered
+import ceo.villa.matty.plugins.villanet.tokenMadeHere
+import ceo.villa.matty.plugins.villanet.tokenReplaced
 import ceo.villa.matty.plugins.villanet.VnAppChallenge
 import ceo.villa.matty.plugins.villanet.VnAppWord
 import ceo.villa.matty.plugins.villanet.VnAttestAnswer
@@ -249,6 +254,33 @@ class VillaNetContractTest {
         val refused = decoded("refusal-app-unverified.json", VnError.serializer())
         assertEquals(VillaNetApi.APP_UNVERIFIED, refused.code)
         assertTrue(refused.error.isNotBlank())
+    }
+
+    @Test
+    fun accessSaysWhatThereIsToOfferAboutABearerToken() {
+        val can = decoded("access-can-set-up.json", VnAccess.serializer())
+        assertEquals("locked", can.access)
+        assertEquals(VnPublishKeyWord(canMake = true), can.publishKey)
+        assertTrue(setUpOffered(can))
+        val made = decoded("access-set-up.json", VnAccess.serializer())
+        assertEquals(VnPublishKeyWord(made = true), made.publishKey)
+        assertTrue(tokenMadeHere(made) && !tokenReplaced(made))
+        val replaced = decoded("access-token-replaced.json", VnAccess.serializer())
+        assertEquals(VnPublishKeyWord(made = true, replaced = true), replaced.publishKey)
+        assertTrue(tokenMadeHere(replaced) && tokenReplaced(replaced))
+        // A server that makes none says nothing of it, and neither does the app.
+        for (none in listOf("access.json", "access-everybody.json", "access-whip.json")) assertNull(none, decoded(none, VnAccess.serializer()).publishKey)
+    }
+
+    @Test
+    fun settingUpStreamingAnswersAsALinkDoesAndTheTokenOnlyWhenAsked() {
+        val set = decoded("publish-key-set-up.json", VnAccess.serializer())
+        assertTrue(set.linked && set.configured)
+        assertFalse("nor its stream key", set.toString().contains("dan-x4k2m"))
+        assertTrue(decoded("publish-key-shown.json", VnBearerToken.serializer()).token.isNotBlank())
+        val guest = decoded("refusal-publish-key-guest.json", VnError.serializer())
+        assertEquals("guest", guest.code)
+        assertEquals("Guests can’t set up streaming here.", guest.error)
     }
 
     @Test
@@ -1063,6 +1095,17 @@ class VillaNetContractTest {
             "access-whip.json" to mapOf(
                 "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
             ),
+            "access-can-set-up.json" to mapOf(
+                "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
+            ),
+            "access-set-up.json" to mapOf(
+                "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
+            ),
+            "access-token-replaced.json" to mapOf(
+                "artwork" to "whether the server has an emblem and a No Signal ghost: the app draws neither (it shows the icon, which always exists)",
+            ),
+            "publish-key-set-up.json" to mapOf("streamKey" to "the reader's stream name: the app has no use for it, and a secret that isn't in memory can't leak"),
+            "publish-key-shown.json" to mapOf("whip" to "the address /access gives, which stands beside the token already"),
             "boards-chat.json" to boards,
             "unlink.json" to mapOf("streamKey" to "the reader's stream name: the app has no use for it, and a secret that isn't in memory can't leak"),
             "clip.json" to clip,

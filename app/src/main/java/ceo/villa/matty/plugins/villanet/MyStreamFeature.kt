@@ -26,7 +26,14 @@ internal data class ClipChanges(val allow: Boolean? = null, val downloads: Boole
 /** When clips were switched here, and which way: the stream itself says so a little later. */
 private data class ClipsSwitched(val on: Boolean, val at: Long)
 
-/** The reader's own stream (its title, clips of it) and their connected accounts. */
+/** What came of asking for the reader's bearer token: the token, for whoever asked and nobody else, or what to say. */
+internal sealed interface TokenAnswer {
+    /** [replaced]: it is another one than they were last shown, as the server says only here once it has answered. */
+    class Here(val token: String, val replaced: Boolean = false) : TokenAnswer
+    data class Refused(val words: String) : TokenAnswer
+}
+
+/** The reader's own stream (its title, clips of it, its bearer token) and their connected accounts. */
 internal class MyStreamFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin) {
     private val _info = MutableStateFlow(StreamInfo())
     val info: StateFlow<StreamInfo> = _info
@@ -42,6 +49,37 @@ internal class MyStreamFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin)
     private val _accountsBusy = MutableStateFlow<Set<SignInService>>(emptySet())
     val accountsBusy: StateFlow<Set<SignInService>> = _accountsBusy
 
+    /** The server is making the reader a bearer token. It takes a while, and goes on whoever has left the page. */
+    private val _settingUp = MutableStateFlow(false)
+    val settingUp: StateFlow<Boolean> = _settingUp
+    private val setUps = SeenThrough<String?>()
+
+    /**
+     * Streaming has been set up, and the place where the token is shown is still to be opened for it:
+     * by whatever of the plugin's is on screen, else by the next that is. See [takeToToken].
+     */
+    private val _toToken = MutableStateFlow(false)
+    val toToken: StateFlow<Boolean> = _toToken
+
+    /** Whether the place where the token is shown is to be opened now, which is asked by whoever then does so. */
+    fun takeToToken(): Boolean = _toToken.compareAndSet(expect = true, update = false)
+
+    /** The server is making a new token in the old one's place, which goes on whoever has left the page. */
+    private val _renewing = MutableStateFlow(false)
+    val renewing: StateFlow<Boolean> = _renewing
+    private val renewals = SeenThrough<TokenAnswer>()
+
+    /**
+     * What to say of a new token the reader hasn't seen, though the server has answered with it and
+     * counts it as seen from then on: Matty may have left the front meanwhile, or the page been
+     * closed. Null once it was read or copied here ([tokenSeen]). See [tokenNews].
+     */
+    private val _unseen = MutableStateFlow<String?>(null)
+    val unseen: StateFlow<String?> = _unseen
+
+    /** The token could be read, or was copied. */
+    fun tokenSeen() { _unseen.value = null }
+
     /** Counts the streams linked: an answer about the one before is dropped. */
     private var linkNumber = 0
     /** Counts what is known of [info]: a read that set out before a save is dropped. */
@@ -56,6 +94,10 @@ internal class MyStreamFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin)
     override fun forget() {
         streamForgotten()
         _accountsBusy.value = emptySet()
+        _settingUp.value = false
+        setUps.forget()
+        _renewing.value = false
+        renewals.forget()
     }
 
     /** Another stream is linked now, or none: nothing known of the one before holds. */
@@ -69,6 +111,8 @@ internal class MyStreamFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin)
         _info.value = StreamInfo()
         _changes.value = ClipChanges()
         _handle.value = null
+        _toToken.value = false
+        _unseen.value = null
     }
 
     override fun accessShown(access: VnAccess) {
@@ -84,6 +128,79 @@ internal class MyStreamFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugin)
     suspend fun link(token: String): String? {
         val r = repo ?: return VillaNetApi.notAnswering(plugin.shownName)
         return r.scope.async { plugin.link(token).also { if (it == null) relinked() } }.await()
+    }
+
+    /**
+     * Has the server make the reader a bearer token and link its stream, as [link] links one they have:
+     * null once it is linked, else what to say. On the session's scope, as the server finishes it in any
+     * case. Pressed again meanwhile, it is asked once, and both presses are answered with what came of
+     * it. If whoever asked has gone by then, that is a notice.
+     */
+    suspend fun setUp(): String? {
+        val r = repo ?: return VillaNetApi.notAnswering(plugin.shownName)
+        return setUps.ask(r.scope, alone = { trouble ->
+            if (trouble != null) r.emitNotice(trouble)
+            // A page of the plugin's that is on screen has gone to the token instead.
+            else if (_toToken.subscriptionCount.value == 0) r.emitNotice(SET_UP_DONE)
+        }) {
+            _settingUp.value = true
+            try {
+                // Another server on screen by now is told nothing of it.
+                plugin.setUpStreaming().also { if (it == null && repo === r) { relinked(); _toToken.value = true } }
+            } finally {
+                if (repo === r) _settingUp.value = false
+            }
+        }
+    }
+
+    /**
+     * The bearer token of the reader's stream, made here, or with [renew] a new one in its place: only
+     * for a press that asks for it. On the session's scope, as the server's answer may be the only one
+     * that says that the token was replaced ([unseen]), and with a new one the old one stops working,
+     * whoever is there to see it. If whoever asked for a new one has gone by then, a notice says so,
+     * and never what the token is.
+     */
+    suspend fun token(renew: Boolean): TokenAnswer {
+        val r = repo ?: return TokenAnswer.Refused(VillaNetApi.notAnswering(plugin.shownName))
+        if (!renew) return r.scope.async { askToken(renew = false) }.await()
+        return renewals.ask(r.scope, alone = { r.emitNotice(if (it is TokenAnswer.Refused) it.words else NEW_TOKEN_READY) }) {
+            _renewing.value = true
+            try {
+                askToken(renew = true)
+            } finally {
+                if (repo === r) _renewing.value = false
+            }
+        }
+    }
+
+    /** Nothing here holds the token, and nothing of a failure is written down, which could have it in its words. */
+    private suspend fun askToken(renew: Boolean): TokenAnswer {
+        val a = asking ?: return TokenAnswer.Refused(VillaNetApi.notAnswering(plugin.shownName))
+        // Said here from now on: should the page close meanwhile, the server answers all the same.
+        val before = _unseen.value
+        val known = tokenReplaced(plugin.access.value)
+        if (known) _unseen.value = TOKEN_REPLACED
+        return try {
+            val answer = if (renew) a.newBearerToken() else a.bearerToken()
+            if (asking === a) {
+                if (renew) _unseen.value = NEW_TOKEN_MADE else if (answer.replaced) _unseen.value = TOKEN_REPLACED
+                plugin.tokenAnswered()
+                // The server says by its event that the new token was seen. In case that never comes:
+                if (known) plugin.resync()
+            }
+            TokenAnswer.Here(answer.token, replaced = answer.replaced && !renew)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: VillaNetException) {
+            // Refused, so there was nothing to see, and the server goes on saying what it said.
+            if (asking === a) _unseen.value = before
+            if (offerOver(e.code)) plugin.resync()
+            TokenAnswer.Refused(VillaNetApi.lockCopy(e.serverMessage, plugin.shownName))
+        } catch (e: Exception) {
+            // The server makes a new one to the end though its answer is lost, and says nothing of it later.
+            if (renew && asking === a && maybeAsked(e)) _unseen.value = _unseen.value ?: NEW_TOKEN_UNSURE
+            TokenAnswer.Refused(VillaNetApi.lockCopy(null, plugin.shownName))
+        }
     }
 
     private fun relinked() {

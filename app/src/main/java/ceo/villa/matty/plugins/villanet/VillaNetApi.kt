@@ -107,6 +107,11 @@ data class VnAccess(
     val pictures: VnPicturesWord? = null,
     /** Whether this server asks Giphy in the app's place, for the GIF picker (from 4.14.0, on unless its admin switched it off). */
     val gifSearch: Boolean = false,
+    /**
+     * What there is to offer the reader about a bearer token this server makes (from 4.15.0); null when
+     * there is nothing, on a server that makes none, and in a link's answer. See [VnPublishKeyWord].
+     */
+    val publishKey: VnPublishKeyWord? = null,
 ) {
     val canWatch get() = access == "linked" || access == "letIn"
     val linked get() = access == "linked"
@@ -121,6 +126,20 @@ data class VnAccess(
         const val SINCE = "4.0.0"
     }
 }
+
+/**
+ * What `/access` says of a bearer token this server makes, for the reader alone (4.15.0). What is
+ * offered follows these three words and nothing else: never [VnAccess.whip] or the plugin's version.
+ */
+@Serializable
+data class VnPublishKeyWord(
+    /** The reader has linked no stream, and one press makes them one. See [setUpOffered]. */
+    val canMake: Boolean = false,
+    /** The stream the reader has linked was made here: its token can be shown, copied and replaced. */
+    val made: Boolean = false,
+    /** Beside [made]: the token is another one than the reader was last shown, and the old one no longer works. */
+    val replaced: Boolean = false,
+)
 
 /**
  * What `/access` says of the copies this server keeps of pictures from other sites (4.12.0), at

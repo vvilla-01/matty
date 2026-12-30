@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.LiveTv
@@ -84,9 +85,9 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-/** On [YouScreen]: the reader's stream, its title, what others may do with clips of it, linking and unlinking. */
+/** On [YouScreen]: the reader's stream, its title, its bearer token ([BearerToken]), what others may do with clips of it, linking and unlinking. */
 @Composable
-internal fun YouStreamSection(plugin: VillaNetPlugin, host: PluginHost) {
+internal fun YouStreamSection(plugin: VillaNetPlugin, host: PluginHost, token: TokenCard, toToken: Boolean, onToken: () -> Unit) {
     val access by plugin.access.collectAsState()
     val outdated by plugin.outdated.collectAsState()
     val error by plugin.error.collectAsState()
@@ -100,6 +101,7 @@ internal fun YouStreamSection(plugin: VillaNetPlugin, host: PluginHost) {
         !a.linked -> NoStream(plugin)
         else -> {
             LinkedStream(plugin, host)
+            if (tokenMadeHere(a)) BearerToken(plugin, token, a, toToken, onToken)
             ClipsOfMyStream(plugin, host, a)
         }
     }
@@ -339,9 +341,10 @@ internal fun OwnClipsBody(
 @Composable
 internal fun UnlinkDialog(plugin: VillaNetPlugin, host: PluginHost, onDismiss: () -> Unit) {
     val me by plugin.me.collectAsState()
+    val access by plugin.access.collectAsState()
     // Whether they would still be let in may have changed since it was last read.
     LaunchedEffect(plugin) { plugin.refreshMe() }
-    val words = unlinkWords(plugin.displayName(), me)
+    val words = unlinkWords(plugin.displayName(), me, made = tokenMadeHere(access))
     MattyDialog("Unlink your stream?", onDismiss = onDismiss, icon = Icons.Outlined.LinkOff, actions = {
         TextButton(onClick = onDismiss) { Text("Cancel") }
         TextButton(onClick = {
@@ -494,6 +497,7 @@ internal fun MyStreamNotices(plugin: VillaNetPlugin, host: PluginHost, snap: VnS
     val info by mine.info.collectAsState()
     val changes by mine.changes.collectAsState()
     val handle by mine.handle.collectAsState()
+    val unseen by mine.unseen.collectAsState()
     val self by host.repo.me.collectAsState()
     val linked = access?.linked == true
     LaunchedEffect(mine, linked) { if (linked) mine.readInfoOnce() }
@@ -505,6 +509,7 @@ internal fun MyStreamNotices(plugin: VillaNetPlugin, host: PluginHost, snap: VnS
     val open = { host.openPanel(VILLANET_ID, mapOf(YOU_ARG to "1")) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         me?.let { LostAccounts(plugin, it) }
+        tokenNews(access, unseen)?.let { NoticeCard(Icons.Outlined.Key, it, "My bearer token") { openToken(host) } }
         if (linked && info.hidden && ownStream(snap, myId) == null)
             NoticeCard(Icons.Outlined.VisibilityOff, HIDDEN, "Show me in the list", busy = info.saving) { mine.listAgain() }
         if (kept != null) {

@@ -3,6 +3,7 @@ package ceo.villa.matty.plugins.villanet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -333,10 +336,14 @@ internal fun PageLine(text: String, error: Boolean = false, modifier: Modifier =
     }
 }
 
-/** A row about one person or thing. It opens what can be done about it ([onOpen]), or is only to read (null). */
+/** A row about one person or thing. It opens what can be done about it ([onOpen]), or is only to read (null). [trailing]: a button at its end, or in large text under the words, which it would leave no room for. */
 @Composable
-internal fun ModerationRow(title: String, line: String, modifier: Modifier = Modifier, alert: String? = null, enabled: Boolean = true, openLabel: String = "Options", onOpen: (() -> Unit)? = null, leading: @Composable () -> Unit) {
+internal fun ModerationRow(
+    title: String, line: String, modifier: Modifier = Modifier, alert: String? = null, enabled: Boolean = true, openLabel: String = "Options", onOpen: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null, leading: @Composable () -> Unit,
+) {
     val c = Matty.colors
+    val under = trailing != null && LocalDensity.current.fontScale > 1.3f
     Row(
         modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp).clip(Matty.RowShape).background(c.card)
             .then(if (onOpen != null) Modifier.clickable(enabled = enabled, onClickLabel = openLabel, role = Role.Button, onClick = onOpen) else Modifier.semantics(mergeDescendants = true) {})
@@ -349,14 +356,17 @@ internal fun ModerationRow(title: String, line: String, modifier: Modifier = Mod
             Text(title, style = MaterialTheme.typography.bodyLarge, color = c.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (alert != null) Text(alert, style = MaterialTheme.typography.labelMedium, color = c.error)
             if (line.isNotBlank()) Text(line, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            // Its words begin where the ones over it do.
+            if (under) Box(Modifier.offset(x = (-12).dp)) { trailing() }
         }
+        if (!under) trailing?.invoke()
     }
 }
 
 /** A person's row: [name] is said with it, the picture is not. */
 @Composable
-internal fun PersonRow(host: PluginHost, userId: String, name: String, line: String, enabled: Boolean = true, onOpen: (() -> Unit)?) =
-    ModerationRow(name, line, enabled = enabled, onOpen = onOpen) { Avatar(if (userId.isNotEmpty()) host.repo.avatarUrl(userId) else null, name, 40.dp) }
+internal fun PersonRow(host: PluginHost, userId: String, name: String, line: String, enabled: Boolean = true, trailing: (@Composable () -> Unit)? = null, onOpen: (() -> Unit)?) =
+    ModerationRow(name, line, enabled = enabled, onOpen = onOpen, trailing = trailing) { Avatar(if (userId.isNotEmpty()) host.repo.avatarUrl(userId) else null, name, 40.dp) }
 
 /** Something that waits for a yes: the words, and what to do then. */
 internal class Asking(val words: AskWords, val run: () -> Unit)

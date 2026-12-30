@@ -88,6 +88,45 @@ class ModerationWordsTest {
     }
 
     @Test
+    fun unlinkingOnAServerThatMakesTokensSaysWhatBecameOfTheirs() {
+        val gone = VnUnlinkedPerson(wasLinked = true, blocked = true, made = true, replaced = true)
+        assertEquals(
+            "Unlinked. Matty is locked for Ann. Their bearer token no longer works, and they can't set up streaming again until you allow it.",
+            unlinkedWords("Ann", gone, "Matty"),
+        )
+        assertEquals(
+            "Unlinked. Ann is still let in to watch. Their bearer token stops working once Broadcast Box answers, and they can't set up streaming again until you allow it.",
+            unlinkedWords("Ann", gone.copy(letIn = true, replaced = false), "Matty"),
+        )
+        assertEquals(
+            "Unlinked. Ann can still watch, as every member can. They can't set up streaming until you allow it. Their own bearer token still works on Broadcast Box, so remove it there.",
+            unlinkedWords("Ann", gone.copy(letIn = true, member = true, made = false, replaced = false), "Matty"),
+        )
+        assertEquals("Ann had no linked stream. They can't set up streaming until you allow it.", unlinkedWords("Ann", VnUnlinkedPerson(blocked = true), "Matty"))
+        // Kept from nothing (a server that makes none): as it always was.
+        assertEquals("Unlinked. Matty is locked for Ann.", unlinkedWords("Ann", gone.copy(blocked = false), "Matty"))
+        // And the question before it says so only there.
+        assertTrue(unlinkWords("Ann", makes = true).body.contains("a bearer token made for them here stops working. They can't set up streaming again until you allow it."))
+        assertFalse(unlinkWords("Ann").body.contains("set up streaming"))
+    }
+
+    @Test
+    fun whoCantSetUpStreamingSaysWhoUnlinkedThemAndWhen() {
+        assertEquals("Can't set up streaming", NO_SET_UP)
+        assertEquals("Allow again", ALLOW_AGAIN)
+        assertEquals("Allow @ann to set up streaming again", allowAgainWords("@ann"))
+        val ann = VnLetInPerson("1", "ann", "Ann Lee", then, "root", LET_IN_ACTIVE)
+        assertEquals("@ann · unlinked by @root, 5 Oct 2026", keptFromSetUpLine(ann, utc, uk))
+        assertEquals("Account deactivated · unlinked by @root", keptFromSetUpLine(ann.copy(name = "", at = 0, state = LET_IN_DEACTIVATED), utc, uk))
+        assertEquals("@ann · unlinked 5 Oct 2026", keptFromSetUpLine(ann.copy(byUsername = ""), utc, uk))
+        assertEquals("Unlinked", keptFromSetUpLine(VnLetInPerson("1"), utc, uk))
+        assertEquals("Ann can set up streaming again.", allowedSetUpWords("Ann"))
+        // About one person, on their own page.
+        assertEquals(PersonSetUp(makes = true, kept = ann), personSetUp(VnPublishKeys(on = true, blocked = listOf(ann)), "1"))
+        assertEquals(PersonSetUp(makes = false, kept = null), personSetUp(VnPublishKeys(), "1"))
+    }
+
+    @Test
     fun xpIsAWholeNumberTheServerTakes() {
         assertEquals(0L, xpTyped("0"))
         assertEquals(14_200L, xpTyped(" 14,200 "))

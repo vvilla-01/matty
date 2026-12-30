@@ -7,6 +7,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import okhttp3.RequestBody.Companion.toRequestBody
 
 // What a system admin asks and changes about people: who may watch, points, clips, preview pictures
 // and connected accounts (the plugin's contract/README.md, "For system admins"). The server answers
@@ -49,9 +50,29 @@ data class VnLetInList(
 @Serializable
 data class VnLetInAdded(val added: Boolean = false, val linked: Boolean = false)
 
-/** What unlinking somebody did. [letIn]: they can still watch, by the list or ([member]) because everybody may. */
+/**
+ * What unlinking somebody did. [letIn]: they can still watch, by the list or ([member]) because everybody may.
+ * From a server that makes bearer tokens (4.15.0) also what became of theirs.
+ */
 @Serializable
-data class VnUnlinkedPerson(val wasLinked: Boolean = false, val letIn: Boolean = false, val member: Boolean = false)
+data class VnUnlinkedPerson(
+    val wasLinked: Boolean = false,
+    val letIn: Boolean = false,
+    val member: Boolean = false,
+    /** They can't set up streaming here until an admin allows it again ([allowSetUp]). */
+    val blocked: Boolean = false,
+    /** The token of their stream was made here. */
+    val made: Boolean = false,
+    /** Beside [made]: that token is worth nothing already. Until then the server goes on trying. */
+    val replaced: Boolean = false,
+)
+
+/**
+ * `GET /admin/publish-keys` (4.15.0): whether this server makes people's bearer tokens ([on]), and
+ * whom an admin unlinked and has not allowed to set up streaming since ([blocked], the latest first).
+ */
+@Serializable
+data class VnPublishKeys(val on: Boolean = false, val made: Int = 0, val blocked: List<VnLetInPerson> = emptyList())
 
 internal suspend fun VillaNetApi.letInList(): VnLetInList = get("/admin/let-in", VnLetInList.serializer())
 
@@ -61,8 +82,22 @@ internal suspend fun VillaNetApi.letIn(username: String): VnLetInAdded =
 /** Somebody who is not on the list is no refusal. */
 internal suspend fun VillaNetApi.takeOffLetIn(userId: String) { delete<Unit>("/admin/let-in?userId=${enc(userId)}", null) }
 
+/** Where the server makes bearer tokens it has Broadcast Box replace theirs before it answers, which can take as long as any call about one. */
 internal suspend fun VillaNetApi.unlinkPerson(username: String): VnUnlinkedPerson =
-    post("/admin/unlink", buildJsonObject { put("username", username) }, VnUnlinkedPerson.serializer()) ?: VnUnlinkedPerson(wasLinked = true)
+    exchange(
+        req("/admin/unlink").post(buildJsonObject { put("username", username) }.toString().toRequestBody(json)).build(),
+        VnUnlinkedPerson.serializer(), publishKeyHttp(),
+    ).second ?: VnUnlinkedPerson(wasLinked = true)
+
+/** Nothing at all from a plugin older than the route, which answers that it has none. */
+internal suspend fun VillaNetApi.publishKeys(): VnPublishKeys = try {
+    get("/admin/publish-keys", VnPublishKeys.serializer())
+} catch (e: VillaNetException) {
+    if (e.status == 404) VnPublishKeys() else throw e
+}
+
+/** Lets somebody an admin unlinked set up streaming again. Somebody who was not kept from it is no refusal. */
+internal suspend fun VillaNetApi.allowSetUp(userId: String) { delete<Unit>("/admin/publish-keys?userId=${enc(userId)}", null) }
 
 /** The first plugin whose settings a client may read and change (`/admin/settings/form`). */
 internal const val SETTINGS_FORM_SINCE = "4.10.0"

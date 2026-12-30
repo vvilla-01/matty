@@ -300,6 +300,12 @@ can answer Matty without it, and Matty asks for your own stream and accounts onl
 can. The bearer token you type to link your stream is sent once and not kept, and the window is kept
 out of screenshots while it can be read.
 
+**A bearer token your server makes.** On a server whose Matty Plugin is 4.15.0 or newer and makes them,
+**Set up streaming** has the server make your bearer token, which the server then keeps. The phone gets
+it only when you tap **Show**, **Copy** or **Make a new one**, holds it in memory while it can be read,
+for 15 seconds at most, and never writes it down. A copy you make goes to Android's clipboard, marked as
+a secret, so that Android doesn't show it and keyboards that heed the mark don't remember it.
+
 **Making a clip, a sound or a plan.** A clip is cut on your server from what it keeps of the stream;
 the phone sends where it starts and ends and its name. A sound for the soundboard is made on the
 phone: a recording is in memory only, a copy of the part of a file you work on is in the app's cache

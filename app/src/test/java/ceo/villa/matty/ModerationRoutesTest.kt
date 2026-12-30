@@ -1,13 +1,17 @@
 package ceo.villa.matty
 
+import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.plugins.villanet.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /** What a system admin's pages about people ask and send, against the answers the server's handlers write. */
 class ModerationRoutesTest {
@@ -61,6 +65,37 @@ class ModerationRoutesTest {
         val (answer, asked) = asking(200, """{"ok":true,"wasLinked":true,"letIn":true,"member":false}""") { it.unlinkPerson("ann") }
         asked.was("POST", "/unlink", """{"username":"ann"}""")
         assertEquals(VnUnlinkedPerson(wasLinked = true, letIn = true, member = false), answer)
+    }
+
+    @Test
+    fun unlinkingSaysWhatBecameOfABearerTokenMadeHere() {
+        val (answer, _) = asking(200, """{"ok":true,"wasLinked":true,"letIn":false,"member":false,"blocked":true,"made":true,"replaced":true}""") { it.unlinkPerson("ann") }
+        assertEquals(VnUnlinkedPerson(wasLinked = true, blocked = true, made = true, replaced = true), answer)
+    }
+
+    /** The server may have Broadcast Box replace a token before it answers. The usual client would have given up, and said that it couldn't be done. */
+    @Test
+    fun unlinkingWaitsForBroadcastBoxLongerThanOtherCalls() {
+        FakePluginServer { Thread.sleep(700); FakePluginServer.Answer(200, """{"ok":true,"wasLinked":true,"blocked":true,"made":true,"replaced":true}""") }.use { server ->
+            val hasty = VillaNetApi(MattermostClient(server.origin, "tok-alice", OkHttpClient.Builder().readTimeout(200, TimeUnit.MILLISECONDS).build()))
+            assertTrue(runCatching { runBlocking { hasty.letIn("ann") } }.exceptionOrNull() is IOException)
+            assertTrue(runBlocking { hasty.unlinkPerson("ann") }.replaced)
+            server.asked.last().was("POST", "/unlink", """{"username":"ann"}""")
+        }
+    }
+
+    @Test
+    fun whoCantSetUpStreamingIsReadAndLetAgain() {
+        val body = """{"on":true,"made":3,"blocked":[{"userId":"u1","username":"ann","name":"Ann Lee","at":5,"byUsername":"root","state":"active"}]}"""
+        val (keys, asked) = asking(200, body) { it.publishKeys() }
+        asked.was("GET", "/publish-keys")
+        assertTrue(keys.on)
+        assertEquals(VnLetInPerson("u1", "ann", "Ann Lee", 5, "root", LET_IN_ACTIVE), keys.blocked.single())
+        asking(200, """{"ok":true,"allowed":true}""") { it.allowSetUp("u 1") }.second.was("DELETE", "/publish-keys?userId=u+1")
+        asking(200, """{"ok":true,"allowed":false}""") { it.allowSetUp("u1") }
+        // An older plugin has no such route, and nothing is shown of it. Any other failure is one.
+        assertEquals(VnPublishKeys(), asking(404, """{"error":"Unknown endpoint.","code":"not_found"}""") { it.publishKeys() }.first)
+        assertEquals("Try later.", refused(503, """{"error":"Try later.","code":"store"}""") { it.publishKeys() }.serverMessage)
     }
 
     @Test

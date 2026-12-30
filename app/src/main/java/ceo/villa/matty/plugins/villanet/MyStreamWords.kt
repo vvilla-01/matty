@@ -160,13 +160,59 @@ internal fun ofMyStreamLine(clips: List<VnClip>?): String {
     return if (n == 0) "" else "${counted(n.toLong(), "clip")} of your stream. You can delete ${if (n == 1) "it" else "them"} from Clips."
 }
 
+// ---- a bearer token the server makes ----
+
+/** The button that has the server make the reader a bearer token, and what it says while it does. */
+internal const val SET_UP = "Set up streaming"
+internal const val SETTING_UP = "Setting up…"
+
+/** Streaming is set up, and nothing of the plugin's is on screen that could show the token. */
+internal const val SET_UP_DONE = "Streaming is set up. Your bearer token is under $YOU_TITLE."
+
+/** Over that button, beside the token form of a reader who is let in. [name]: what this server calls the plugin. */
+internal fun setUpLine(name: String): String =
+    "No bearer token yet? $name can make one for you, for OBS or anything else that streams with WHIP."
+
+/** Under the token: where it goes. [address]: the address to stream to stands beside it, as the server's admin has set one. */
+internal fun tokenHint(address: Boolean): String =
+    "In OBS, under Settings → Stream: choose WHIP, then enter ${if (address) "the address and this token" else "this token"}."
+
+internal const val NEW_TOKEN_TITLE = "Make a new token?"
+internal const val NEW_TOKEN_BODY = "The old one stops working, so put the new one into OBS before you stream again."
+internal const val NEW_TOKEN = "Make a new one"
+
+/** The reader had a new token made, and hasn't seen it yet: until then OBS has one that is worth nothing. */
+internal const val NEW_TOKEN_MADE = "You have a new bearer token. The old one no longer works, so put the new one into OBS."
+
+/** They asked for one, and no answer came: the server may have made it all the same. Beside the token, and on the Live tab with the way there. */
+internal const val NEW_TOKEN_UNSURE = "Your bearer token may have been replaced. Check that OBS has the one you have now."
+
+/** That there is a new one, as a notice elsewhere in Matty: the page it was asked from has been left. */
+internal const val NEW_TOKEN_READY = "Your old bearer token no longer works. The new one is under $YOU_TITLE."
+
+/**
+ * The server replaced the token without being asked, and the reader hasn't seen the new one yet. Why it
+ * did, the server doesn't say: a new password, an account that was switched off for a while, or an
+ * admin who unlinked the stream and let it be set up again.
+ */
+internal const val TOKEN_REPLACED = "$NEW_TOKEN_MADE This happens when your password or your account changes."
+
+/** The token came while nobody could read it here, and was put away again. */
+internal const val TOKEN_MISSED = "Press Show to see your token."
+
 /** What unlinking does: what the reader can still do, what goes, and what stays. */
 internal data class UnlinkWords(val after: String, val goes: List<String>, val stays: List<String>)
 
-/** [me] is null when it isn't known (an older plugin, or no answer yet): then nothing is promised about still being let in. */
-internal fun unlinkWords(name: String, me: VnMe?): UnlinkWords {
+/**
+ * [me] is null when it isn't known (an older plugin, or no answer yet): then nothing is promised about still being let in.
+ * [made]: the server made the reader's bearer token, so one press sets their stream up again.
+ */
+internal fun unlinkWords(name: String, me: VnMe?, made: Boolean = false): UnlinkWords {
     val after = when {
         me?.alsoMember == true -> "You stay a member: you can still watch, upvote clips and join plans."
+        made && me?.alsoLetIn == true -> "You will be able to watch only, until you set up streaming again or enter a bearer token."
+        made && me?.alsoLetIn == false -> "$name locks for you until you set up streaming again or enter a bearer token."
+        made -> "Unless you are let in without a stream, $name locks for you until you set up streaming again or enter a bearer token."
         me?.alsoLetIn == true -> "You will only be able to watch, until you enter your bearer token again."
         me?.alsoLetIn == false -> "$name locks for you until you enter your bearer token again."
         else -> "Unless you are let in without a stream, $name locks for you until you enter your bearer token again."

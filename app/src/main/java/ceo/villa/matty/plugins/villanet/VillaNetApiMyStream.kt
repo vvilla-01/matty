@@ -1,9 +1,18 @@
 package ceo.villa.matty.plugins.villanet
 
+import ceo.villa.matty.data.runCatchingCancellable
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.net.ConnectException
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
 
 /*
  * The routes of the reader's own stream and of the accounts they connect.
@@ -21,6 +30,18 @@ data class VnStreamProfile(
     /** Whether Broadcast Box lists the stream. While it doesn't, the plugin can't see it go live. */
     val isPublic: Boolean = true,
     val message: String = "",
+)
+
+/**
+ * `POST /me/publish-key/show` and `/new`: the bearer token of the reader's stream, made here. It is a
+ * password: whoever has it streams as the reader. So this is no data class, whose words for itself
+ * would have the token in them. (The address in the same answer is [VnAccess.whip], and isn't read.)
+ */
+@Serializable
+class VnBearerToken(
+    val token: String = "",
+    /** It is another one than the reader was last shown, and nothing else says so once this has been answered. */
+    val replaced: Boolean = false,
 )
 
 /** `PUT /clips/streamer`: the switch that was changed, as it now stands. */
@@ -44,6 +65,48 @@ data class VnAppFinish(val ok: Boolean = false, val account: Account? = null) {
         val shown: String get() = displayName.ifBlank { login.ifBlank { name } }
     }
 }
+
+/**
+ * The client for the calls about a bearer token the server makes ([unlinkPerson] is one, as it has that
+ * token replaced): it asks Broadcast Box several things for each, one person at a time, and gives up
+ * after 45 seconds.
+ */
+internal fun VillaNetApi.publishKeyHttp(): OkHttpClient =
+    bundleHttp.newBuilder().readTimeout(PUBLISH_KEY_READ_SECONDS, TimeUnit.SECONDS).callTimeout(PUBLISH_KEY_CALL_SECONDS, TimeUnit.SECONDS).build()
+
+private const val PUBLISH_KEY_READ_SECONDS = 60L
+private const val PUBLISH_KEY_CALL_SECONDS = 75L
+
+/** How long the reader's access is waited for once their stream is set up. It is read again soon in any case. */
+private const val ACCESS_WAIT_MS = 6_000L
+
+/** None of them takes a body. */
+private suspend fun <T> VillaNetApi.publishKey(path: String, ser: KSerializer<T>): T? =
+    exchange(req("/me/publish-key$path").post(ByteArray(0).toRequestBody()).build(), ser, publishKeyHttp()).second
+
+/**
+ * Has the server make the reader a stream of their own and link it: the reader's access after that.
+ * Asked again, it changes nothing. It answers as a link does, without the address to stream to and
+ * without saying that the token was made here. Both are needed where the token is shown, so the
+ * access is read as well; should that fail, what was asked for is known to be done all the same.
+ */
+internal suspend fun VillaNetApi.setUpStreaming(): VnAccess {
+    val now = publishKey("", VnAccess.serializer()) ?: VnAccess()
+    if (!now.linked) return now
+    val whole = withTimeoutOrNull(ACCESS_WAIT_MS) { runCatchingCancellable { exchangeAborting(req("/access").build(), VnAccess.serializer()).second }.getOrNull() }
+    return whole?.takeIf { it.linked } ?: now.copy(publishKey = VnPublishKeyWord(made = true))
+}
+
+/** The bearer token of the reader's stream, only for a press that asks for it. */
+internal suspend fun VillaNetApi.bearerToken(): VnBearerToken = theToken(publishKey("/show", VnBearerToken.serializer()))
+
+/** A new bearer token in the old one's place, which can't start a stream from then on. */
+internal suspend fun VillaNetApi.newBearerToken(): VnBearerToken = theToken(publishKey("/new", VnBearerToken.serializer()))
+
+/** Whether the server may have heard what was asked for though [e] came of it: not when it was never reached. */
+internal fun maybeAsked(e: Exception): Boolean = e !is UnknownHostException && e !is ConnectException
+
+private fun theToken(answer: VnBearerToken?): VnBearerToken = answer?.takeIf { it.token.isNotBlank() } ?: throw IOException("No token")
 
 /** Asks Broadcast Box each time, through the server: once per opening, never in a loop. */
 internal suspend fun VillaNetApi.streamProfile(): VnStreamProfile = get("/me/profile", VnStreamProfile.serializer())
