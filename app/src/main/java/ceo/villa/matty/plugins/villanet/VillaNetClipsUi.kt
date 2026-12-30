@@ -487,14 +487,15 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
                     rest(Modifier.weight(1f, fill = false))
                 }
             }
-            // A vote that didn't count, a report that was sent: told here, over the card, not behind this window.
-            NoticesHere(Modifier.align(Alignment.BottomCenter))
+            // A vote that didn't count, a report that was sent: told here, over the card, not behind this
+            // window. While the sheet of the rest is over it, there.
+            if (!more) NoticesHere(Modifier.align(Alignment.BottomCenter))
         }
     }
     // Composed after the viewer, so its window opens over it.
     clip?.takeIf { more }?.let { cl ->
         ClipMoreSheet(
-            cl, rememberMinuteClock(plugin), downloads[cl.id],
+            cl, rememberMinuteClock(plugin), downloads[cl.id], reporting, deleting,
             onDismiss = { more = false },
             onShare = if (cl.canShare) ({ sharing = cl }) else null,
             onDownload = if (clipDownloadShown(cl, access)) ({ if (downloads[cl.id] == null) plugin.downloadClip(cl) else plugin.cancelDownload(cl.id) }) else null,
@@ -607,20 +608,21 @@ private fun ClipMoreButton(percent: Int?, onClick: () -> Unit) {
 /**
  * Behind the dots in the clip viewer: what there is to know about [clip], and what else can be done
  * with it. What is null isn't offered. A row closes the sheet; what it opens comes over the viewer.
+ * A report or a deletion that is on its way says so in its row, which is off meanwhile.
  */
 @Composable
 private fun ClipMoreSheet(
-    clip: VnClip, now: Long, percent: Int?, onDismiss: () -> Unit,
+    clip: VnClip, now: Long, percent: Int?, reporting: Boolean, deleting: Boolean, onDismiss: () -> Unit,
     onShare: (() -> Unit)?, onDownload: (() -> Unit)?, onReport: (() -> Unit)?, onDelete: (() -> Unit)?,
-) = RowsSheet(clip.title.ifBlank { "Untitled clip" }, clipDetails(clip, now), onDismiss) {
+) = RowsSheet(clip.title.ifBlank { "Untitled clip" }, clipDetails(clip, now), onDismiss, notices = true) {
     if (onShare != null) ActionRow(Icons.Outlined.Share, "Share to a channel") { onDismiss(); onShare() }
     if (onDownload != null) ActionRow(if (percent == null) Icons.Outlined.Download else Icons.Outlined.Close, downloadTapWords(percent), downloadHint(percent, clip.bytes)) { onDismiss(); onDownload() }
     // Once reported it stays, filled and off: there is no taking a report back.
     if (onReport != null) {
         if (clip.reported) ActionRow(Icons.Filled.Flag, "Reported", "The admins will take a look", enabled = false) {}
-        else ActionRow(Icons.Outlined.Flag, "Report this clip") { onDismiss(); onReport() }
+        else ActionRow(Icons.Outlined.Flag, "Report this clip", if (reporting) "Sending your report…" else null, enabled = !reporting) { onDismiss(); onReport() }
     }
-    if (onDelete != null) ActionRow(Icons.Outlined.DeleteOutline, "Delete this clip", tint = Matty.colors.destructive) { onDismiss(); onDelete() }
+    if (onDelete != null) ActionRow(Icons.Outlined.DeleteOutline, "Delete this clip", if (deleting) "Deleting…" else null, tint = Matty.colors.destructive, enabled = !deleting) { onDismiss(); onDelete() }
 }
 
 @Composable

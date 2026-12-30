@@ -60,6 +60,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ceo.villa.matty.ui.NoticesHere
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.launch
 
@@ -115,18 +116,21 @@ fun ConfirmDialog(title: String, body: String, confirm: String, icon: ImageVecto
     }
 }
 
-/** A sheet of rows about one thing, named by its [title]. */
+/** A sheet of rows about one thing, named by its [title]. With [notices] the app's notices are drawn over its foot, for one that stays open while something it began goes on. */
 @Composable
-fun RowsSheet(title: String, subtitle: String? = null, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun RowsSheet(title: String, subtitle: String? = null, onDismiss: () -> Unit, notices: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val c = Matty.colors
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-        Column(Modifier.sheetVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = c.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp).semantics { heading() })
-            if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(horizontal = 8.dp))
-            Spacer(Modifier.padding(top = 8.dp))
-            content()
+        Box {
+            Column(Modifier.sheetVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = c.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp).semantics { heading() })
+                if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(horizontal = 8.dp))
+                Spacer(Modifier.padding(top = 8.dp))
+                content()
+            }
+            if (notices) NoticesHere(Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
     }
 }

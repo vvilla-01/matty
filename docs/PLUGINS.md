@@ -399,38 +399,38 @@ and accounts need 4.11.0, and work hours and free times need 4.14.0. It covers:
   editor says so, and the answer's `sharedTo` or `notShared` is said once it is published. When that
   answer is lost they are read from the published draft in `GET /api/v1/clips/drafts`. The app posts
   nothing itself, and nothing is gated on the plugin's version
-- The clip viewer: under the video are the clip's name, "Alice · clipped by Bob", the thumbs up in the
-  middle and three dots (`ClipMoreSheet`), and nothing else, so that the thumbs up is what stands out.
-  Behind the dots are the clip's length, age, end and size, what was on, the stream's title, Share,
-  Download, Report and Delete, each only for whoever may. Its video has no media3 controller (`VideoControls.PlayPause`), only one round
-  play and pause button in the middle, shown while the clip is paused and for 2 s after a tap
-  while it plays. At the end the player goes back to `leadMs` and pauses there with the button
-  showing. A tap anywhere outside the card, Back or Escape closes it; TalkBack hears the clip's
-  title as the pane's title, has a Close action, and hears Play or Pause on the video. The video is
-  drawn through a TextureView, so the card's rounded corners round it. A video that won't play
-  leaves the rest of the card as it was (the title, the streamer line, the thumbs up and the dots),
-  and only the video says "This clip didn't load" with **Try again**. Videos in
-  chat keep media3's own controller
+- The clip viewer: under the video are the clip's name, "Alice · clipped by Bob", the thumbs up in
+  the middle and three dots (`ClipMoreSheet`), and nothing else, so that the thumbs up is what
+  stands out. Behind the dots are the clip's length, age and end, what was on, the stream's title,
+  Share, Download with the clip's size, Report and Delete, each only for whoever may. Its video has
+  no media3 controller (`VideoControls.PlayPause`), only one round play and pause button in the
+  middle, shown while the clip is paused and for 2 s after a tap while it plays. At the end the
+  player goes back to `leadMs` and pauses there with the button showing. A tap anywhere outside the
+  card, Back or Escape closes it; TalkBack hears the clip's title as the pane's title, has a Close
+  action, and hears Play or Pause on the video. The video is drawn through a TextureView, so the
+  card's rounded corners round it. A video that won't play leaves the rest of the card as it was
+  (the title, the streamer line, the thumbs up and the dots), and only the video says "This clip
+  didn't load" with **Try again**. Videos in chat keep media3's own controller
 - The three most upvoted clips, from plugin 4.7.0 and only while its admins have **Keep the 3 most
   upvoted clips** on: a clip the server keeps carries `top` (1 to 3) and `expiresAt` `0`, and its
   tile shows a trophy badge "Top 1" to "Top 3" (a screen reader hears the words). While
   `snapshot.clips.keepTop` is true the list says "The 3 most upvoted clips are kept." under New and
   Top. Nothing is gated on the plugin's version: the fields are there or not
-- Downloading a clip (`ClipDownload.kt`), when the clip says `canDownload` and the reader is
-  linked: **Download** behind the viewer's dots asks `POST /api/v1/clips/download-ticket`, takes only
-  the ticket `t` from its `url` and asks `<the plugin's base>/api/v1/clips/download?t=` itself,
-  with the session token only and no redirect followed by the client; the `303`'s `Location` is
-  resolved against the address that answered and followed only when it is that same route, with
-  `d`, on the exact same origin. The file goes into the phone's Movies/Matty (MediaStore, pending
-  until whole, no permission asked) under the name the server's `Content-Disposition` gives,
-  made a safe file name. A ring round the dots shows how far it has got (its row says the percentage,
-  and a tap there stops it), then "Saved to Movies/Matty."; a
-  refusal shows "Couldn't download the clip: " and the server's sentence. It goes on when the
-  viewer closes; a sign-out stops it and deletes the unfinished file
+- Downloading a clip (`ClipDownload.kt`), when the clip says `canDownload` and the reader is linked:
+  **Download** behind the viewer's dots asks `POST /api/v1/clips/download-ticket`, takes only the
+  ticket `t` from its `url` and asks `<the plugin's base>/api/v1/clips/download?t=` itself, with the
+  session token only and no redirect followed by the client; the `303`'s `Location` is resolved
+  against the address that answered and followed only when it is that same route, with `d`, on the
+  exact same origin. The file goes into the phone's Movies/Matty (MediaStore, pending until whole,
+  no permission asked) under the name the server's `Content-Disposition` gives, made a safe file
+  name. A ring round the dots shows how far it has got (its row says the percentage, and a tap there
+  stops it), then "Saved to Movies/Matty."; a refusal shows "Couldn't download the clip: " and the
+  server's sentence. It goes on when the viewer closes; a sign-out stops it and deletes the
+  unfinished file
 - Reporting a clip, when the clip says `canReport` and the reader is linked: a row behind the
-  viewer's dots asks first, then sends `POST /api/v1/clips/report?id=`. "Reported. The admins will take a look."
-  follows, and the row stays, says "Reported" and is off, as it is for a clip that comes with `reported`; a
-  refusal shows "Couldn't report the clip: " and the server's sentence
+  viewer's dots asks first, then sends `POST /api/v1/clips/report?id=`. "Reported. The admins will
+  take a look." follows, and the row stays, says "Reported" and is off, as it is for a clip that
+  comes with `reported`; a refusal shows "Couldn't report the clip: " and the server's sentence
 - Last online, from plugin 4.6.0 and only while `/access` says `lastSeen` (the admins' **Show when
   people were last on**): a profile of somebody offline who is neither a bot nor the reader asks
   `GET /api/v1/people/seen?id=`, and "Last online" says the newer of its `seen` and Mattermost's

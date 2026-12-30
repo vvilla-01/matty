@@ -117,7 +117,11 @@ class ClipViewerTest {
     fun whatBecameOfAVoteIsToldInTheViewer() {
         val viewer = body("internal fun ClipViewer(")
         val window = viewer.substring(viewer.indexOf("ui.window.Dialog(onDismissRequest = onClose"), viewer.indexOf("// Composed after the viewer"))
-        assertTrue(window.contains("NoticesHere(Modifier.align(Alignment.BottomCenter))"))
+        assertTrue(window.contains("if (!more) NoticesHere(Modifier.align(Alignment.BottomCenter))"))
+        // The sheet behind the dots is a window over this one, and may be open when a download ends.
+        assertTrue(body("private fun ClipMoreSheet(").contains("onDismiss, notices = true)"))
+        val sheet = File(main, "ui/components/PageParts.kt").readText().substringAfter("fun RowsSheet(").substringBefore("\n}\n")
+        assertTrue(sheet.contains("if (notices) NoticesHere(Modifier.align(Alignment.BottomCenter).navigationBarsPadding())"))
         // One place at a time: the app's own foot leaves them to a window that draws them.
         assertTrue(File(main, "ui/MattyRoot.kt").readText().contains("if (notices.windows == 0) NoticeHost(notices, "))
         val notices = File(main, "ui/Notices.kt").readText()
