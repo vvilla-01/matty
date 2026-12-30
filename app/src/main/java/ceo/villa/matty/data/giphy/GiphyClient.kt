@@ -3,12 +3,16 @@ package ceo.villa.matty.data.giphy
 import android.util.Log
 import ceo.villa.matty.BuildConfig
 import ceo.villa.matty.data.api.GiphyGif
+import ceo.villa.matty.data.api.GifPreview
 import ceo.villa.matty.data.api.GiphyResponse
+import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.data.api.shallowJson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -26,6 +30,9 @@ import kotlin.coroutines.resumeWithException
  * when the admin leaves it blank) and the client talks to Giphy directly. A chosen GIF is posted
  * as `![title](fixed_height url)`, so every Mattermost client renders it.
  *
+ * A server whose Matty plugin asks Giphy itself ([ServerGifs]) is asked in Giphy's place, with the
+ * same key and the same question, and answers in the same form.
+ *
  * Every Giphy call of the app goes through here. A 429 (the key's limit) stops every call with
  * that key for a cool-down, 2 minutes doubling up to 30 on each further 429, back to 2 after an
  * answer that works. The cool-down ends when the key in Settings changes.
@@ -40,21 +47,25 @@ class GiphyClient(
     private val log: (String) -> Unit = { if (BuildConfig.DEBUG) Log.d("Matty", it) },
     /** Where an answer is decoded: a page of 50 is a few hundred kilobytes of JSON. */
     private val decodeOn: CoroutineContext = Dispatchers.Default,
+    /** The signed-in server, which may ask Giphy in this phone's place. */
+    private val server: () -> MattermostClient? = { null },
 ) {
-    constructor(http: OkHttpClient, settingsKey: () -> String) : this(OkHttpGiphyFetcher(http), settingsKey)
+    constructor(http: OkHttpClient, settingsKey: () -> String, server: () -> MattermostClient?) :
+        this(OkHttpGiphyFetcher(http), settingsKey, server = server)
 
     private class Cooling(val until: Long, val nextMs: Long)
 
     private val cooling = HashMap<String, Cooling>()
     private var seenSettingsKey: String? = null
 
-    /** Requests sent to Giphy by this client so far. */
+    /** Requests sent to Giphy by this client so far, by way of the server or not. */
     @Volatile var requests: Int = 0
         private set
 
     /**
      * One page: trending when [query] is null, otherwise a search. Throws [GiphyLimited] without a
-     * call while the key cools down, and [IOException] for any other failure.
+     * call while the key cools down, [GifsRefused] when the server is asked and has none to give, and
+     * [IOException] for any other failure.
      */
     suspend fun page(key: String, query: String?, offset: Int, lang: String, rating: String = RATING, limit: Int = LIMIT): GiphyPage {
         synchronized(cooling) {
@@ -64,14 +75,20 @@ class GiphyClient(
             val left = (cooling[key]?.until ?: 0L) - now()
             if (left > 0) throw GiphyLimited(left)
         }
-        val url = if (query == null) {
-            "https://api.giphy.com/v1/gifs/trending?api_key=${enc(key)}&limit=$limit&offset=$offset&rating=$rating"
+        val question = if (query == null) {
+            "api_key=${enc(key)}&limit=$limit&offset=$offset&rating=$rating"
         } else {
-            "https://api.giphy.com/v1/gifs/search?api_key=${enc(key)}&q=${enc(query)}&limit=$limit&offset=$offset&rating=$rating&lang=$lang"
+            "api_key=${enc(key)}&q=${enc(query)}&limit=$limit&offset=$offset&rating=$rating&lang=$lang"
         }
         val n = synchronized(cooling) { ++requests }
         log(requestLine(n, query == null, offset))
-        val answer = fetcher.get(url)
+        val from = server()
+        var here = from?.gifs?.page(query == null)
+        var answer = if (from != null && here != null) askServer(from, "$here?$question") else null
+        if (answer == null) {
+            here = null
+            answer = fetcher.get("https://api.giphy.com/v1/gifs/${if (query == null) "trending" else "search"}?$question")
+        }
         if (answer.code == 429) {
             val ms = synchronized(cooling) {
                 val step = cooling[key]?.nextMs ?: FIRST_COOL_MS
@@ -80,11 +97,42 @@ class GiphyClient(
             }
             throw GiphyLimited(ms)
         }
-        if (answer.code !in 200..299) throw IOException("Giphy returned ${answer.code}")
+        if (answer.code !in 200..299) throw if (here != null) GifsRefused(sentenceIn(answer.body)) else IOException("Giphy returned ${answer.code}")
         synchronized(cooling) { cooling.remove(key) }
-        val r = withContext(decodeOn) { MattermostJson.decodeFromString(GiphyResponse.serializer(), shallowJson(answer.body)) }
+        val through = from?.gifs?.takeIf { here != null }
+        val r = withContext(decodeOn) {
+            val r = MattermostJson.decodeFromString(GiphyResponse.serializer(), shallowJson(answer.body))
+            r.copy(data = r.data.map { it.copy(preview = previewOf(it, through)) })
+        }
         return GiphyPage(r.data, r.pagination?.totalCount, offset, r.data.size)
     }
+
+    /**
+     * What [from] answers at [url]; null when it no longer asks Giphy for anybody, which it says by
+     * sending the app there itself (switched off just now) or by having no such route (its plugin is
+     * off, or an older one again). Giphy is then asked from here, as with any other server.
+     */
+    private suspend fun askServer(from: MattermostClient, url: String): GiphyAnswer? {
+        val answer = try {
+            serverFetcher(from).get(url)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            throw GifsRefused("", e)
+        }
+        if (answer.code != 307 && answer.code != 404) return answer
+        from.gifs.withdrawn()
+        return null
+    }
+
+    private fun serverFetcher(from: MattermostClient) = OkHttpGiphyFetcher(from.apiHttp) { from.request(it) }
+
+    /** The server's own word on why there is nothing; "" when it gave none. */
+    private fun sentenceIn(body: String): String =
+        runCatching { MattermostJson.decodeFromString(Refusal.serializer(), body).error.trim() }.getOrDefault("")
+
+    @Serializable
+    private class Refusal(val error: String = "")
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
@@ -102,6 +150,24 @@ class GiphyClient(
         fun requestLine(n: Int, trending: Boolean, offset: Int) =
             "Giphy request $n: ${if (trending) "trending" else "search"} at offset $offset"
 
+        /**
+         * What the picker shows of [gif]: a small moving picture, from Giphy or [through] the server
+         * that asked. That one's answer has an address of Giphy's in one place, the picture that is
+         * posted ([markdownFor]), and it is not loaded here.
+         */
+        internal fun previewOf(gif: GiphyGif, through: ServerGifs?): GifPreview {
+            val images = gif.images
+            if (through == null) {
+                val image = images.fixedWidthSmall.takeIf { it.url.isNotBlank() } ?: images.fixedHeight
+                return GifPreview(image.webp.ifBlank { image.url }, image.width, image.height)
+            }
+            for (image in listOf(images.fixedWidthSmall, images.fixedHeightSmall)) {
+                val address = through.preview(image.webp).ifEmpty { through.preview(image.url) }
+                if (address.isNotEmpty()) return GifPreview(address, image.width, image.height)
+            }
+            return GifPreview(through.preview(images.fixedHeight.webp), images.fixedHeight.width, images.fixedHeight.height)
+        }
+
         fun markdownFor(gif: GiphyGif): String {
             val title = gif.title.replace("[", "").replace("]", "").ifBlank { "GIF" }
             return "![$title](${gif.images.fixedHeight.url})"
@@ -115,6 +181,9 @@ data class GiphyPage(val gifs: List<GiphyGif>, val total: Int?, val offset: Int,
 /** Giphy's limit for the key was reached; no call is made for [msLeft] more milliseconds. */
 class GiphyLimited(val msLeft: Long) : IOException("Giphy's limit for this key was reached")
 
+/** The server that asks Giphy in this phone's place has no GIFs to give: [sentence] is its own word on it, "" when there is none. */
+class GifsRefused(val sentence: String, cause: Throwable? = null) : IOException("The server has no GIFs to give", cause)
+
 /** What Giphy answered: the status and the body. */
 class GiphyAnswer(val code: Int, val body: String)
 
@@ -127,9 +196,12 @@ fun interface GiphyFetcher {
  * The real fetcher: a call that is cancelled with its coroutine, read and closed on OkHttp's own
  * thread.
  */
-class OkHttpGiphyFetcher(private val http: OkHttpClient) : GiphyFetcher {
+class OkHttpGiphyFetcher(
+    private val http: OkHttpClient,
+    private val request: (String) -> Request.Builder = { Request.Builder().url(it) },
+) : GiphyFetcher {
     override suspend fun get(url: String): GiphyAnswer = suspendCancellableCoroutine { cont ->
-        val call = http.newCall(Request.Builder().url(url).build())
+        val call = http.newCall(request(url).build())
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {

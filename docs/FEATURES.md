@@ -24,7 +24,7 @@ ready).
 
 | | Official Android app | Matty |
 |---|---|---|
-| GIF picker | ✗ (desktop/web only) | ✓ Same Giphy setup as desktop: the server's key, posted as `![gif](url)` |
+| GIF picker | ✗ (desktop/web only) | ✓ Same Giphy setup as desktop: the server's key, posted as `![gif](url)`; searched by the server where its Matty Plugin does that |
 | Layout | List of channels | Discord-style: team rail, swipe panels, member list, tabs |
 | Web plugins | Features disappear | Native modules (Matty Plugin first), plus commands, buttons, menus, dialogs for every plugin |
 | Custom post types | "Unsupported" | Rendered natively when a module exists; a readable fallback when not |
@@ -237,7 +237,8 @@ ready).
   asked sparingly: trending once a sheet, a search when you stop typing for a moment or press
   Search, from two letters, 50 GIFs at a time, and recent searches not asked again while the
   sheet is open; when Giphy's limit for the key is reached, the picker says so and asks nothing
-  more for a while
+  more for a while. With Matty Plugin 4.14.0 or newer the server asks Giphy, previews included, so
+  Giphy doesn't see who searches (on unless an admin switched it off)
 - Colorful names, double-tap reactions, quick-reaction bar
 
 **Plugins** — see [docs/PLUGINS.md](PLUGINS.md)

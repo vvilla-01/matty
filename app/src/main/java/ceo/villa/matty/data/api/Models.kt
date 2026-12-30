@@ -3,6 +3,7 @@ package ceo.villa.matty.data.api
 import ceo.villa.matty.data.net.TILE_MOST_BYTES
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -585,7 +586,12 @@ data class GiphyGif(
     val id: String = "",
     val title: String = "",
     val images: GiphyImages = GiphyImages(),
+    /** What the picker shows of it (see `GiphyClient.previewOf`). */
+    @Transient val preview: GifPreview = GifPreview(),
 )
+
+/** A GIF's preview: where it is loaded from, and its shape in pixels. */
+data class GifPreview(val address: String = "", val width: String = "0", val height: String = "0")
 
 @Serializable
 data class GiphyImages(

@@ -191,7 +191,14 @@ class GifFeed(
         const val LIMIT_SENTENCE = "Giphy's limit for this key was reached. Try again in a few minutes, or set your own key in Settings."
         const val FAILED_SENTENCE = "GIFs aren't loading. Try again, or set your own Giphy key in Settings."
 
-        fun sentenceFor(e: Exception) = if (e is GiphyLimited) LIMIT_SENTENCE else FAILED_SENTENCE
+        /** When the server asks Giphy in this phone's place and doesn't say what is wrong: another key would change nothing. */
+        const val SERVER_SENTENCE = "GIFs aren't loading. Your server asks Giphy for them. Try again in a moment."
+
+        fun sentenceFor(e: Exception) = when (e) {
+            is GiphyLimited -> LIMIT_SENTENCE
+            is GifsRefused -> e.sentence.ifEmpty { SERVER_SENTENCE }
+            else -> FAILED_SENTENCE
+        }
 
         /** What is searched for [text]: trimmed, single spaces, lower case; under 2 characters, trending (""). */
         fun normalise(text: String): String {

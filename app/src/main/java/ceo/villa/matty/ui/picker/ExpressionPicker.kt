@@ -94,7 +94,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Discord's expression picker: emoji (Mattermost's set plus the server's custom emoji) and
- * GIFs (Giphy, through the key the server hands out, exactly like the desktop app).
+ * GIFs (Giphy, through the key the server hands out, exactly like the desktop app, and through the
+ * server itself where its Matty plugin does that).
  */
 @Composable
 fun ExpressionPicker(
@@ -395,11 +396,10 @@ private fun ColumnScope.GifTab(
                 modifier = Modifier.weight(1f).nestedScroll(gifScroll.connection), overscrollEffect = gifScroll.overscroll,
             ) {
                 items(list, key = { it.id }) { g ->
-                    val img = g.images.fixedWidthSmall.takeIf { it.url.isNotBlank() } ?: g.images.fixedHeight
-                    val w = img.width.toFloatOrNull() ?: 1f
-                    val h = img.height.toFloatOrNull() ?: 1f
+                    val w = g.preview.width.toFloatOrNull() ?: 1f
+                    val h = g.preview.height.toFloatOrNull() ?: 1f
                     AsyncImage(
-                        model = img.webp.ifBlank { img.url }, contentDescription = g.title, contentScale = ContentScale.Crop,
+                        model = g.preview.address, contentDescription = g.title, contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxWidth().aspectRatio((w / h).coerceIn(0.5f, 2.5f)).clip(RoundedCornerShape(14.dp))
                             .background(c.pill).clickable { onGif(g) },
                     )
