@@ -1040,7 +1040,7 @@ class ChatRepository(
 
     private fun mergePosts(list: PostList) {
         if (list.posts.isEmpty()) return
-        posts.update { m -> m + list.posts.mapValues { (_, p) -> withThreadOf(m[p.id], p) } }
+        posts.update { m -> m + list.posts.values.associate { p -> p.id to withThreadOf(m[p.id], p) } }
         val authors = HashSet<String>()
         list.posts.values.forEach { p ->
             authors += p.userId
@@ -1361,7 +1361,9 @@ class ChatRepository(
             timelines.update { m ->
                 // Gone meanwhile means dropped on purpose (stale after a reconnect): don't rebuild it.
                 val cur = m[channelId] ?: return@update m
-                val older = list.order.filter { id -> id !in cur.order && list.posts[id]?.let { p -> !collapsedThreads || p.rootId.isEmpty() } == true }
+                // Each once, whatever the server says: the list can't draw two of one id.
+                val held = cur.order.toHashSet()
+                val older = list.order.distinct().filter { id -> id !in held && list.posts[id]?.let { p -> !collapsedThreads || p.rootId.isEmpty() } == true }
                 m + (channelId to cur.copy(order = cur.order + older, hasMoreOlder = list.order.size >= perPage, loading = false))
             }
             keepSoon(channelId)
@@ -1627,7 +1629,7 @@ class ChatRepository(
     suspend fun loadThread(rootId: String) {
         val list = client.thread(rootId)
         mergePosts(list)
-        threadOrders.update { it + (rootId to list.posts.values.sortedBy { p -> p.createAt }.map { p -> p.id } + unsentIn(rootId)) }
+        threadOrders.update { it + (rootId to (list.posts.values.sortedBy { p -> p.createAt }.map { p -> p.id } + unsentIn(rootId)).distinct()) }
         noteThreadNext(rootId, list)
         val root = list.posts[rootId]
         val teamId = root?.let { channels.value[it.channelId]?.teamId }?.ifEmpty { null } ?: currentTeamId.value
@@ -2101,7 +2103,7 @@ class ChatRepository(
         unreadThreads.value = UnreadThreads(selected, if (teamId == null) emptyList() else heard(client.userThreads(myId, teamId, unreadOnly = true)))
     }
 
-    /** Takes in what a list of threads tells of messages and people, and gives back the threads. */
+    /** Takes in what a list of threads tells of messages and people, and gives back the threads, each once. */
     private fun heard(t: ceo.villa.matty.data.api.UserThreads): List<UserThread> {
         t.threads.forEach { th -> mergeThreadRoot(th) }
         t.threads.flatMap { it.participants }.filter { it.username.isNotEmpty() }
@@ -2109,7 +2111,7 @@ class ChatRepository(
         ensureUsers(t.threads.map { it.post.userId })
         // A root post's mentions are drawn by name here too.
         ensureMentioned(t.threads.map { it.post })
-        return t.threads
+        return t.threads.distinctBy { it.id }
     }
 
     /**
@@ -2330,7 +2332,7 @@ class ChatRepository(
                 val eph = p.copy(type = "system_ephemeral")
                 posts.update { it + (eph.id to eph) }
                 if (eph.rootId.isEmpty() || !collapsedThreads) prependToTimeline(eph.channelId, eph.id)
-                if (eph.rootId.isNotEmpty()) threadOrders.update { m -> m[eph.rootId]?.let { m + (eph.rootId to it + eph.id) } ?: m }
+                if (eph.rootId.isNotEmpty()) threadOrders.update { m -> m[eph.rootId]?.let { if (eph.id in it) m else m + (eph.rootId to it + eph.id) } ?: m }
             }
             "thread_updated" -> e.decodeString("thread", UserThread.serializer())?.let { th ->
                 mergeThreadRoot(th)

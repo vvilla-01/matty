@@ -360,7 +360,8 @@ data class PostList(
     @SerialName("prev_post_id") val prevPostId: String = "",
     @SerialName("has_next") val hasNext: Boolean = false,
 ) {
-    fun ordered(): List<Post> = order.mapNotNull { posts[it] }
+    /** Its messages in the order it has them, each once whatever the server says: a list can't draw two of one id. */
+    fun ordered(): List<Post> = order.mapNotNull { posts[it] }.distinctBy { it.id }
 }
 
 @Serializable
