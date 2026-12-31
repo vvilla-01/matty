@@ -462,10 +462,12 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
     phone). The same for one person stands on their page under People. Somebody whose stream you
     unlink can't set up streaming again (Matty Plugin 4.15.0) until you tap **Allow again** beside
     their name in Who may watch, which lists them
-  - **Streams and bearer tokens**, in Who may watch (Matty Plugin 4.16.0), lists everybody who has a
-    stream. **Take over** has the server look after a token that was set up by hand, for one person or
-    for all of them: the stream keeps its name, its hours and that token, and its owner can look at it
-    from then on. **Reset their bearer token** gives somebody a new one. No token is shown to an admin
+  - **Streams and bearer tokens**, in Who may watch (Matty Plugin 4.16.0), lists everybody who has
+    linked a stream or had one made. **Take over** has the server look after a token that was set up by
+    hand, for one person or for all of them: the stream keeps its name, its hours and that token, and its
+    owner can look at it from then on. Where that ends another stream of theirs, it says so first, and
+    all of them leaves that person out. **Reset their bearer token** gives somebody a new one. No token is
+    shown to an admin
   - **History cleanup** (Matty Plugin 4.8.0) shows what is deleted each night and what stays, counts
     what would go, and lets an admin confirm, pause and resume it
   - Only in the System Console: backups and the settings file, artwork and the bot's picture, the
