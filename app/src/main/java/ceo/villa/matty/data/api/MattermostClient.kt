@@ -25,6 +25,7 @@ import ceo.villa.matty.data.net.PictureCopies
 import ceo.villa.matty.data.net.TransportPolicy
 import ceo.villa.matty.data.net.text
 import ceo.villa.matty.plugins.villanet.VILLANET_ID
+import ceo.villa.matty.service.OneOff
 import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -239,16 +240,17 @@ class MattermostClient(
     }
 
     /**
-     * Ends this session on the server. True when the server answered at all (200: revoked;
-     * 400/401: already gone or not revocable), false when it couldn't be reached — the caller
-     * should retry later rather than assume the token is dead.
+     * Ends this session on the server. True when Mattermost settled it (200: revoked; 400 and its
+     * own 401: not revocable or already gone), false when it couldn't be reached or something in
+     * front of it answered — the caller should retry later rather than assume the token is dead.
      */
     suspend fun logout(): Boolean = try {
         send("POST", "/users/logout"); true
     } catch (e: ApiException) {
-        // 400 (a token /logout can't revoke) and 401 (already invalid) are final; a 5xx, 429 or
-        // redirect means the server didn't act, so keep the revocation queued and retry.
-        e.status == 400 || e.status == 401
+        // 400 (a token /logout can't revoke) and Mattermost's own 401 (already invalid) are final.
+        // Another 401 comes from something in front of the server and, like a 5xx, 429 or redirect,
+        // means the server didn't act, so keep the revocation queued and retry.
+        e.status == 400 || OneOff.mattermosts401(e)
     } catch (e: IOException) {
         false
     }
