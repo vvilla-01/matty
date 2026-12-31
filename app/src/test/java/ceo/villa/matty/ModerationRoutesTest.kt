@@ -105,7 +105,10 @@ class ModerationRoutesTest {
         asked.was("POST", "/publish-keys/take-over", """{"userId":"u1"}""")
         assertEquals(VnTakenStreams(1, listOf(VnNotTaken("u2", "bob", "No."))), one)
         asking(200, """{"ok":true,"taken":7,"failed":[]}""") { it.takeStreamsOver(null) }.second.was("POST", "/publish-keys/take-over", """{"all":true}""")
-        asking(200, """{"ok":true}""") { it.resetToken("u1") }.second.was("POST", "/publish-keys/reset", """{"userId":"u1"}""")
+        val (told, reset) = asking(200, """{"ok":true,"told":true}""") { it.resetToken("u1") }
+        reset.was("POST", "/publish-keys/reset", """{"userId":"u1"}""")
+        assertTrue(told.told)
+        assertFalse(asking(200, """{"ok":true,"told":false}""") { it.resetToken("u1") }.first.told)
         val refused = refused(409, """{"error":"Take the stream over first.","code":"not_made"}""") { it.resetToken("u1") }
         assertEquals("not_made", refused.code)
         assertEquals("Take the stream over first.", refused.serverMessage)

@@ -109,7 +109,7 @@ internal fun AccessPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () ->
         if (streams.isNotEmpty()) {
             item(key = "streams") { SectionLabel(STREAMS_HEAD, Modifier.padding(start = 16.dp, top = 16.dp)) }
             item(key = "streamshint") { PageLine(streamsHint(plugin.shownName)) }
-            val byHand = streams.count { it.canTake }
+            val byHand = streams.count { it.takenWithAll }
             if (byHand > 1) item(key = "takeall") {
                 PillButton(takeAllLabel(byHand), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), icon = Icons.Outlined.Key, enabled = !work.busy, loading = work.doing == TAKING_ALL) {
                     asking = Asking(takeAllWords(byHand, plugin.shownName)) { takeOver(work, null, null, plugin.shownName) }
@@ -150,7 +150,7 @@ internal fun AccessPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () ->
         val close = { stream = null }
         RowsSheet(who, streamLine(p, plugin.shownName), onDismiss = close) {
             if (p.state != LET_IN_GONE) ActionRow(Icons.Outlined.Person, "Open their profile") { close(); host.openUser(p.userId) }
-            StreamRows(p, plugin.shownName, enabled = !work.busy, onTake = { close(); asking = Asking(takeOverWords(who, plugin.shownName)) { takeOver(work, p.userId, who, plugin.shownName) } }) {
+            StreamRows(p, plugin.shownName, enabled = !work.busy, onTake = { close(); asking = Asking(takeOverWords(who, plugin.shownName, p.ends)) { takeOver(work, p.userId, who, plugin.shownName, p.ends) } }) {
                 close()
                 asking = Asking(resetTokenWords(who)) { resetToken(work, p.userId, who, plugin.shownName) }
             }
@@ -187,11 +187,11 @@ internal fun StreamRows(p: VnStreamPerson, product: String, enabled: Boolean, on
 private const val TAKING_ALL = "take"
 
 /** Has the server look after the stream of [userId], or with null after all it can. */
-internal fun takeOver(work: PageWork, userId: String?, who: String?, product: String) =
-    work.run(if (userId == null) TAKING_ALL else "take:$userId", "Couldn't take it over") { tookOverWords(it.takeStreamsOver(userId), who, product) }
+internal fun takeOver(work: PageWork, userId: String?, who: String?, product: String, ends: String = "") =
+    work.run(if (userId == null) TAKING_ALL else "take:$userId", "Couldn't take it over") { tookOverWords(it.takeStreamsOver(userId), who, product, ends) }
 
 internal fun resetToken(work: PageWork, userId: String, who: String, product: String) =
-    work.run("reset:$userId", "Couldn't reset their bearer token") { it.resetToken(userId); tokenResetWords(who, product) }
+    work.run("reset:$userId", "Couldn't reset their bearer token") { tokenResetWords(it.resetToken(userId), who, product) }
 
 /** Lets somebody who was unlinked set up streaming again. It takes nothing away, so nothing is asked first. */
 internal fun allowSetUp(work: PageWork, userId: String, who: String) =
