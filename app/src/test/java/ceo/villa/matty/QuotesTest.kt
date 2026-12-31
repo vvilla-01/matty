@@ -1,8 +1,10 @@
 package ceo.villa.matty
 
+import androidx.compose.runtime.snapshots.Snapshot
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.api.PostEmbed
 import ceo.villa.matty.data.api.PostMetadata
+import ceo.villa.matty.data.emoji.EmojiStore
 import ceo.villa.matty.ui.chat.Markdown
 import ceo.villa.matty.ui.chat.QuoteRead
 import ceo.villa.matty.ui.chat.QuotedIn
@@ -300,5 +302,22 @@ class QuotesTest {
         assertTrue("overrideUsername(repo.postUsernameOverride) ?: repo.nameOf(users[it.userId])" in item)
         assertTrue("clickable { actions.openPostInThread(from.id, from.channelId, rootId) }" in item)
         assertTrue("quotes = quotes)" in File(chat, "ChatScreen.kt").readText())
+    }
+
+    /** A preview reads its whole message: it is made once for each, not whenever something else is drawn. */
+    @Test fun aPreviewIsMadeOnceForItsMessage() {
+        val ui = File("src/main/java/ceo/villa/matty/ui")
+        val item = File(ui, "chat/MessageItem.kt").readText()
+        assertTrue("val root by remember(rootId) { derivedStateOf { posts.value[rootId] } }" in item)
+        for (file in listOf("chat/MessageItem.kt", "activity/ActivityScreen.kt")) {
+            val made = File(ui, file).readLines().filter { "plainPreview(" in it }
+            assertEquals(file, 1, made.size)
+            assertTrue(made.single(), Regex("val line = remember\\((shown|t\\.post), EmojiStore\\.loaded\\) \\{ plainPreview\\(\\1, repo\\) \\}").matches(made.single().trim()))
+        }
+        assertTrue("val words = remember(quoted, EmojiStore.loaded) { quotedPreview(quoted.words, from, repo) }" in item)
+        // The emoji come a moment after the start, and a line made before them is made again then.
+        var told = 0
+        Snapshot.observe(readObserver = { told++ }) { EmojiStore.loaded }
+        assertEquals(1, told)
     }
 }

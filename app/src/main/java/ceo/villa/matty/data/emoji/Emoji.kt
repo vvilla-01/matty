@@ -1,6 +1,9 @@
 package ceo.villa.matty.data.emoji
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -30,7 +33,8 @@ object EmojiStore {
         "flags" to "Flags",
     )
 
-    @Volatile private var loaded = false
+    /** Whether the set is there. It comes a moment after the start: a message's preview made before it is made again then. */
+    var loaded by mutableStateOf(false); private set
     private var byName: Map<String, EmojiEntry> = emptyMap()
     var all: List<EmojiEntry> = emptyList(); private set
     var pickable: List<EmojiEntry> = emptyList(); private set
