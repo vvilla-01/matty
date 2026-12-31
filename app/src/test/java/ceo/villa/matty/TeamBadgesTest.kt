@@ -7,6 +7,7 @@ import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.api.Team
 import ceo.villa.matty.data.api.WsEvent
 import ceo.villa.matty.data.repo.ChannelUnread
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -19,7 +20,8 @@ import java.io.File
 
 /** The mark on every team in the rail is what its own channels add up to, the open team's and the others' alike. */
 class TeamBadgesTest {
-    private val server = FakeMattermost { null }
+    private var answer: (path: String) -> Reply? = { null }
+    private val server = FakeMattermost { answer(it.path) }
     private val repo = server.repo
 
     @After fun stop() = server.close()
@@ -48,7 +50,8 @@ class TeamBadgesTest {
         assertEquals(emptyMap<String, ChannelUnread>(), repo.teamUnreads(emptyList(), emptyMap()))
     }
 
-    private fun event(name: String, channel: String, data: JsonObject) = repo.handle(WsEvent(name, data, JsonObject(mapOf("channel_id" to JsonPrimitive(channel))), 1))
+    private fun event(name: String, channel: String, data: JsonObject, team: String = "") =
+        repo.handle(WsEvent(name, data, JsonObject(mapOf("channel_id" to JsonPrimitive(channel), "team_id" to JsonPrimitive(team))), 1))
 
     private var written = 0
     private fun posted(channel: String, team: String, root: String = "", named: Boolean = false) = event("posted", channel, buildJsonObject {
@@ -75,6 +78,26 @@ class TeamBadgesTest {
         event("channel_viewed", "there", buildJsonObject { put("channel_id", "there") })
         assertEquals("read here or elsewhere", none, marks())
         assertTrue("the channels are held, so nothing is asked for it", server.asked.none { it.path.endsWith("/unread") })
+    }
+
+    @Test(timeout = 60_000) fun aMessageMarkedUnreadElsewhereMarksItsTeam() {
+        val there = channel("there", "t2", 5)
+        repo.teams.value = listOf(Team(id = "t1"), Team(id = "t2"))
+        repo.currentTeamId.value = "t1"
+        repo.channels.value = listOf(channel("here", "t1", 5), there).associateBy { it.id }
+        repo.members.value = listOf(member("here", 5), member("there", 5)).associateBy { it.channelId }
+        answer = { path ->
+            when {
+                path.endsWith("/teams/t2/channels") -> ok(MattermostJson.encodeToString(ListSerializer(Channel.serializer()), listOf(there)))
+                path.endsWith("/teams/t2/channels/members") -> ok(MattermostJson.encodeToString(ListSerializer(ChannelMember.serializer()), listOf(member("there", 3, mentions = 1))))
+                "/teams/" in path -> ok("[]")
+                else -> null
+            }
+        }
+        event("post_unread", "there", buildJsonObject { put("msg_count", 3); put("post_id", "p") }, team = "t2")
+        while (marks()["t2"]?.first != true) Thread.sleep(10)
+        assertEquals(mapOf("t1" to (false to 0L), "t2" to (true to 1L)), marks())
+        assertTrue("only its team is read", server.asked.toList().none { "/teams/t1/" in it.path })
     }
 
     @Test fun theRailShowsThem() {

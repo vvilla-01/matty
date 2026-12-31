@@ -2290,6 +2290,8 @@ class ChatRepository(
                 }
             }
             "multiple_channels_viewed" -> readAgain(EACH_TEAM)
+            // Marked unread, here or on another device: how far it is read now stands with the channel.
+            "post_unread" -> readAgain(teamOf(e))
             // The channel comes with it, so nothing is asked for one the list has. Its counts are the ones kept here.
             "channel_updated" -> {
                 val now = e.decodeString("channel", Channel.serializer())
