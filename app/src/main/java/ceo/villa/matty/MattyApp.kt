@@ -229,7 +229,7 @@ class AppContainer(val app: Application) {
                 add(ceo.villa.matty.data.net.VideoStills.StillKeyer())
                 add(AnimatedImageDecoder.Factory())
                 // Plugin icons and brand art are often SVG.
-                add(coil3.svg.SvgDecoder.Factory())
+                add(ceo.villa.matty.data.net.SvgPictures())
             }
             // Threads of their own, beside those of Dispatchers.IO: what else the app asks a server for never waits for pictures.
             .fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(16))

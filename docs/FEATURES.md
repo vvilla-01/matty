@@ -174,6 +174,8 @@ ready).
 - A picture from another site is loaded up to 24 MB and one of your server's own up to 128 MB, within 3
   and 10 minutes. A larger one isn't shown. Nothing is loaded any further once nobody waits for it, such
   as when its message has left the screen, and only a picture that is there whole is kept
+- SVG pictures are drawn within limits of time, size and number of shapes. One that goes beyond them shows
+  as a picture that couldn't be loaded, and pictures of other kinds never wait for one
 - Every picture and GIF in the chat and the GIF picker has a small mark in its corner that says which way it
   came: a faint shield for one your server handed out (a file, its copy, through its image proxy), a yellow
   triangle for one straight from another site, which saw your phone's address. It goes by who really
