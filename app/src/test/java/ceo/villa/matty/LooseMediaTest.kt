@@ -252,7 +252,8 @@ class LooseMediaTest {
             val before = sample(name)
             val after = clean(before)!!
             assertEquals(name, before.size, after.size)
-            assertFalse(name, after.has("Lavf"))
+            // Neither what made the file, nor what made its sound (in the comments a Vorbis has beside its track).
+            assertFalse(name, after.has("Lavf") || after.has("Lavc") || after.has("Xiph.Org"))
             // The clusters, with the pictures and the sound, are what they were.
             val mark = byteArrayOf(0x1F, 0x43, 0xB6.toByte(), 0x75)
             val from = before.at(mark)
@@ -264,12 +265,77 @@ class LooseMediaTest {
         }
     }
 
+    /** An element of a Matroska file, with its length in one byte or in two. */
+    private fun element(id: String, vararg inside: ByteArray): ByteArray {
+        val data = inside.fold(ByteArray(0)) { a, b -> a + b }
+        val length = if (data.size < 127) byteArrayOf((0x80 or data.size).toByte()) else byteArrayOf((0x40 or (data.size shr 8)).toByte(), data.size.toByte())
+        return id.chunked(2).map { it.toInt(16).toByte() }.toByteArray() + length + data
+    }
+
+    /** A WebM of one track, with what its codec starts with before or after the codec's name. */
+    private fun webmOf(codec: String, private: ByteArray, privateFirst: Boolean = false): ByteArray {
+        val parts = listOf(element("86", latin(codec)), element("63A2", private)).let { if (privateFirst) it.reversed() else it }
+        val track = element("AE", element("D7", byteArrayOf(1)), element("83", byteArrayOf(if (codec[0] == 'V') 1 else 2)), parts[0], parts[1])
+        return element("1A45DFA3", element("4282", latin("webm"))) + element("18538067", element("1654AE6B", track), element("1F43B675", element("E7", byteArrayOf(0))))
+    }
+
+    /** The three packets a Vorbis or a Theora begins with, as Matroska has them: the lengths of the first two in front. */
+    private fun packets(vararg packets: ByteArray): ByteArray =
+        packets.dropLast(1).fold(byteArrayOf((packets.size - 1).toByte())) { all, p -> all + ByteArray(p.size / 255) { -1 } + (p.size % 255).toByte() } + packets.fold(ByteArray(0)) { a, b -> a + b }
+
+    /** The three marks of [name]'s packets are [marks], and its comments end in [last]. */
+    private fun emptiesComments(codec: String, name: String, marks: List<Int>, last: ByteArray) {
+        val words = byteArrayOf(10, 0, 0, 0) + latin("SecretTool") + byteArrayOf(1, 0, 0, 0, 88, 1, 0, 0) + latin("ARTIST=SecretArtist").copyOf(344) + last
+        // What the sound is set up with is often longer than a short element of the file.
+        val setup = ByteArray(5_000) { (it * 7).toByte() }
+        fun packet(number: Int, inside: ByteArray) = byteArrayOf(marks[number].toByte()) + latin(name) + inside
+        fun private(comments: ByteArray) = packets(packet(0, ByteArray(23) { 9 }), packet(1, comments), packet(2, setup))
+        val whole = private(words)
+        val emptied = private((ByteArray(8) + last).copyOf(words.size))
+        for (privateFirst in listOf(false, true)) {
+            assertArrayEquals("$codec, $privateFirst", webmOf(codec, emptied, privateFirst), clean(webmOf(codec, whole, privateFirst)))
+        }
+        // Comments that end past the private data, that are none, or that are too short to be empty ones.
+        assertNull(clean(webmOf(codec, whole.copyOf(300))))
+        assertNull(clean(webmOf(codec, packets(packet(0, ByteArray(23)), packet(2, words), packet(1, setup)))))
+        assertNull(clean(webmOf(codec, packets(packet(0, ByteArray(23)), packet(1, ByteArray(7)), packet(2, setup)))))
+        assertNull(clean(webmOf(codec, whole.copyOfRange(1, whole.size))))
+    }
+
+    @Test fun `the comments beside a WebM's Vorbis or Theora track are emptied, and what plays it stays`() {
+        emptiesComments("A_VORBIS", "vorbis", listOf(1, 3, 5), byteArrayOf(1))
+        emptiesComments("V_THEORA", "theora", listOf(0x80, 0x81, 0x82), ByteArray(0))
+        // Another codec's is its own, whatever stands in it.
+        val opus = webmOf("A_OPUS", latin("OpusHead") + ByteArray(11) { 3 })
+        assertArrayEquals(opus, clean(opus))
+    }
+
+    @Test fun `the comments and the cover beside a Matroska's FLAC track become padding`() {
+        fun block(type: Int, inside: ByteArray) = byteArrayOf(type.toByte(), 0, (inside.size shr 8).toByte(), inside.size.toByte()) + inside
+        fun private(vararg blocks: ByteArray) = blocks.fold(latin("fLaC")) { a, b -> a + b }
+        val facts = block(0, ByteArray(34) { 5 })
+        val seeks = block(3, ByteArray(18) { 6 })
+        val before = webmOf("A_FLAC", private(facts, block(4, latin("SecretArtist")), block(6, ByteArray(700) { 1 } + latin("SecretCover")), seeks, block(2 or 0x80, latin("SecretApp"))))
+        assertArrayEquals(webmOf("A_FLAC", private(facts, block(1, ByteArray(12)), block(1, ByteArray(711)), seeks, block(1 or 0x80, ByteArray(9)))), clean(before))
+        // The one comment that says how it plays stays: where its speakers stand.
+        fun comments(vararg said: String) = byteArrayOf(4, 0, 0, 0) + latin("Tool") + byteArrayOf(said.size.toByte(), 0, 0, 0) + said.map { byteArrayOf(it.length.toByte(), 0, 0, 0) + latin(it) }.reduce { a, b -> a + b }
+        val speakers = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0x"
+        val told = comments("ARTIST=SecretArtist", speakers + "B", "TITLE=x")
+        val only = (ByteArray(4) + byteArrayOf(1, 0, 0, 0, 37, 0, 0, 0) + latin(speakers + "B")).copyOf(told.size)
+        assertArrayEquals(webmOf("A_FLAC", private(facts, block(4, only), block(4 or 0x80, only))), clean(webmOf("A_FLAC", private(facts, block(4, told), block(4 or 0x80, told)))))
+        for (other in listOf(comments(speakers + "SecretTo"), comments(speakers), comments("ARTIST=$speakers"), told.copyOf(60), ByteArray(3), ByteArray(12) { -1 }))
+            assertArrayEquals(webmOf("A_FLAC", private(facts, block(1 or 0x80, ByteArray(other.size)))), clean(webmOf("A_FLAC", private(facts, block(4 or 0x80, other)))))
+        val bare = webmOf("A_FLAC", private(block(0x80, ByteArray(34) { 5 })))
+        assertArrayEquals(bare, clean(bare))
+        // Without its facts in front, with a block past the end, or with something behind the last one.
+        assertNull(clean(webmOf("A_FLAC", private(block(4, latin("SecretArtist")), facts))))
+        assertNull(clean(webmOf("A_FLAC", private(facts, block(4, latin("SecretArtist")).copyOf(10)))))
+        assertNull(clean(webmOf("A_FLAC", private(block(0x80, ByteArray(34)), latin("SecretArtist")))))
+        assertNull(clean(webmOf("A_FLAC", latin("SecretArtist"))))
+    }
+
     @Test fun `a WebM with only sound is a sound`() {
         // An EBML header that says webm, a segment, one sound track, and a cluster.
-        fun element(id: String, vararg inside: ByteArray): ByteArray {
-            val data = inside.fold(ByteArray(0)) { a, b -> a + b }
-            return id.chunked(2).map { it.toInt(16).toByte() }.toByteArray() + (0x80 or data.size).toByte() + data
-        }
         val track = element("AE", element("D7", byteArrayOf(1)), element("83", byteArrayOf(2)), element("536E", latin("SecretMic")))
         val file = element("1A45DFA3", element("4282", latin("webm"))) + element("18538067",
             element("1549A966", element("7BA9", latin("SecretTitle")), element("4461", ByteArray(8) { 7 }), element("4D80", latin("SecretTool"))),
