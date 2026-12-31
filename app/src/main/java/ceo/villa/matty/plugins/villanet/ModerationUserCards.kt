@@ -97,9 +97,10 @@ internal class PersonAbout(val userId: String, val work: PageWork, private val c
 internal data class PersonLetIn(val entry: VnLetInPerson?, val readOnly: Boolean)
 internal fun personLetIn(d: VnLetInList, userId: String) = PersonLetIn(d.people.firstOrNull { it.userId == userId }, d.readOnly)
 
-/** [makes]: this server makes people's bearer tokens. [kept]: an admin unlinked this person, who can't set up streaming again until one allows it. */
-internal data class PersonSetUp(val makes: Boolean, val kept: VnLetInPerson?)
-internal fun personSetUp(d: VnPublishKeys, userId: String) = PersonSetUp(d.on, d.blocked.firstOrNull { it.userId == userId })
+/** [makes]: this server makes people's bearer tokens. [kept]: an admin unlinked this person, who can't set up streaming again until one allows it. [stream]: the one they have. */
+internal data class PersonSetUp(val makes: Boolean, val kept: VnLetInPerson?, val stream: VnStreamPerson? = null)
+internal fun personSetUp(d: VnPublishKeys, userId: String) =
+    PersonSetUp(d.on, d.blocked.firstOrNull { it.userId == userId }, d.people.firstOrNull { it.userId == userId })
 
 /** [xp] is null when the server didn't say; [line] is all it did. */
 internal data class PersonPoints(val on: Boolean, val xp: Long?, val line: String)
@@ -185,6 +186,11 @@ internal fun PersonAdminCards(plugin: VillaNetPlugin, userId: String, host: Plug
                 work.run("in", "Couldn't let them in") { a -> usernameOf(repo, userId).let { letInDone(it, a.letIn(it)) } }
             } else ActionRow(Icons.Outlined.PersonRemove, "Take off the list of who may watch", if (d.readOnly) locked else letInSince(entry), tint = Matty.colors.destructive, enabled = free && !d.readOnly) {
                 asking = Asking(takeOffWords(who, null)) { work.run("off", "Couldn't take them off the list") { it.takeOffLetIn(userId); takenOffWords(who) } }
+            }
+        }
+        about.setUp.value?.stream?.let { p ->
+            StreamRows(p, plugin.shownName, enabled = free, onTake = { asking = Asking(takeOverWords(who, plugin.shownName)) { takeOver(work, userId, who, plugin.shownName) } }) {
+                asking = Asking(resetTokenWords(who)) { resetToken(work, userId, who, plugin.shownName) }
             }
         }
         ActionRow(Icons.Outlined.LinkOff, "Unlink their stream", "It stops counting as theirs", tint = Matty.colors.destructive, enabled = free) {

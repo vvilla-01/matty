@@ -106,7 +106,7 @@ class ModerationWordsTest {
         // Kept from nothing (a server that makes none): as it always was.
         assertEquals("Unlinked. Matty is locked for Ann.", unlinkedWords("Ann", gone.copy(blocked = false), "Matty"))
         // And the question before it says so only there.
-        assertTrue(unlinkWords("Ann", makes = true).body.contains("a bearer token made for them here stops working. They can't set up streaming again until you allow it."))
+        assertTrue(unlinkWords("Ann", makes = true).body.contains("a bearer token that this server looks after stops working. They can't set up streaming again until you allow it."))
         assertFalse(unlinkWords("Ann").body.contains("set up streaming"))
     }
 
@@ -124,6 +124,38 @@ class ModerationWordsTest {
         // About one person, on their own page.
         assertEquals(PersonSetUp(makes = true, kept = ann), personSetUp(VnPublishKeys(on = true, blocked = listOf(ann)), "1"))
         assertEquals(PersonSetUp(makes = false, kept = null), personSetUp(VnPublishKeys(), "1"))
+    }
+
+    @Test
+    fun aStreamSaysWhoLooksAfterItsTokenAndWhyItCantBeTakenOver() {
+        val dan = VnStreamPerson("1", "dan", "Dan Lee", LET_IN_ACTIVE, "tv-dan", canTake = true)
+        assertEquals("@dan · tv-dan · Token set up by hand", streamLine(dan, "Matty"))
+        assertEquals("@dan · tv-dan · Token looked after by Movie Night Club", streamLine(dan.copy(made = true), "Movie Night Club"))
+        assertEquals("tv-dan · Token set up by hand. It is one of the 24/7 stream keys.", streamLine(dan.copy(name = "", why = "It is one of the 24/7 stream keys."), "Matty"))
+        assertEquals("@dan · account deactivated · tv-dan · Token set up by hand", streamLine(dan.copy(state = LET_IN_DEACTIVATED), "Matty"))
+        // About one person, on their own page. An older plugin says nothing of anybody's stream.
+        assertEquals(PersonSetUp(makes = true, kept = null, stream = dan), personSetUp(VnPublishKeys(on = true, people = listOf(dan)), "1"))
+        assertNull(personSetUp(VnPublishKeys(on = true, people = listOf(dan)), "2").stream)
+    }
+
+    @Test
+    fun takingOverSaysThatNothingChangesAndWhoWasLeft() {
+        for (words in listOf(takeOverWords("Dan", "Matty"), takeAllWords(7, "Matty"))) {
+            assertFalse("it takes nothing away", words.destructive)
+            assertTrue(words.body, words.body.contains("nothing changes in"))
+        }
+        assertEquals("Take over 7 streams?", takeAllWords(7, "Matty").title)
+        assertEquals("Take over all 7", takeAllLabel(7))
+        val left = VnNotTaken("2", "bob", "Broadcast Box has no reserved stream with this name.")
+        assertEquals("Matty looks after the stream of Dan now. Nothing changes in their OBS.", tookOverWords(VnTakenStreams(1), "Dan", "Matty"))
+        assertEquals("Broadcast Box has no reserved stream with this name.", tookOverWords(VnTakenStreams(0, listOf(left)), "Bob", "Matty"))
+        assertEquals(
+            "Matty looks after 6 streams now. Nothing changes in anybody's OBS. @bob: Broadcast Box has no reserved stream with this name.",
+            tookOverWords(VnTakenStreams(6, listOf(left)), null, "Matty"),
+        )
+        assertEquals("There was no stream to take over.", tookOverWords(VnTakenStreams(), null, "Matty"))
+        assertTrue("the old one stops working", resetTokenWords("Dan").destructive)
+        assertEquals("Dan has a new bearer token. Matty tells them to put it into OBS.", tokenResetWords("Dan", "Matty"))
     }
 
     @Test

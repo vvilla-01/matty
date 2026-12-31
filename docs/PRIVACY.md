@@ -309,7 +309,10 @@ out of screenshots while it can be read.
 **Set up streaming** has the server make your bearer token, which the server then keeps. The phone gets
 it only when you tap **Show**, **Copy** or **Make a new one**, holds it in memory while it can be read,
 for 15 seconds at most, and never writes it down. A copy you make goes to Android's clipboard, marked as
-a secret, so that Android doesn't show it and keyboards that heed the mark don't remember it.
+a secret, so that Android doesn't show it and keyboards that heed the mark don't remember it. From Matty
+Plugin 4.16.0 a system admin can have the server look after a token that you were given by hand, which is
+then kept and shown to you in the same way, and can have your token replaced. Matty never shows an admin
+anybody else's token.
 
 **Making a clip, a sound or a plan.** A clip is cut on your server from what it keeps of the stream;
 the phone sends where it starts and ends and its name. A sound for the soundboard is made on the
