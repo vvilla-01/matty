@@ -19,7 +19,7 @@ import java.util.Locale
 /** Whether this server has free times, and they are for this reader: a linked one, or a member who may join plans. */
 internal fun freeTimesOffered(access: VnAccess?, snap: VnSnapshot?): Boolean = snap?.freeTimes != null && mayDo(access, CAN_JOIN)
 
-/** Fewer than this many people with hours is nothing to compare. */
+/** Fewer than this many people with free times is nothing to compare. */
 private const val FREE_PEOPLE_LEAST = 2
 
 /** How many who are counted are named; more are only a number. */
@@ -42,11 +42,16 @@ private fun named(ids: List<String>, people: List<VnFreePerson>, me: String): Li
 
 // ---- the words -----------------------------------------------------------------------------------
 
-/** Who “everyone” is, as the others entered nothing: "Counting Bob and you", "Counting Bob, Carol and you", "Counting 8 people"; "" for too few to compare. */
-internal fun countingWords(people: List<VnFreePerson>, me: String): String = when {
-    people.size < FREE_PEOPLE_LEAST -> ""
-    people.size > COUNTED_NAMED_MOST -> "Counting ${people.size} people"
-    else -> "Counting ${listed(named(people.map { it.userId }, people, me))}"
+/**
+ * What the times on the days are, and who “everyone” is, as the others entered nothing: "The best time
+ * each day for Bob, Carol and you", "The best time each day for 8 people", and with no such time
+ * "Added so far: Bob and you"; "" for too few to compare.
+ */
+internal fun countingWords(free: VnFreeTimes, me: String): String {
+    val people = free.people
+    if (people.size < FREE_PEOPLE_LEAST) return ""
+    val who = if (people.size > COUNTED_NAMED_MOST) "${people.size} people" else listed(named(people.map { it.userId }, people, me))
+    return if (free.days.any { it.best != null }) "The best time each day for $who" else "Added so far: $who"
 }
 
 /** Who of [people] a suggested time suits: "Everyone’s free", "All but Bob", "5 of 8 free". */
@@ -95,16 +100,20 @@ internal fun clocksWords(start: Long, clocks: List<VnFreeClock>, people: List<Vn
 internal fun asideWords(start: Long, holiday: List<String>, clocks: List<VnFreeClock>, people: List<VnFreePerson>, me: String, zone: ZoneId): String =
     listOf(holidayWords(holiday, people, me), clocksWords(start, clocks, people, me, zone)).filter { it.isNotEmpty() }.joinToString(" · ")
 
-/** What there is to say in place of the two weeks: too few people have entered their hours, or no day suits enough of them; null when there are days to show. */
+/** What there is to say in place of the two weeks: too few people have added their free times, or no day suits enough of them; null when there are days to show. */
 internal fun insteadOfDays(free: VnFreeTimes, me: String): String? {
     val one = free.people.singleOrNull()
     return when {
-        free.people.isEmpty() -> "Add your work hours to see when everyone’s free."
-        one != null -> if (one.userId == me) "Only you have added your hours so far." else "Only ${named(listOf(one.userId), free.people, me)[0]} has added their hours so far."
+        free.people.isEmpty() -> "Nobody has added their free times yet."
+        one != null -> if (one.userId == me) "Only you have added your free times so far." else "Only ${named(listOf(one.userId), free.people, me)[0]} has added free times so far."
         free.days.none { it.best != null } -> "No time in the next two weeks suits enough people."
         else -> null
     }
 }
+
+/** Over the button that asks a reader who isn’t counted for theirs: that they aren’t, or, with too few people to compare, who is. */
+internal fun notCountedWords(free: VnFreeTimes, me: String): String =
+    insteadOfDays(free, me)?.takeIf { free.people.size < FREE_PEOPLE_LEAST } ?: "You’re not counted yet."
 
 /** The line in the plan editor: who isn’t free, and the quieter rest of it, "" for none. */
 internal data class AskedLine(val words: String, val aside: String)
@@ -150,9 +159,9 @@ internal fun dayCells(free: VnFreeTimes, me: String): List<DayCell> = free.days.
     )
 }
 
-/** The letters over the first seven days: they begin with today, whatever the weekday. */
-internal fun dayLetters(free: VnFreeTimes, locale: Locale = Locale.getDefault()): List<String> =
-    free.days.take(7).map { dayTyped(it.date)?.dayOfWeek?.getDisplayName(TextStyle.NARROW_STANDALONE, locale).orEmpty() }
+/** The names over the first seven days: they begin with today, whatever the weekday. */
+internal fun dayNames(free: VnFreeTimes, locale: Locale = Locale.getDefault()): List<String> =
+    shortDays(locale).let { short -> free.days.take(7).map { day -> dayTyped(day.date)?.let { short[weekdayNumber(it.dayOfWeek)] }.orEmpty() } }
 
 /** The day the line under the days is about: the one [chosen] while it has a good time, else the server's pick, else the first that has one. */
 internal fun dayShownOf(free: VnFreeTimes, chosen: String?): VnFreeDay? {

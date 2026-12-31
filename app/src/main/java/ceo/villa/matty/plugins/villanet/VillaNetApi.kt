@@ -571,7 +571,7 @@ data class VnSnapshot(
     val soundboard: VnSoundboardRef? = null,
     /** How the server takes pictures: absent from a plugin older than that word (up to 4.11.1). See [webpTaken], [webpPhotosTaken]. */
     val pictures: VnPictures? = null,
-    /** When to read `GET /free-times` again (4.14.0). A plugin that has no work hours and free times sends none. */
+    /** When to read `GET /free-times` again (4.14.0). A plugin that has no free times sends none. */
     val freeTimes: VnFreeTimesRef? = null,
 )
 

@@ -116,13 +116,13 @@ class PlanWiringTest {
         val feature = source("FreeTimesFeature.kt")
         assertTrue("if (d.done) read()" in part(feature, "private fun working(", "\n    }"))
         val forget = part(feature, "override fun forget() {", "\n    }")
-        listOf("_free.value = null", "_draft.value = null", "_unread.value = null", "shown = asked").forEach { assertTrue(it, it in forget) }
+        listOf("_free.value = null", "_draft.value = null", "_unread.value = null", "_mine.value = null", "_thanked.value = false", "shown = asked").forEach { assertTrue(it, it in forget) }
     }
 
     @Test
-    fun theHoursCloseWhereTheyWereOpened() {
+    fun theFreeTimesCloseWhereTheyWereOpened() {
         // The panel under their page holds what was open in it, and only that very panel does: one opened anew starts anew.
-        assertTrue("TextButton(onClick = { host.openPanel(VILLANET_ID, mapOf(HOURS_ARG to \"1\")) }" in source("FreeTimesUi.kt"))
+        assertTrue("val open = { host.openPanel(VILLANET_ID, mapOf(HOURS_ARG to \"1\")) }" in source("FreeTimesUi.kt"))
         assertTrue("val pages = rememberOnPage(\"panel pages\") { PanelPages(tab, boards, last) }" in source("PanelPages.kt"))
         assertTrue("var openClip by rememberOnPage(\"panel clip\")" in source("VillaNetUi.kt"))
         assertTrue("var chosen by rememberOnPage(\"free day\")" in source("FreeTimesUi.kt"))
@@ -132,7 +132,7 @@ class PlanWiringTest {
         val screen = part(source("HoursUi.kt"), "internal fun HoursScreen(", "\n}\n")
         assertTrue("if (draft?.changed == true) leaving = true else close()" in screen)
         assertTrue("BackHandler { leave() }" in screen)
-        assertTrue("others learn whether somebody is free, and it says so", "Others see when you’re free or on holiday and your local time, never your hours." in source("HoursUi.kt"))
+        assertTrue("others learn whether somebody is free, and it says so", "Others only see that you added these, whether you’re free or on holiday at a time, and your local time." in source("HoursUi.kt"))
     }
 
     @Test
@@ -144,28 +144,86 @@ class PlanWiringTest {
     }
 
     @Test
-    fun removingTheHoursAsksFirst() {
+    fun whoIsNotCountedGetsOneBigButtonAndIsToldOnceTheyAre() {
+        val card = part(source("FreeTimesUi.kt"), "internal fun FreeTimesCard(", "\n}\n")
+        assertTrue("PillButton(\"Add your free times\", Modifier.widthIn(max = 400.dp).fillMaxWidth(), primary = true, textLines = 2, onClick = open)" in card)
+        assertTrue("and a quiet one afterwards", "-> TextButton(onClick = open, contentPadding = room) { Text(\"Your free times\"" in card && "if (counted && !under) yours(" in card)
+        // The answer that is shown may be older than what was just saved.
+        assertTrue("val counted = mine ?: f.people.any { it.userId == me }" in card)
+        val feature = source("FreeTimesFeature.kt")
+        assertTrue("until one asked for after it is in", "if (turn > before) _mine.value = null" in part(feature, "suspend fun read() {", "\n    }"))
+        // Once, after the first time, and not again when Plans is come back to.
+        assertTrue("_thanked.value = what == HoursDraft.SAVING && !d.saved.set" in feature)
+        assertTrue("Text(\"Saved. You’re counted now.\"" in card.substringAfter("else if (thanked) Row("))
+        val tab = part(source("VillaNetPlansUi.kt"), "internal fun PlansTab(", "\n}\n")
+        assertTrue("DisposableEffect(plugin) { onDispose { plugin.freeTimes.thanksSaid() } }" in tab)
+    }
+
+    @Test
+    fun whatTheDaysLookLikeIsSaidUnderThem() {
+        val key = part(source("FreeTimesUi.kt"), "private fun DaysKey(", "\n}\n")
+        assertTrue("DayLook.Everyone to \"Everyone’s free\", DayLook.Most to \"Some can’t\"" in key)
+        val day = part(source("FreeTimesUi.kt"), "private fun Day(", "\n}\n")
+        // Drawn with the very colours, and one that some can't make is never filled, or it would say the opposite.
+        listOf(key, day).forEach { assertTrue("dayGround(" in it && "dayRim(" in it) }
+        assertTrue("val filled = chosen && cell.look != DayLook.Most" in day)
+    }
+
+    @Test
+    fun removingTheFreeTimesAsksFirst() {
         val screen = part(source("HoursUi.kt"), "internal fun HoursScreen(", "\n}\n")
-        assertTrue("HoursForm(draft, dayless, onRemove = { removing = true })" in screen)
+        assertTrue("HoursForm(draft, Modifier.weight(1f).verticalScroll(scroll), onRemove = { removing = true })" in screen)
         assertEquals("only the question's own button removes them", 1, Regex("removeHours\\(").findAll(source("HoursUi.kt")).count())
-        assertTrue("{ removing = false; desk.removeHours(draft) }" in screen.substringAfter("\"Remove your hours?\""))
+        assertTrue("{ removing = false; desk.removeHours(draft) }" in screen.substringAfter("\"Remove your free times?\""))
     }
 
     @Test
-    fun hoursOnNoDaySayWhySaveWaits() {
+    fun saveStaysInSightAndSaysWhatItWaitsFor() {
         val screen = part(source("HoursUi.kt"), "internal fun HoursScreen(", "\n}\n")
-        // Over the form and in the place of its note, so that no day moves away under the finger.
-        val form = part(source("HoursUi.kt"), "private fun HoursForm(", "\n}\n")
-        assertTrue(".alpha(if (dayless) 0f else 1f))" in part(form, "Text(\"Others see", "\n"))
-        assertTrue(form.indexOf("\n    }\n") in 0 until form.indexOf("\n    if (dayless) Text(HOURS_DAYS,"))
-        assertTrue("PillButton(\"Save\", if (dayless) Modifier.semantics { stateDescription = HOURS_DAYS } else Modifier," in screen)
+        assertTrue("under the page that scrolls, not in it", screen.indexOf("HoursForm(") in 0 until screen.indexOf("SaveBar(draft, over = scroll.canScrollForward) { desk.saveHours(draft) }"))
+        assertTrue("and over the keyboard", ".imePadding()" in screen)
+        val bar = part(source("HoursUi.kt"), "private fun SaveBar(", "\n}\n")
+        assertTrue(".navigationBarsPadding()" in bar)
+        assertTrue("BottomChrome.barSpace" in bar)
+        // Beside it, so that no day moves away under the finger, and with it for who only hears it.
+        assertTrue(bar.indexOf("Row(") in 0 until bar.indexOf("if (needs != null) Text(needs,"))
+        assertTrue("Modifier.semantics { stateDescription = needs }" in bar)
+        assertTrue("enabled = draft.savable" in bar)
     }
 
     @Test
-    fun theHoursPageSaysWhatEachButtonIsFor() {
+    fun aPartOfTheWeekIsATickWithItsDayAndItsNamesArePressedForAllOfThem() {
+        val week = source("FreeWeekUi.kt")
+        val part = part(week, "private fun Part(", "\n}\n")
+        assertTrue("triStateToggleable(" in part)
+        assertTrue("role = Role.Checkbox" in part)
+        assertTrue("partly is neither on nor off", "ToggleableState.Indeterminate" in part)
+        val name = part(week, "private fun PressName(", "\n}\n")
+        assertTrue("role = Role.Button" in name)
+        listOf("\"All of ", "\"Every ").forEach { assertTrue(it, it in week) }
+        // 48dp to press, however small its words are.
+        assertTrue("48.dp" in week)
+    }
+
+    @Test
+    fun theFreeTimesPageSaysWhatEachButtonIsFor() {
         val page = source("HoursUi.kt")
-        listOf("contentDescription = \"Use \$place\"", "\"Remove \$from to \$to\"", "\"Remove \$days\"", "Text(\"–\", color = c.textSecondary, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.clearAndSetSemantics {})").forEach { assertTrue(it, it in page) }
-        assertTrue("the letter of a day that is off can be read", "Text(day.letter, color = if (on) c.accent else c.textSecondary" in page)
+        listOf("contentDescription = \"Change the time zone\"", "contentDescription = \"Free from \$from\"", "contentDescription = \"Free to \$to\"", "\"Remove \$from to \$to\"", "\"Remove \$days\"", "Text(\"to\", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clearAndSetSemantics {})").forEach { assertTrue(it, it in page) }
+        assertTrue("a day is called by its whole name", "contentDescription = day.name" in page)
+        assertTrue("the name of a day that is off can be read", "color = if (chosen) c.onAccent else c.text" in page)
+        assertTrue("which of the two times is asked for", "title = if (picking == PICK_FROM) \"Free from\" else \"Free to\"" in page)
+        assertTrue("\"Free all day\" is whole in a large text size, which a width in sp doesn't grow with", "labelLarge.fontSize.toDp() * 15" in page && Regex("\\d+\\.sp\\.toDp\\(\\)").findAll(page).none())
         assertTrue("somebody away has no time zone to choose", "if (!o.away) TextButton(onClick = { picking = PICK_ZONE }" in page)
+    }
+
+    @Test
+    fun nobodyIsAskedForWorkHours() {
+        // People typed the times they are free into a page that asked when they work. It says neither word any more.
+        val said = Regex("\"[^\"\n]*\"")
+        for (file in listOf("HoursUi.kt", "FreeWeekUi.kt", "HoursLogic.kt", "FreeTimesUi.kt", "FreeTimesLogic.kt", "FreeTimesFeature.kt")) {
+            val words = source(file).lines().filterNot { it.trimStart().startsWith("*") || it.trimStart().startsWith("//") || it.trimStart().startsWith("/**") }
+                .flatMap { said.findAll(it).map { m -> m.value.lowercase() } }
+            listOf("work hours", "your hours", "working", "busy").forEach { old -> assertEquals("$file: $old", emptyList<String>(), words.filter { old in it }) }
+        }
     }
 }

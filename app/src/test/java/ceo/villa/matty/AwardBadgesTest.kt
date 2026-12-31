@@ -44,8 +44,9 @@ class AwardBadgesTest {
         assertEquals(R.drawable.vn_ach_podium_4, art(award("ach", family = "podium", tier = 4)))
         assertEquals("a 24/7 channel's own family", R.drawable.vn_ach_channel_2, art(award("ach", family = "ch-1a2b", tier = 2)))
         assertEquals(2, VillaNetAwardLogic.badge(award("ach", family = "streamed", tier = 7))?.studs)
-        // Matty's official apps have one step, and one coin whatever step a server says.
+        // Free times and Matty's official apps have one step, and one coin whatever step a server says.
         for (tier in listOf(1, 2, 9)) {
+            assertEquals(R.drawable.vn_ach_freetimes_1, art(award("ach", family = "freetimes", tier = tier)))
             assertEquals(R.drawable.vn_ach_android_1, art(award("ach", family = "android", tier = tier)))
             assertEquals(R.drawable.vn_ach_plasma_1, art(award("ach", family = "plasma", tier = tier)))
             assertEquals(0, VillaNetAwardLogic.badge(award("ach", family = "plasma", tier = tier))?.studs)

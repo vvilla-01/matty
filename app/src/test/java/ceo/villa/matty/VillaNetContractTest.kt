@@ -21,7 +21,6 @@ import ceo.villa.matty.plugins.villanet.VnAppFinish
 import ceo.villa.matty.plugins.villanet.VnAwardsMine
 import ceo.villa.matty.plugins.villanet.VnDraft
 import ceo.villa.matty.plugins.villanet.VnDrafts
-import ceo.villa.matty.plugins.villanet.HOURS_DAYS
 import ceo.villa.matty.plugins.villanet.VnDaysOff
 import ceo.villa.matty.plugins.villanet.VnFreeTimes
 import ceo.villa.matty.plugins.villanet.VnHours
@@ -440,16 +439,16 @@ class VillaNetContractTest {
         assertEquals(JsonObject(sent), hoursBody(hours))
 
         val none = decoded("hours-none.json", VnHours.serializer())
-        assertFalse("not the same as no fixed hours", none.set)
+        assertFalse("not the same as free all day", none.set)
         assertTrue(none.zone.isEmpty() && none.shifts.isEmpty() && none.off.isEmpty())
 
-        // Said by the app beside the hours that have no day, before the server has to.
-        assertEquals(HOURS_DAYS, decoded("refusal-hours-days.json", VnError.serializer()).error)
+        // The app says as much before the server has to, in the contract's own words for a client ([NEEDS_DAYS]).
+        assertEquals("Choose at least one day of the week for each of your times.", decoded("refusal-hours-days.json", VnError.serializer()).error)
     }
 
     @Test
     fun theFreeTimesAreReadWhole() {
-        // A server that has them says so in every snapshot, also before anybody entered any hours.
+        // A server that has them says so in every snapshot, also before anybody added any.
         listOf("snapshot.json", "snapshot-quiet.json", "snapshot-levels.json").forEach { assertTrue(it, decoded(it, VnSnapshot.serializer()).freeTimes?.version.orEmpty().isNotEmpty()) }
         val free = decoded("free-times.json", VnFreeTimes.serializer())
         assertEquals(listOf("Bob", "Carol", "Dave"), free.people.map { it.who })
@@ -585,14 +584,14 @@ class VillaNetContractTest {
         // are the server's; the app gives each a tile with its figures and nothing more.
         val tiles = VillaNetAwardLogic.tilesFor(b, "u-bob")
         assertEquals(
-            listOf("Runner-up", "Champion", "Top Snooper", "Best Clipper", "Biggest fan of Dave", "On the podium 1 month", "Official Matty for Android", "Monthly champion", "Monthly runner-up"),
+            listOf("Runner-up", "Champion", "Top Snooper", "Best Clipper", "Biggest fan of Dave", "On the podium 1 month", "Added free times", "Official Matty for Android", "Monthly champion", "Monthly runner-up"),
             tiles.map { it.title },
         )
         assertEquals(
-            listOf("All time · 1h", "${b.monthLabel} · 10m", "All time · 25h watching others", "All time · 12 upvotes on 3 clips", "25 hours watching", "Achievement", "Achievement"),
-            tiles.take(7).map { it.detail },
+            listOf("All time · 1h", "${b.monthLabel} · 10m", "All time · 25h watching others", "All time · 12 upvotes on 3 clips", "25 hours watching", "Achievement", "Achievement", "Achievement"),
+            tiles.take(8).map { it.detail },
         )
-        assertEquals(List(9) { 1 }, tiles.map { it.count })
+        assertEquals(List(10) { 1 }, tiles.map { it.count })
         // And who is whose biggest fan, the other way round, from the list.
         assertEquals("Bob Turner", VillaNetAwardLogic.biggestFan(b, "u-dave")?.fan)
         assertTrue(VillaNetAwardLogic.tilesFor(b, "u-nobody").isEmpty())
@@ -1009,10 +1008,13 @@ class VillaNetContractTest {
         assertEquals(Triple("u-bob", 12, 3), b.bestClipper?.let { Triple(it.userId, it.upvotes, it.clips) })
         assertEquals("a clip by its id, asked for only by those who may watch it", "00000000000000a1", b.bestClipper?.bestClip?.id)
         // The achievements there are, with the server's name for every step, and who stands on which.
-        assertEquals(listOf("streamed" to "hours", "podium" to "months", "android" to "app", "plasma" to "app"), b.achievementKinds.map { it.id to it.unit })
+        assertEquals(listOf("streamed" to "hours", "podium" to "months", "freetimes" to "once", "android" to "app", "plasma" to "app"), b.achievementKinds.map { it.id to it.unit })
         b.achievementKinds.forEach { assertEquals("a name for every step of ${it.id}", it.tiers.size, it.names.size) }
         assertEquals(listOf("u-bob", "u-dave"), ladder(b.achievementKinds[1], b.achievements).last().people.map { it.userId })
         assertEquals("On the podium 1 month", stepName(b.achievementKinds[1], 1))
+        val times = b.achievementKinds.single { it.id == "freetimes" }
+        assertEquals("Free times" to "Added free times", times.name to stepName(times, 1))
+        assertEquals("that they were added, and nothing of them", listOf("u-bob"), ladder(times, b.achievements).single().people.map { it.userId })
         assertEquals("Matty Plasma", b.achievementKinds.last().name)
         assertEquals(listOf("u-dave"), ladder(b.achievementKinds.last(), b.achievements).single().people.map { it.userId })
         assertEquals(listOf(BoardTab.Streamers, BoardTab.Snoopers, BoardTab.Clippers, BoardTab.Achievements), boardTabs(b, clipsOn = false, chatOn = false, own = false))

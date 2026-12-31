@@ -533,8 +533,9 @@ internal fun DayPicker(day: LocalDate, days: ClosedRange<LocalDate>, onDismiss: 
     }
 }
 
+/** A time of day to choose. [title] says which time is asked for, where that isn't plain. */
 @Composable
-internal fun TimeOfDayPicker(time: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime) -> Unit) {
+internal fun TimeOfDayPicker(time: LocalTime, onDismiss: () -> Unit, title: String? = null, onPick: (LocalTime) -> Unit) {
     val context = LocalContext.current
     val state = rememberTimePickerState(time.hour, time.minute, is24Hour = android.text.format.DateFormat.is24HourFormat(context))
     val tall = LocalConfiguration.current.screenHeightDp.dp >= TimePickerDialogDefaults.MinHeightForTimePicker
@@ -544,7 +545,7 @@ internal fun TimeOfDayPicker(time: LocalTime, onDismiss: () -> Unit, onPick: (Lo
     val c = Matty.colors
     TimePickerDialog(
         onDismissRequest = onDismiss, containerColor = c.pill,
-        title = { TimePickerDialogDefaults.Title(displayMode = mode) },
+        title = { if (title != null) Text(title, Modifier.padding(bottom = 20.dp)) else TimePickerDialogDefaults.Title(displayMode = mode) },
         modeToggleButton = if (tall) { { TimePickerDialogDefaults.DisplayModeToggle(onDisplayModeChange = { typed = !typed }, displayMode = mode) } } else null,
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         // What is typed can be refused (13 with AM chosen): the time is still the one before it then. The dial shows that one.

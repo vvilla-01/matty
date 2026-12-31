@@ -1770,7 +1770,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         else if (SignInService.of(args[CONNECT_ARG]) != null) VillaNetColors { SignInService.of(args[CONNECT_ARG])?.let { ConnectScreen(this, host, it, onClose) } }
         // And the reader's own page: their stream, accounts, awards and sounds.
         else if (args[YOU_ARG] != null) VillaNetColors { YouScreen(this, host, args, onClose) }
-        // And when they work, for the free times in Plans.
+        // And when they are free, for when everybody is, in Plans.
         else if (args[HOURS_ARG] != null) VillaNetColors { HoursScreen(this, onClose) }
         // And a system admin's: the plugin's settings, how it stands, and the history cleanup.
         else if (args[PLUGIN_ADMIN_ARG] != null) PluginAdminScreen(this, host, args, onClose)

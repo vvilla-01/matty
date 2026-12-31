@@ -286,6 +286,8 @@ fun PillButton(
     height: Dp = 48.dp,
     /** A fill and the words on it in place of the accent's (somebody's own accent, on their profile). */
     colors: Pair<Color, Color>? = null,
+    /** Two for words that are too long for a narrow phone in a large text size. */
+    textLines: Int = 1,
     onClick: () -> Unit,
 ) {
     val c = Matty.colors
@@ -294,7 +296,7 @@ fun PillButton(
     Row(
         modifier.alpha(if (enabled) 1f else 0.35f).heightIn(min = height).clip(RoundedCornerShape(height / 2)).background(bg)
             .clickable(enabled = enabled && !loading, onClick = onClick)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 20.dp, vertical = if (textLines > 1) 8.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -309,7 +311,7 @@ fun PillButton(
                 Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(if (loading) loadingText.orEmpty() else text, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (loading) loadingText.orEmpty() else text, color = fg, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = textLines, overflow = TextOverflow.Ellipsis)
         }
     }
 }

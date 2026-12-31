@@ -4,6 +4,7 @@ import ceo.villa.matty.plugins.villanet.*
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -13,7 +14,7 @@ import java.time.ZoneId
 import java.util.Locale
 import java.util.TimeZone
 
-/** The reader's own hours and holidays, as their page has them. */
+/** The reader's own free times and holidays, as their page has them. The week itself is [FreeWeekTest]'s. */
 class HoursLogicTest {
     private val before = Locale.getDefault() to TimeZone.getDefault()
 
@@ -36,13 +37,91 @@ class HoursLogicTest {
     // ---- the page ----
 
     @Test
-    fun somebodyNewStartsWithAWorkingWeekWhereThePhoneIs() {
+    fun somebodyNewStartsWithNothingChosenWhereThePhoneIs() {
         val d = HoursDraft(VnHours(), "Europe/London")
-        assertEquals(VnHours(zone = "Europe/London", shifts = listOf(week)), d.now)
-        assertTrue("it can be saved as it is", d.savable)
-        assertFalse("and left without a question", d.changed)
-        d.change { it.copy(shifts = emptyList()) }
-        assertTrue("no fixed hours is something to save as well", d.savable && d.changed)
+        assertEquals(VnHours(zone = "Europe/London", shifts = NEVER_FREE), d.now)
+        assertEquals("nothing is saved for them that they haven't said", "Pick at least one time you’re free.", d.needs)
+        assertFalse(d.savable)
+        assertFalse("and it is left without a question", d.changed)
+        d.press(listOf(WeekPart(5, DayPart.Evening)))
+        assertTrue(d.savable && d.changed)
+        assertNull(d.needs)
+        d.press(listOf(WeekPart(5, DayPart.Evening)))
+        assertFalse("taken back", d.savable || d.changed)
+    }
+
+    @Test
+    fun hoursSavedAsWorkHoursAreTheTimesInBetween() {
+        val d = HoursDraft(saved, "Europe/London")
+        assertNull("they are something already", d.needs)
+        d.press(DayPart.entries.map { WeekPart(1, it) })
+        assertEquals("one day of them all free", listOf(VnShift(listOf(2, 3, 4, 5), "09:00", "17:00")), d.now.shifts)
+        d.press(DayPart.entries.map { WeekPart(1, it) })
+        assertEquals("and not at all", listOf(VnShift(listOf(1), "06:00", "02:00"), VnShift(listOf(2, 3, 4, 5), "09:00", "17:00")), d.now.shifts)
+    }
+
+    @Test
+    fun exactTimesStandInForTheWeekAndGoBackToIt() {
+        val d = HoursDraft(VnHours(), "Europe/London")
+        d.press(listOf(WeekPart(1, DayPart.Evening), WeekPart(3, DayPart.Evening)))
+        val pressed = d.now
+        d.openExact()
+        assertEquals(listOf(VnShift(listOf(1, 3), "18:00", "02:00")), d.exact)
+        assertEquals("opening them changes nothing", pressed, d.now)
+        d.times { it.changedAt(0) { row -> row.copy(from = "17:30", to = "23:00") } }
+        assertEquals("from 17:30", partWords(FreeWeek.without(d.now.shifts).part(WeekPart(3, DayPart.Afternoon))))
+        d.times { it + anotherTime() }
+        assertEquals("a new row is on no day yet", NEEDS_DAYS, d.needs)
+        assertFalse(d.savable)
+        d.times { it.changedAt(1) { null } }
+        assertTrue(d.savable)
+        d.closeExact()
+        assertNull(d.exact)
+        assertEquals("until 23:00", partWords(FreeWeek.without(d.now.shifts).part(WeekPart(1, DayPart.Evening))))
+    }
+
+    @Test
+    fun exactTimesOfNothingBeginWithARowToFillIn() {
+        val d = HoursDraft(VnHours(), "Europe/London")
+        d.openExact()
+        assertEquals(listOf(VnShift(emptyList(), "18:00", "23:00")), d.exact)
+        assertEquals(NEEDS_DAYS, d.needs)
+        assertFalse("nothing is lost with it", d.changed)
+        d.closeExact()
+        assertEquals("back at a week with nothing in it", NEEDS_TIMES, d.needs)
+        d.openExact()
+        d.times { it.changedAt(0) { row -> row.copy(from = "20:00") } }
+        assertTrue("times that only want a day are not left without a word", d.changed)
+        assertFalse(d.savable)
+    }
+
+    @Test
+    fun aDayTakenBackLeavesNoNightInTheExactTimes() {
+        // Nobody typed the hours from two to six, which are all that is left of it, and nobody was asked about them.
+        val d = HoursDraft(saved, "Europe/London")
+        d.press(DayPart.entries.map { WeekPart(0, it) })
+        d.openExact()
+        assertEquals(listOf(VnShift(listOf(1, 2, 3, 4, 5), "06:00", "09:00"), VnShift(listOf(1, 2, 3, 4, 5), "17:00", "02:00"), VnShift(listOf(6), "06:00", "02:00")), d.exact)
+        d.closeExact()
+        // Every day of it: once to make it all free, and once more to take that back.
+        val all = (0..6).flatMap { day -> DayPart.entries.map { WeekPart(day, it) } }
+        repeat(2) { d.press(all) }
+        d.openExact()
+        assertEquals("a row to begin with", listOf(anotherTime()), d.exact)
+        assertEquals(NEEDS_DAYS, d.needs)
+        assertFalse(d.savable)
+    }
+
+    @Test
+    fun moreDifferentTimesThanTheServerTakesAreSaidBeforeItHasTo() {
+        val d = HoursDraft(VnHours(), "Europe/London")
+        d.openExact()
+        // Two different times on every day leave three stretches between them that no other day has.
+        d.times { (0..6).flatMap { n -> listOf(VnShift(listOf(n), "0${n + 2}:10", "0${n + 2}:20"), VnShift(listOf(n), "1${n}:10", "1${n}:20")) } }
+        assertTrue(d.now.shifts.size > SHIFTS_MOST)
+        assertEquals("That’s more different times than there’s room for. Use the same times on more days.", d.needs)
+        assertFalse(d.savable)
+        assertEquals("a row without a day comes first", NEEDS_DAYS, hoursNeed(d.now, listOf(anotherTime())))
     }
 
     @Test
@@ -50,10 +129,10 @@ class HoursLogicTest {
         val d = HoursDraft(saved, "Europe/London")
         assertEquals("not where the phone is", "America/Chicago", d.now.zone)
         assertFalse(d.savable || d.changed)
-        d.shift(0) { it.copy(from = "10:00") }
+        d.change { it.copy(shifts = listOf(week.copy(from = "10:00"))) }
         assertTrue(d.savable && d.changed)
-        d.shift(0) { it.copy(from = "09:00", days = listOf(5, 4, 3, 2, 1)) }
-        assertFalse("put back, whatever the order of the days", d.savable || d.changed)
+        d.change { it.copy(shifts = listOf(VnShift(listOf(5, 4, 3, 2), "09:00", "17:00"), VnShift(listOf(1), "09:00", "12:00"), VnShift(listOf(1), "12:00", "17:00"))) }
+        assertFalse("the same times are free, however they are written", d.savable || d.changed)
         d.off(0) { it.copy(zone = "America/Chicago") }
         assertFalse("a holiday where they live anyway", d.savable)
         d.off(0) { it.copy(zone = "Asia/Tokyo") }
@@ -79,11 +158,13 @@ class HoursLogicTest {
     }
 
     @Test
-    fun hoursOnNoDayWait() {
+    fun timesOnNoDayWait() {
         val d = HoursDraft(saved, "Europe/London")
-        d.shift(0) { it.copy(days = emptyList()) }
+        d.openExact()
+        d.times { it.changedAt(0) { row -> row.copy(days = emptyList()) } }
         assertTrue(d.changed)
         assertFalse(d.savable)
+        assertEquals("Choose at least one day for each of your times.", d.needs)
     }
 
     @Test
@@ -92,23 +173,19 @@ class HoursLogicTest {
         d.trouble = "No."
         d.busy = HoursDraft.SAVING
         d.change { it.copy(zone = "Asia/Tokyo") }
-        assertEquals("America/Chicago", d.now.zone)
+        d.press(listOf(WeekPart(1, DayPart.Morning)))
+        d.openExact()
+        assertEquals("America/Chicago" to listOf(week), d.now.zone to d.now.shifts)
+        assertNull(d.exact)
         d.busy = null
         d.change { it.copy(zone = "Asia/Tokyo") }
         assertEquals("Asia/Tokyo" to null, d.now.zone to d.trouble)
     }
 
-    // ---- the hours ----
+    // ---- the days ----
 
     @Test
-    fun otherHoursAreForTheDaysThatHaveNone() {
-        assertEquals("the first again", week, anotherShift(emptyList()))
-        assertEquals(VnShift(listOf(0, 6), "09:00", "17:00"), anotherShift(listOf(week)))
-        assertEquals("every day has some: they are chosen by hand", emptyList<Int>(), anotherShift(listOf(week, VnShift(listOf(0, 6)))).days)
-    }
-
-    @Test
-    fun hoursThatEndNoLaterThanTheyStartEndTheDayAfter() {
+    fun timesThatEndNoLaterThanTheyStartEndTheDayAfter() {
         assertFalse(endsNextDay(week))
         assertTrue(endsNextDay(VnShift(listOf(6), "22:00", "06:00")))
         assertTrue("a whole day round", endsNextDay(VnShift(listOf(6), "09:00", "09:00")))
@@ -123,16 +200,22 @@ class HoursLogicTest {
     }
 
     @Test
-    fun aDayHasItsLetterAndItsName() {
-        val week = weekButtons(Locale.UK)
-        assertEquals("M T W T F S S", week.joinToString(" ") { it.letter })
-        assertEquals(WeekDay(0, "S", "Sunday"), week.last())
+    fun aDayHasItsShortNameAndItsWholeOne() {
+        val week = weekDays(Locale.UK)
+        assertEquals("Mon Tue Wed Thu Fri Sat Sun", week.joinToString(" ") { it.short })
+        assertEquals(WeekDay(0, "Sun", "Sunday"), week.last())
+        assertEquals("So Mo Di Mi Do Fr Sa", shortDays(Locale.GERMAN).joinToString(" ") { it.removeSuffix(".") })
+        // Where the short name is the whole word, seven of them are too wide for a phone.
+        assertEquals("dom seg ter qua qui sex sáb", shortDays(Locale.forLanguageTag("pt-PT")).joinToString(" ") { it.removeSuffix(".") })
+        for (language in listOf("ar", "th", "pl", "hi", "vi", "sw", "he", "ja", "el")) {
+            assertTrue(language, shortDays(Locale.forLanguageTag(language)).let { names -> names.size == 7 && names.all { it.length in 1..5 } })
+        }
     }
 
     // ---- the holidays ----
 
     @Test
-    fun aNewHolidayIsTomorrowAndFree() = assertEquals(VnDaysOff("2027-01-02", "2027-01-02", away = false, zone = ""), anotherHoliday(today))
+    fun aNewHolidayIsTomorrowAndAway() = assertEquals(VnDaysOff("2027-01-02", "2027-01-02", away = true, zone = ""), anotherHoliday(today))
 
     @Test
     fun aHolidayMovesWithItsFirstDay() {
