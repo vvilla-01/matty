@@ -1,10 +1,11 @@
 package ceo.villa.matty.data.media
 
 /**
- * A WebM or Matroska file without its tags, title, dates, chapters, attachments (cover art) and
- * the names of its tracks and of the program that made it. It is cleaned in place: what goes
- * becomes an empty element of the same length, so every position the file notes still holds and
- * the pictures and the sound are not touched.
+ * A WebM or Matroska file without its tags, title, dates, chapters, attachments (cover art), the
+ * names of its tracks and of the program that made it, and the comments in what a track's codec
+ * starts with. It is cleaned in place: what goes becomes an empty element of the same length (or
+ * empty comments of the same length), so every position the file notes still holds and the pictures
+ * and the sound are not touched.
  */
 internal object MatroskaCleaner {
     private const val EBML = 0x1A45DFA3L
@@ -17,6 +18,8 @@ internal object MatroskaCleaner {
     private const val TRACKS = 0x1654AE6BL
     private const val TRACK = 0xAEL
     private const val TRACK_TYPE = 0x83L
+    private const val CODEC = 0x86L
+    private const val CODEC_PRIVATE = 0x63A2L
     private const val CLUSTER = 0x1F43B675L
     private const val CUES = 0x1C53BB6BL
     private const val ATTACHMENTS = 0x1941A469L
@@ -79,9 +82,16 @@ internal object MatroskaCleaner {
                     within(c, e) { track ->
                         if (track.id != TRACK) { empty(out, track, end); return@within }
                         out.copy(track.start, track.data - track.start)
+                        // The codec first: what it needs to start with may stand before its name.
+                        var codec = ""
                         within(c, track) {
                             if (it.id == TRACK_TYPE && it.size!! in 1..8 && c.at(it).last().toInt() == 1) video = true
-                            if (it.id in TRACK_GONE || it.id == VOID || it.id == CRC) empty(out, it, end) else out.copy(it.start, it.end!! - it.start)
+                            if (it.id == CODEC) codec = String(c.at(it), Charsets.ISO_8859_1).trimEnd('\u0000')
+                        }
+                        within(c, track) {
+                            if (it.id in TRACK_GONE || it.id == VOID || it.id == CRC) empty(out, it, end)
+                            else if (it.id == CODEC_PRIVATE) setup(c, out, it, codec)
+                            else out.copy(it.start, it.end!! - it.start)
                         }
                     }
                 }
@@ -107,6 +117,97 @@ internal object MatroskaCleaner {
         in INFO_EMPTIED -> { out.copy(e.start, e.data - e.start); out.zeros(e.size!!) }
         else -> empty(out, e, end)
     }
+
+    /** What [codec] needs to start with, [e], which for some is where their comments stand as well: those are written over, and every byte keeps its place. */
+    private fun setup(c: Cursor, out: PlanBuilder, e: Element, codec: String) = when (codec) {
+        // No writer's name and no comments, as in [OggCleaner]: two lengths of zero, and for Vorbis a last bit that is set.
+        "A_VORBIS" -> packets(c, out, e, byteArrayOf(3) + ascii("vorbis"), ByteArray(8) + 1)
+        "V_THEORA" -> packets(c, out, e, byteArrayOf(0x81.toByte()) + ascii("theora"), ByteArray(8))
+        "A_FLAC" -> blocks(c, out, e)
+        else -> out.copy(e.start, e.end!! - e.start)
+    }
+
+    /**
+     * The three packets a Vorbis or a Theora begins with, one after another behind the lengths of the first
+     * two: the second is its comments, which begin with [mark] and are written over with [none].
+     */
+    private fun packets(c: Cursor, out: PlanBuilder, e: Element, mark: ByteArray, none: ByteArray) {
+        val end = e.end!!
+        c.pos = e.data
+        if (c.u8() != 2) throw NotFollowed("not three packets")
+        fun length(): Long { var n = 0L; do { val b = c.u8(); n += b } while (b == 255); return n }
+        val first = length()
+        val comments = length()
+        val from = c.pos + first
+        if (from + comments > end) throw NotFollowed("comments past the end")
+        if (comments < mark.size + none.size) throw NotFollowed("comments too short")
+        c.pos = from
+        if (!c.bytes(mark.size).contentEquals(mark)) throw NotFollowed("not its comments")
+        out.copy(e.start, c.pos - e.start)
+        out.put(none)
+        out.zeros(comments - mark.size - none.size)
+        out.copy(from + comments, end - from - comments)
+    }
+
+    /**
+     * The blocks a FLAC begins with: its facts and its seek table stay, and its comments, its cover art and what
+     * programs keep in it become padding. Of the comments the one that says where its [speakers] stand is kept.
+     */
+    private fun blocks(c: Cursor, out: PlanBuilder, e: Element) {
+        val end = e.end!!
+        c.pos = e.data
+        if (e.size!! < 4 || !c.bytes(4).contentEquals(ascii("fLaC"))) throw NotFollowed("not a FLAC's blocks")
+        out.copy(e.start, c.pos - e.start)
+        var first = true
+        while (first || c.pos < end) {
+            val at = c.pos
+            val h = c.u32be()
+            val type = ((h ushr 24) and 0x7F).toInt()
+            val length = h and 0xFFFFFF
+            if (type == 127 || first != (type == STREAM_INFO) || (first && length != 34L)) throw NotFollowed("not a FLAC's blocks")
+            val stop = c.pos + length
+            val last = h ushr 31 != 0L
+            if (stop > end || (last && stop != end)) throw NotFollowed("not where its blocks end")
+            if (type == STREAM_INFO || type == SEEK_TABLE) out.copy(at, stop - at) else {
+                val said = if (type == COMMENTS) speakers(c, stop) else null
+                val kind = if (said == null) PADDING else COMMENTS
+                // No writer's name, and one comment.
+                val kept = said?.let { byteArrayOf(0, 0, 0, 0, 1, 0, 0, 0, it.size.toByte(), 0, 0, 0) + it } ?: ByteArray(0)
+                out.put(byteArrayOf((if (last) 0x80 or kind else kind).toByte(), (length ushr 16).toByte(), (length ushr 8).toByte(), length.toByte()) + kept)
+                out.zeros(length - kept.size)
+            }
+            c.pos = stop
+            first = false
+        }
+    }
+
+    /**
+     * The comment that says where a FLAC's speakers stand, among the comments from [c] to [stop]: a FLAC has
+     * numbers for the common ways only, and tells of another (2.1, say) here. Null when there is none.
+     */
+    private fun speakers(c: Cursor, stop: Long): ByteArray? {
+        if (stop - c.pos < 8) return null
+        // Behind the writer's name and how many comments there are, each stands behind its length.
+        var at = c.pos + 8 + c.u32le()
+        while (at + 4 <= stop) {
+            c.pos = at
+            val length = c.u32le()
+            at += 4 + length
+            if (at > stop) break
+            if (length <= SPEAKERS.size || length > SPEAKERS.size + 8) continue
+            val said = c.bytes(length.toInt())
+            if (said.startsWith(SPEAKERS) && said.drop(SPEAKERS.size).all { it.toInt().toChar() in "0123456789abcdefABCDEF" }) return said
+        }
+        return null
+    }
+
+    private val SPEAKERS = ascii("WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0x")
+
+    /** The kinds of a FLAC's blocks. */
+    private const val STREAM_INFO = 0
+    private const val PADDING = 1
+    private const val SEEK_TABLE = 3
+    private const val COMMENTS = 4
 
     /** A cluster that doesn't say how long it is (a recording written as it was made): its parts, up to the next element that can't be one. */
     private fun cluster(c: Cursor, out: PlanBuilder, e: Element, end: Long) {

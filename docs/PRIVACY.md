@@ -64,12 +64,13 @@ changed or that the notification is off, and when you sign out.
 **Your session, on the device.** Tokens are sealed with an AES-256-GCM key in the Android
 Keystore (in the StrongBox security chip where the phone has one); nothing is backed up or
 transferred to another device. If the server revokes or expires the session, Matty notices,
-wipes it, and asks you to sign in again. Signing out ends the session on the server (retrying
-later if the server can't be reached) and removes cached pictures and files, web sign-in
-cookies, and that server's drafts, unsent messages and message notifications from the phone. What
-you were writing on the other servers you are signed in to stays. It also takes that server's push
-registration away: from your UnifiedPush app at once, and from the server just before the session
-is ended there.
+wipes it, and asks you to sign in again. It does so only when Mattermost itself says that the
+session is over: a sign-in page of something in front of the server signs nobody out. Signing out
+ends the session on the server (retrying later if the server can't be reached) and removes cached
+pictures and files, web sign-in cookies, and that server's drafts, unsent messages and message
+notifications from the phone. What you were writing on the other servers you are signed in to stays.
+It also takes that server's push registration away: from your UnifiedPush app at once, and from the
+server just before the session is ended there.
 
 **Push notifications (UnifiedPush).** Off until you switch them on (Settings → Notifications), and
 only for servers whose Matty Plugin is 4.1.0 or newer with push switched on. When they are on, for
@@ -211,12 +212,16 @@ exact origin), never with the header that marks a request as the app's own, so a
 the app ask a server or one of its plugins for something on your behalf.
 
 **Links and other people's servers.** Settings → Chat has two switches for this. **Ask before opening
-links** shows the site a link really goes to before anything opens (a link whose words name another
-site is always asked about). **Load pictures from other sites**, switched off, leaves GIFs and
-pictures that are not on your server waiting for a tap, so that no other site learns that you looked,
-and turns GIF search off. The mark in a picture's corner says which it was: a shield when your server handed
-it out, a yellow triangle when it came straight from its site, which then saw your phone's address. Which site
-or server that was is kept with the picture in the app's picture cache, and goes with it.
+links** shows the site a link really goes to before anything opens. A link whose words show another
+site's address is always asked about, also with other words around it. There a name counts when it ends
+in a country's two letters, or in .com, .org, .dev and the like. What may as well be a file, something in
+code or a new sentence ("build.sh", "user.id", "here.It"), or has a rarer ending, counts with www. or
+https:// in front, and a number ("1.2.3.4") with https://. **Load pictures from other sites**, switched
+off, leaves GIFs and pictures that are not on your server waiting for a tap, so that no other site learns
+that you looked, and turns GIF search off. The mark in a picture's corner says which it was: a shield when
+your server handed it out, a yellow triangle when it came straight from its site, which then saw your
+phone's address. Which site or server that was is kept with the picture in the app's picture cache, and
+goes with it.
 
 **Links to videos in other apps.** Matty asks Android whether OpenTubeX or FreeTube is installed. A link to
 a video that you tap goes to them as Settings → Chat has it. They get the address and nothing else. Matty
@@ -275,7 +280,9 @@ voice (Mumble) server your server's admins set up, which plays it to the people 
 The plugin never decodes it and keeps none of it; what the voice server does is up to its admins.
 The voice server knows you as `<your username> (Matty)`, or `<your username>.matty` on a voice
 server that refuses that name, in the channel you are in, and sees your server's address, never
-your phone's. Muting, deafening and moving are told to your server. While
+your phone's. To connect, Matty tells Matty Plugin on your server the addresses this phone has on its
+networks, the local ones included, and the plugin uses them only for that connection. Muting,
+deafening and moving are told to your server. While
 you are in voice a notification says so, with Mute and Leave, and swiping Matty away from the recent
 apps leaves the channel.
 

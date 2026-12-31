@@ -24,8 +24,8 @@ private data class PluginMinimum(@SerialName("min_server_version") val minimum: 
  * The oldest Mattermost the bundle [file] asks for (`min_server_version` of the plugin.json in its
  * one folder), or null when it names none, or none that can be read. Mattermost looks at it only
  * after it has taken the running plugin away, so the app looks first. Nothing is written to the
- * disk, and at most [limit] bytes are unpacked. [wanted] is asked between reads, as in
- * [PluginInstaller.copyAtMost].
+ * disk, and at most [limit] bytes are unpacked. [wanted] is asked before each file and between
+ * reads, as in [PluginInstaller.copyAtMost].
  */
 internal fun bundleMinimum(file: File, limit: Long = BUNDLE_UNPACKED_MAX, wanted: () -> Boolean = { true }): String? = try {
     file.inputStream().use { raw ->
@@ -41,11 +41,13 @@ private fun pluginJsonIn(tar: InputStream, limit: Long, wanted: () -> Boolean): 
     val header = ByteArray(TAR_BLOCK)
     var left = limit
     while (left >= TAR_BLOCK) {
+        if (!wanted()) throw CancellationException("Nobody waits for the update")
         if (tar.readNBytes(header, 0, TAR_BLOCK) < TAR_BLOCK) return null
         left -= TAR_BLOCK
         val name = tarText(header, 0, 100)
         if (name.isEmpty()) return null
-        val size = tarText(header, 124, 12).trim().toLongOrNull(8) ?: return null
+        // A size below zero is no size: the bundle is broken, and what it asks for can't be read.
+        val size = tarText(header, 124, 12).trim().toLongOrNull(8)?.takeIf { it >= 0 } ?: return null
         val padded = (size + TAR_BLOCK - 1) / TAR_BLOCK * TAR_BLOCK
         if (padded > left) return null
         left -= padded

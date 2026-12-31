@@ -135,18 +135,22 @@ class PluginInstallTest {
         assertTrue(leftIn(port).isEmpty())
     }
 
-    /** A bundle as the plugin packs one: its files in one folder, plugin.json after the big ones. */
-    private fun packed(json: String?, before: Int = 100_000): ByteArray {
+    /**
+     * A bundle as the plugin packs one: its files in one folder, plugin.json after the big ones.
+     * [said] is the size the header of the big one names in place of its own, [empty] how often
+     * the folder is named before it.
+     */
+    private fun packed(json: String?, before: Int = 100_000, said: String? = null, empty: Int = 1): ByteArray {
         val tar = java.io.ByteArrayOutputStream()
-        fun entry(name: String, type: Char, body: ByteArray) {
+        fun entry(name: String, type: Char, body: ByteArray, said: String? = null) {
             val head = ByteArray(512)
             name.toByteArray().copyInto(head)
-            "%07o".format(body.size).toByteArray().copyInto(head, 124)
+            (said ?: "%07o".format(body.size)).toByteArray().copyInto(head, 124)
             head[156] = type.code.toByte()
             tar.write(head); tar.write(body); tar.write(ByteArray((512 - body.size % 512) % 512))
         }
-        entry("ceo.villa.matty/", '5', ByteArray(0))
-        entry("ceo.villa.matty/server/dist/plugin-linux-amd64", '0', ByteArray(before) { (it * 7).toByte() })
+        repeat(empty) { entry("ceo.villa.matty/", '5', ByteArray(0)) }
+        entry("ceo.villa.matty/server/dist/plugin-linux-amd64", '0', ByteArray(before) { (it * 7).toByte() }, said)
         entry("ceo.villa.matty/webapp/plugin.json", '0', "{\"min_server_version\":\"99.0.0\"}".toByteArray())
         if (json != null) entry("ceo.villa.matty/plugin.json", '0', json.toByteArray())
         tar.write(ByteArray(1024))
@@ -192,6 +196,23 @@ class PluginInstallTest {
         assertEquals("12.2.0", bundleMinimum(file))
         assertEquals(null, bundleMinimum(file, limit = 2_000_000))
         assertTrue(runCatching { bundleMinimum(file) { false } }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+    }
+
+    @Test
+    fun aBundleWhoseHeaderSaysASizeNoFileHasIsBrokenAndNamesNothing() {
+        fun minimum(said: String?) = bundleMinimum(tmp.newFile().apply { writeBytes(packed("""{"min_server_version":"12.2.0"}""", before = 0, said = said)) })
+        assertEquals("12.2.0", minimum(null))
+        // Below zero, no number, and more than all that is unpacked of a bundle.
+        listOf("-1", "-2000", "9", "77777777777").forEach { assertEquals(it, null, minimum(it)) }
+    }
+
+    @Test
+    fun aBundleOfManyEmptyFilesIsLeftWhenNobodyWaitsForIt() {
+        val file = tmp.newFile().apply { writeBytes(packed("""{"min_server_version":"12.2.0"}""", before = 0, empty = 1_000)) }
+        assertEquals("12.2.0", bundleMinimum(file))
+        var asked = 0
+        assertTrue(runCatching { bundleMinimum(file) { ++asked <= 500 } }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals("before each of them", 501, asked)
     }
 
     @Test

@@ -145,17 +145,6 @@ data class Team(
 )
 
 @Serializable
-data class TeamUnread(
-    @SerialName("team_id") val teamId: String,
-    @SerialName("msg_count") val msgCount: Long = 0,
-    @SerialName("mention_count") val mentionCount: Long = 0,
-    @SerialName("msg_count_root") val msgCountRoot: Long = 0,
-    @SerialName("mention_count_root") val mentionCountRoot: Long = 0,
-    @SerialName("thread_count") val threadCount: Long = 0,
-    @SerialName("thread_mention_count") val threadMentionCount: Long = 0,
-)
-
-@Serializable
 data class Channel(
     val id: String,
     @SerialName("team_id") val teamId: String = "",
@@ -360,7 +349,8 @@ data class PostList(
     @SerialName("prev_post_id") val prevPostId: String = "",
     @SerialName("has_next") val hasNext: Boolean = false,
 ) {
-    fun ordered(): List<Post> = order.mapNotNull { posts[it] }
+    /** Its messages in the order it has them, each once whatever the server says: a list can't draw two of one id. */
+    fun ordered(): List<Post> = order.mapNotNull { posts[it] }.distinctBy { it.id }
 }
 
 @Serializable

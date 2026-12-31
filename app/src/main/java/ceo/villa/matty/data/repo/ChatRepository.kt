@@ -14,7 +14,6 @@ import ceo.villa.matty.data.api.Preference
 import ceo.villa.matty.data.api.Reaction
 import ceo.villa.matty.data.api.SidebarCategory
 import ceo.villa.matty.data.api.Team
-import ceo.villa.matty.data.api.TeamUnread
 import ceo.villa.matty.data.api.User
 import ceo.villa.matty.data.api.UserThread
 import ceo.villa.matty.data.api.WebappPlugin
@@ -33,6 +32,7 @@ import ceo.villa.matty.data.session.PolicyKeeper
 import ceo.villa.matty.data.session.ServerPolicy
 import ceo.villa.matty.data.session.SystemWideKeeper
 import ceo.villa.matty.data.session.TwoFactor
+import ceo.villa.matty.service.OneOff
 import ceo.villa.matty.ui.chat.JUMP_MAX
 import ceo.villa.matty.ui.chat.JUMP_PAGE
 import ceo.villa.matty.ui.chat.JUMP_WAIT_MS
@@ -180,7 +180,6 @@ class ChatRepository(
     /** The admin's system-wide notification, which every page of this server makes room for. Known before [ready]. */
     val systemWide = SystemWideKeeper(server.dismissedNotification, rememberDismissed)
     val teams = MutableStateFlow<List<Team>>(emptyList())
-    val teamUnreads = MutableStateFlow<Map<String, TeamUnread>>(emptyMap())
     /** null means the Home (direct messages) space is selected. */
     val currentTeamId = MutableStateFlow<String?>(null)
     val channels = MutableStateFlow<Map<String, Channel>>(emptyMap())
@@ -261,8 +260,8 @@ class ChatRepository(
     /** Every socket event, for plugins and the notifier. */
     val events: SharedFlow<WsEvent> get() = socket.events
 
-    /** Posted events that should alert the user (mentions, DMs) while not looking at them. */
-    private val _alerts = MutableSharedFlow<Pair<Post, WsEvent>>(extraBufferCapacity = 32)
+    /** Posted events that should alert the user (mentions, DMs) while not looking at them. They wait for the notifier, which shows one at a time. */
+    private val _alerts = MutableSharedFlow<Pair<Post, WsEvent>>(extraBufferCapacity = 256)
     val alerts: SharedFlow<Pair<Post, WsEvent>> = _alerts
 
     val myId: String get() = me.value?.id ?: server.userId
@@ -319,13 +318,26 @@ class ChatRepository(
         else -> ch.displayName.ifBlank { ch.name }
     }
 
-    fun unreadOf(ch: Channel, m: ChannelMember? = members.value[ch.id]): ChannelUnread {
+    fun unreadOf(ch: Channel, m: ChannelMember? = members.value[ch.id], collapsed: Boolean = collapsedThreads): ChannelUnread {
         if (m == null) return ChannelUnread(false, 0, false)
-        val crt = collapsedThreads
-        val total = if (crt) ch.totalMsgCountRoot else ch.totalMsgCount
-        val read = if (crt) m.msgCountRoot else m.msgCount
-        val mentions = if (crt) m.mentionCountRoot else m.mentionCount
+        val total = if (collapsed) ch.totalMsgCountRoot else ch.totalMsgCount
+        val read = if (collapsed) m.msgCountRoot else m.msgCount
+        val mentions = if (collapsed) m.mentionCountRoot else m.mentionCount
         return ChannelUnread(total > read, mentions, m.isMuted)
+    }
+
+    /**
+     * What each team's channels among [all] add up to, for its badge: unread when one of them is that isn't
+     * muted, and every mention. Direct and group messages belong to no team.
+     */
+    fun teamUnreads(all: Collection<Channel>, held: Map<String, ChannelMember>, collapsed: Boolean = collapsedThreads): Map<String, ChannelUnread> {
+        val teams = HashMap<String, ChannelUnread>()
+        for (ch in all) if (ch.teamId.isNotEmpty()) {
+            val u = unreadOf(ch, held[ch.id], collapsed)
+            val sum = teams[ch.teamId]
+            teams[ch.teamId] = ChannelUnread(sum?.unread == true || (u.unread && !u.muted), (sum?.mentions ?: 0) + u.mentions, muted = false)
+        }
+        return teams
     }
 
     fun isFlagged(postId: String) = preferences.value.any { it.category == "flagged_post" && it.name == postId && it.value == "true" }
@@ -458,7 +470,6 @@ class ChatRepository(
                 scope.async { config.value = readConfig() },
                 scope.async { teams.value = client.myTeams().filter { it.deleteAt == 0L }.sortedBy { it.displayName.lowercase() } },
                 scope.async { preferences.value = client.preferences() },
-                scope.async { refreshTeamUnreads() },
                 // Not part of what "ready" waits for or fails on: it looks after itself.
                 scope.async { refreshPlugins() },
             )
@@ -484,7 +495,8 @@ class ChatRepository(
             currentCoroutineContext().ensureActive()
             // Off a phone (the unit tests) Log is a stub that throws: a log line never ends the tries.
             runCatching { Log.e("Matty", "bootstrap failed", t) }
-            // A 401 here is handled by the session manager (sign in again), not shown as an outage.
+            // Mattermost's own 401 here is handled by the session manager (sign in again). Any other
+            // refusal is said as it is: neither is shown as an outage.
             unreached.value = !TwoFactor.isRequired(t) && t !is ceo.villa.matty.data.api.ApiException && !ceo.villa.matty.data.net.NetErrors.isUntrustedCert(t)
             // This server was reached over TLS at sign-in, so "no HTTPS here" never applies:
             // only a rejected certificate is worth calling out.
@@ -608,10 +620,6 @@ class ChatRepository(
         failed.firstOrNull()?.let { throw it }
     }
 
-    suspend fun refreshTeamUnreads() {
-        teamUnreads.value = runCatchingCancellable { client.myTeamUnreads() }.getOrDefault(emptyList()).associateBy { it.teamId }
-    }
-
     private suspend fun loadCustomEmojis() {
         if (config.value["EnableCustomEmoji"] != "true") return
         val all = ArrayList<CustomEmoji>()
@@ -645,7 +653,6 @@ class ChatRepository(
             if (!startTriedAgain(failure)) break
         }
         runCatchingCancellable {
-            refreshTeamUnreads()
             prefs.await()
             activeChannelId.value?.let { refreshChannel(it, stood[it]) }
             timelines.value.keys.filter { it != activeChannelId.value }.forEach { id ->
@@ -997,7 +1004,6 @@ class ChatRepository(
     /** Joined whatever comes of this: when it can't be read now, the event the server sends brings the team. */
     private suspend fun teamJoined(teamId: String) {
         runCatchingCancellable { loadTeams() }
-        refreshTeamUnreads()
         if (teams.value.any { it.id == teamId }) selectTeam(teamId)
     }
 
@@ -1038,7 +1044,7 @@ class ChatRepository(
 
     private fun mergePosts(list: PostList) {
         if (list.posts.isEmpty()) return
-        posts.update { m -> m + list.posts.mapValues { (_, p) -> withThreadOf(m[p.id], p) } }
+        posts.update { m -> m + list.posts.values.associate { p -> p.id to withThreadOf(m[p.id], p) } }
         val authors = HashSet<String>()
         list.posts.values.forEach { p ->
             authors += p.userId
@@ -1359,7 +1365,9 @@ class ChatRepository(
             timelines.update { m ->
                 // Gone meanwhile means dropped on purpose (stale after a reconnect): don't rebuild it.
                 val cur = m[channelId] ?: return@update m
-                val older = list.order.filter { id -> id !in cur.order && list.posts[id]?.let { p -> !collapsedThreads || p.rootId.isEmpty() } == true }
+                // Each once, whatever the server says: the list can't draw two of one id.
+                val held = cur.order.toHashSet()
+                val older = list.order.distinct().filter { id -> id !in held && list.posts[id]?.let { p -> !collapsedThreads || p.rootId.isEmpty() } == true }
                 m + (channelId to cur.copy(order = cur.order + older, hasMoreOlder = list.order.size >= perPage, loading = false))
             }
             keepSoon(channelId)
@@ -1625,7 +1633,7 @@ class ChatRepository(
     suspend fun loadThread(rootId: String) {
         val list = client.thread(rootId)
         mergePosts(list)
-        threadOrders.update { it + (rootId to list.posts.values.sortedBy { p -> p.createAt }.map { p -> p.id } + unsentIn(rootId)) }
+        threadOrders.update { it + (rootId to (list.posts.values.sortedBy { p -> p.createAt }.map { p -> p.id } + unsentIn(rootId)).distinct()) }
         noteThreadNext(rootId, list)
         val root = list.posts[rootId]
         val teamId = root?.let { channels.value[it.channelId]?.teamId }?.ifEmpty { null } ?: currentTeamId.value
@@ -2099,7 +2107,7 @@ class ChatRepository(
         unreadThreads.value = UnreadThreads(selected, if (teamId == null) emptyList() else heard(client.userThreads(myId, teamId, unreadOnly = true)))
     }
 
-    /** Takes in what a list of threads tells of messages and people, and gives back the threads. */
+    /** Takes in what a list of threads tells of messages and people, and gives back the threads, each once. */
     private fun heard(t: ceo.villa.matty.data.api.UserThreads): List<UserThread> {
         t.threads.forEach { th -> mergeThreadRoot(th) }
         t.threads.flatMap { it.participants }.filter { it.username.isNotEmpty() }
@@ -2107,7 +2115,7 @@ class ChatRepository(
         ensureUsers(t.threads.map { it.post.userId })
         // A root post's mentions are drawn by name here too.
         ensureMentioned(t.threads.map { it.post })
-        return t.threads
+        return t.threads.distinctBy { it.id }
     }
 
     /**
@@ -2282,6 +2290,8 @@ class ChatRepository(
                 }
             }
             "multiple_channels_viewed" -> readAgain(EACH_TEAM)
+            // Marked unread, here or on another device: how far it is read now stands with the channel.
+            "post_unread" -> readAgain(teamOf(e))
             // The channel comes with it, so nothing is asked for one the list has. Its counts are the ones kept here.
             "channel_updated" -> {
                 val now = e.decodeString("channel", Channel.serializer())
@@ -2328,7 +2338,7 @@ class ChatRepository(
                 val eph = p.copy(type = "system_ephemeral")
                 posts.update { it + (eph.id to eph) }
                 if (eph.rootId.isEmpty() || !collapsedThreads) prependToTimeline(eph.channelId, eph.id)
-                if (eph.rootId.isNotEmpty()) threadOrders.update { m -> m[eph.rootId]?.let { m + (eph.rootId to it + eph.id) } ?: m }
+                if (eph.rootId.isNotEmpty()) threadOrders.update { m -> m[eph.rootId]?.let { if (eph.id in it) m else m + (eph.rootId to it + eph.id) } ?: m }
             }
             "thread_updated" -> e.decodeString("thread", UserThread.serializer())?.let { th ->
                 mergeThreadRoot(th)
@@ -2488,11 +2498,6 @@ class ChatRepository(
                     mentionCountRoot = mem.mentionCountRoot + if (isRoot) 1 else 0,
                 ))
             }
-            val teamId = e.data.str("team_id").orEmpty()
-            if (teamId.isNotEmpty() && teamId != currentTeamId.value) teamUnreads.update { m ->
-                val u = m[teamId] ?: TeamUnread(teamId)
-                m + (teamId to u.copy(msgCount = u.msgCount + counted, mentionCount = u.mentionCount + if (mentioned) 1 else 0))
-            }
         }
         val channelType = e.data.str("channel_type").orEmpty()
         val muted = members.value[post.channelId]?.isMuted == true
@@ -2648,11 +2653,13 @@ internal fun pendingCreateAt(clock: Long, newestHeld: Long?): Long =
 /**
  * Whether a start whose reads failed with [failure] is tried again: every failure but two-factor
  * authentication the account still needs, and a server answer other than 408, 429 or 500 and
- * above. An untrusted certificate is tried again; nothing about it is ever accepted.
+ * above. A 401 that is not Mattermost's own ([OneOff.mattermosts401]) is no answer of the server's
+ * and is tried again. So is an untrusted certificate; nothing about it is ever accepted.
  */
 internal fun startTriedAgain(failure: Throwable): Boolean = when {
     TwoFactor.isRequired(failure) -> false
-    failure is ceo.villa.matty.data.api.ApiException -> failure.status == 408 || failure.status == 429 || failure.status >= 500
+    failure is ceo.villa.matty.data.api.ApiException -> failure.status == 408 || failure.status == 429 || failure.status >= 500 ||
+        failure.status == 401 && !OneOff.mattermosts401(failure)
     else -> true
 }
 

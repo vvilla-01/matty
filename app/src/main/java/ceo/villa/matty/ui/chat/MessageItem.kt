@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import ceo.villa.matty.container
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.api.User
+import ceo.villa.matty.data.emoji.EmojiStore
 import ceo.villa.matty.data.repo.SendState
 import ceo.villa.matty.data.session.Settings
 import ceo.villa.matty.ui.LocalActions
@@ -72,6 +73,7 @@ import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.TimeZone
 
 /** Everything one row needs, precomputed by the list so rows stay cheap. */
 @Immutable
@@ -122,10 +124,11 @@ fun dateLabel(ms: Long, long: Boolean = false, year: Boolean? = null): String {
 
 fun timeLabel(ms: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ms))
 
+/** Whether two times are on one day where the reader is. Asked for every row of a list, so it makes no calendar: the days are counted in the clock's own time. */
 fun sameDay(a: Long, b: Long): Boolean {
-    val ca = Calendar.getInstance().apply { timeInMillis = a }
-    val cb = Calendar.getInstance().apply { timeInMillis = b }
-    return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) && ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
+    val zone = TimeZone.getDefault()
+    fun day(ms: Long) = Math.floorDiv(ms + zone.getOffset(ms), 86_400_000L)
+    return day(a) == day(b)
 }
 
 /** Builds row info for a newest-first list of posts (reverse layout). */
@@ -429,8 +432,9 @@ private fun ReplyQuote(rootId: String, quoted: QuotedIn?, users: Map<String, Use
     val repo = LocalRepo.current
     val actions = LocalActions.current
     val c = Matty.colors
-    val posts by repo.posts.collectAsState()
-    val root = posts[rootId]
+    val posts = repo.posts.collectAsState()
+    // Only the message it is about: whatever happens to the others doesn't touch this line.
+    val root by remember(rootId) { derivedStateOf { posts.value[rootId] } }
     androidx.compose.runtime.LaunchedEffect(rootId) {
         if (root == null && quoted == null) runCatching { repo.client.post(rootId) }.onSuccess { p ->
             repo.posts.value = repo.posts.value + (p.id to p); repo.ensureUsers(listOf(p.userId))
@@ -444,7 +448,7 @@ private fun ReplyQuote(rootId: String, quoted: QuotedIn?, users: Map<String, Use
     val face = rememberSidePicture(shown?.overrideIconUrl(repo.postIconOverride)) ?: shown?.let { repo.avatarUrl(it.userId) }
     if (from != null) {
         // The words of a quote at the start of the reply stand only here, so there is room for more than one line of them.
-        val words = remember(quoted) { quotedPreview(quoted.words, from, repo) }
+        val words = remember(quoted, EmojiStore.loaded) { quotedPreview(quoted.words, from, repo) }
         Row(
             Modifier.padding(bottom = 2.dp).clip(RoundedCornerShape(8.dp)).clickable { actions.openPostInThread(from.id, from.channelId, rootId) }.padding(vertical = 2.dp, horizontal = 2.dp),
         ) {
@@ -473,7 +477,8 @@ private fun ReplyQuote(rootId: String, quoted: QuotedIn?, users: Map<String, Use
             Spacer(Modifier.width(4.dp))
             Text(name, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(6.dp))
-            Text(plainPreview(shown, repo), style = MaterialTheme.typography.labelMedium, color = c.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val line = remember(shown, EmojiStore.loaded) { plainPreview(shown, repo) }
+            Text(line, style = MaterialTheme.typography.labelMedium, color = c.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } else {
             Text("Replying in a thread", style = MaterialTheme.typography.labelMedium, color = c.textTertiary)
         }

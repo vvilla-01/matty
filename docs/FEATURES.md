@@ -166,11 +166,16 @@ ready).
   and mentions load further pages as you scroll
 - Menus in a bot's message or a plugin's dialog that ask for a person or a channel, with a search
 - **Ask before opening links** (Settings › Chat) shows the site a link really goes to before it
-  opens. A link whose words name another site always asks
+  opens. A link whose words show another site's address always asks, also with other words around it
 - **Load pictures from other sites** (Settings › Chat): off, GIFs and pictures that are not on your
   server wait for a tap, and GIF search is turned off
 - GIFs, pictures and link previews from other sites come from your server's own copy where it has one
   (Matty Plugin 4.12.0, while its admins have copies of pictures on), and load as before where it has none
+- A picture from another site is loaded up to 24 MB and one of your server's own up to 128 MB, within 3
+  and 10 minutes. A larger one isn't shown. Nothing is loaded any further once nobody waits for it, such
+  as when its message has left the screen, and only a picture that is there whole is kept
+- SVG pictures are drawn within limits of time, size and number of shapes. One that goes beyond them shows
+  as a picture that couldn't be loaded, and pictures of other kinds never wait for one
 - Every picture and GIF in the chat and the GIF picker has a small mark in its corner that says which way it
   came: a faint shield for one your server handed out (a file, its copy, through its image proxy), a yellow
   triangle for one straight from another site, which saw your phone's address. It goes by who really
@@ -355,7 +360,8 @@ ready).
   voice screen while a join it turned away for a while is waited out, voice joining again by
   itself when the connection goes (at once when the phone loses its network or moves to another,
   as from Wi-Fi to mobile data), with "Reconnecting…" and nobody shown talking while the
-  connection is down, a sentence when the network keeps the voice port out of reach (from Matty
+  connection is down (after 30 minutes without one Matty stops trying, and says so), a sentence
+  when the network keeps the voice port out of reach (from Matty
   Plugin 4.8.0, voice over TCP where the server's admins switch it on, and a leave the server
   hears at once),
   a notification with Mute and Leave, the call's output on the speaker, the phone, a headset or

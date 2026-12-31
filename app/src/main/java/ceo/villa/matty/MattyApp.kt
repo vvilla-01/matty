@@ -14,7 +14,6 @@ import androidx.emoji2.text.MetadataRepo
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
-import ceo.villa.matty.data.api.ApiException
 import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.net.ConnectionLost
 import ceo.villa.matty.data.net.Downloader
@@ -34,6 +33,7 @@ import ceo.villa.matty.data.session.SessionStore
 import ceo.villa.matty.plugins.PluginRegistry
 import ceo.villa.matty.plugins.villanet.StreamService
 import ceo.villa.matty.plugins.villanet.VoiceService
+import ceo.villa.matty.push.PushPlan
 import ceo.villa.matty.service.BackgroundSocket
 import ceo.villa.matty.service.ConnectionService
 import ceo.villa.matty.service.Notifier
@@ -212,21 +212,28 @@ class AppContainer(val app: Application) {
 
     @OptIn(coil3.annotation.ExperimentalCoilApi::class) // PicturesOnly is a cache strategy.
     val imageLoader: ImageLoader by lazy {
+        val limits = ceo.villa.matty.data.net.PictureLimits { sessions.current.value?.client }
         val imageHttp = mediaHttp.newBuilder().cache(imageHttpCache)
             .apply { interceptors().add(0, ceo.villa.matty.data.net.CopiesFirst { sessions.current.value?.client }) }
             // Before the copies, so that it sees whether one was there.
             .apply { interceptors().add(0, pictureWays.notes) }
+            // Before both, so that it counts what is kept, whoever gave it.
+            .apply { interceptors().add(0, limits) }
             .build()
-        val pictures = ceo.villa.matty.data.giphy.PreviewsApart(imageHttp) { sessions.current.value?.client }
+        val pictures = limits.within(ceo.villa.matty.data.giphy.PreviewsApart(imageHttp) { sessions.current.value?.client })
         ImageLoader.Builder(app)
             .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { pictures }, cacheStrategy = { pictureWays.over(ceo.villa.matty.data.net.PicturesOnly) }))
+                // What several places show at once is loaded once: the others wait for it, and read what is kept then.
+                add(OkHttpNetworkFetcherFactory(callFactory = { pictures }, cacheStrategy = { pictureWays.over(ceo.villa.matty.data.net.PicturesOnly) }, concurrentRequestStrategy = { coil3.network.DeDupeConcurrentRequestStrategy() }))
                 add(videoStills.FetcherFactory())
                 add(ceo.villa.matty.data.net.VideoStills.StillKeyer())
                 add(AnimatedImageDecoder.Factory())
                 // Plugin icons and brand art are often SVG.
-                add(coil3.svg.SvgDecoder.Factory())
+                add(ceo.villa.matty.data.net.SvgPictures())
             }
+            // Threads of their own, beside those of Dispatchers.IO: what else the app asks a server for never waits for pictures.
+            .fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(16))
+            .decoderCoroutineContext(Dispatchers.IO.limitedParallelism(4))
             .memoryCache { MemoryCache.Builder().maxSizePercent(app, 0.25).build() }
             .diskCache { DiskCache.Builder().directory(File(app.cacheDir, "coil")).maxSizeBytes(256L * 1024 * 1024).build() }
             // Every picture is turned by its EXIF orientation, whatever its format (a PNG's eXIf too).
@@ -849,21 +856,20 @@ class SessionManager(private val c: AppContainer) {
     private var confirming = false
 
     /**
-     * The server answered 401. Confirm with one /users/me (a stray 401 shouldn't sign anyone
-     * out), then treat the session as over: wipe it here and ask the user to sign in again.
+     * The server answered 401. Confirm with /users/me, asked as after a push that says so
+     * ([PushPlan.sessionAsked]): only Mattermost's own 401, given twice, ends the session, never a
+     * stray one or the page of something in front of the server. Then treat the session as over:
+     * wipe it here and ask the user to sign in again.
      */
     private suspend fun confirmSessionEnded(repo: ChatRepository) {
         if (confirming || _current.value !== repo) return
         confirming = true
-        val dead = try {
-            repo.client.me(); false
-        } catch (e: ApiException) {
-            e.status == 401
-        } catch (e: Exception) {
-            false
+        val check = try {
+            PushPlan.sessionAsked(repo.server.userId) { repo.client.me() }
+        } finally {
+            confirming = false
         }
-        confirming = false
-        if (!dead || _current.value !== repo) return
+        if (check != PushPlan.SessionCheck.OVER || _current.value !== repo) return
         val server = repo.server
         teardown(repo)
         _current.value = null
@@ -912,7 +918,6 @@ class SessionManager(private val c: AppContainer) {
             repo.tryStartAgain(front = true)
             // Not when the server's lock is coming up over it: nobody has read it yet.
             repo.readingChannel?.let { repo.markViewed(it) }
-            repo.launchSafe { repo.refreshTeamUnreads() }
             // A socket that stayed up the whole time replays nothing: what is likely opened next is fetched now.
             repo.cameToFront()
         }

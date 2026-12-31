@@ -4,6 +4,7 @@ import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.data.api.shallowJson
 import ceo.villa.matty.data.net.VideoStill
+import ceo.villa.matty.data.net.text
 import ceo.villa.matty.data.net.toWebUrlOrNull
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -1126,7 +1127,7 @@ class VillaNetApi(
     /** The status code too, for the calls where 200 and 201 mean different things. */
     internal suspend fun <T> exchange(r: Request, ser: KSerializer<T>?, http: OkHttpClient = mm.apiHttp): Pair<Int, T?> = withContext(Dispatchers.IO) {
         mm.newCall(r, http).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
+            val body = resp.text()
             if (!resp.isSuccessful) throw refusal(resp.code, body)
             answered(r)
             resp.code to (if (ser == null || body.isBlank()) null else MattermostJson.decodeFromString(ser, shallowJson(body)))
@@ -1147,7 +1148,7 @@ class VillaNetApi(
         try {
             withContext(Dispatchers.IO) {
                 call.execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
+                    val body = resp.text()
                     if (!resp.isSuccessful) throw refusal(resp.code, body)
                     answered(r)
                     resp.code to (if (ser == null || body.isBlank()) null else MattermostJson.decodeFromString(ser, shallowJson(body)))
@@ -1222,7 +1223,7 @@ class VillaNetApi(
         val request = req(path).get().apply { if (!tag.isNullOrEmpty()) header("If-None-Match", tag) }.build()
         mm.newCall(request).execute().use { resp ->
             if (resp.code == 304) { answered(request); return@use null }
-            val body = resp.body?.string().orEmpty()
+            val body = resp.text()
             if (!resp.isSuccessful) throw refusal(resp.code, body)
             answered(request)
             Tagged(MattermostJson.decodeFromString(ser, shallowJson(body)), resp.header("ETag"))
@@ -1303,7 +1304,7 @@ class VillaNetApi(
     /** Gives [read] what [r] answers with while it is open, on the IO dispatcher, and its length (-1 when not said). */
     internal suspend fun <T> reading(r: Request, read: (InputStream, Long) -> T): T = withContext(Dispatchers.IO) {
         mm.newCall(r).execute().use { resp ->
-            if (!resp.isSuccessful) throw refusal(resp.code, resp.body?.string().orEmpty())
+            if (!resp.isSuccessful) throw refusal(resp.code, resp.text())
             answered(r)
             val body = resp.body ?: throw IOException("No answer")
             read(body.byteStream(), body.contentLength())
@@ -1485,7 +1486,7 @@ class VillaNetApi(
         val r = req("/whep").header("X-Stream-Handle", handle)
             .post(offerSdp.toRequestBody("application/sdp".toMediaType())).build()
         mm.newCall(r).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
+            val body = resp.text()
             if (!resp.isSuccessful) throw refusal(resp.code, body, "Could not start the stream (${resp.code}).")
             answered(r)
             body

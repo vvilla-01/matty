@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.api.UserThread
+import ceo.villa.matty.data.emoji.EmojiStore
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
@@ -176,7 +177,8 @@ internal fun ThreadRow(nav: Navigator, t: UserThread) {
                 if (t.unreadMentions > 0) CountBadge(t.unreadMentions)
                 else if (unread) Box(Modifier.size(10.dp).background(c.accent, CircleShape))
             }
-            Text(plainPreview(t.post, repo), style = MaterialTheme.typography.bodyMedium, color = if (unread) c.text else c.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val line = remember(t.post, EmojiStore.loaded) { plainPreview(t.post, repo) }
+            Text(line, style = MaterialTheme.typography.bodyMedium, color = if (unread) c.text else c.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.padding(top = 6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 t.participants.take(4).forEachIndexed { i, u -> Avatar(repo.avatarUrl(u.id), repo.nameOf(u), 20.dp, modifier = Modifier.offset(x = (-6 * i).dp)) }

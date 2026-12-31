@@ -639,6 +639,39 @@ class ChatServerTest {
         assertEquals("in no team there are none, and that is an answer", UnreadThreads(null, emptyList()), repo.unreadThreads.value)
     }
 
+    /** A list can't draw two of one id, so none gets them, whatever a server answers. */
+    @Test fun whatAServerNamesTwiceStandsOnceInEachList() = runBlocking {
+        fun post(id: String, at: Int, root: String = "") = """{"id":"$id","channel_id":"c1","user_id":"bob","root_id":"$root","create_at":$at}"""
+        val page = """{"order":["o2","o2","n","o1","o1"],"posts":{"o2":${post("o2", 2)},"n":${post("n", 3)},"o1":${post("o1", 1)}}}"""
+        answer = { line, _ ->
+            when {
+                "/channels/c1/posts?" in line || line.endsWith("/channels/c1/pinned") || "/posts/search" in line || "/posts/flagged" in line -> 200 to page
+                // The same message under two names.
+                "/posts/r/thread" in line -> 200 to """{"order":["r"],"posts":{"r":${post("r", 1)},"a":${post("a", 2, "r")},"b":${post("a", 2, "r")}}}"""
+                "/threads?" in line -> 200 to """{"threads":[{"id":"r","post":${post("r", 1)}},{"id":"q","post":${post("q", 1)}},{"id":"r","post":${post("r", 1)}}]}"""
+                else -> null
+            }
+        }
+        val repo = repo()
+        repo.posts.value = mapOf("n" to Post(id = "n", channelId = "c1", createAt = 3))
+        repo.timelines.value = mapOf("c1" to Timeline(order = listOf("n"), loaded = true, hasMoreOlder = true))
+        repo.loadOlder("c1", perPage = 5)
+        assertEquals(listOf("n", "o2", "o1"), repo.timelines.value["c1"]!!.order)
+        assertTrue("a page as long as was asked for has more behind it", repo.timelines.value["c1"]!!.hasMoreOlder)
+        for (list in listOf(repo.pinnedPosts("c1"), repo.savedPosts(), repo.search("x"))) assertEquals(listOf("n", "o2", "o1"), list.map { it.id })
+
+        repo.loadThread("r")
+        assertEquals(listOf("r", "a"), repo.threadOrders.value["r"])
+        assertNull("held under its own id", repo.posts.value["b"])
+        repeat(2) { repo.handle(event("ephemeral_message", post("e", 4, "r"))) }
+        assertEquals(listOf("r", "a", "e"), repo.threadOrders.value["r"])
+
+        repo.refreshThreads()
+        repo.refreshUnreadThreads()
+        assertEquals(listOf("r", "q"), repo.threads.value.map { it.id })
+        assertEquals(listOf("r", "q"), repo.unreadThreads.value!!.threads.map { it.id })
+    }
+
     // ---- a bot's menus, and a page's preview ----
 
     @Test fun aMenuOfPeopleOrChannelsIsSearchedForOnTheServer() = runBlocking {

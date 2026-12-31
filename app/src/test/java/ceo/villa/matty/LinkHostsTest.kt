@@ -18,7 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** A link whose words are an address of another site than the one it opens: asked about before it opens. */
+/** A link whose words show the address of another site than the one it opens: asked about before it opens. */
 class LinkHostsTest {
     private fun asks(text: String, url: String) = linkTextNamesAnotherHost(text, url)
 
@@ -58,6 +58,63 @@ class LinkHostsTest {
         // Not a web link: mail, a server-relative path.
         assertNull(asks("example.com", "mailto:someone@evil.net"))
         assertNull(asks("example.com", "/team/pl/abc"))
+    }
+
+    @Test
+    fun anAddressAmongOtherWordsIsNamedToo() {
+        for (words in listOf(
+            "https://bank.example/login - sign in", "Sign in: http://www.bank.example", "Go to bank.example", "bank.example/login (new)", "bank.example:8443 is up",
+            "(https://bank.example)", "Login:https://bank.example", "\u201Cbank.example\u201D", "the bank.example\u2019s page", "Really, BANK.EXAMPLE!", "ba\u200Bnk.example login",
+            "news\tand\nWWW.bank.example", "\u2192 www.bank.example\u2026", "sign in at Bank.Com", "Your b\u00FCcher.example order", "docs.python.example | bank.example",
+            "sign in at bank.nl", "sign in at bank.co.uk", "sign in at BANK.EU", "sign in at bank.dev", "\u0432 \u0431\u0430\u043D\u043A.\u0440\u0444 \u0441\u0435\u0439\u0447\u0430\u0441", "sign in at bank.xn--p1ai",
+        )) assertEquals(words, "evil.net", asks(words, "https://evil.net/x"))
+        // Any other ending counts with www. or https:// in front, and a number with https://.
+        for (words in listOf("sign in at www.bank.rs", "sign in at https://bank.rs", "sign in at www.bank.berlin", "sign in at https://bank.berlin", "sign in at https://10.0.0.1"))
+            assertEquals(words, "evil.net", asks(words, "https://evil.net"))
+        // One address where it goes, and one of another site.
+        assertEquals("evil.net", asks("evil.net, once bank.example", "https://evil.net"))
+        assertEquals("evil.net:99999", asks("Go to bank.example", "https://evil.net:99999"))
+    }
+
+    @Test
+    fun whateverSignStandsBesideAnAddressItIsNamed() {
+        for (words in listOf(
+            "\uD83D\uDD12www.bank.example login", "\uD83D\uDD12bank.example", "\u2714\uFE0Fbank.example now", "bank.example\u2B50 now", "bank.example\u2122 login", "*bank.example* login", "_bank.example_ now",
+            "`bank.example` now", "\uFF08bank.example\uFF09 now", "\u3010bank.example\u3011", "bank.example\u3002 now", "bank.example\uFF0E now", "=bank.example= now", "_https://bank.example_ now",
+            ":lock:bank.example login", ":100:bank.example/in login", "Login:bank.example", "Login:bank.example:8443 now", "bank.example:https://evil.net now",
+        )) assertEquals(words, "evil.net", asks(words, "https://evil.net/x"))
+        // One right behind another, with a path or none.
+        for (words in listOf("https://evil.net,https://bank.example now", "https://evil.net/x,https://bank.example now", "https://evil.net|bank.example", "evil.net,bank.example now", "https://evil.net/x\u2192bank.example now"))
+            assertEquals(words, "evil.net", asks(words, "https://evil.net/x"))
+        // The same signs around where it goes.
+        for (words in listOf("\uD83D\uDD12www.example.com login", ":lock:example.com:8443 login", "_example.com_ *example.com*")) assertNull(words, asks(words, "https://example.com"))
+    }
+
+    @Test
+    fun aNameAmongWordsThatIsWhereTheLinkGoesOpensAsAlways() {
+        assertNull(asks("https://chat.example.com/login - sign in", "https://chat.example.com/"))
+        assertNull(asks("The docs (example.com)", "https://www.example.com/docs"))
+        assertNull(asks("example.com and docs.example.com", "https://example.com"))
+        // The address of a copy has the first one's in it.
+        assertNull(asks("web.example.com/2020/https://bank.example (copy)", "https://web.example.com/2020/https://bank.example"))
+        assertNull(asks("https://example.com/?to=(bank.example) now", "https://example.com/?to=(bank.example)"))
+        assertNull(asks("example.com/wiki/Banks,_(bank.example) - an article", "https://example.com/wiki/Banks,_(bank.example)"))
+        assertNull(asks("https://example.com/2020*/https://bank.example (copy)", "https://example.com/2020*/https://bank.example"))
+        assertNull(asks("example.com:8443/x:bank.example now", "https://example.com:8443/x:bank.example"))
+        assertNull(asks("Go to bank.example", "mailto:someone@evil.net"))
+        assertNull(asks("Go to bank.example", "/team/pl/abc"))
+    }
+
+    @Test
+    fun ordinaryWordsWithDotsAreNeverAsked() {
+        for (words in listOf(
+            "see the node.js docs", "Report.zip for you", "Fix a crash in ChatScreen.kt", "Update README.md, main.py and build.sh", "photo.jpg from the trip",
+            "Matty v0.1.47 is out", "Firmware 1.2.3.4 notes", "about 3.5 km", "e.g. this one", "i.e. that one", "at 9 a.m. today", "z.B. hier", "U.S. news",
+            "Click here.Then sign in", "Thanks.See you", "wait... what", "one..two three", "and/or this", "mail me@bank.example now", "ask @anna.schmidt about it", "#a.b tag", "https:// is safer", "ftp://bank.example files",
+            "Update go.mod to Go 1.24", "Bump go.sum", "Update matty.spec for the release", "nginx.service is down", "the font.ttf file", "key.pem and cert.crt", "patch.diff attached", "Report.pages for you",
+            "Clip.mpeg from Friday", "video.wmv from trip", "v2.0.beta notes", "Fix React.useState warning", "foo.bar() returns null", "Fix crash in kotlinx.coroutines", "fix(ui.chat): layout", "Use post.id here",
+            "org.kde.plasma applet", "libmatty.so is gone", "matty.te and matty.fc", "Dr.med. Schmidt", "here.then sign in", "Click here.It works", "anna.schmidt pushed 2 commits", "C:\\files\\bank.example file",
+        )) assertNull(words, asks(words, "https://evil.net/x"))
     }
 
     @Test
@@ -104,6 +161,7 @@ class LinkHostsTest {
     fun aTapOnAnAddressThatGoesElsewhereAsksFirst() {
         val taps = tapLinks("[https://chat.example.com/login](https://chat-example.evil/login) and [the docs](https://docs.example.com) and https://example.com/x")
         assertEquals(listOf("https://chat-example.evil/login" to "chat-example.evil"), taps.asked)
+        assertEquals(listOf("https://evil.net/in" to "evil.net"), tapLinks("[Go to **chat.example.com** now](https://evil.net/in)").asked)
         assertEquals(listOf("https://docs.example.com", "https://example.com/x"), taps.opened)
     }
 
@@ -142,7 +200,8 @@ class LinkHostsTest {
         taps.openShown("https://chat.example.com/login", "https://evil.net")
         taps.openShown("chat.example.com", "evil.net")
         taps.openShown("Release notes", "https://evil.net/notes")
-        assertEquals(listOf("https://evil.net" to "evil.net", "evil.net" to "evil.net"), taps.asked)
+        taps.openShown("Sign in - chat.example.com", "https://evil.net/in")
+        assertEquals(listOf("https://evil.net" to "evil.net", "evil.net" to "evil.net", "https://evil.net/in" to "evil.net"), taps.asked)
         assertEquals(listOf("https://evil.net/notes"), taps.opened)
     }
 }

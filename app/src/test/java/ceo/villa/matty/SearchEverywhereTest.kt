@@ -42,7 +42,7 @@ class SearchEverywhereTest {
         val body = when {
             code != 200 -> """{"id":"api.context.404.app_error","message":"Sorry, we could not find the page.","status_code":$code}"""
             search -> hit
-            path.endsWith("/plugins/webapp") || path.endsWith("/teams/unread") -> "[]"
+            path.endsWith("/plugins/webapp") -> "[]"
             else -> "{}"
         }
         Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code).message("x")

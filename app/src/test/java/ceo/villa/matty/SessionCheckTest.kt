@@ -21,14 +21,17 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * What `GET /users/me` says about a session the server sent `ended` for, through a real
- * [MattermostClient]: only Mattermost's own 401, given twice, ends it.
+ * What `GET /users/me` says about a session that may be over (the server sent `ended` for it, or
+ * answered 401), through a real [MattermostClient]: only Mattermost's own 401, given twice, ends it.
+ * A sign-out goes by the same 401: only Mattermost's own says that there is no session left to end.
  */
 class SessionCheckTest {
-    private enum class Answer { MATTERMOST_401, PAGE_401, UNAVAILABLE, OFFLINE, SOMEBODY_ELSE, THE_PERSON }
+    private enum class Answer { MATTERMOST_401, PAGE_401, UNAVAILABLE, OFFLINE, SOMEBODY_ELSE, THE_PERSON, MATTERMOST_400, DONE }
 
     private val queue = ConcurrentLinkedQueue<Answer>()
     private val asked = AtomicInteger()
+    /** The one route that is asked. */
+    private var route = "/api/v4/users/me"
 
     private fun answer(req: okhttp3.Request, code: Int, type: String, body: String) =
         Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code).message("x")
@@ -36,7 +39,7 @@ class SessionCheckTest {
 
     private val http = OkHttpClient.Builder().addInterceptor { chain ->
         val req = chain.request()
-        assertEquals("/api/v4/users/me", req.url.encodedPath)
+        assertEquals(route, req.url.encodedPath)
         asked.incrementAndGet()
         when (queue.poll() ?: error("asked once more than expected")) {
             Answer.MATTERMOST_401 -> answer(
@@ -48,6 +51,11 @@ class SessionCheckTest {
             Answer.OFFLINE -> throw IOException("no network")
             Answer.SOMEBODY_ELSE -> answer(req, 200, "application/json", """{"id":"bob-id","username":"bob"}""")
             Answer.THE_PERSON -> answer(req, 200, "application/json", """{"id":"victor-id","username":"victor"}""")
+            Answer.MATTERMOST_400 -> answer(
+                req, 400, "application/json",
+                """{"id":"api.context.invalid_token.error","message":"Invalid session token.","detailed_error":"","request_id":"r1","status_code":400}""",
+            )
+            Answer.DONE -> answer(req, 200, "application/json", """{"status":"OK"}""")
         }
     }.build()
 
@@ -106,6 +114,24 @@ class SessionCheckTest {
         queue.add(Answer.MATTERMOST_401)
         assertTrue("a plugin route's 401 too", OneOff.sessionOver(client, VillaNetException("unauthorized", "no", 401)))
         assertFalse("no 401, nothing asked", OneOff.sessionOver(client, IOException("no network")))
+        assertTrue("every answer was used", queue.isEmpty())
+    }
+
+    @Test fun aSignOutIsSettledOnlyByMattermostsOwnAnswer() = runBlocking {
+        route = "/api/v4/users/logout"
+        val settled = mapOf(
+            Answer.DONE to true,
+            Answer.MATTERMOST_400 to true,
+            Answer.MATTERMOST_401 to true,
+            // The session may still live: it is ended later.
+            Answer.PAGE_401 to false,
+            Answer.UNAVAILABLE to false,
+            Answer.OFFLINE to false,
+        )
+        for ((a, done) in settled) {
+            queue.add(a)
+            assertEquals(a.name, done, client.logout())
+        }
         assertTrue("every answer was used", queue.isEmpty())
     }
 }

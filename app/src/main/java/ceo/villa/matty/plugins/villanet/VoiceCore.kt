@@ -38,8 +38,9 @@ internal interface VoicePort {
     fun disconnect()
     /**
      * Takes everything down; [tell] says the server is told (POST /voice/leave). [wasUp]: the
-     * session had connected (the leaving sound plays, before the call's audio is released); a
-     * refusal before the first connection makes no sound.
+     * session had connected (the leaving sound plays, before the call's audio is released); false
+     * for a refusal before the first connection and for giving up ([VoiceCore.GIVE_UP_MS]), which
+     * make no sound.
      */
     fun end(tell: Boolean, wasUp: Boolean)
     /** Plays [kind] (see [VoiceSound]): the joining sound, on the first connection and on a move of this phone's own. */
@@ -102,6 +103,10 @@ internal interface VoicePort {
  * default network and the local network allowed ([mayReach]) start the count again; a refusal, no answer and a loss of every network
  * neither count nor end it.
  *
+ * No connection: once [GIVE_UP_MS] have passed in a row without one, whatever kept it away, voice
+ * fails with [VOICE_GAVE_UP] and the server is told. The time runs from the loss of a connection, or
+ * of a join's first try, through every try and every wait after it, until voice connects.
+ *
  * The network: with none at all the connection is lost at once, and another default network in
  * place of the one before makes the connection again at once (see [network]). A link that is
  * disconnected is shown as reconnecting, with nobody talking, while [DROP_MS] runs ([linkDown]).
@@ -111,7 +116,8 @@ internal interface VoicePort {
  *
  * Sounds: the joining sound on the first connection of a join and on a move of this phone's own
  * to another channel, never on a reconnect; the leaving sound when the person leaves, or voice
- * ends for them, once the session had connected ([VoicePort.end]'s `wasUp`).
+ * ends for them, once the session had connected ([VoicePort.end]'s `wasUp`), but not when it is
+ * given up: that may be in the middle of the night, long after anybody was heard.
  */
 internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = false) {
     private val _status = MutableStateFlow<VoiceStatus>(VoiceStatus.Idle)
@@ -223,6 +229,8 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
     private var stateRetries = 0
     private var connectTimer: (() -> Unit)? = null
     private var dropTimer: (() -> Unit)? = null
+    /** Gives voice up ([GIVE_UP_MS]): set by the first loss, and left alone by the tries after it. */
+    private var giveUpTimer: (() -> Unit)? = null
     /** Attempts in a row whose join was answered and whose link never connected. */
     private var unreached = 0
     /** When ([VoicePort.now]) the first of them was answered. */
@@ -587,6 +595,7 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
 
     private fun up() {
         connectTimer?.invoke(); connectTimer = null
+        giveUpTimer?.invoke(); giveUpTimer = null
         retries = 0
         unreached = 0
         _waitWords.value = null
@@ -621,6 +630,7 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         _moving.value = null
         port.disconnect()
         _status.value = VoiceStatus.Reconnecting
+        if (giveUpTimer == null) giveUpTimer = port.later(GIVE_UP_MS) { giveUpTimer = null; fail(VOICE_GAVE_UP, tell = true, silent = true) }
         sayUnreached()
         serverWait = waitMs > 0
         val wait = maxOf(voiceRetryDelay(retries), waitMs)
@@ -659,8 +669,11 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
      */
     private fun unreachedOver(): Boolean = unreached >= UNREACHED_SHOWN && port.now() + CONNECT_MS - unreachedSince > UNREACHABLE_MS
 
-    /** Voice fails with [sentence]; [tell] says the server is told (POST /voice/leave), as when the person leaves. */
-    private fun fail(sentence: String, tell: Boolean = false) {
+    /**
+     * Voice fails with [sentence]; [tell] says the server is told (POST /voice/leave), as when the
+     * person leaves, and [silent] that the leaving sound doesn't play.
+     */
+    private fun fail(sentence: String, tell: Boolean = false, silent: Boolean = false) {
         stopTimers()
         attempt++
         val last = _channel.value
@@ -669,10 +682,11 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         reset()
         _lastChannel.value = last
         _status.value = VoiceStatus.Failed(sentence)
-        port.end(tell = tell, wasUp = wasUp)
+        port.end(tell = tell, wasUp = wasUp && !silent)
     }
 
     private fun reset() {
+        giveUpTimer?.invoke(); giveUpTimer = null
         pendingMove = null
         unreached = 0
         answered = false
@@ -793,6 +807,8 @@ internal class VoiceCore(private val port: VoicePort, refusedForGood: Boolean = 
         const val UNREACHED_SHOWN = 2
         /** About how long the port may stay unreachable, from the answer to the first of those attempts, before voice fails (see [unreachedOver]). */
         const val UNREACHABLE_MS = 120_000L
+        /** How long voice may be without a connection, in a row, before it is given up. */
+        const val GIVE_UP_MS = 30 * 60_000L
         /** How long a change of mute or deafen, or a join, shows as asked before the voice server's word is shown instead. */
         const val SERVER_WORD_MS = 2_000L
     }

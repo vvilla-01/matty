@@ -118,13 +118,14 @@ fun ServerRail(nav: Navigator, modifier: Modifier = Modifier) {
     val c = Matty.colors
     val teams by repo.teams.collectAsState()
     val current by repo.currentTeamId.collectAsState()
-    val unreads by repo.teamUnreads.collectAsState()
     val channels by repo.channels.collectAsState()
     val members by repo.members.collectAsState()
     val prefs by repo.preferences.collectAsState()
     val dmMentions = remember(channels, members, prefs) {
         channels.values.filter { it.isDmOrGm }.sumOf { repo.unreadOf(it, members[it.id]).let { u -> if (u.muted) 0L else if (it.isDirect && u.unread) maxOf(1L, u.mentions) else u.mentions } }
     }
+    val crt = repo.collapsedThreads
+    val unreads = remember(channels, members, crt) { repo.teamUnreads(channels.values, members, crt) }
     val page = nav.railPages.current
     val selected = railSelection(current, page)
     val list = rememberLazyListState()
@@ -150,19 +151,8 @@ fun ServerRail(nav: Navigator, modifier: Modifier = Modifier) {
         }
         item(key = RailDivider) { HorizontalDivider(Modifier.width(32.dp), color = c.selected, thickness = 2.dp) }
         items(teams, key = { it.id }) { t ->
-            val isCurrent = current == t.id
-            // The current team's badge comes from live channel state; others from /teams/unread.
-            val (unread, mentions) = if (isCurrent) {
-                val list = channels.values.filter { it.teamId == t.id }
-                val u = list.map { repo.unreadOf(it, members[it.id]) }
-                (u.any { it.unread && !it.muted }) to u.sumOf { it.mentions }.toInt()
-            } else {
-                val u = unreads[t.id]
-                val crt = repo.collapsedThreads
-                val msgs = if (crt) u?.msgCountRoot ?: 0 else u?.msgCount ?: 0
-                (msgs > 0) to ((if (crt) u?.mentionCountRoot else u?.mentionCount) ?: 0).toInt()
-            }
-            RailItem(selected = selected == t.id, unread = unread, mentions = mentions, onClick = { nav.selectSpace(t.id) }) { _ -> TeamIcon(t) }
+            val u = unreads[t.id]
+            RailItem(selected = selected == t.id, unread = u?.unread == true, mentions = u?.mentions?.toInt() ?: 0, onClick = { nav.selectSpace(t.id) }) { _ -> TeamIcon(t) }
         }
         item(key = RailDiscover) {
             RailItem(selected = selected == RailDiscover, unread = false, mentions = 0, onClick = { nav.openRailPage(RailPage.Discover) }) { _ ->

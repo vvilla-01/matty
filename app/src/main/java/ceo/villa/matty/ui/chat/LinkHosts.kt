@@ -4,6 +4,7 @@ import ceo.villa.matty.data.net.LONGEST_SITE
 import ceo.villa.matty.data.net.toWebUrlOrNull
 import ceo.villa.matty.ui.ChatActions
 import okhttp3.HttpUrl
+import java.util.Locale
 
 /**
  * Whether [name] looks like a domain: labels of letters, digits and hyphens, ending in a name of letters
@@ -11,13 +12,15 @@ import okhttp3.HttpUrl
  */
 private fun looksLikeDomain(name: String): Boolean {
     val labels = name.removeSuffix(".").split('.')
-    fun isMark(c: Int) = Character.getType(c).toByte().let { it == Character.NON_SPACING_MARK || it == Character.COMBINING_SPACING_MARK }
     fun isLabel(l: String) = l.isNotEmpty() && l.first() != '-' && l.last() != '-' &&
         l.codePoints().allMatch { it == '-'.code || MdPiece.isLetterOrNumber(it) || isMark(it) }
     if (labels.size < 2 || !labels.all(::isLabel)) return false
     val last = labels.last()
     return last.startsWith("xn--", ignoreCase = true) || last.codePointCount(0, last.length) >= 2 && last.codePoints().allMatch { Character.isLetter(it) || isMark(it) }
 }
+
+/** A mark that belongs to the letter in front of it. */
+private fun isMark(c: Int) = Character.getType(c).toByte().let { it == Character.NON_SPACING_MARK || it == Character.COMBINING_SPACING_MARK }
 
 private val ipv4 = Regex("^\\d{1,3}(?:\\.\\d{1,3}){3}$")
 
@@ -50,13 +53,99 @@ private val DRAWN_AS_NOTHING = listOf(
 internal fun hostNamedBy(text: String): String? {
     val t = asRead(text).trim()
     if (t.isEmpty() || t.any { it.isWhitespace() }) return null
-    if (Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(t)) return t.toWebUrlOrNull()?.host
-    val head = t.substringBefore('/').substringBefore('?').substringBefore('#')
+    if (webAtStart.containsMatchIn(t)) return t.toWebUrlOrNull()?.host
+    val head = beforePath(t)
     // A port is no part of the name: "example.com:8443".
     val name = head.substringBeforeLast(':').takeIf { head.count { it == ':' } == 1 } ?: head
     if (name.length > LONGEST_SITE || !ipv4.matches(name) && !looksLikeDomain(name)) return null
     return "https://$t".toWebUrlOrNull()?.host
 }
+
+private val webAtStart = Regex("^https?://", RegexOption.IGNORE_CASE)
+
+/** What begins an address's path, or what stands in its place. */
+private val PATH_STARTS = "/?#".toCharArray()
+
+private fun beforePath(t: String): String = t.indexOfAny(PATH_STARTS).let { if (it < 0) t else t.substring(0, it) }
+
+/**
+ * The hosts of the addresses that stand among the words of [text] ("Sign in at example.com",
+ * "https://example.com/x - news"), one after another. The text is cut wherever something stands
+ * that is in no address, so it makes no difference what is around one: a bracket, a quote, an emoji.
+ */
+private fun hostsAmong(text: String): Sequence<String> = sequence {
+    val read = asRead(text)
+    // Whether an address stands in front whose path may go on here: "example.com/a_(b.com)".
+    var inPath = false
+    var i = 0
+    while (i < read.length) {
+        val from = i
+        while (i < read.length && isOfAddress(read.codePointAt(i))) i += Character.charCount(read.codePointAt(i))
+        if (i > from) {
+            val part = read.substring(from, i)
+            // A colon stands between a name and its port, or behind a word or an emoji's name.
+            val site = beforePath(part)
+            val named = if (inPath) emptyList() else site.split(':').mapNotNull { hostAmong(it.trim(*AT_ITS_ENDS)) }
+            yieldAll(named)
+            // One with its scheme counts wherever it begins, but for inside another's path ("example.com/2020/https://example.org").
+            val slashes = part.indexOf("://")
+            val web = slashes >= 0 && if (inPath) webAtStart.containsMatchIn(part) else named.isEmpty() || site.length > slashes
+            // One that is the whole text has been read already ([hostNamedBy]), and has no host.
+            if (web) withScheme(part, slashes)?.takeIf { it != text }?.toWebUrlOrNull()?.let { yield(it.host) }
+            if (web || named.isNotEmpty()) inPath = part.indexOfAny(PATH_STARTS, if (web) slashes + 3 else 0) >= 0
+        }
+        if (i < read.length) {
+            val c = read.codePointAt(i)
+            if (c >= 0x80 || c.toChar() !in ALSO_IN_A_PATH) inPath = false
+            i += Character.charCount(c)
+        }
+    }
+}
+
+/** Whether [c] can stand in an address, wherever in it. */
+private fun isOfAddress(c: Int) = if (c < 0x80) c.toChar().let { it.isLetterOrDigit() || it in ".-:/?#@~%&=+_\\" } else MdPiece.isLetterOrNumber(c) || isMark(c)
+
+/** What can stand in an address's path, but mostly stands around an address or between two. */
+private const val ALSO_IN_A_PATH = "!'()*,;[]\$"
+
+/** What is no part of an address where it begins or ends: a full stop behind it, the lines of "_example.com_". */
+private val AT_ITS_ENDS = ".:?_=&+%".toCharArray()
+
+/** The web address in [part] whose "://" is at [slashes], without what stands in front of it. */
+private fun withScheme(part: String, slashes: Int): String? {
+    val scheme = listOf("https", "http").firstOrNull { part.regionMatches(slashes - it.length, it, 0, it.length, ignoreCase = true) } ?: return null
+    return part.substring(slashes - scheme.length).trimEnd(*AT_ITS_ENDS)
+}
+
+/**
+ * The host that [name], one of several words, is when it has no scheme in front of it. Fewer count
+ * than where the words are nothing else ([hostNamedBy]), since names with a dot are common among
+ * others: a file ("node.js"), a version ("1.2.3.4"), a person ("anna.smith"), something in code
+ * ("user.name"). With "www." in front every one counts.
+ */
+private fun hostAmong(name: String): String? {
+    if (name.length > LONGEST_SITE || !looksLikeDomain(name)) return null
+    if (!name.startsWith("www.", ignoreCase = true) && !isSiteEnding(name.trimEnd('.').substringAfterLast('.'))) return null
+    return "https://$name".toWebUrlOrNull()?.host
+}
+
+/** Whether [ending] is what sites' names end in: a country's two letters, one of the common ones, or one of another alphabet. */
+private fun isSiteEnding(ending: String): Boolean {
+    val lower = ending.lowercase()
+    // More likely a sentence that begins without its space: "here.It works".
+    if (ending.first().isUpperCase() && ending.drop(1) == lower.drop(1) && lower !in WRITTEN_LARGE) return false
+    return lower in SITE_ENDINGS || lower in COUNTRIES || lower.startsWith("xn--") || Character.UnicodeScript.of(ending.codePointAt(0)) != Character.UnicodeScript.LATIN
+}
+
+/** What sites' names commonly end in, beside the [COUNTRIES]; the last ones in a home's own network, and in examples. */
+private val SITE_ENDINGS =
+    "com net org edu gov mil info biz app dev page shop store online site website cloud blog news live tech bank social xyz ceo home lan example".split(' ').toHashSet()
+
+/** Those that are also written with a large first letter, as in "Example.Com". */
+private val WRITTEN_LARGE = setOf("com", "net", "org")
+
+/** The countries' endings, but for those that files and names in code have as often: "build.sh", "README.md", "user.id". */
+private val COUNTRIES = Locale.getISOCountries().mapTo(HashSet()) { it.lowercase() } + setOf("eu", "uk") - "cc id md mk ps py rs sh so".split(' ').toSet()
 
 private val schemeAtStart = Regex("^[a-zA-Z][a-zA-Z0-9+.\\-]*:")
 private val webScheme = Regex("^https?:", RegexOption.IGNORE_CASE)
@@ -101,23 +190,32 @@ internal fun siteOf(url: String): String? {
 
 /**
  * When a link's shown [text] is itself an address naming another host than the one [url] goes
- * to, that real host (in the form the browser will show it, so a look-alike written in other
- * letters comes out as its xn-- name); otherwise null and the link opens as it always did. The
- * same host, or one under the other (example.com shown, www.example.com reached), is the same
- * site. Words that aren't an address, and links that aren't to the web, are never asked about.
+ * to, or has such an address among its words, that real host (in the form the browser will show
+ * it, so a look-alike written in other letters comes out as its xn-- name); otherwise null and the
+ * link opens as it always did. The same host, or one under the other (example.com shown,
+ * www.example.com reached), is the same site. Words with no address in them, and links that aren't
+ * to the web, are never asked about.
  */
 internal fun linkTextNamesAnotherHost(text: String, url: String): String? {
-    val shown = hostNamedBy(text)?.lowercase()?.trimEnd('.') ?: return null
-    val real = siteOf(url)?.lowercase()?.trimEnd('.') ?: return null
-    if (shown == real) return null
+    val shown = hostNamedBy(text)?.let { sequenceOf(it) } ?: hostsAmong(text)
+    var real: String? = null
+    for (host in shown) {
+        val goes = real ?: siteOf(url)?.lowercase()?.trimEnd('.') ?: return null
+        real = goes
+        if (!sameSite(host.lowercase().trimEnd('.'), goes)) return goes
+    }
+    return null
+}
+
+private fun sameSite(shown: String, real: String): Boolean {
+    if (shown == real) return true
     val ip = ipv4.matches(shown) || ipv4.matches(real) || shown.contains(':') || real.contains(':')
-    if (!ip && (real.endsWith(".$shown") || shown.endsWith(".$real"))) return null
-    return real
+    return !ip && (real.endsWith(".$shown") || shown.endsWith(".$real"))
 }
 
 /**
  * A tap on [text] that leads to [url], outside Markdown (an attachment's title, its author):
- * asked about first when the words are an address naming another host, like a link in a message.
+ * asked about first when the words show another site's address, like a link in a message.
  */
 internal fun ChatActions.openShown(text: String, url: String) {
     val elsewhere = linkTextNamesAnotherHost(text, url)

@@ -23,7 +23,9 @@ import ceo.villa.matty.data.net.NetErrors
 import ceo.villa.matty.data.giphy.ServerGifs
 import ceo.villa.matty.data.net.PictureCopies
 import ceo.villa.matty.data.net.TransportPolicy
+import ceo.villa.matty.data.net.text
 import ceo.villa.matty.plugins.villanet.VILLANET_ID
+import ceo.villa.matty.service.OneOff
 import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -171,8 +173,7 @@ class MattermostClient(
         // the server's to say, and a tablet's clock can be minutes out.
         if (TransportPolicy.sameOrigin(req.url, origin)) resp.headers.getDate("Date")?.let { clockOffsetMs = it.time - resp.receivedResponseAtMillis }
         if (!resp.isSuccessful) {
-            val body = resp.body?.string().orEmpty()
-            resp.close()
+            val body = resp.use { it.text() }
             val err = runCatching { MattermostJson.decodeFromString(ApiError.serializer(), shallowJson(body)) }.getOrNull()
             if (resp.code == 401 && token != null && req.header("Authorization") != null &&
                 req.url.encodedPath.startsWith(origin.encodedPath.trimEnd('/') + "/api/v4/") &&
@@ -184,7 +185,7 @@ class MattermostClient(
     }
 
     suspend fun <T> call(req: Request, ser: KSerializer<T>): T = withContext(Dispatchers.IO) {
-        execute(req).use { r -> MattermostJson.decodeFromString(ser, shallowJson(r.body!!.string())) }
+        execute(req).use { r -> MattermostJson.decodeFromString(ser, shallowJson(r.text())) }
     }
 
     suspend fun <T> get(path: String, ser: KSerializer<T>): T = call(request(path).get().build(), ser)
@@ -206,7 +207,7 @@ class MattermostClient(
     }
 
     suspend fun getRaw(path: String): String = withContext(Dispatchers.IO) {
-        execute(request(path).get().build()).use { it.body!!.string() }
+        execute(request(path).get().build()).use { it.text() }
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -234,21 +235,22 @@ class MattermostClient(
         val resp = execute(request("/users/login").post(body.toString().toRequestBody(JSON_TYPE)).build())
         resp.use { r ->
             val t = r.header("Token") ?: throw IOException("Server returned no session token")
-            MattermostJson.decodeFromString(User.serializer(), shallowJson(r.body!!.string())) to t
+            MattermostJson.decodeFromString(User.serializer(), shallowJson(r.text())) to t
         }
     }
 
     /**
-     * Ends this session on the server. True when the server answered at all (200: revoked;
-     * 400/401: already gone or not revocable), false when it couldn't be reached — the caller
-     * should retry later rather than assume the token is dead.
+     * Ends this session on the server. True when Mattermost settled it (200: revoked; 400 and its
+     * own 401: not revocable or already gone), false when it couldn't be reached or something in
+     * front of it answered — the caller should retry later rather than assume the token is dead.
      */
     suspend fun logout(): Boolean = try {
         send("POST", "/users/logout"); true
     } catch (e: ApiException) {
-        // 400 (a token /logout can't revoke) and 401 (already invalid) are final; a 5xx, 429 or
-        // redirect means the server didn't act, so keep the revocation queued and retry.
-        e.status == 400 || e.status == 401
+        // 400 (a token /logout can't revoke) and Mattermost's own 401 (already invalid) are final.
+        // Another 401 comes from something in front of the server and, like a 5xx, 429 or redirect,
+        // means the server didn't act, so keep the revocation queued and retry.
+        e.status == 400 || OneOff.mattermosts401(e)
     } catch (e: IOException) {
         false
     }
@@ -368,7 +370,6 @@ class MattermostClient(
     // ---- teams ----------------------------------------------------------------------------
 
     suspend fun myTeams(): List<Team> = get("/users/me/teams", ListSerializer(Team.serializer()))
-    suspend fun myTeamUnreads(): List<TeamUnread> = get("/users/me/teams/unread", ListSerializer(TeamUnread.serializer()))
     suspend fun joinTeam(teamId: String, userId: String) =
         send("POST", "/teams/$teamId/members", buildJsonObject { put("team_id", teamId); put("user_id", userId) })
 
@@ -635,7 +636,7 @@ class MattermostClient(
             put("submission", JsonObject(submission)); put("cancelled", cancelled)
         }
         execute(request("/actions/dialogs/submit").post(body.toString().toRequestBody(JSON_TYPE)).build()).use { r ->
-            val s = r.body?.string().orEmpty()
+            val s = r.text()
             if (s.isBlank()) DialogSubmitResponse() else MattermostJson.decodeFromString(DialogSubmitResponse.serializer(), shallowJson(s))
         }
     }

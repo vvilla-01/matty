@@ -265,6 +265,7 @@ class PushPlanTest {
         assertEquals(10_000L, PushPlan.owedWait(1, 5_000))
         // Ten minutes at most.
         assertEquals(PushPlan.OWED_MAX_WAIT_MS, PushPlan.owedWait(2, 400_000))
+        for (tried in 0..2) assertEquals("try $tried", PushPlan.OWED_MAX_WAIT_MS, PushPlan.owedWait(tried, Long.MAX_VALUE))
         assertTrue(PushPlan.owesSend(PushSide(owesPut = true)))
         assertTrue(PushPlan.owesSend(PushSide(owedNonce = "n")))
         assertFalse("a look is the start's and the network's", PushPlan.owesSend(PushSide(unreachable = true)))
