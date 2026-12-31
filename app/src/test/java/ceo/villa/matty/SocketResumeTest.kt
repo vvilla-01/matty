@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -50,6 +51,7 @@ class SocketResumeTest {
 
         fun open() = listener.onOpen(this, Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(101).message("Switching Protocols").build())
         fun hello(id: String) = listener.onMessage(this, """{"event":"hello","data":{"connection_id":"$id"},"broadcast":{},"seq":0}""")
+        fun event(seq: Long) = listener.onMessage(this, """{"event":"typing","data":{},"broadcast":{},"seq":$seq}""")
         fun drop() = listener.onClosed(this, 1006, "")
         /** The upgrade is answered with [code] in place of a connection. */
         fun refuse(code: Int) = listener.onFailure(this, ProtocolException("Expected HTTP 101 response but was '$code'"), Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("Refused").build())
@@ -155,6 +157,38 @@ class SocketResumeTest {
         third.drop()
         assertEquals(2, unauthorized)
         assertEquals(listOf(1_000L, 2_000L), waits)
+    }
+
+    @Test fun theEventsOfALongResumeWaitForAReaderThatIsBusy() {
+        val socket = socket()
+        val busy = CompletableDeferred<Unit>()
+        val got = mutableListOf<Long>()
+        var resyncs = 0
+        scope.launch { socket.events.collect { busy.await(); got += it.seq } }
+        scope.launch { socket.reconnected.collect { resyncs++ } }
+        val live = resumed(socket).apply { open() }
+        (1L..1_000L).forEach(live::event)
+        busy.complete(Unit)
+        assertEquals("the hello of the first connection, then every event in its order", (0L..1_000L).toList(), got)
+        assertEquals("nothing to read again", 0, resyncs)
+    }
+
+    @Test fun anEventWithoutRoomHasEverythingReadAgain() {
+        val socket = socket()
+        val busy = CompletableDeferred<Unit>()
+        val reading = CompletableDeferred<Unit>()
+        var resyncs = 0
+        scope.launch { socket.events.collect { busy.await() } }
+        scope.launch { socket.reconnected.collect { resyncs++; reading.await() } }
+        // The reader holds the hello of the first connection; behind it there is room for so many.
+        val live = resumed(socket).apply { open() }
+        val room = MattermostSocket.EVENTS_WAITING.toLong()
+        (1L..room).forEach(live::event)
+        assertEquals("all have room", 0, resyncs)
+        (room + 1..room + 100).forEach(live::event)
+        assertEquals("read again at once", 1, resyncs)
+        reading.complete(Unit)
+        assertEquals("and once more for what came during it, however much", 2, resyncs)
     }
 
     /** A resumed attempt closed without a frame, then the next one, which the test lets prove itself. */

@@ -4,6 +4,7 @@ import android.util.Log
 import ceo.villa.matty.data.net.toWebUrlOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,14 +76,18 @@ class MattermostSocket(
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build()
 
-    private val _events = MutableSharedFlow<WsEvent>(extraBufferCapacity = 256)
+    /** The room grows only as events wait in it, so its size costs nothing. */
+    private val _events = MutableSharedFlow<WsEvent>(extraBufferCapacity = EVENTS_WAITING)
     val events: SharedFlow<WsEvent> = _events
 
     private val _state = MutableStateFlow(SocketState.Disconnected)
     val state: StateFlow<SocketState> = _state
 
-    /** Emits each time a fresh (non-resumed) connection is made, so callers can resync. */
-    private val _reconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    /**
+     * Emits each time a fresh (non-resumed) connection is made, and when an event found no room in
+     * [events], so callers can resync. While one resyncs, all that comes makes one more of it.
+     */
+    private val _reconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val reconnected: SharedFlow<Unit> = _reconnected
 
     private var ws: WebSocket? = null
@@ -252,7 +257,8 @@ class MattermostSocket(
                 hadConnection = true
             }
             lastSeq.set(seq + 1)
-            _events.tryEmit(WsEvent(event, data, broadcast, seq))
+            // Counted as had, so no resume brings it again: without room for it, everything is read again.
+            if (!_events.tryEmit(WsEvent(event, data, broadcast, seq))) _reconnected.tryEmit(Unit)
         }
 
         // The server ends the connection, as when it restarts. OkHttp calls it closed only once Matty has
@@ -290,6 +296,9 @@ class MattermostSocket(
     }
 
     companion object {
+        /** How many events may wait for whoever is slowest to take them: far more than Mattermost keeps for a connection that resumes. */
+        const val EVENTS_WAITING = 4096
+
         /** How long a connection attempt is given before a kick starts another. */
         const val FRESH_ATTEMPT_MS = 3_000L
 

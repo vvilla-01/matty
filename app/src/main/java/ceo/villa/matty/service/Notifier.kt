@@ -98,8 +98,9 @@ class Notifier(private val app: Application, private val c: AppContainer) {
         job = repo.scope.launch {
             launch { repo.alerts.collect { (post, event) -> show(noteFor(repo, post, event)) } }
             launch { repo.activeChannelId.collect { id -> if (id != null) cancel(repo.server.id, id) } }
-            // A collapsed thread read, here or on another device: its notification goes.
-            launch { repo.events.collect { e -> NoteRules.threadRead(e, repo.myId)?.let { cancel(repo.server.id, it) } } }
+            // A collapsed thread read, here or on another device: its notification goes. By itself,
+            // since that can take seconds ([gone]), in which the events would wait for everybody.
+            launch { repo.events.collect { e -> NoteRules.threadRead(e, repo.myId)?.let { launch { cancel(repo.server.id, it) } } } }
         }
     }
 

@@ -262,8 +262,8 @@ class ChatRepository(
     /** Every socket event, for plugins and the notifier. */
     val events: SharedFlow<WsEvent> get() = socket.events
 
-    /** Posted events that should alert the user (mentions, DMs) while not looking at them. */
-    private val _alerts = MutableSharedFlow<Pair<Post, WsEvent>>(extraBufferCapacity = 32)
+    /** Posted events that should alert the user (mentions, DMs) while not looking at them. They wait for the notifier, which shows one at a time. */
+    private val _alerts = MutableSharedFlow<Pair<Post, WsEvent>>(extraBufferCapacity = 256)
     val alerts: SharedFlow<Pair<Post, WsEvent>> = _alerts
 
     val myId: String get() = me.value?.id ?: server.userId

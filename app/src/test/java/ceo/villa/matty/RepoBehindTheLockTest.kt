@@ -9,6 +9,7 @@ import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.data.session.AppSettings
 import ceo.villa.matty.data.session.SavedServer
 import ceo.villa.matty.data.session.ServerPolicy
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -17,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
@@ -108,10 +110,10 @@ class RepoBehindTheLockTest {
         waitFor("the config read again after a licence change") { repo.policy.value.blocksCapture }
     }
 
-    private fun dm(channel: String) = WsEvent(
+    private fun dm(channel: String, id: String = "p1") = WsEvent(
         "posted",
         buildJsonObject {
-            put("post", buildJsonObject { put("id", "p1"); put("user_id", "them"); put("channel_id", channel); put("message", "hi"); put("create_at", 1L) }.toString())
+            put("post", buildJsonObject { put("id", id); put("user_id", "them"); put("channel_id", channel); put("message", "hi"); put("create_at", 1L) }.toString())
             put("channel_type", "D")
         },
         buildJsonObject { put("channel_id", channel) },
@@ -123,6 +125,19 @@ class RepoBehindTheLockTest {
         val alert = async(start = CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(1_000) { repo.alerts.first() } }
         repo.handle(dm(channel))
         alert.await() != null
+    }
+
+    @Test
+    fun manyAlertsAtOnceWaitForTheNotifier() {
+        val repo = repo()
+        // The notifier loads a picture for each, one after the other.
+        val busy = CompletableDeferred<Unit>()
+        val shown = mutableListOf<String>()
+        scope.launch { repo.alerts.collect { (post, _) -> busy.await(); shown += post.id } }
+        val ids = (1..200).map { "p$it" }
+        ids.forEach { repo.handle(dm("x", it)) }
+        busy.complete(Unit)
+        assertEquals(ids, shown)
     }
 
     @Test

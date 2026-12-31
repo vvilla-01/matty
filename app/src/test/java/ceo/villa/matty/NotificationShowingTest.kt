@@ -452,7 +452,7 @@ class NotificationShowingTest {
     }
 
     @Test fun theLiveConnectionClearsAThreadReadAndATapOpensIt() {
-        assertTrue("NoteRules.threadRead(e, repo.myId)" in body(notifier, "fun attach(repo: ChatRepository)"))
+        assertTrue("apart from the reading of the events", "repo.events.collect { e -> NoteRules.threadRead(e, repo.myId)?.let { launch { cancel(repo.server.id, it) } } }" in body(notifier, "fun attach(repo: ChatRepository)"))
         inOrder(body(root, "private fun handleIntent("), "nav.openChannel(channelId)", "Notifier.EXTRA_ROOT_ID", "nav.openThread(it)")
         inOrder(root, "is Route.Thread ->", "notifier.cancel(nav.repo.server.id, route.rootId)", "ThreadScreen(nav, route.rootId)")
     }
