@@ -33,12 +33,33 @@ passes over some files it already has, and the next clean build stops on them.
 
 It only adds. Read the diff: every new line should belong to something you meant to change, and an
 existing sum must never change, since a published version never does. Take out the entries of the
-version you left. The sums are written on first download, so they prove that a file is the one
-recorded here, not that its author can be trusted.
+version you left: `tools/libraries/unused-sums.py <that folder> fix` does, and checks the rest
+against what was downloaded. The sums are written on first download, so they prove that a file is
+the one recorded here, not that its author can be trusted.
 
 The listed `aapt2` is the Linux one; on macOS or Windows the first build stops there until the
 same command has added that system's own. Sources and javadoc, which only Android Studio downloads,
 to show them, are not checked: no build compiles or runs them.
+
+## Keeping the libraries at their newest
+
+Every library is kept at its newest finished version, the ones that others bring along too. Those
+are raised in a `constraints` block: the app's in `app/build.gradle.kts`, the build tools' in
+`build.gradle.kts`. This lists what is behind:
+
+```bash
+./gradlew -q :app:dependencies --configuration releaseRuntimeClasspath > app.txt
+./gradlew -q :app:dependencies --configuration debugUnitTestRuntimeClasspath > tests.txt
+./gradlew -q buildEnvironment > tools.txt
+tools/libraries/newest.py app.txt tests.txt tools.txt
+```
+
+It always names ten of the build tools' that can't move, and `build.gradle.kts` says why. When one of
+the app's own libraries asks for a newer version than a constraint does, the newer one wins, and
+the constraint can go.
+
+Raising only what the build tools bring must not change the app: `app-release-unsigned.apk` comes
+out byte for byte the same, which is the quickest check there is.
 
 ## Release signing
 

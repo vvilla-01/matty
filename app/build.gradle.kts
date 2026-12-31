@@ -109,8 +109,36 @@ dependencies {
     // Videos made smaller before they are sent (H.264 and AAC in MP4), on the phone's own codecs.
     implementation("androidx.media3:media3-transformer:1.11.2")
 
-    // Media3 still asks for Guava 33.3.1, which has a known hole (GHSA-xxph-c9ww-hj94).
-    constraints { implementation("com.google.guava:guava:33.8.0-android") }
+    // The libraries Matty uses only through others, which ask for older ones. Raised here to the newest,
+    // so that nothing stays behind until somebody else moves; docs/BUILDING.md says how to look them up.
+    constraints {
+        // Media3 asks for Guava 33.3.1, which has a known hole (GHSA-xxph-c9ww-hj94).
+        implementation("com.google.guava:guava:33.8.0-android")
+        implementation("com.google.errorprone:error_prone_annotations:2.54.0")
+        implementation("org.jetbrains:annotations:26.1.0")
+        implementation("androidx.annotation:annotation-experimental:1.6.0")
+        implementation("androidx.appcompat:appcompat-resources:1.8.0")
+        implementation("androidx.autofill:autofill:1.3.0")
+        implementation("androidx.collection:collection:1.7.0")
+        implementation("androidx.collection:collection-ktx:1.7.0")
+        implementation("androidx.concurrent:concurrent-futures:1.3.0")
+        implementation("androidx.customview:customview:1.2.0")
+        implementation("androidx.customview:customview-poolingcontainer:1.1.0")
+        implementation("androidx.navigationevent:navigationevent:1.2.0")
+        implementation("androidx.navigationevent:navigationevent-compose:1.2.0")
+        implementation("androidx.recyclerview:recyclerview:1.4.0")
+        implementation("androidx.tracing:tracing:2.0.5")
+        implementation("androidx.versionedparcelable:versionedparcelable:1.2.1")
+        implementation("androidx.window:window:1.5.1")
+        implementation("androidx.window:window-core:1.5.1")
+        implementation("org.jetbrains.androidx.lifecycle:lifecycle-common:2.11.0")
+        implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime:2.11.0")
+        implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+        implementation("org.jetbrains.androidx.savedstate:savedstate:1.4.0")
+        implementation("org.jetbrains.androidx.savedstate:savedstate-compose:1.4.0")
+        // JUnit 4.13.2 asks for Hamcrest 1.3.
+        testImplementation("org.hamcrest:hamcrest-core:3.0")
+    }
 
     // The test of AVIF for photos (AvifTest.kt), on the phone's own encoder. No native code, 57 KB.
     implementation("androidx.heifwriter:heifwriter:1.2.0")
