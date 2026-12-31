@@ -212,21 +212,28 @@ class AppContainer(val app: Application) {
 
     @OptIn(coil3.annotation.ExperimentalCoilApi::class) // PicturesOnly is a cache strategy.
     val imageLoader: ImageLoader by lazy {
+        val limits = ceo.villa.matty.data.net.PictureLimits { sessions.current.value?.client }
         val imageHttp = mediaHttp.newBuilder().cache(imageHttpCache)
             .apply { interceptors().add(0, ceo.villa.matty.data.net.CopiesFirst { sessions.current.value?.client }) }
             // Before the copies, so that it sees whether one was there.
             .apply { interceptors().add(0, pictureWays.notes) }
+            // Before both, so that it counts what is kept, whoever gave it.
+            .apply { interceptors().add(0, limits) }
             .build()
-        val pictures = ceo.villa.matty.data.giphy.PreviewsApart(imageHttp) { sessions.current.value?.client }
+        val pictures = limits.within(ceo.villa.matty.data.giphy.PreviewsApart(imageHttp) { sessions.current.value?.client })
         ImageLoader.Builder(app)
             .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { pictures }, cacheStrategy = { pictureWays.over(ceo.villa.matty.data.net.PicturesOnly) }))
+                // What several places show at once is loaded once: the others wait for it, and read what is kept then.
+                add(OkHttpNetworkFetcherFactory(callFactory = { pictures }, cacheStrategy = { pictureWays.over(ceo.villa.matty.data.net.PicturesOnly) }, concurrentRequestStrategy = { coil3.network.DeDupeConcurrentRequestStrategy() }))
                 add(videoStills.FetcherFactory())
                 add(ceo.villa.matty.data.net.VideoStills.StillKeyer())
                 add(AnimatedImageDecoder.Factory())
                 // Plugin icons and brand art are often SVG.
                 add(coil3.svg.SvgDecoder.Factory())
             }
+            // Threads of their own, beside those of Dispatchers.IO: what else the app asks a server for never waits for pictures.
+            .fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(16))
+            .decoderCoroutineContext(Dispatchers.IO.limitedParallelism(4))
             .memoryCache { MemoryCache.Builder().maxSizePercent(app, 0.25).build() }
             .diskCache { DiskCache.Builder().directory(File(app.cacheDir, "coil")).maxSizeBytes(256L * 1024 * 1024).build() }
             // Every picture is turned by its EXIF orientation, whatever its format (a PNG's eXIf too).
