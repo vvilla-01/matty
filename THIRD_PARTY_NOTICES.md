@@ -24,6 +24,9 @@ after Hytale's emblem.
 | Kotlin standard library, kotlinx.coroutines, kotlinx.serialization, © JetBrains s.r.o. and contributors | Apache-2.0 |
 | OkHttp and Okio, © Square, Inc. (OkHttp's public suffix list is under MPL-2.0) | Apache-2.0 |
 | Coil, © Coil Contributors | Apache-2.0 |
+| AndroidSVG, © Paul LeBeau, Cave Rock Software Ltd. | Apache-2.0 |
+| Accompanist (Drawable Painter), © The Android Open Source Project | Apache-2.0 |
+| Guava, © The Guava Authors | Apache-2.0 |
 | Roboto, © Google | Apache-2.0 |
 | WebRTC (`io.github.webrtc-sdk:android`), © The WebRTC project authors | BSD-3-Clause, below |
 

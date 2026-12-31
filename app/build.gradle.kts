@@ -77,6 +77,8 @@ dependencies {
     // Where an emoji starts and ends, for the text boxes. Compose brings it; MattyApp sets it up, with
     // the list tools/emoji/make-emoji-list.py makes (assets/emoji.list): make it again with a new version.
     implementation("androidx.emoji2:emoji2:1.7.0")
+    // The newest fixes of every part of Compose, together: Material 3 alone asks for an older set.
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     // M3 Expressive (LoadingIndicator, MaterialShapes, split buttons), as MarkOut uses.
     implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
@@ -90,6 +92,7 @@ dependencies {
 
     // Networking: REST + the Mattermost WebSocket.
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("com.squareup.okio:okio:3.19.0")
 
     // Images, animated GIF/WebP (ImageDecoder on API 28+), and video frames.
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
@@ -105,6 +108,9 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:1.11.2")
     // Videos made smaller before they are sent (H.264 and AAC in MP4), on the phone's own codecs.
     implementation("androidx.media3:media3-transformer:1.11.2")
+
+    // Media3 still asks for Guava 33.3.1, which has a known hole (GHSA-xxph-c9ww-hj94).
+    constraints { implementation("com.google.guava:guava:33.8.0-android") }
 
     // The test of AVIF for photos (AvifTest.kt), on the phone's own encoder. No native code, 57 KB.
     implementation("androidx.heifwriter:heifwriter:1.2.0")

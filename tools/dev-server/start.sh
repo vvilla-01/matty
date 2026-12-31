@@ -8,7 +8,7 @@
 # to start. Seed it with: python3 tools/dev-server/seed.py
 set -euo pipefail
 MM_VERSION="${MM_VERSION:-12.2.1}"
-PG_VERSION="${PG_VERSION:-17.12.0}"
+PG_VERSION="${PG_VERSION:-19.0.0}"
 DIR="${MATTY_DEV_DIR:-$HOME/.cache/matty-dev}"
 mkdir -p "$DIR"
 cd "$DIR"
