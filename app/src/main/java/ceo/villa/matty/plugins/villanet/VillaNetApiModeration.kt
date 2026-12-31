@@ -70,7 +70,7 @@ data class VnUnlinkedPerson(
 /**
  * `GET /admin/publish-keys` (4.15.0): whether this server makes people's bearer tokens ([on]), and
  * whom an admin unlinked and has not allowed to set up streaming since ([blocked], the latest first).
- * From 4.16.0 also everybody who has a stream ([people], by username).
+ * From 4.16.0 also everybody who has linked a stream or had one made ([people], by username).
  */
 @Serializable
 data class VnPublishKeys(val on: Boolean = false, val made: Int = 0, val blocked: List<VnLetInPerson> = emptyList(), val people: List<VnStreamPerson> = emptyList())
@@ -94,9 +94,18 @@ data class VnStreamPerson(
     val canReset: Boolean = false,
     /** Why it can't be taken over, in a sentence, or "". */
     val why: String = "",
-)
+    /** Another stream of theirs, looked after until now, whose token stops working when this one is taken over, or "". */
+    val ends: String = "",
+) {
+    /** It is taken over with everybody's: nobody loses another stream by that. */
+    val takenWithAll: Boolean get() = canTake && ends.isBlank()
+}
 
-/** What taking streams over did: how many the server looks after now, and who wasn't, with why. */
+/** What resetting a token did: whether the server tells the person. It can't tell somebody who has unlinked their stream. */
+@Serializable
+data class VnTokenReset(val told: Boolean = true)
+
+/** What taking streams over did: how many it took, and who wasn't, with why. */
 @Serializable
 data class VnTakenStreams(val taken: Int = 0, val failed: List<VnNotTaken> = emptyList())
 
@@ -136,9 +145,11 @@ internal suspend fun VillaNetApi.takeStreamsOver(userId: String?): VnTakenStream
     ).second ?: VnTakenStreams()
 
 /** Gives somebody another bearer token. The answer doesn't hold it: it is for them to look at. */
-internal suspend fun VillaNetApi.resetToken(userId: String) {
-    exchange<Unit>(req("/admin/publish-keys/reset").post(buildJsonObject { put("userId", userId) }.toString().toRequestBody(json)).build(), null, publishKeyHttp())
-}
+internal suspend fun VillaNetApi.resetToken(userId: String): VnTokenReset =
+    exchange(
+        req("/admin/publish-keys/reset").post(buildJsonObject { put("userId", userId) }.toString().toRequestBody(json)).build(),
+        VnTokenReset.serializer(), publishKeyHttp(),
+    ).second ?: VnTokenReset()
 
 /** The first plugin whose settings a client may read and change (`/admin/settings/form`). */
 internal const val SETTINGS_FORM_SINCE = "4.10.0"

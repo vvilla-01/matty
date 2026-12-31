@@ -189,7 +189,7 @@ internal fun PersonAdminCards(plugin: VillaNetPlugin, userId: String, host: Plug
             }
         }
         about.setUp.value?.stream?.let { p ->
-            StreamRows(p, plugin.shownName, enabled = free, onTake = { asking = Asking(takeOverWords(who, plugin.shownName)) { takeOver(work, userId, who, plugin.shownName) } }) {
+            StreamRows(p, plugin.shownName, enabled = free, onTake = { asking = Asking(takeOverWords(who, plugin.shownName, p.ends)) { takeOver(work, userId, who, plugin.shownName, p.ends) } }) {
                 asking = Asking(resetTokenWords(who)) { resetToken(work, userId, who, plugin.shownName) }
             }
         }

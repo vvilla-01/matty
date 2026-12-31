@@ -682,7 +682,9 @@ module's own admin pages, which are panels of the plugin's route for system admi
   Everybody's streams (`people` in the same answer, from plugin 4.16.0) stand there too, and each on the
   person's own page. `canTake` and `canReset` alone decide on the two buttons: taking a token that was set
   up by hand over (`POST /admin/publish-keys/take-over`, `{"userId"}` or `{"all": true}`) and another
-  token (`POST /admin/publish-keys/reset`). Both ask first, and no answer has a token in it
+  token (`POST /admin/publish-keys/reset`). Both ask first, and no answer has a token in it. `ends` is
+  another stream of theirs that taking this one over ends, which the question names, and `told` in the
+  answer of the second is whether the plugin tells the person
 - **History cleanup** (`HistoryCleanupUi.kt`, from plugin 4.8.0): the rules, a count of what would go,
   and confirming, pausing and resuming it. Only the plugin's nightly run deletes
 

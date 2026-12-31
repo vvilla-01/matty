@@ -134,28 +134,34 @@ internal fun takeOverHint(product: String): String = "$product looks after its b
 internal fun streamFacts(p: VnStreamPerson, product: String): String =
     listOfNotNull(p.streamKey.takeIf { it.isNotBlank() }, if (p.made) "Token looked after by $product" else "Token set up by hand").joinToString(" · ")
 
-/** Under somebody who has a stream: their username, what became of their account, the stream (as Broadcast Box writes it), and why it can't be taken over. */
+/** Under somebody who has a stream: their username, what became of their account, the stream (as Broadcast Box writes it), and why it can't be taken over or what ends if it is. */
 internal fun streamLine(p: VnStreamPerson, product: String): String =
     listOf(personFacts(VnLetInPerson(p.userId, p.username, p.name, state = p.state), ""), streamFacts(p, product)).filter { it.isNotEmpty() }.joinToString(" · ") +
-        if (p.why.isBlank()) "" else ". ${p.why}"
+        when {
+            p.why.isNotBlank() -> ". ${p.why}"
+            p.ends.isNotBlank() -> ". Taking it over ends their other stream, ${p.ends}."
+            else -> ""
+        }
 
-internal fun takeOverWords(who: String, product: String): AskWords = AskWords(
+/** [ends]: another stream of theirs that taking this one over ends, or "". */
+internal fun takeOverWords(who: String, product: String, ends: String = ""): AskWords = AskWords(
     "Take over the stream of $who?",
-    "$product looks after its bearer token from then on: $who can look at it, and gets another one when their password changes. The stream keeps its name, its hours and the token it has, so nothing changes in their OBS.",
-    "Take over", destructive = false,
+    "$product looks after its bearer token from then on: $who can look at it, and gets another one when their password changes. The stream stays theirs for good, and keeps its name, its hours and the token it has" +
+        if (ends.isBlank()) ", so nothing changes in their OBS." else ". Their other stream, $ends, ends: its token stops working.",
+    "Take over", destructive = ends.isNotBlank(),
 )
 
 internal fun takeAllWords(count: Int, product: String): AskWords = AskWords(
     "Take over ${counted(count.toLong(), "stream")}?",
-    "$product looks after their bearer tokens from then on: their owners can look at them, and get another one when their password changes. The streams keep their names, their hours and their tokens, so nothing changes in anybody's OBS.",
+    "$product looks after their bearer tokens from then on: their owners can look at them, and get another one when their password changes. The streams keep their names, their hours and their tokens, so nothing changes in anybody's OBS. Each stays for good with whoever has it linked now.",
     "Take over", destructive = false,
 )
 
-/** What taking over came to. [who]: the one person it was asked for; null for all of them. */
-internal fun tookOverWords(answer: VnTakenStreams, who: String?, product: String): String = listOfNotNull(
+/** What taking over came to. [who]: the one person it was asked for; null for all of them. [ends] as in [takeOverWords]. */
+internal fun tookOverWords(answer: VnTakenStreams, who: String?, product: String, ends: String = ""): String = listOfNotNull(
     when {
-        answer.taken > 0 && who != null -> "$product looks after the stream of $who now. Nothing changes in their OBS."
-        answer.taken > 0 -> "$product looks after ${counted(answer.taken.toLong(), "stream")} now. Nothing changes in anybody's OBS."
+        answer.taken > 0 && who != null -> "$product looks after the stream of $who now. " + if (ends.isBlank()) "Nothing changes in their OBS." else "Their other one, $ends, no longer works."
+        answer.taken > 0 -> "$product took over ${counted(answer.taken.toLong(), "stream")}. Nothing changes in anybody's OBS."
         answer.failed.isEmpty() -> "There was no stream to take over."
         else -> null
     },
@@ -168,7 +174,8 @@ internal fun resetTokenWords(who: String): AskWords = AskWords(
     "Reset",
 )
 
-internal fun tokenResetWords(who: String, product: String): String = "$who has a new bearer token. $product tells them to put it into OBS."
+internal fun tokenResetWords(answer: VnTokenReset, who: String, product: String): String = "$who has a new bearer token. " +
+    if (answer.told) "$product tells them to put it into OBS." else "They have unlinked their stream, so $product can't tell them until they set up streaming again."
 
 /** Beside the switch that lets every member in. */
 internal const val EVERYBODY_HINT =
