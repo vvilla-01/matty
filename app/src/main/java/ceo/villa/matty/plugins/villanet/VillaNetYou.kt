@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -18,6 +20,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import ceo.villa.matty.plugins.PluginHost
+import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.home.PageColumn
 import ceo.villa.matty.ui.rememberOnPage
@@ -28,6 +31,9 @@ internal const val YOU_ARG = "you"
 
 /** The value of [YOU_ARG] that opens the page where the reader's bearer token is shown. */
 private const val YOU_TOKEN = "token"
+
+/** The value of [YOU_ARG] that opens [ConnectedAccountsScreen]. */
+internal const val YOU_ACCOUNTS = "accounts"
 
 /** Opens the reader's own page at their bearer token, which the server made. */
 internal fun openToken(host: PluginHost) = host.openPanel(VILLANET_ID, mapOf(YOU_ARG to YOU_TOKEN))
@@ -63,6 +69,31 @@ internal fun YouScreen(plugin: VillaNetPlugin, host: PluginHost, args: Map<Strin
 }
 
 internal const val YOU_TITLE = "Your stream and accounts"
+
+internal const val ACCOUNTS_TITLE = "Connected accounts"
+
+/** The part of [YouScreen] that people look for outside the panel, as a page of its own: it opens from the You tab. */
+@Composable
+internal fun ConnectedAccountsScreen(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> Unit) {
+    DisposableEffect(plugin) {
+        plugin.setVisible(true)
+        onDispose { plugin.setVisible(false) }
+    }
+    LaunchedEffect(plugin) { plugin.refreshMe() }
+    PageColumn(Modifier.fillMaxSize().background(Matty.colors.background).semantics { paneTitle = ACCOUNTS_TITLE }) {
+        item(key = "top") { FloatingTopBar(ACCOUNTS_TITLE, subtitle = plugin.displayName(), onBack = onClose, titleLines = 2) }
+        item(key = "accounts") { YouSection { YouAccountsSection(plugin, host, alone = true) } }
+    }
+}
+
+/** On the You tab: the way to [ConnectedAccountsScreen], where this server has any service to connect an account of. */
+@Composable
+internal fun ConnectedAccountsRow(plugin: VillaNetPlugin, host: PluginHost) {
+    val access by plugin.access.collectAsState()
+    val accounts by plugin.accounts.collectAsState()
+    val hint = accountsHint(accounts.takeIf { access?.canWatch == true && meOffered(access?.version) }) ?: return
+    ActionRow(Icons.Outlined.Link, ACCOUNTS_TITLE, hint) { host.openPanel(VILLANET_ID, mapOf(YOU_ARG to YOU_ACCOUNTS)) }
+}
 
 @Composable
 private fun YouSection(content: @Composable () -> Unit) {

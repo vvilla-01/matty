@@ -26,10 +26,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LinkOff
-import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.PersonOff
-import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -404,9 +402,12 @@ internal fun TokenField(token: String, sending: Boolean, onSend: () -> Unit, onC
     )
 }
 
-/** On [YouScreen]: the Twitch, Steam and Hytale accounts the reader connected. */
+/**
+ * On [YouScreen]: the Twitch, Steam and Hytale accounts the reader connected. [alone] on
+ * [ConnectedAccountsScreen], which has its name on top and nothing above to say what is wrong.
+ */
 @Composable
-internal fun YouAccountsSection(plugin: VillaNetPlugin, host: PluginHost) {
+internal fun YouAccountsSection(plugin: VillaNetPlugin, host: PluginHost, alone: Boolean = false) {
     val access by plugin.access.collectAsState()
     val outdated by plugin.outdated.collectAsState()
     val me by plugin.me.collectAsState()
@@ -416,9 +417,15 @@ internal fun YouAccountsSection(plugin: VillaNetPlugin, host: PluginHost) {
     val busy by plugin.myStream.accountsBusy.collectAsState()
     val scope = rememberCoroutineScope()
     val a = access
-    // The section above says what is wrong while nothing is known of the reader.
-    if (a == null || a.access == "unknown" || outdated != null) return
-    SectionLabel("Connected accounts")
+    if (a == null || a.access == "unknown" || outdated != null) {
+        if (!alone) return  // The section above says it.
+        val error by plugin.error.collectAsState()
+        val theirs = outdated
+        return if (theirs != null) NoteCard(outOfStepWords(theirs))
+        else if (a == null && error == null) CenteredLoading()
+        else NoteCard("Your connected accounts can't be read right now.", onAgain = plugin::askAgain)
+    }
+    if (!alone) SectionLabel(ACCOUNTS_TITLE)
     if (!meOffered(a.version)) return NoteCard(ME_NEEDED)
     val mine = me
     if (mine == null) {
@@ -461,8 +468,7 @@ internal fun AccountRowLine(row: AccountRow, busy: Boolean, onConnect: () -> Uni
     val c = Matty.colors
     val line = listOf(row.name.orEmpty(), row.line).filter { it.isNotBlank() }.joinToString(" · ")
     ActionRow(
-        if (row.service == SignInService.Twitch) Icons.Outlined.LiveTv else Icons.Outlined.SportsEsports,
-        row.service.title, line, enabled = !busy && row.step != AccountStep.None,
+        serviceIcon(row.service), row.service.title, line, enabled = !busy && row.step != AccountStep.None,
         trailing = {
             val (word, color) = when {
                 busy -> "Working…" to c.textSecondary

@@ -433,11 +433,12 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   There is one for opening the official Matty for Android and one for Matty Plasma (Matty Plugin
   4.14.0), which the server gives by itself once the app has proved what it is, and one for adding
   your free times (4.16.0), which is yours for as long as they are saved
+- **Connected accounts** (on the You tab, under Your profile; needs Matty Plugin 4.11.0): connect
+  Twitch, Steam and Hytale on the service's own page inside Matty, which never sees your password,
+  and disconnect them at any time. The row is there when your server has any of the three
 - **Your stream and accounts** (the panel's More menu; needs Matty Plugin 4.11.0): your stream's
   title, whether clips of it may be made and downloaded, wiping what is kept for clipping, showing
-  your stream in the list again, linking another stream or unlinking it. Connect Twitch, Steam and
-  Hytale on the service's own page inside Matty, which never sees your password, and disconnect them
-  at any time
+  your stream in the list again, linking another stream or unlinking it, and your connected accounts
 - **Set up streaming** (Matty Plugin 4.15.0, on servers whose admins have it on; not for guests): one
   press, on the lock screen or under **Link my stream**, and the server makes you a stream and a
   bearer token, links it to you and opens Your stream and accounts at it. Leave the page meanwhile and

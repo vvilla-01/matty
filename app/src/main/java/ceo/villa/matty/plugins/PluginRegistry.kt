@@ -241,6 +241,13 @@ interface MattyPlugin {
     fun YourProfile(host: PluginHost) {}
 
     /**
+     * Rows of the plugin's own among those of the You tab, right under "Your profile": what a reader
+     * looks for there and not in the panel. Use ActionRow. Draw nothing while there is nothing to open.
+     */
+    @Composable
+    fun YouRows(host: PluginHost) {}
+
+    /**
      * Drawn behind somebody's row in the member list, filling [modifier]'s bounds, when their
      * [PersonLook.picture] says they have a picture there (VillaNET: it slightly softened, under a
      * scrim of their background colour, or black). Nothing by default.

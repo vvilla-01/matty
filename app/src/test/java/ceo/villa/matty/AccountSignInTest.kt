@@ -19,7 +19,12 @@ import ceo.villa.matty.plugins.villanet.VnMeAccount
 import ceo.villa.matty.plugins.villanet.VnMeTwitch
 import ceo.villa.matty.plugins.villanet.VnSteamStatus
 import ceo.villa.matty.plugins.villanet.VnTwitchLost
+import ceo.villa.matty.plugins.villanet.VnAccounts
+import ceo.villa.matty.plugins.villanet.VnHytaleService
+import ceo.villa.matty.plugins.villanet.VnSteamService
+import ceo.villa.matty.plugins.villanet.VnTwitchService
 import ceo.villa.matty.plugins.villanet.accountRows
+import ceo.villa.matty.plugins.villanet.accountsHint
 import ceo.villa.matty.plugins.villanet.appConnect
 import ceo.villa.matty.plugins.villanet.appFinish
 import ceo.villa.matty.plugins.villanet.connectOnTop
@@ -96,6 +101,25 @@ class AccountSignInTest {
         assertEquals("Not available: The Site URL is not https." to AccountStep.None, told.line to told.step)
         assertTrue(accountRows(VnMe(hytale = VnMeAccount(), isAdmin = true), linked = true, steam = null).single().line.endsWith("Hytale is not set up on this server yet."))
         assertTrue(accountRows(VnMe(), linked = true, steam = null).isEmpty())
+    }
+
+    @Test
+    fun theYouTabLeadsToThem() {
+        assertEquals("Twitch, Steam and Hytale", accountsHint(VnAccounts(twitch = VnTwitchService(on = true), steam = VnSteamService(on = true), hytale = VnHytaleService(on = true))))
+        assertEquals("Steam and Hytale", accountsHint(VnAccounts(steam = VnSteamService(on = true), hytale = VnHytaleService(on = true))))
+        assertEquals("Steam", accountsHint(VnAccounts(steam = VnSteamService(on = true))))
+        assertEquals("a server with none of them has no row", null, accountsHint(VnAccounts()))
+        assertEquals("nor has one that Matty knows nothing of", null, accountsHint(null))
+        val main = File("src/main/java/ceo/villa/matty")
+        val you = File(main, "ui/profile/Profile.kt").readText().substringAfter("fun YouScreen(")
+        val row = you.indexOf("p.YouRows(nav)")
+        assertTrue("right under your profile", row > you.indexOf("\"Your profile\"") && row < you.indexOf("\"Saved messages\""))
+        val plugin = File(main, "plugins/villanet/VillaNetPlugin.kt").readText()
+        assertTrue("override fun YouRows(host: PluginHost) = ConnectedAccountsRow(this, host)" in plugin)
+        // Its own page, and asked for first: the other arguments of the reader's page open that one.
+        assertTrue(plugin.indexOf("args[YOU_ARG] == YOU_ACCOUNTS").let { it >= 0 && it < plugin.indexOf("args[YOU_ARG] != null") })
+        val page = File(main, "plugins/villanet/VillaNetYou.kt").readText()
+        assertTrue("host.openPanel(VILLANET_ID, mapOf(YOU_ARG to YOU_ACCOUNTS))" in page && "YouAccountsSection(plugin, host, alone = true)" in page)
     }
 
     @Test
