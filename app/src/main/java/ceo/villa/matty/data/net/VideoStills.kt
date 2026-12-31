@@ -323,9 +323,10 @@ class VideoStills(private val http: () -> OkHttpClient, private val prefs: Share
  * A remote file read a block at a time, as the media framework asks for it: the index of an MP4
  * can sit at either end, so the decoder jumps about, and only what it touches is fetched. Gives
  * up (end of file) past [limit] bytes ([BUDGET] for a still), or when the server won't serve
- * ranges, rather than pull a whole video down for one frame.
+ * ranges, rather than pull a whole video down for one frame. Of each answer it reads no more than
+ * the block it asked for.
  */
-private class HttpRangeSource(
+internal class HttpRangeSource(
     private val http: OkHttpClient,
     private val url: String,
     limit: Long = BUDGET,
@@ -405,16 +406,11 @@ private class HttpRangeSource(
                 206 -> {
                     // "bytes 0-262143/7340032"
                     resp.header("Content-Range")?.substringAfter('/', "")?.toLongOrNull()?.let { total = it }
-                    return body.bytes()
                 }
                 // No ranges here: the start of the file is still the start, anything further isn't worth the whole download.
                 200 -> {
                     if (start != 0L) return null
                     if (total < 0) total = body.contentLength()
-                    val source = body.source()
-                    val buffer = okio.Buffer()
-                    while (buffer.size < BLOCK) { if (source.read(buffer, BLOCK - buffer.size) == -1L) break }
-                    return buffer.readByteArray()
                 }
                 // Gone, or not this reader's to see: that won't change by asking again.
                 403 -> { interrupted = refusalPasses; return null }
@@ -422,6 +418,10 @@ private class HttpRangeSource(
                 // Busy, signed out for a moment, a gateway hiccup: nothing to hold against the video.
                 else -> { interrupted = true; return null }
             }
+            val source = body.source()
+            val buffer = okio.Buffer()
+            while (buffer.size < BLOCK) { if (source.read(buffer, BLOCK - buffer.size) == -1L) break }
+            return buffer.readByteArray()
         }
     }
 
