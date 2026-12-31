@@ -412,22 +412,27 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   its pictures, facts and description. When somebody in a plan goes live once its time has come, one
   tap watches. Profiles list what somebody has planned
 - **When everyone's free** (on top of Plans; needs Matty Plugin 4.14.0): the next two weeks with the
-  best time to start on each day, for everybody who entered their work hours, whatever their time
-  zone; a line under the title says who is counted. Tap a day to see who it suits, for how long, and
-  what the clocks of people elsewhere read then; **Plan it** starts a plan at that time. While you
-  choose a time for a plan, a line under it says who isn't free, and offers a better time close by
-  when there is one; you can plan it anyway. **Your hours** holds when you work, on as many
-  different days and times as you need (night shifts too), your time zone, and your holidays:
-  **Free** for off work and up for plans, in another time zone if you are elsewhere, **Away** for
-  not free at all, which has no time zone. Others only learn when you are free, on which days you
-  are away on holiday and what your clock reads, never your hours. **Remove my hours** takes them
-  all away, once you have said so
+  best time to start on each day, for everybody who added their free times, whatever their time
+  zone; a line under the title says who is counted, and one under the days what their colours are.
+  Tap a day to see who it suits, for how long, and what the clocks of people elsewhere read then;
+  **Plan it** starts a plan at that time. While you choose a time for a plan, a line under it says
+  who isn't free, and offers a better time close by when there is one; you can plan it anyway
+- **Your free times**: until you are counted, a big **Add your free times** stands over those days.
+  Behind it is a week to press, with a morning, an afternoon and an evening for every day: tap the
+  ones you are usually free in, or the name of a day or of a part for all of it, and **Save**. It
+  repeats every week. For more than that there is **Set exact times** (from when until when, on which
+  days, into the night too), **Add a holiday**, which is **Away** or **Free all day**, in another
+  time zone if you are elsewhere, and your time zone, which is your phone's until you change it.
+  Others only learn that you added them, when you are free, on which days you are away on holiday and
+  what your clock reads, never what you entered. **Remove my free times** takes them all away, once
+  you have said so
 - **Boards and awards**: boards for Streamers, Snoopers, Clippers, Chat and Achievements, with your
   own row lit up, the medals of the months that are over and each streamer's biggest fan. The awards
   somebody shows stand beside their name in chat, the member list, stream cards, boards and clips.
   Choose which of yours show, or leave it on Automatic, and see how far your next achievement is.
   There is one for opening the official Matty for Android and one for Matty Plasma (Matty Plugin
-  4.14.0), which the server gives by itself once the app has proved what it is
+  4.14.0), which the server gives by itself once the app has proved what it is, and one for adding
+  your free times (4.16.0), which is yours for as long as they are saved
 - **Your stream and accounts** (the panel's More menu; needs Matty Plugin 4.11.0): your stream's
   title, whether clips of it may be made and downloaded, wiping what is kept for clipping, showing
   your stream in the list again, linking another stream or unlinking it. Connect Twitch, Steam and

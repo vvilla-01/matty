@@ -46,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -199,6 +200,7 @@ internal fun PlansTab(plugin: VillaNetPlugin, host: PluginHost, snap: VnSnapshot
     // When everybody is free stands on top of them all, and of nothing planned as well.
     val freeTimes = freeTimesOffered(access, snap)
     if (freeTimes) KeepFreeTimes(plugin, snap, now, answering = snapError == null)
+    DisposableEffect(plugin) { onDispose { plugin.freeTimes.thanksSaid() } }
     val zone = java.time.ZoneId.systemDefault()
     if (plans.isEmpty() && !freeTimes) {
         PanelMessage(Icons.Outlined.CalendarMonth, NOTHING_PLANNED, nothingPlannedWords(gone, linked), top, action = if (linked) { { PlanButton(plugin) } } else null)

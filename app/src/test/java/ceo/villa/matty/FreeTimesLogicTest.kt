@@ -67,13 +67,24 @@ class FreeTimesLogicTest {
 
     @Test
     fun whoIsCountedIsSaidOnceThereAreTwo() {
-        fun of(vararg who: String) = who.map { id -> people.first { it.userId == "uid-$id" } }
-        assertEquals("", countingWords(emptyList(), me))
-        assertEquals("", countingWords(of("bob"), me))
-        assertEquals("the reader is last", "Counting Bob and you", countingWords(of("me", "bob"), me))
-        assertEquals("Counting Bob, Carol and you", countingWords(of("bob", "carol", "me"), me))
-        assertEquals("a reader who isn't counted", "Counting Alice, Bob and Carol", countingWords(of("alice", "bob", "carol"), me))
-        assertEquals("Counting 4 people", countingWords(of("alice", "bob", "carol", "me"), me))
+        fun of(vararg who: String, days: List<VnFreeDay> = days(best(1))) = countingWords(VnFreeTimes(who.map { id -> people.first { it.userId == "uid-$id" } }, days), me)
+        assertEquals("", of())
+        assertEquals("", of("bob"))
+        assertEquals("the reader is last", "The best time each day for Bob and you", of("me", "bob"))
+        assertEquals("The best time each day for Bob, Carol and you", of("bob", "carol", "me"))
+        assertEquals("a reader who isn't counted", "The best time each day for Alice, Bob and Carol", of("alice", "bob", "carol"))
+        assertEquals("The best time each day for 4 people", of("alice", "bob", "carol", "me"))
+        assertEquals("no day has a time", "Added so far: Bob and Carol", of("bob", "carol", days = days(null, null)))
+        assertEquals("Added so far: 4 people", of("alice", "bob", "carol", "me", days = days(null)))
+    }
+
+    @Test
+    fun aReaderWhoIsNotCountedIsToldSo() {
+        val none = days(null, null)
+        assertEquals("You’re not counted yet.", notCountedWords(VnFreeTimes(people.take(2), days(best(1))), me))
+        assertEquals("also with no time to show", "You’re not counted yet.", notCountedWords(VnFreeTimes(people.take(2), none), me))
+        assertEquals("Nobody has added their free times yet.", notCountedWords(VnFreeTimes(days = none), me))
+        assertEquals("Only Bob has added free times so far.", notCountedWords(VnFreeTimes(listOf(VnFreePerson("uid-bob", "Bob")), none), me))
     }
 
     @Test
@@ -138,9 +149,9 @@ class FreeTimesLogicTest {
     @Test
     fun withoutDaysToShowThereIsOneSentence() {
         val none = days(null, null)
-        assertEquals("Add your work hours to see when everyone’s free.", insteadOfDays(VnFreeTimes(days = none), me))
-        assertEquals("Only you have added your hours so far.", insteadOfDays(VnFreeTimes(listOf(VnFreePerson(me, "Victor")), none), me))
-        assertEquals("Only Bob has added their hours so far.", insteadOfDays(VnFreeTimes(listOf(VnFreePerson("uid-bob", "Bob")), none), me))
+        assertEquals("Nobody has added their free times yet.", insteadOfDays(VnFreeTimes(days = none), me))
+        assertEquals("Only you have added your free times so far.", insteadOfDays(VnFreeTimes(listOf(VnFreePerson(me, "Victor")), none), me))
+        assertEquals("Only Bob has added free times so far.", insteadOfDays(VnFreeTimes(listOf(VnFreePerson("uid-bob", "Bob")), none), me))
         assertEquals("No time in the next two weeks suits enough people.", insteadOfDays(VnFreeTimes(people, none), me))
         assertNull(insteadOfDays(VnFreeTimes(people, days(null, best(2))), me))
     }
@@ -187,9 +198,9 @@ class FreeTimesLogicTest {
     }
 
     @Test
-    fun theLettersBeginWithToday() {
+    fun theNamesBeginWithToday() {
         val fortnight = days(*arrayOfNulls<VnFreeStart>(14))
-        assertEquals(listOf("F", "S", "S", "M", "T", "W", "T"), dayLetters(VnFreeTimes(days = fortnight), Locale.UK))
+        assertEquals(listOf("Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu"), dayNames(VnFreeTimes(days = fortnight), Locale.UK))
     }
 
     @Test
@@ -248,7 +259,7 @@ class FreeTimesLogicTest {
         TimeZone.setDefault(TimeZone.getTimeZone(chicago))
         assertNull(insteadOfDays(free, me))
         assertEquals(14, dayCells(free, me).size)
-        assertEquals("Counting Bob, Carol and Dave", countingWords(free.people, me))
+        assertEquals("The best time each day for Bob, Carol and Dave", countingWords(free, me))
         assertEquals("Monday October 5, 17:30, everyone’s free", dayCells(free, me)[0].said)
         assertEquals("Wednesday October 7, 22:00, all but Bob" to DayLook.Most, dayCells(free, me)[2].let { it.said to it.look })
         val pick = checkNotNull(dayShownOf(free, null)?.best)

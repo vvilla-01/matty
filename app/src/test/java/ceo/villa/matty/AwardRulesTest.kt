@@ -47,6 +47,8 @@ class AwardRulesTest {
     private val phone = VnAchievementKind("android", "Matty for Android", "app", listOf(1), listOf("Official Matty for Android"))
     private val computer = VnAchievementKind("plasma", "Matty Plasma", "app", listOf(1), listOf("Official Matty Plasma"))
 
+    private val times = VnAchievementKind("freetimes", "Free times", "once", listOf(1), listOf("Added free times"))
+
     private fun held(vararg ids: String) = ids.map { VnAwardHeld(id = it, kind = it.substringBefore(':'), label = it) }
 
     @Test
@@ -178,6 +180,22 @@ class AwardRulesTest {
         // The quickest there is, for a board nobody is on yet; a server that checks no app has none to open.
         assertEquals("The quickest is opening the official Matty app.", quickest(listOf(hours, phone)))
         assertEquals("The first comes at 10 hours streamed or watched.", quickest(listOf(hours, radio)))
+    }
+
+    @Test
+    fun freeTimesAreAddedOrTheyAreNot() {
+        assertEquals("Added", stepShort(times, 1))
+        assertEquals("Free times" to "Added their free times", familyHead(times) to familyCounts(times))
+        assertEquals("Free times", awardNameOf("ach:freetimes", listOf(times), emptyList()))
+        // No "0 of 1": what there is to do, until it is done.
+        val without = progressRows(listOf(times), emptyList(), listOf(VnProgress("freetimes", 0, 1))).single()
+        assertEquals("Next: Added free times" to "Add your free times to get it", without.title to without.words)
+        val with = progressRows(listOf(times), listOf(VnStepHeld("freetimes", 1)), listOf(VnProgress("freetimes", 1, 0))).single()
+        assertEquals("Added free times" to "All done", with.title to with.words)
+        assertNull("until the server has answered", progressRows(listOf(times), emptyList(), null).single().words)
+        // They take a minute, so they come before an app to install; a server without them has none to add.
+        assertEquals("The quickest is adding your free times.", quickest(listOf(hours, times, phone)))
+        assertEquals("The quickest is opening the official Matty app.", quickest(listOf(hours, phone)))
     }
 
     @Test

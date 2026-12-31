@@ -3,6 +3,7 @@ package ceo.villa.matty.plugins.villanet
 import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
@@ -10,8 +11,9 @@ import java.time.temporal.WeekFields
 import java.util.Locale
 
 /*
- * The reader's own work hours without anything drawn. The limits are the plugin's own
- * (server/hours.go); it looks at everything again and its word stands.
+ * When the reader is free, as they say it themselves, without anything drawn; the week itself is
+ * FreeWeek's. The limits are the plugin's own (server/hours.go); it looks at everything again and
+ * its word stands.
  */
 
 internal const val SHIFTS_MOST = 14
@@ -21,25 +23,27 @@ internal const val DAYS_OFF_MOST = 20
 private const val OFF_LENGTH_MOST = 365L
 private const val OFF_AHEAD_MOST = 2 * 366L
 
-private val WORKDAYS = listOf(1, 2, 3, 4, 5)
+/** What a save waits for, in the contract's words. */
+internal const val NEEDS_TIMES = "Pick at least one time you’re free."
+internal const val NEEDS_DAYS = "Choose at least one day for each of your times."
+internal const val TOO_MANY_TIMES = "That’s more different times than there’s room for. Use the same times on more days."
 
-/** The server's own sentence for hours on no day, said before it has to. */
-internal const val HOURS_DAYS = "Choose at least one day of the week for each of your hours."
-
-/** What somebody who never entered any starts from: nine to five on weekdays, where the phone is. */
-internal fun firstHours(zone: String): VnHours = VnHours(zone = zone, shifts = listOf(VnShift(WORKDAYS, "09:00", "17:00")))
-
-/** Other hours beside [shifts]: on the days that have none yet. */
-internal fun anotherShift(shifts: List<VnShift>): VnShift {
-    val used = shifts.flatMap { it.days }.toSet()
-    return VnShift(if (used.isEmpty()) WORKDAYS else (0..6).filter { it !in used }, "09:00", "17:00")
+/** What [h] can't be saved without, with the exact times in place of the week when there are any ([exact]); null for nothing. */
+internal fun hoursNeed(h: VnHours, exact: List<VnShift>?): String? = when {
+    exact.orEmpty().any { it.days.isEmpty() } -> NEEDS_DAYS
+    h.shifts.size > SHIFTS_MOST -> TOO_MANY_TIMES
+    !FreeWeek.without(h.shifts).ever -> NEEDS_TIMES
+    else -> null
 }
+
+/** Another row of exact times: an evening, on no day until one is chosen. */
+internal fun anotherTime(): VnShift = VnShift(emptyList(), "18:00", "23:00")
 
 /** Whether [s] ends on the day after it starts. */
 internal fun endsNextDay(s: VnShift): Boolean = s.to <= s.from
 
-/** A new holiday: tomorrow, off work and free. */
-internal fun anotherHoliday(today: LocalDate): VnDaysOff = today.plusDays(1).toString().let { VnDaysOff(it, it) }
+/** A new holiday: tomorrow, and away. */
+internal fun anotherHoliday(today: LocalDate): VnDaysOff = today.plusDays(1).toString().let { VnDaysOff(it, it, away = true) }
 
 /** [o] from [first] on, as long as it was. */
 internal fun startingOn(o: VnDaysOff, first: LocalDate): VnDaysOff {
@@ -67,8 +71,9 @@ internal fun tidiedHours(h: VnHours): VnHours = VnHours(
     off = h.off.map { if (it.away || it.zone == h.zone) it.copy(zone = "") else it }.sortedBy { it.first },
 )
 
-/** Whether [a] and [b] say the same, whenever they were saved. */
-internal fun sameHours(a: VnHours, b: VnHours): Boolean = tidiedHours(a) == tidiedHours(b)
+/** Whether [a] and [b] say the same, whenever they were saved, and however the hours of a week are written that leaves the same times free. */
+internal fun sameHours(a: VnHours, b: VnHours): Boolean =
+    tidiedHours(a).copy(shifts = emptyList()) == tidiedHours(b).copy(shifts = emptyList()) && FreeWeek.without(a.shifts) == FreeWeek.without(b.shifts)
 
 // ---- the week, and time zones --------------------------------------------------------------------
 
@@ -78,12 +83,47 @@ internal fun weekFrom(locale: Locale = Locale.getDefault()): List<Int> {
     return (0..6).map { (first + it) % 7 }
 }
 
-/** A day of the week, 0 for Sunday: the [letter] on its button and its [name] in full. */
-internal data class WeekDay(val number: Int, val letter: String, val name: String)
+/** A day of the week, 0 for Sunday: its [short] name as it is shown, and its [name] in full. */
+internal data class WeekDay(val number: Int, val short: String, val name: String)
 
-/** The buttons of a week, from the day it begins on for the reader. */
-internal fun weekButtons(locale: Locale = Locale.getDefault()): List<WeekDay> = weekFrom(locale).mapNotNull { n ->
-    weekdayOf(n)?.let { WeekDay(n, it.getDisplayName(TextStyle.NARROW_STANDALONE, locale), it.getDisplayName(TextStyle.FULL, locale)) }
+/** The days of a week, from the one it begins on for the reader. */
+internal fun weekDays(locale: Locale = Locale.getDefault()): List<WeekDay> {
+    val short = shortDays(locale)
+    return weekFrom(locale).mapNotNull { n -> weekdayOf(n)?.let { WeekDay(n, short[n], it.getDisplayName(TextStyle.FULL, locale)) } }
+}
+
+/**
+ * The names of the days, Sunday first, short enough to stand seven in a row on a phone. In some languages
+ * the short name is the whole word: in Latin letters its first three do (seg, ter and qua in Portuguese),
+ * and any other script has one letter for each.
+ */
+internal fun shortDays(locale: Locale = Locale.getDefault()): List<String> {
+    fun names(style: TextStyle) = (0..6).map { weekdayOf(it)?.getDisplayName(style, locale).orEmpty() }
+    val short = names(TextStyle.SHORT)
+    if (short.all { it.length <= SHORT_DAY_MOST }) return short
+    val cut = short.map { it.take(3) }
+    val latin = cut.all { name -> name.all { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.LATIN } }
+    return if (latin && cut.distinct().size == 7) cut else names(TextStyle.NARROW)
+}
+
+private const val SHORT_DAY_MOST = 5
+
+/** When a part of a day is, over its column: "6:00–12:00", or "6 AM–12 PM" on such a phone. An evening ends when people go to bed, which isn't said. */
+internal fun partTimes(part: DayPart): String {
+    fun at(minute: Int) = shortClock(clockLabel(LocalTime.of(minute / 60, 0))).removePrefix("0")
+    return if (part == DayPart.Evening) "from ${at(part.from)}" else "${at(part.from)}–${at(part.to)}"
+}
+
+/** A time that is sent as "17:00", as the week and the exact times write it: "17:00", or "5 PM" on such a phone. */
+internal fun timeWords(time: String): String = clockTyped(time)?.let { shortClock(clockLabel(it)) } ?: time
+
+/** What a part of a day says of itself: "Free", "" where they aren't, and for some of it "until 09:00", "from 17:00" or "Partly". */
+internal fun partWords(p: PartFree): String = when {
+    p.none -> ""
+    p.all -> "Free"
+    p.since != null -> "from ${timeWords(p.since)}"
+    p.until != null -> "until ${timeWords(p.until)}"
+    else -> "Partly"
 }
 
 /** A time zone as people say it: the [place] ("Chicago"), and the [region] it is in ("America"), "" for none. */

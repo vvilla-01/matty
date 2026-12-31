@@ -8,25 +8,27 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /*
- * When people work, when they are on holiday, and when everybody is free (server/hours.go and
+ * When people are free, when they are on holiday, and when everybody is free (server/hours.go and
  * free_times.go), from plugin 4.14.0. The server works it out: what it says of others is whether
- * they are free, whether they are away on holiday, and what their clock reads. Nobody's hours but
- * the reader's own ever reach the phone.
+ * they are free, whether they are away on holiday, and what their clock reads. Nobody's free times
+ * but the reader's own ever reach the phone. They are kept as the hours somebody is not free
+ * ([VnShift]), which until plugin 4.16.0 the apps asked for as work hours: the page asks when the
+ * reader is free, and [FreeWeek] turns that into those.
  */
 
-/** All the snapshot says of the free times: a word that moves whenever anybody's hours do. A plugin without them sends none. */
+/** All the snapshot says of the free times: a word that moves whenever anybody's do. A plugin without them sends none. */
 @Serializable
 data class VnFreeTimesRef(val version: String = "")
 
-/** Hours of work on some [days] of the week, 0 for Sunday to 6: `HH:MM` on a 24 hour clock, and a [to] at or before [from] is on the day after. */
+/** Hours in which somebody is not free (or, as exact times, in which they are) on some [days] of the week, 0 for Sunday to 6: `HH:MM` on a 24 hour clock, and a [to] at or before [from] is on the day after. */
 @Serializable
 data class VnShift(val days: List<Int> = emptyList(), val from: String = "", val to: String = "")
 
-/** A holiday, its [first] and [last] day in it (`YYYY-MM-DD`): off work and free, or [away] and not free. [zone] is where they are then, "" for that of their hours, and for one who is away. */
+/** A holiday, its [first] and [last] day in it (`YYYY-MM-DD`): free all day, or [away] and not free. [zone] is where they are then, "" for that of their free times, and for one who is away. */
 @Serializable
 data class VnDaysOff(val first: String = "", val last: String = "", val away: Boolean = false, val zone: String = "")
 
-/** `GET /me/hours`: what the reader entered. Without [set] they never have. No [shifts] is "no fixed hours", free all day. */
+/** `GET /me/hours`: what the reader entered. Without [set] they never have. No [shifts] is free all day, every day. */
 @Serializable
 data class VnHours(
     val set: Boolean = false,
@@ -36,7 +38,7 @@ data class VnHours(
     val savedAt: Long = 0,
 )
 
-/** Somebody who entered their hours. */
+/** Somebody who added their free times. */
 @Serializable
 data class VnFreePerson(val userId: String = "", val who: String = "")
 
@@ -78,7 +80,7 @@ data class VnFreeTimes(
     val asked: VnFreeAsked? = null,
 )
 
-/** The reader's hours as `PUT /me/hours` takes them: all of them, every time. A holiday in the zone of the hours names none. */
+/** The reader's free times as `PUT /me/hours` takes them: all of them, every time. A holiday in the zone of the rest names none. */
 internal fun hoursBody(h: VnHours): JsonObject = buildJsonObject {
     put("zone", h.zone)
     putJsonArray("shifts") {
@@ -107,6 +109,9 @@ internal suspend fun VillaNetApi.myHours(): VnHours = get("/me/hours", VnHours.s
 internal suspend fun VillaNetApi.saveHours(h: VnHours): VnHours = put("/me/hours", hoursBody(h), VnHours.serializer()) ?: h
 
 internal suspend fun VillaNetApi.removeHours() { delete<Unit>("/me/hours", null) }
+
+/** What a server says when it can't read, save or remove them. Before plugin 4.16.0 it calls them work hours, which people took for the times they are free. */
+internal fun freeTimesSaid(words: String): String = words.replace("work hours", "free times")
 
 /**
  * When everybody is free, by the calendar of [zone]; with [at], who is at that time as well, for the

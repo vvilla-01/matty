@@ -7,8 +7,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
-/** The routes for the reader's hours and for when everybody is free, asked of a server that keeps what it was sent. */
+/** The routes for the reader's free times and for when everybody is free, asked of a server that keeps what it was sent. */
 class FreeTimesRoutesTest {
     private val api = "/plugins/$VILLANET_ID/api/v1"
 
@@ -41,7 +42,7 @@ class FreeTimesRoutesTest {
     }
 
     @Test
-    fun noFixedHoursIsSentAsEmptyLists() {
+    fun aWeekThatIsAllFreeIsSentAsEmptyLists() {
         val (_, asked) = asking(200, fixture("hours.json")) { it.saveHours(VnHours(zone = "UTC")) }
         assertEquals(json("""{"zone":"UTC","shifts":[],"off":[]}"""), json(asked.body))
     }
@@ -50,8 +51,20 @@ class FreeTimesRoutesTest {
     fun aRefusalKeepsTheServersSentence() {
         FakePluginServer { FakePluginServer.Answer(400, fixture("refusal-hours-days.json")) }.use { server ->
             val e = runCatching { runBlocking { VillaNetApi(server.client()).saveHours(VnHours(zone = "UTC", shifts = listOf(VnShift()))) } }.exceptionOrNull() as VillaNetException
-            assertEquals("the app says the same before it has to", HOURS_DAYS, e.serverMessage)
+            assertEquals("Choose at least one day of the week for each of your times.", e.serverMessage)
         }
+    }
+
+    @Test
+    fun anOlderServersWorkHoursAreSaidAsFreeTimes() {
+        // Those of plugins 4.14 and 4.15: the words the page no longer has, which would be back on it with the first failure.
+        val said = listOf("did not get through. Try again.", "could not be saved just now. Try again in a moment.", "could not be read just now. Try again in a moment.", "could not be removed just now. Try again in a moment.")
+        said.forEach { assertEquals("Your free times $it", freeTimesSaid("Your work hours $it")) }
+        assertEquals("This server already keeps the free times of 100 people, which is as many as it can.", freeTimesSaid("This server already keeps the work hours of 100 people, which is as many as it can."))
+        val other = "Too many changes in a short time. Wait a few minutes, then try again."
+        assertEquals(other, freeTimesSaid(other))
+        val feature = File("src/main/java/ceo/villa/matty/plugins/villanet/FreeTimesFeature.kt").readText()
+        assertTrue("what is said over Save, and where the page couldn't be read", "d.trouble = freeTimesSaid(refusalOf(r, failure, e))" in feature && "{ read = it.myHours() }?.let(::freeTimesSaid)" in feature)
     }
 
     @Test

@@ -233,8 +233,8 @@ This version works with Matty Plugin 4.0.0 or newer (contract revision 4); voice
 need 4.4.0, last online and Twitch inside Matty need 4.6.0, the kept top clips need 4.7.0,
 levels, looks, the WHIP address, members, voice over TCP, the phone's `bye`, announcements and the
 history cleanup need 4.8.0, changing the plugin's settings needs 4.10.0, the reader's own stream
-and accounts need 4.11.0, work hours and free times need 4.14.0, and a bearer token made by the
-server needs 4.15.0. It covers:
+and accounts need 4.11.0, free times need 4.14.0, a bearer token made by the server needs 4.15.0,
+and the achievement for adding free times needs 4.16.0. It covers:
 
 - The client contract it shares with the plugin (the plugin's `contract/README.md`): the app is
   written for one revision of it, says so when the server's plugin is older ("Matty Plugin needs an
@@ -574,9 +574,14 @@ server needs 4.15.0. It covers:
     minutes while nothing was read, or a time it said has passed), and with `&at=` and `&plan=` 300 ms
     after the last change of a time in the plan editor, or of those two, where a question that is
     overtaken is cancelled on the wire. The server works it out and the app only words it
-    (`FreeTimesLogic.kt`, the contract's words). The reader's own hours are the page
+    (`FreeTimesLogic.kt`, the contract's words). The reader's own free times are the page
     `Route.Plugin(id, mapOf("hours" to "1"))`: `GET`, `PUT` and `DELETE /me/hours`, held in memory
-    while it is open and never written down
+    while it is open and never written down. The page asks when somebody **is** free, with a week to
+    press or exact times, and the plugin keeps `shifts`, when they are **not**: `FreeWeek.kt` turns
+    the one into the other and back, by the contract's rules, whose every case (`free-weeks.json`)
+    `FreeWeekTest` goes through. The word "work" is nowhere on it: asked for their work hours, people
+    typed in the times they are free. A plugin older than 4.16.0 still says it when it can't read or
+    save them, and there it is replaced
 - LIVE rings on streamers' avatars and a "Live on <name>" card with **Watch** on their profiles
 - The composer guard that refuses a bare Broadcast Box token
 - The three checks below, through `checks()`
@@ -754,8 +759,9 @@ request is answered again. The web panel is never refused.
 A pass with Matty's own certificate also earns the person the achievement `android`, "Official Matty
 for Android", from Matty Plugin 4.14.0 (Matty Plasma's proof earns `plasma`). The app does nothing for
 it and is told nothing of it: it comes with the boards like any other. Such a family counts in the unit
-`app`: opened or not, one step and one coin (`AwardRules.kt`, `VillaNetAwards.kt`). For a family this app
-has no coin of, `coin()` draws the 24/7 channels'.
+`app`: opened or not, one step and one coin (`AwardRules.kt`, `VillaNetAwards.kt`). So does `freetimes`,
+"Added free times", from Matty Plugin 4.16.0, in the unit `once`: held for as long as somebody's free
+times are saved. For a family this app has no coin of, `coin()` draws the 24/7 channels'.
 
 What it cannot do: Android attests an app's first certificate, the RSA one, never the ML-DSA one,
 so the post-quantum signature protects installs and updates on the phone but cannot be proved to a

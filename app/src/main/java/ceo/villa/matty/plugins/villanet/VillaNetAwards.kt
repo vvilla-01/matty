@@ -118,7 +118,8 @@ object VillaNetAwardLogic {
         "podium" to listOf(R.drawable.vn_ach_podium_1, R.drawable.vn_ach_podium_2, R.drawable.vn_ach_podium_3, R.drawable.vn_ach_podium_4, R.drawable.vn_ach_podium_5, R.drawable.vn_ach_podium_6),
         "thumbs" to listOf(R.drawable.vn_ach_thumbs_1, R.drawable.vn_ach_thumbs_2, R.drawable.vn_ach_thumbs_3, R.drawable.vn_ach_thumbs_4, R.drawable.vn_ach_thumbs_5, R.drawable.vn_ach_thumbs_6),
         "channel" to listOf(R.drawable.vn_ach_channel_1, R.drawable.vn_ach_channel_2, R.drawable.vn_ach_channel_3, R.drawable.vn_ach_channel_4, R.drawable.vn_ach_channel_5, R.drawable.vn_ach_channel_6),
-        // Matty's official apps: one step, so one coin.
+        // Free times and Matty's official apps: one step, so one coin.
+        "freetimes" to listOf(R.drawable.vn_ach_freetimes_1),
         "android" to listOf(R.drawable.vn_ach_android_1),
         "plasma" to listOf(R.drawable.vn_ach_plasma_1),
     )
