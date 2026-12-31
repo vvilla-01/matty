@@ -564,8 +564,8 @@ internal fun buildInline(
                         append(" "); append(el.code); append(" ")
                     }
                     is MdInline.Link -> if (inLink) walk(el.children) else {
-                        // Words that are themselves an address of another site than the link's: the
-                        // tap asks first, naming where it really goes.
+                        // Words that are an address of another site than the link's, or have one among
+                        // them: the tap asks first, naming where it really goes.
                         val elsewhere = linkTextNamesAnotherHost(shownText(el.children), el.url)
                         val tapped = interactive && taps < MOST_TAPS
                         if (tapped) pushStringAnnotation(LinkUrlTag, el.url)

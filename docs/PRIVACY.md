@@ -212,12 +212,16 @@ exact origin), never with the header that marks a request as the app's own, so a
 the app ask a server or one of its plugins for something on your behalf.
 
 **Links and other people's servers.** Settings → Chat has two switches for this. **Ask before opening
-links** shows the site a link really goes to before anything opens (a link whose words name another
-site is always asked about). **Load pictures from other sites**, switched off, leaves GIFs and
-pictures that are not on your server waiting for a tap, so that no other site learns that you looked,
-and turns GIF search off. The mark in a picture's corner says which it was: a shield when your server handed
-it out, a yellow triangle when it came straight from its site, which then saw your phone's address. Which site
-or server that was is kept with the picture in the app's picture cache, and goes with it.
+links** shows the site a link really goes to before anything opens. A link whose words show another
+site's address is always asked about, also with other words around it. There a name counts when it ends
+in a country's two letters, or in .com, .org, .dev and the like. What may as well be a file, something in
+code or a new sentence ("build.sh", "user.id", "here.It"), or has a rarer ending, counts with www. or
+https:// in front, and a number ("1.2.3.4") with https://. **Load pictures from other sites**, switched
+off, leaves GIFs and pictures that are not on your server waiting for a tap, so that no other site learns
+that you looked, and turns GIF search off. The mark in a picture's corner says which it was: a shield when
+your server handed it out, a yellow triangle when it came straight from its site, which then saw your
+phone's address. Which site or server that was is kept with the picture in the app's picture cache, and
+goes with it.
 
 **Links to videos in other apps.** Matty asks Android whether OpenTubeX or FreeTube is installed. A link to
 a video that you tap goes to them as Settings → Chat has it. They get the address and nothing else. Matty

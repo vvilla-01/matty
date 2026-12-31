@@ -17,7 +17,7 @@ interface ChatActions {
     fun openUrl(url: String)
     /** A YouTube or Spotify card's link: in their app when it is installed, otherwise as [openUrl] opens it. */
     fun openInApp(url: String) = openUrl(url)
-    /** A link whose words name another site: it goes to [host], and opens once the person says so. */
+    /** A link whose words show another site's address: it goes to [host], and opens once the person says so. */
     fun confirmUrl(url: String, host: String) = openUrl(url)
     /** A long press on a link: where it goes, to copy or open. */
     fun showLink(url: String) {}

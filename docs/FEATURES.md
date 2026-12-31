@@ -166,7 +166,7 @@ ready).
   and mentions load further pages as you scroll
 - Menus in a bot's message or a plugin's dialog that ask for a person or a channel, with a search
 - **Ask before opening links** (Settings › Chat) shows the site a link really goes to before it
-  opens. A link whose words name another site always asks
+  opens. A link whose words show another site's address always asks, also with other words around it
 - **Load pictures from other sites** (Settings › Chat): off, GIFs and pictures that are not on your
   server wait for a tap, and GIF search is turned off
 - GIFs, pictures and link previews from other sites come from your server's own copy where it has one
