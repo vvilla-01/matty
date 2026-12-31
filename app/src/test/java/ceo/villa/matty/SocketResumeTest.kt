@@ -3,6 +3,7 @@ package ceo.villa.matty
 import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.api.MattermostSocket
 import ceo.villa.matty.data.api.SocketState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.ProtocolException
 
 /**
  * Mattermost sends "hello" only on a fresh connection: a connection that resumes (with its id and
@@ -28,7 +30,8 @@ import org.junit.Test
  * authentication challenge. It sends no reply either when the upgrade's Authorization header signed
  * the connection in, so a quiet live connection proves itself only by staying open 10 s. A resumed
  * connection that drops before any frame came and before it was open 10 s has the token checked and
- * backs off further.
+ * backs off further. So has an upgrade refused with 401, which something in front of the server may
+ * say as well: only the end of the session ends the tries.
  */
 class SocketResumeTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + CoroutineExceptionHandler { _, _ -> })
@@ -48,6 +51,8 @@ class SocketResumeTest {
         fun open() = listener.onOpen(this, Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(101).message("Switching Protocols").build())
         fun hello(id: String) = listener.onMessage(this, """{"event":"hello","data":{"connection_id":"$id"},"broadcast":{},"seq":0}""")
         fun drop() = listener.onClosed(this, 1006, "")
+        /** The upgrade is answered with [code] in place of a connection. */
+        fun refuse(code: Int) = listener.onFailure(this, ProtocolException("Expected HTTP 101 response but was '$code'"), Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("Refused").build())
         /**
          * A reply from the server (here the OK Mattermost sends to the challenge when the upgrade's
          * header did not sign in); any frame proves a resumed connection.
@@ -59,14 +64,15 @@ class SocketResumeTest {
     private val opened = mutableListOf<FakeSocket>()
     private var unauthorized = 0
     private var now = 0L
-    /** Each wait before a new attempt, in ms; the next attempt follows at once. */
+    /** Each wait before a new attempt, in ms; the next attempt follows at once, or when [waiting] is over. */
     private val waits = mutableListOf<Long>()
+    private var waiting: CompletableDeferred<Unit>? = null
 
     private fun socket(): MattermostSocket {
         val client = MattermostClient("https://chat.example.test", "token", OkHttpClient())
         client.onUnauthorized = { unauthorized++ }
         val factory = WebSocket.Factory { req, l -> FakeSocket(req, l).also { opened += it } }
-        return MattermostSocket(client, OkHttpClient(), scope, clock = { now }, sockets = factory, pause = { waits += it })
+        return MattermostSocket(client, OkHttpClient(), scope, clock = { now }, sockets = factory, pause = { waits += it; waiting?.await() })
     }
 
     private fun activeSent(s: FakeSocket) = s.sent.count { "user_update_active_status" in it }
@@ -181,6 +187,30 @@ class SocketResumeTest {
         socket.connect()
         opened.single().apply { open(); drop() }
         assertEquals(1, unauthorized)
+    }
+
+    @Test fun anUpgradeRefusedWith401IsCheckedAndTriedAgainWithGrowingWaits() {
+        val socket = socket()
+        socket.connect()
+        repeat(3) { opened.last().refuse(401) }
+        assertEquals("the client checks the session each time", 3, unauthorized)
+        assertEquals(listOf(1_000L, 2_000L, 4_000L), waits)
+        opened.last().apply { open(); hello("c1") }
+        assertEquals(SocketState.Connected, socket.state.value)
+    }
+
+    @Test fun aSessionThatIsOverEndsTheTries() {
+        val socket = socket()
+        waiting = CompletableDeferred()
+        socket.connect()
+        opened.single().refuse(401)
+        assertEquals(1, unauthorized)
+        // The client found the session over, which stops the repository and its socket.
+        socket.disconnect()
+        waiting?.complete(Unit)
+        socket.kick()
+        assertEquals("no attempt after it", 1, opened.size)
+        assertEquals(SocketState.Disconnected, socket.state.value)
     }
 
     // Mattermost closes the connection instead (the test above); a server that does reply FAIL is heard too.

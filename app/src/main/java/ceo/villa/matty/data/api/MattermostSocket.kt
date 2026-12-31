@@ -262,12 +262,11 @@ class MattermostSocket(
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dropped(webSocket)
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            Log.w("MattySocket", "socket failure: ${t.message}")
-            if (response?.code == 401) {
-                // The token is gone or revoked; a reconnect loop would be pointless.
-                wanted = false
-                client.onUnauthorized?.invoke()
-            }
+            // Off a phone (the unit tests) Log is a stub that throws: a log line never ends the tries.
+            runCatching { Log.w("MattySocket", "socket failure: ${t.message}") }
+            // The token may be gone, or something in front of the server said this: the client checks.
+            // The tries go on with their growing waits, until a session that is over ends them ([disconnect]).
+            if (response?.code == 401) client.onUnauthorized?.invoke()
             dropped(webSocket)
         }
     }
