@@ -382,7 +382,10 @@ and the achievement for adding free times needs 4.16.0. It covers:
   goes at once, unless the server asked for a wait), and
   after about two minutes of such attempts voice fails with that sentence and tells the server it
   left (`POST /voice/leave`, tried again as a leave is), so the person does not stay in the
-  channel.
+  channel. Whatever keeps the connection away, voice is given up after 30 minutes in a row without
+  one: it fails with "No connection for 30 minutes, so Matty stopped trying.", without the leaving
+  sound, and the server is told in the same way. The time runs from the loss (or from a join's
+  first try that failed), through every try and every wait, until voice connects.
   A second WebRTC factory for voice (`VoiceRtc`: voice attributes, mono,
   WebRTC's own echo canceller, noise suppressor and gain control) is made when a call starts and
   released when it ends; the streams' factory is not touched. Mute stops the recording
@@ -413,8 +416,8 @@ and the achievement for adding free times needs 4.16.0. It covers:
   (`VoiceSounds.kt`, from `res/raw`, made by `tools/sounds/make-voice-sounds.py`) play on the
   call's own output (voice communication) while **Voice sounds** is on (Settings › Voice): two
   rising notes on the first connection of a join and on your own move, two falling ones when you
-  leave or voice ends for you (not after a join that never connected, played before the call's
-  audio is let go), one high note when somebody joins your channel and one lower note when
+  leave or voice ends for you (not after a join that never connected, nor when voice is given up
+  after 30 minutes without a connection; played before the call's audio is let go), one high note when somebody joins your channel and one lower note when
   somebody leaves it (compared by person, by account or else by name, against a baseline taken
   again, silently, whenever your channel changes, the voice server's `connected` flips, the
   snapshot goes or the call is not up; no session of your own account counts), never while you

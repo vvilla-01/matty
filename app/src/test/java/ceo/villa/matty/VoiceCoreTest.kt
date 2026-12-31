@@ -679,6 +679,91 @@ class VoiceCoreTest {
         assertEquals("the one before the loss and this one are two in a row", sentence, core.waitWords.value)
     }
 
+    /** Moves the clock on by [ms], with every join in that time answered by nothing. */
+    private fun unanswered(core: VoiceCore, port: FakePort, ms: Long) {
+        val until = port.clock + ms
+        while (port.clock < until) {
+            val joins = port.joins.size
+            port.advance(minOf(100, until - port.clock))
+            if (port.joins.size != joins) core.refused(port.lastAttempt, voiceRefusalOf(null, null, 0, "Matty"))
+        }
+    }
+
+    /**
+     * Half an hour in a row without a connection, though every try had its turn: voice fails and
+     * says so, the server is told, and no sound plays.
+     */
+    @Test
+    fun aConnectionAwayForHalfAnHourIsGivenUp() {
+        val (core, port) = connected()
+        // However long the connection was there, the time runs from its loss.
+        port.advance(3_600_000)
+        core.link(port.lastAttempt, VoiceLink.Failed)
+        unanswered(core, port, 1_799_900)
+        assertEquals(VoiceStatus.Reconnecting, core.status.value)
+        assertTrue("the tries went on all the time", port.joins.size > 100)
+        unanswered(core, port, 100)
+        assertEquals(VoiceStatus.Failed("No connection for 30 minutes, so Matty stopped trying."), core.status.value)
+        assertEquals("the server is told the phone left", "end+leave", port.calls.last())
+        assertEquals("the channel to join again", 1, core.lastChannel.value)
+        assertEquals("no leaving sound", listOf(VoiceSound.Joined), port.sounds)
+        val joins = port.joins.size
+        port.advance(3_600_000)
+        assertEquals("nothing more is tried", joins, port.joins.size)
+        assertEquals(1, port.calls.count { it.startsWith("end") })
+    }
+
+    /** Waiting for a network, or for a server that asks for a wait, is time without a connection as well. */
+    @Test
+    fun aWaitForANetworkOrForTheServerIsGivenUpAfterHalfAnHourToo() {
+        val (core, port) = connected()
+        port.online = false
+        core.network(false)
+        port.advance(1_799_999)
+        assertEquals(VoiceStatus.Reconnecting, core.status.value)
+        port.advance(1)
+        assertTrue(core.status.value is VoiceStatus.Failed)
+        port.online = true
+        core.network(true, 101)
+        assertEquals("a network that comes later joins nothing", 1, port.joins.size)
+
+        // A first join that never connects, refused again and again with a wait of ten minutes.
+        val port2 = FakePort()
+        val joining = VoiceCore(port2)
+        joining.join(1, muted = true, userId = "u-dave")
+        val busy = voiceRefusalOf(503, "Talk is off.", 600_000, "Matty")
+        joining.refused(port2.lastAttempt, busy)
+        repeat(2) { port2.advance(600_000); joining.refused(port2.lastAttempt, busy) }
+        port2.advance(599_999)
+        assertEquals(VoiceStatus.Reconnecting, joining.status.value)
+        port2.advance(1)
+        assertTrue(joining.status.value is VoiceStatus.Failed)
+        assertTrue(port2.sounds.isEmpty())
+    }
+
+    /** The half hour is one in a row: a connection ends it, and so does leaving. */
+    @Test
+    fun aConnectionOrALeaveStartsTheHalfHourAgain() {
+        val (core, port) = connected()
+        core.link(port.lastAttempt, VoiceLink.Failed)
+        unanswered(core, port, 1_780_000)
+        val joins = port.joins.size
+        port.advanceUntil("the next join") { port.joins.size != joins }
+        core.answered(port.lastAttempt, joined)
+        core.link(port.lastAttempt, VoiceLink.Connected)
+        port.advance(1_800_000)
+        assertEquals("connected in time, it stays", VoiceStatus.Connected, core.status.value)
+        core.link(port.lastAttempt, VoiceLink.Failed)
+        unanswered(core, port, 1_780_000)
+        assertEquals("counted from the new loss", VoiceStatus.Reconnecting, core.status.value)
+
+        core.leave()
+        core.join(1, muted = true, userId = "u-dave")
+        core.refused(port.lastAttempt, voiceRefusalOf(null, null, 0, "Matty"))
+        unanswered(core, port, 1_780_000)
+        assertEquals("counted from the new join", VoiceStatus.Reconnecting, core.status.value)
+    }
+
     /**
      * A move the voice server didn't answer during a join comes back as 503 "The voice server did
      * not answer." with retryAfterMs: waited out as the server asks, with its sentence, and tried again.

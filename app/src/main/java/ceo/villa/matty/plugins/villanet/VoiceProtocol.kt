@@ -82,6 +82,9 @@ internal fun endSentence(code: String, reason: String): String = reason.ifBlank 
  */
 internal fun unreachableSentence(server: String): String = "Can't reach the voice port of $server. The network may block it."
 
+/** What voice says once it has had no connection for [VoiceCore.GIVE_UP_MS] and tries no more. */
+internal const val VOICE_GAVE_UP = "No connection for 30 minutes, so Matty stopped trying."
+
 /** What a refused join or move means: wait and try again, or stop. */
 internal enum class VoiceRetry { Wait, Stop }
 

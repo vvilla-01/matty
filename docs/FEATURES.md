@@ -355,7 +355,8 @@ ready).
   voice screen while a join it turned away for a while is waited out, voice joining again by
   itself when the connection goes (at once when the phone loses its network or moves to another,
   as from Wi-Fi to mobile data), with "Reconnecting…" and nobody shown talking while the
-  connection is down, a sentence when the network keeps the voice port out of reach (from Matty
+  connection is down (after 30 minutes without one Matty stops trying, and says so), a sentence
+  when the network keeps the voice port out of reach (from Matty
   Plugin 4.8.0, voice over TCP where the server's admins switch it on, and a leave the server
   hears at once),
   a notification with Mute and Leave, the call's output on the speaker, the phone, a headset or
