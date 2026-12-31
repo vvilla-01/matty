@@ -14,7 +14,6 @@ import androidx.emoji2.text.MetadataRepo
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
-import ceo.villa.matty.data.api.ApiException
 import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.net.ConnectionLost
 import ceo.villa.matty.data.net.Downloader
@@ -34,6 +33,7 @@ import ceo.villa.matty.data.session.SessionStore
 import ceo.villa.matty.plugins.PluginRegistry
 import ceo.villa.matty.plugins.villanet.StreamService
 import ceo.villa.matty.plugins.villanet.VoiceService
+import ceo.villa.matty.push.PushPlan
 import ceo.villa.matty.service.BackgroundSocket
 import ceo.villa.matty.service.ConnectionService
 import ceo.villa.matty.service.Notifier
@@ -849,21 +849,20 @@ class SessionManager(private val c: AppContainer) {
     private var confirming = false
 
     /**
-     * The server answered 401. Confirm with one /users/me (a stray 401 shouldn't sign anyone
-     * out), then treat the session as over: wipe it here and ask the user to sign in again.
+     * The server answered 401. Confirm with /users/me, asked as after a push that says so
+     * ([PushPlan.sessionAsked]): only Mattermost's own 401, given twice, ends the session, never a
+     * stray one or the page of something in front of the server. Then treat the session as over:
+     * wipe it here and ask the user to sign in again.
      */
     private suspend fun confirmSessionEnded(repo: ChatRepository) {
         if (confirming || _current.value !== repo) return
         confirming = true
-        val dead = try {
-            repo.client.me(); false
-        } catch (e: ApiException) {
-            e.status == 401
-        } catch (e: Exception) {
-            false
+        val check = try {
+            PushPlan.sessionAsked(repo.server.userId) { repo.client.me() }
+        } finally {
+            confirming = false
         }
-        confirming = false
-        if (!dead || _current.value !== repo) return
+        if (check != PushPlan.SessionCheck.OVER || _current.value !== repo) return
         val server = repo.server
         teardown(repo)
         _current.value = null

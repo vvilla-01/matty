@@ -101,6 +101,16 @@ class EndedServerTest {
         assertTrue("activateOrStop(c.sessionStore.active)" in body(app, "private fun dropEnded("))
     }
 
+    @Test fun onlyMattermostsOwnWordEndsTheSessionInUse() {
+        // Asked as after a push that says so: SessionCheckTest holds what counts.
+        val confirm = body(app, "private suspend fun confirmSessionEnded(")
+        inOrder(
+            confirm, "if (confirming || _current.value !== repo) return", "confirming = true",
+            "PushPlan.sessionAsked(repo.server.userId) { repo.client.me() }", "finally", "confirming = false",
+            "if (check != PushPlan.SessionCheck.OVER || _current.value !== repo) return", "teardown(repo)", "c.sessionStore.remove(server.id)", "c.wipeSessionData()",
+        )
+    }
+
     @Test fun comingBackToTheAppPaysWhatPushOwes() {
         inOrder(body(app, "fun onForeground("), "if (fg) c.push.cameToFront()", "val repo = _current.value ?: return")
         val front = body(center, "fun cameToFront()")

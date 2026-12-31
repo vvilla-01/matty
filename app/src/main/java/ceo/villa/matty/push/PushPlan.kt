@@ -187,7 +187,7 @@ object PushPlan {
         }
     }
 
-    /** What `GET /users/me` said about a session the server sent `ended` for. */
+    /** What `GET /users/me` said about a session that may be over: the server sent `ended` for it, or a 401. */
     enum class SessionCheck {
         /** Refused with Mattermost's own 401: the session is over. */
         OVER,
@@ -211,7 +211,7 @@ object PushPlan {
     }
 
     /**
-     * Whether a session the server sent `ended` for is over: `/users/me` ([me]) is asked, and a 401
+     * Whether a session that may be over ([SessionCheck]) is: `/users/me` ([me]) is asked, and a 401
      * is asked once more after [pause]; the session is over only when both are Mattermost's own
      * 401. An answer for the person at either look means it lives.
      */

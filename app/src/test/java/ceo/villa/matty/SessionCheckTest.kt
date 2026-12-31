@@ -21,8 +21,8 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * What `GET /users/me` says about a session the server sent `ended` for, through a real
- * [MattermostClient]: only Mattermost's own 401, given twice, ends it.
+ * What `GET /users/me` says about a session that may be over (the server sent `ended` for it, or
+ * answered 401), through a real [MattermostClient]: only Mattermost's own 401, given twice, ends it.
  */
 class SessionCheckTest {
     private enum class Answer { MATTERMOST_401, PAGE_401, UNAVAILABLE, OFFLINE, SOMEBODY_ELSE, THE_PERSON }

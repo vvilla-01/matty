@@ -33,6 +33,7 @@ import ceo.villa.matty.data.session.PolicyKeeper
 import ceo.villa.matty.data.session.ServerPolicy
 import ceo.villa.matty.data.session.SystemWideKeeper
 import ceo.villa.matty.data.session.TwoFactor
+import ceo.villa.matty.service.OneOff
 import ceo.villa.matty.ui.chat.JUMP_MAX
 import ceo.villa.matty.ui.chat.JUMP_PAGE
 import ceo.villa.matty.ui.chat.JUMP_WAIT_MS
@@ -484,7 +485,8 @@ class ChatRepository(
             currentCoroutineContext().ensureActive()
             // Off a phone (the unit tests) Log is a stub that throws: a log line never ends the tries.
             runCatching { Log.e("Matty", "bootstrap failed", t) }
-            // A 401 here is handled by the session manager (sign in again), not shown as an outage.
+            // Mattermost's own 401 here is handled by the session manager (sign in again). Any other
+            // refusal is said as it is: neither is shown as an outage.
             unreached.value = !TwoFactor.isRequired(t) && t !is ceo.villa.matty.data.api.ApiException && !ceo.villa.matty.data.net.NetErrors.isUntrustedCert(t)
             // This server was reached over TLS at sign-in, so "no HTTPS here" never applies:
             // only a rejected certificate is worth calling out.
@@ -2648,11 +2650,13 @@ internal fun pendingCreateAt(clock: Long, newestHeld: Long?): Long =
 /**
  * Whether a start whose reads failed with [failure] is tried again: every failure but two-factor
  * authentication the account still needs, and a server answer other than 408, 429 or 500 and
- * above. An untrusted certificate is tried again; nothing about it is ever accepted.
+ * above. A 401 that is not Mattermost's own ([OneOff.mattermosts401]) is no answer of the server's
+ * and is tried again. So is an untrusted certificate; nothing about it is ever accepted.
  */
 internal fun startTriedAgain(failure: Throwable): Boolean = when {
     TwoFactor.isRequired(failure) -> false
-    failure is ceo.villa.matty.data.api.ApiException -> failure.status == 408 || failure.status == 429 || failure.status >= 500
+    failure is ceo.villa.matty.data.api.ApiException -> failure.status == 408 || failure.status == 429 || failure.status >= 500 ||
+        failure.status == 401 && !OneOff.mattermosts401(failure)
     else -> true
 }
 

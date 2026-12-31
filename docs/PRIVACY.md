@@ -64,12 +64,13 @@ changed or that the notification is off, and when you sign out.
 **Your session, on the device.** Tokens are sealed with an AES-256-GCM key in the Android
 Keystore (in the StrongBox security chip where the phone has one); nothing is backed up or
 transferred to another device. If the server revokes or expires the session, Matty notices,
-wipes it, and asks you to sign in again. Signing out ends the session on the server (retrying
-later if the server can't be reached) and removes cached pictures and files, web sign-in
-cookies, and that server's drafts, unsent messages and message notifications from the phone. What
-you were writing on the other servers you are signed in to stays. It also takes that server's push
-registration away: from your UnifiedPush app at once, and from the server just before the session
-is ended there.
+wipes it, and asks you to sign in again. It does so only when Mattermost itself says that the
+session is over: a sign-in page of something in front of the server signs nobody out. Signing out
+ends the session on the server (retrying later if the server can't be reached) and removes cached
+pictures and files, web sign-in cookies, and that server's drafts, unsent messages and message
+notifications from the phone. What you were writing on the other servers you are signed in to stays.
+It also takes that server's push registration away: from your UnifiedPush app at once, and from the
+server just before the session is ended there.
 
 **Push notifications (UnifiedPush).** Off until you switch them on (Settings → Notifications), and
 only for servers whose Matty Plugin is 4.1.0 or newer with push switched on. When they are on, for

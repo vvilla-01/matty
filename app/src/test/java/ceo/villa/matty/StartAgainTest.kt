@@ -221,6 +221,8 @@ class StartAgainTest {
             refused(504) to true,
             refused(400) to false,
             refused(401) to false,
+            // A 401 without Mattermost's own words comes from something in front of the server.
+            ApiException(401, null, "HTTP 401") to true,
             refused(403) to false,
             refused(404) to false,
             refused(403, TwoFactor.REQUIRED_ID) to false,
