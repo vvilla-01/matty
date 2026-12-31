@@ -14,7 +14,6 @@ import ceo.villa.matty.data.api.Preference
 import ceo.villa.matty.data.api.Reaction
 import ceo.villa.matty.data.api.SidebarCategory
 import ceo.villa.matty.data.api.Team
-import ceo.villa.matty.data.api.TeamUnread
 import ceo.villa.matty.data.api.User
 import ceo.villa.matty.data.api.UserThread
 import ceo.villa.matty.data.api.WebappPlugin
@@ -181,7 +180,6 @@ class ChatRepository(
     /** The admin's system-wide notification, which every page of this server makes room for. Known before [ready]. */
     val systemWide = SystemWideKeeper(server.dismissedNotification, rememberDismissed)
     val teams = MutableStateFlow<List<Team>>(emptyList())
-    val teamUnreads = MutableStateFlow<Map<String, TeamUnread>>(emptyMap())
     /** null means the Home (direct messages) space is selected. */
     val currentTeamId = MutableStateFlow<String?>(null)
     val channels = MutableStateFlow<Map<String, Channel>>(emptyMap())
@@ -320,13 +318,26 @@ class ChatRepository(
         else -> ch.displayName.ifBlank { ch.name }
     }
 
-    fun unreadOf(ch: Channel, m: ChannelMember? = members.value[ch.id]): ChannelUnread {
+    fun unreadOf(ch: Channel, m: ChannelMember? = members.value[ch.id], collapsed: Boolean = collapsedThreads): ChannelUnread {
         if (m == null) return ChannelUnread(false, 0, false)
-        val crt = collapsedThreads
-        val total = if (crt) ch.totalMsgCountRoot else ch.totalMsgCount
-        val read = if (crt) m.msgCountRoot else m.msgCount
-        val mentions = if (crt) m.mentionCountRoot else m.mentionCount
+        val total = if (collapsed) ch.totalMsgCountRoot else ch.totalMsgCount
+        val read = if (collapsed) m.msgCountRoot else m.msgCount
+        val mentions = if (collapsed) m.mentionCountRoot else m.mentionCount
         return ChannelUnread(total > read, mentions, m.isMuted)
+    }
+
+    /**
+     * What each team's channels among [all] add up to, for its badge: unread when one of them is that isn't
+     * muted, and every mention. Direct and group messages belong to no team.
+     */
+    fun teamUnreads(all: Collection<Channel>, held: Map<String, ChannelMember>, collapsed: Boolean = collapsedThreads): Map<String, ChannelUnread> {
+        val teams = HashMap<String, ChannelUnread>()
+        for (ch in all) if (ch.teamId.isNotEmpty()) {
+            val u = unreadOf(ch, held[ch.id], collapsed)
+            val sum = teams[ch.teamId]
+            teams[ch.teamId] = ChannelUnread(sum?.unread == true || (u.unread && !u.muted), (sum?.mentions ?: 0) + u.mentions, muted = false)
+        }
+        return teams
     }
 
     fun isFlagged(postId: String) = preferences.value.any { it.category == "flagged_post" && it.name == postId && it.value == "true" }
@@ -459,7 +470,6 @@ class ChatRepository(
                 scope.async { config.value = readConfig() },
                 scope.async { teams.value = client.myTeams().filter { it.deleteAt == 0L }.sortedBy { it.displayName.lowercase() } },
                 scope.async { preferences.value = client.preferences() },
-                scope.async { refreshTeamUnreads() },
                 // Not part of what "ready" waits for or fails on: it looks after itself.
                 scope.async { refreshPlugins() },
             )
@@ -610,10 +620,6 @@ class ChatRepository(
         failed.firstOrNull()?.let { throw it }
     }
 
-    suspend fun refreshTeamUnreads() {
-        teamUnreads.value = runCatchingCancellable { client.myTeamUnreads() }.getOrDefault(emptyList()).associateBy { it.teamId }
-    }
-
     private suspend fun loadCustomEmojis() {
         if (config.value["EnableCustomEmoji"] != "true") return
         val all = ArrayList<CustomEmoji>()
@@ -647,7 +653,6 @@ class ChatRepository(
             if (!startTriedAgain(failure)) break
         }
         runCatchingCancellable {
-            refreshTeamUnreads()
             prefs.await()
             activeChannelId.value?.let { refreshChannel(it, stood[it]) }
             timelines.value.keys.filter { it != activeChannelId.value }.forEach { id ->
@@ -999,7 +1004,6 @@ class ChatRepository(
     /** Joined whatever comes of this: when it can't be read now, the event the server sends brings the team. */
     private suspend fun teamJoined(teamId: String) {
         runCatchingCancellable { loadTeams() }
-        refreshTeamUnreads()
         if (teams.value.any { it.id == teamId }) selectTeam(teamId)
     }
 
@@ -2491,11 +2495,6 @@ class ChatRepository(
                     mentionCount = mem.mentionCount + 1,
                     mentionCountRoot = mem.mentionCountRoot + if (isRoot) 1 else 0,
                 ))
-            }
-            val teamId = e.data.str("team_id").orEmpty()
-            if (teamId.isNotEmpty() && teamId != currentTeamId.value) teamUnreads.update { m ->
-                val u = m[teamId] ?: TeamUnread(teamId)
-                m + (teamId to u.copy(msgCount = u.msgCount + counted, mentionCount = u.mentionCount + if (mentioned) 1 else 0))
             }
         }
         val channelType = e.data.str("channel_type").orEmpty()

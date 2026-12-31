@@ -145,17 +145,6 @@ data class Team(
 )
 
 @Serializable
-data class TeamUnread(
-    @SerialName("team_id") val teamId: String,
-    @SerialName("msg_count") val msgCount: Long = 0,
-    @SerialName("mention_count") val mentionCount: Long = 0,
-    @SerialName("msg_count_root") val msgCountRoot: Long = 0,
-    @SerialName("mention_count_root") val mentionCountRoot: Long = 0,
-    @SerialName("thread_count") val threadCount: Long = 0,
-    @SerialName("thread_mention_count") val threadMentionCount: Long = 0,
-)
-
-@Serializable
 data class Channel(
     val id: String,
     @SerialName("team_id") val teamId: String = "",

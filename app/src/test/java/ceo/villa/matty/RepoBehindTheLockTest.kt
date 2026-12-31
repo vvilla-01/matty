@@ -56,7 +56,7 @@ class RepoBehindTheLockTest {
         asked += "${req.method} $path"
         val body = when {
             path.endsWith("/config/client") -> JsonObject(config.mapValues { JsonPrimitive(it.value) }).toString()
-            path.endsWith("/plugins/webapp") || path.endsWith("/teams/unread") -> "[]"
+            path.endsWith("/plugins/webapp") -> "[]"
             else -> "{}"
         }
         Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")

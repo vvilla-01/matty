@@ -91,7 +91,7 @@ class StartAgainTest {
             val (code, body) = refuse?.let { (status, id) -> status to """{"id":"$id","message":"Refused here","status_code":$status}""" } ?: (200 to when {
                 isMe -> MattermostJson.encodeToString(User.serializer(), User("u-alice", "alice", firstName = "Alice"))
                 path.endsWith("/config/client") -> """{"SiteName":"Chat"}"""
-                path.endsWith("/users/me/teams") || path.endsWith("/users/me/preferences") || path.endsWith("/users/me/teams/unread") -> "[]"
+                path.endsWith("/users/me/teams") || path.endsWith("/users/me/preferences") -> "[]"
                 path.endsWith("/plugins/webapp") || path.endsWith("/users/status/ids") -> "[]"
                 else -> "{}"
             })

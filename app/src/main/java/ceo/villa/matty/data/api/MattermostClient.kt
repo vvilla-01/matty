@@ -370,7 +370,6 @@ class MattermostClient(
     // ---- teams ----------------------------------------------------------------------------
 
     suspend fun myTeams(): List<Team> = get("/users/me/teams", ListSerializer(Team.serializer()))
-    suspend fun myTeamUnreads(): List<TeamUnread> = get("/users/me/teams/unread", ListSerializer(TeamUnread.serializer()))
     suspend fun joinTeam(teamId: String, userId: String) =
         send("POST", "/teams/$teamId/members", buildJsonObject { put("team_id", teamId); put("user_id", userId) })
 
