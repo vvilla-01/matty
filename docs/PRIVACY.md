@@ -280,7 +280,9 @@ voice (Mumble) server your server's admins set up, which plays it to the people 
 The plugin never decodes it and keeps none of it; what the voice server does is up to its admins.
 The voice server knows you as `<your username> (Matty)`, or `<your username>.matty` on a voice
 server that refuses that name, in the channel you are in, and sees your server's address, never
-your phone's. Muting, deafening and moving are told to your server. While
+your phone's. To connect, Matty tells Matty Plugin on your server the addresses this phone has on its
+networks, the local ones included, and the plugin uses them only for that connection. Muting,
+deafening and moving are told to your server. While
 you are in voice a notification says so, with Mute and Leave, and swiping Matty away from the recent
 apps leaves the channel.
 
