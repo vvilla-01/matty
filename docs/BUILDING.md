@@ -12,7 +12,7 @@ Requirements: JDK 21 (its keytool makes the ML-DSA key), Android SDK with platfo
 
 Android 17 only: `minSdk`, `targetSdk` and `compileSdk` are all 37, like MarkOut. It compiles against 37.2, the newest minor release
 of Android 17, because some libraries ask for one after 37.0; the app still runs on every Android 17. Toolchain: AGP 9.5.3,
-Gradle 9.9.4, Kotlin 2.5.0, Compose Material 3 (Expressive) 1.5.0.
+Gradle 9.9.4, Kotlin 2.5.0, Compose 1.13.1 with Material 3 (Expressive) 1.5.0.
 
 ## Checking what the build downloads
 
