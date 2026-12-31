@@ -226,6 +226,15 @@ class VoiceProtocolTest {
     }
 
     @Test
+    fun aWaitTheServerAsksForIsTenMinutesAtMost() {
+        fun wait(ms: Long, status: Int = 503) = voiceRefusalOf(status, "Talk is off.", ms, "Matty").waitMs
+        assertEquals(120_000L, wait(120_000))
+        assertEquals(600_000L, wait(600_000))
+        for (status in listOf(429, 500, 503)) assertEquals("$status", listOf(600_000L, 600_000L), listOf(wait(600_001, status), wait(Long.MAX_VALUE, status)))
+        assertEquals("never below none", 0L, wait(-1))
+    }
+
+    @Test
     fun aMicrophoneIsRefusedForGoodOnlyWhenAndroidStopsExplaining() {
         assertFalse("granted", voiceMicRefusedForGood(granted = true, explainedBefore = true, explainedAfter = false, remembered = true))
         assertFalse("the first refusal: Android explains it next time", voiceMicRefusedForGood(false, explainedBefore = false, explainedAfter = true, remembered = false))

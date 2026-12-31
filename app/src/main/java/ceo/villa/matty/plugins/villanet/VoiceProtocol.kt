@@ -87,10 +87,13 @@ internal enum class VoiceRetry { Wait, Stop }
 
 /**
  * A refusal, or no answer at all: whether to [retry], the [sentence] to show, and the least wait
- * the server asked for. [serverSaid]: a refusal to wait out (429, or 503) whose sentence is the
- * server's own, not the app's.
+ * the server asked for ([waitMs], [VOICE_MAX_WAIT_MS] at most). [serverSaid]: a refusal to wait
+ * out (429, or 503) whose sentence is the server's own, not the app's.
  */
 internal data class VoiceRefusal(val retry: VoiceRetry, val sentence: String, val waitMs: Long = 0, val serverSaid: Boolean = false)
+
+/** The longest wait a server may ask for before a join or a state is sent again. */
+internal const val VOICE_MAX_WAIT_MS = 10 * 60_000L
 
 /** The plugin's own code for a channel that does not exist. */
 internal const val VOICE_NOT_FOUND = "not_found"
@@ -110,7 +113,7 @@ internal fun voiceRefusalOf(status: Int?, sentence: String?, retryAfterMs: Long,
         status == null -> VoiceRefusal(VoiceRetry.Wait, VillaNetApi.notAnswering(name))
         status == 404 && code != VOICE_NOT_FOUND -> VoiceRefusal(VoiceRetry.Wait, VillaNetApi.notAnswering(name))
         status == 429 || status == 503 || status >= 500 -> VoiceRefusal(
-            VoiceRetry.Wait, said.ifEmpty { VillaNetApi.notAnswering(name) }, retryAfterMs.coerceAtLeast(0),
+            VoiceRetry.Wait, said.ifEmpty { VillaNetApi.notAnswering(name) }, retryAfterMs.coerceIn(0, VOICE_MAX_WAIT_MS),
             serverSaid = (status == 429 || status == 503) && said.isNotEmpty(),
         )
         else -> VoiceRefusal(VoiceRetry.Stop, said.ifEmpty { "Couldn't join voice ($status)." })

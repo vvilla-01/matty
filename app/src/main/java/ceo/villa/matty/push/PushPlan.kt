@@ -287,7 +287,8 @@ object PushPlan {
      */
     fun owedWait(tried: Int, retryAfterMs: Long): Long? {
         if (tried < 0 || tried >= OWED_TRIES) return null
-        val first = if (retryAfterMs > 0) retryAfterMs else OWED_FIRST_WAIT_MS
+        // Held to the longest wait before it doubles, whatever number the server names.
+        val first = if (retryAfterMs > 0) minOf(OWED_MAX_WAIT_MS, retryAfterMs) else OWED_FIRST_WAIT_MS
         return minOf(OWED_MAX_WAIT_MS, first shl tried)
     }
 

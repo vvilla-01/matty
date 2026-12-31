@@ -360,8 +360,8 @@ and the achievement for adding free times needs 4.16.0. It covers:
   show it muted, as the others hear it, and the own ring stays off; a tap still changes the
   person's own mute. The recording and the speaker follow what was asked. A connection that fails, is disconnected for 5 s,
   or whose data channel closes without an `end` (or with `end: mumble`) joins again by itself after
-  1, 2, 5 and 10 s, then every 15 s, never sooner than a refusal's `retryAfterMs`, while there is a
-  network; `429`, `503` and other server errors (5xx), a `404` without the plugin's own
+  1, 2, 5 and 10 s, then every 15 s, never sooner than a refusal's `retryAfterMs` (ten minutes at
+  most), while there is a network; `429`, `503` and other server errors (5xx), a `404` without the plugin's own
   `not_found` (Mattermost's answer while the plugin is not running, as while it restarts), or no
   answer at all, are waited out the same way, and every other refusal stops with the server's
   sentence. With no network at all (the default network lost and no other there), a connected or

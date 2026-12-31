@@ -198,6 +198,22 @@ class SoundDeskTest {
     }
 
     @Test
+    fun aRefusedPressWaitsTenMinutesAtMost() {
+        desk.opened()
+        port.onBoard = { awaitCancellation() }
+        port.onPlay = { throw refused("cooldown", wait = Long.MAX_VALUE, status = 429) }
+        desk.play("1")
+        assertEquals("Ready again in 600 seconds.", s.said)
+        assertEquals(600, (phase() as BoardPhase.Cooldown).seconds)
+        clock += 600_000
+        port.onPlay = { throw refused("busy", wait = Long.MAX_VALUE) }
+        desk.play("1")
+        assertEquals(BoardPhase.Busy(1f), phase())
+        clock += 600_000
+        assertEquals(BoardPhase.Ready, phase())
+    }
+
+    @Test
     fun somebodyElsesSoundIsHeardOf() {
         desk.opened()
         desk.heard(SoundNews(clock + 3_000))

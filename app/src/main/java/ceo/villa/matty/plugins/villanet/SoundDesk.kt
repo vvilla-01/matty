@@ -230,7 +230,7 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
 
     private fun refused(e: Exception) {
         val now = theirs(port.now())
-        val wait = (e as? VillaNetException)?.retryAfterMs ?: 0
+        val wait = ((e as? VillaNetException)?.retryAfterMs ?: 0).coerceAtMost(MAX_WAIT_MS)
         when (codeOf(e)) {
             "cooldown" -> if (wait > 0) _shown.update { it.copy(waits = toldWait(it.waits, now + wait, now)) }
             "busy" -> if (wait > 0) _shown.update { it.copy(waits = toldBusy(it.waits, now + wait, now)) }
@@ -329,6 +329,8 @@ internal class SoundDesk(private val scope: CoroutineScope, private val port: So
 
     companion object {
         const val SAID_MS = 6_000L
+        /** The longest wait a refused press may ask for. */
+        const val MAX_WAIT_MS = 10 * 60_000L
     }
 }
 
