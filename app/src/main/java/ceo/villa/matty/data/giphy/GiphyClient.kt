@@ -8,6 +8,7 @@ import ceo.villa.matty.data.api.GiphyResponse
 import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.data.api.shallowJson
+import ceo.villa.matty.data.net.text
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -227,7 +228,7 @@ class OkHttpGiphyFetcher(
 
             override fun onResponse(call: Call, response: Response) {
                 val answer = try {
-                    response.use { GiphyAnswer(it.code, it.body?.string().orEmpty()) }
+                    response.use { GiphyAnswer(it.code, it.text(PAGE_MOST_BYTES)) }
                 } catch (e: IOException) {
                     if (cont.isActive) cont.resumeWithException(e)
                     return
@@ -235,5 +236,10 @@ class OkHttpGiphyFetcher(
                 if (cont.isActive) cont.resume(answer)
             }
         })
+    }
+
+    internal companion object {
+        /** The most of a page that is read: its [GiphyClient.LIMIT] GIFs come to a few hundred KB. */
+        const val PAGE_MOST_BYTES = 4L * 1024 * 1024
     }
 }

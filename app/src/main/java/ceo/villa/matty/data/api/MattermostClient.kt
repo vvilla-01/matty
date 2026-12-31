@@ -23,6 +23,7 @@ import ceo.villa.matty.data.net.NetErrors
 import ceo.villa.matty.data.giphy.ServerGifs
 import ceo.villa.matty.data.net.PictureCopies
 import ceo.villa.matty.data.net.TransportPolicy
+import ceo.villa.matty.data.net.text
 import ceo.villa.matty.plugins.villanet.VILLANET_ID
 import okhttp3.Call
 import okhttp3.HttpUrl
@@ -171,8 +172,7 @@ class MattermostClient(
         // the server's to say, and a tablet's clock can be minutes out.
         if (TransportPolicy.sameOrigin(req.url, origin)) resp.headers.getDate("Date")?.let { clockOffsetMs = it.time - resp.receivedResponseAtMillis }
         if (!resp.isSuccessful) {
-            val body = resp.body?.string().orEmpty()
-            resp.close()
+            val body = resp.use { it.text() }
             val err = runCatching { MattermostJson.decodeFromString(ApiError.serializer(), shallowJson(body)) }.getOrNull()
             if (resp.code == 401 && token != null && req.header("Authorization") != null &&
                 req.url.encodedPath.startsWith(origin.encodedPath.trimEnd('/') + "/api/v4/") &&
@@ -184,7 +184,7 @@ class MattermostClient(
     }
 
     suspend fun <T> call(req: Request, ser: KSerializer<T>): T = withContext(Dispatchers.IO) {
-        execute(req).use { r -> MattermostJson.decodeFromString(ser, shallowJson(r.body!!.string())) }
+        execute(req).use { r -> MattermostJson.decodeFromString(ser, shallowJson(r.text())) }
     }
 
     suspend fun <T> get(path: String, ser: KSerializer<T>): T = call(request(path).get().build(), ser)
@@ -206,7 +206,7 @@ class MattermostClient(
     }
 
     suspend fun getRaw(path: String): String = withContext(Dispatchers.IO) {
-        execute(request(path).get().build()).use { it.body!!.string() }
+        execute(request(path).get().build()).use { it.text() }
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -234,7 +234,7 @@ class MattermostClient(
         val resp = execute(request("/users/login").post(body.toString().toRequestBody(JSON_TYPE)).build())
         resp.use { r ->
             val t = r.header("Token") ?: throw IOException("Server returned no session token")
-            MattermostJson.decodeFromString(User.serializer(), shallowJson(r.body!!.string())) to t
+            MattermostJson.decodeFromString(User.serializer(), shallowJson(r.text())) to t
         }
     }
 
@@ -635,7 +635,7 @@ class MattermostClient(
             put("submission", JsonObject(submission)); put("cancelled", cancelled)
         }
         execute(request("/actions/dialogs/submit").post(body.toString().toRequestBody(JSON_TYPE)).build()).use { r ->
-            val s = r.body?.string().orEmpty()
+            val s = r.text()
             if (s.isBlank()) DialogSubmitResponse() else MattermostJson.decodeFromString(DialogSubmitResponse.serializer(), shallowJson(s))
         }
     }
