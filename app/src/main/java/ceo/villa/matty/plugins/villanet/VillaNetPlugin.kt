@@ -1769,6 +1769,7 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // And signing in to a Twitch, Steam or Hytale account to connect it.
         else if (SignInService.of(args[CONNECT_ARG]) != null) VillaNetColors { SignInService.of(args[CONNECT_ARG])?.let { ConnectScreen(this, host, it, onClose) } }
         // And the reader's own page: their stream, accounts, awards and sounds.
+        else if (args[YOU_ARG] == YOU_ACCOUNTS) VillaNetColors { ConnectedAccountsScreen(this, host, onClose) }
         else if (args[YOU_ARG] != null) VillaNetColors { YouScreen(this, host, args, onClose) }
         // And when they are free, for when everybody is, in Plans.
         else if (args[HOURS_ARG] != null) VillaNetColors { HoursScreen(this, onClose) }
@@ -1885,6 +1886,9 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
 
     @Composable
     override fun YourProfile(host: PluginHost) = VillaNetYourLook(this, host)
+
+    @Composable
+    override fun YouRows(host: PluginHost) = ConnectedAccountsRow(this, host)
 
     @Composable
     override fun NameBackdrop(userId: String, modifier: androidx.compose.ui.Modifier) = VillaNetNameBackdrop(this, userId, modifier)

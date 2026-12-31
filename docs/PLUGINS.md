@@ -100,6 +100,9 @@ interface MattyPlugin {
     @Composable fun YourProfile(host: PluginHost)              // what you can change about yourself, on
                                                                // Your profile under your name and
                                                                // pictures (Matty Plugin: your look)
+    @Composable fun YouRows(host: PluginHost)                  // rows of its own on the You tab, under
+                                                               // Your profile (Matty Plugin:
+                                                               // Connected accounts)
     @Composable fun NameBackdrop(userId: String, modifier: Modifier) // behind a member row whose look
                                                                // has a picture (Matty Plugin: it
                                                                // softened under its scrim)
@@ -552,6 +555,9 @@ and the achievement for adding free times needs 4.16.0. It covers:
     4.11.0: `GET /api/v1/me?key=no`, which leaves the stream key out. Matty asks no older plugin for
     `/me`, has no field for the key, and a test holds it to both. `GET`/`POST /me/profile` for the
     title, `PUT /clips/streamer` and `POST /clips/wipe` for clips of the stream
+  - its connected accounts are also a page of their own (`mapOf("you" to "accounts")`), which a row on
+    the You tab opens (`MattyPlugin.YouRows`) while `GET /accounts` says that a service is on, or
+    `/me` that Twitch is (before plugin 4.14.0 the first doesn't know of it)
   - connecting Twitch, Steam and Hytale (`ConnectScreen.kt`): `POST /{service}/app-connect` says which
     address to open and where the service comes back to; the WebView never loads that last one, and its
     query goes to `POST /{service}/app-finish`. The first address must be the service's own host over

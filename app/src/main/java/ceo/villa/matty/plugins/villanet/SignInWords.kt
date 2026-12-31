@@ -80,6 +80,21 @@ internal fun accountRows(me: VnMe, linked: Boolean, steam: VnSteamStatus?): List
     }
 }
 
+/**
+ * Which services this server has, "Twitch, Steam and Hytale", or null without any. Before 4.14.0
+ * only the reader's own document knows of Twitch.
+ */
+internal fun accountsHint(a: VnAccounts?, me: VnMe? = null): String? {
+    val on = SignInService.entries.filter { service ->
+        when (service) {
+            SignInService.Twitch -> a != null && (a.twitch.on || me?.twitch?.let { it.available && !it.blocked } == true)
+            SignInService.Steam -> a?.steam?.on
+            SignInService.Hytale -> a?.hytale?.on
+        } == true
+    }.map { it.title }
+    return if (on.size < 2) on.firstOrNull() else on.dropLast(1).joinToString(", ") + " and " + on.last()
+}
+
 private fun connectedLine(service: SignInService, a: HeldAccount, steam: VnSteamStatus?): String = when {
     a.live -> "Live now"
     !a.available -> "${service.title} is switched off here"
