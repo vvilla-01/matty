@@ -556,7 +556,8 @@ and the achievement for adding free times needs 4.16.0. It covers:
     `/me`, has no field for the key, and a test holds it to both. `GET`/`POST /me/profile` for the
     title, `PUT /clips/streamer` and `POST /clips/wipe` for clips of the stream
   - its connected accounts are also a page of their own (`mapOf("you" to "accounts")`), which a row on
-    the You tab opens (`MattyPlugin.YouRows`) while `GET /accounts` says that a service is on
+    the You tab opens (`MattyPlugin.YouRows`) while `GET /accounts` says that a service is on, or
+    `/me` that Twitch is (before plugin 4.14.0 the first doesn't know of it)
   - connecting Twitch, Steam and Hytale (`ConnectScreen.kt`): `POST /{service}/app-connect` says which
     address to open and where the service comes back to; the WebView never loads that last one, and its
     query goes to `POST /{service}/app-finish`. The first address must be the service's own host over

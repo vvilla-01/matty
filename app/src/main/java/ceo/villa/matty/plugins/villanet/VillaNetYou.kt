@@ -91,7 +91,8 @@ internal fun ConnectedAccountsScreen(plugin: VillaNetPlugin, host: PluginHost, o
 internal fun ConnectedAccountsRow(plugin: VillaNetPlugin, host: PluginHost) {
     val access by plugin.access.collectAsState()
     val accounts by plugin.accounts.collectAsState()
-    val hint = accountsHint(accounts.takeIf { access?.canWatch == true && meOffered(access?.version) }) ?: return
+    val me by plugin.me.collectAsState()
+    val hint = accountsHint(accounts.takeIf { access?.canWatch == true && meOffered(access?.version) }, me) ?: return
     ActionRow(Icons.Outlined.Link, ACCOUNTS_TITLE, hint) { host.openPanel(VILLANET_ID, mapOf(YOU_ARG to YOU_ACCOUNTS)) }
 }
 

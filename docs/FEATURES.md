@@ -435,7 +435,8 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   your free times (4.16.0), which is yours for as long as they are saved
 - **Connected accounts** (on the You tab, under Your profile; needs Matty Plugin 4.11.0): connect
   Twitch, Steam and Hytale on the service's own page inside Matty, which never sees your password,
-  and disconnect them at any time. The row is there when your server has any of the three
+  and disconnect them at any time. The row is there for everybody who can open the panel, when your
+  server has any of the three. The same accounts are in **Your stream and accounts**
 - **Your stream and accounts** (the panel's More menu; needs Matty Plugin 4.11.0): your stream's
   title, whether clips of it may be made and downloaded, wiping what is kept for clipping, showing
   your stream in the list again, linking another stream or unlinking it, and your connected accounts

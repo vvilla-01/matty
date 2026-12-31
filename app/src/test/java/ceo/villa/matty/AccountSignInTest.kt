@@ -110,6 +110,12 @@ class AccountSignInTest {
         assertEquals("Steam", accountsHint(VnAccounts(steam = VnSteamService(on = true))))
         assertEquals("a server with none of them has no row", null, accountsHint(VnAccounts()))
         assertEquals("nor has one that Matty knows nothing of", null, accountsHint(null))
+        // A server before 4.14.0 says it of Twitch only in what it tells the reader of themselves.
+        fun me(blocked: Boolean = false) = VnMe(twitch = VnMeTwitch(available = true, blocked = blocked))
+        assertEquals("Twitch and Steam", accountsHint(VnAccounts(steam = VnSteamService(on = true)), me()))
+        assertEquals("Twitch", accountsHint(VnAccounts(), me()))
+        assertEquals(null, accountsHint(VnAccounts(), me(blocked = true)))
+        assertEquals("nor where the reader may not watch", null, accountsHint(null, me()))
         val main = File("src/main/java/ceo/villa/matty")
         val you = File(main, "ui/profile/Profile.kt").readText().substringAfter("fun YouScreen(")
         val row = you.indexOf("p.YouRows(nav)")
