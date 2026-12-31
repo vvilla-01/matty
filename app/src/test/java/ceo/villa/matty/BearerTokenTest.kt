@@ -170,7 +170,7 @@ class BearerTokenTest {
         assertEquals("Make a new token? The old one stops working, so put the new one into OBS before you stream again.", "$NEW_TOKEN_TITLE $NEW_TOKEN_BODY")
         assertEquals("Make a new one", NEW_TOKEN)
         assertEquals(
-            "You have a new bearer token. The old one no longer works, so put the new one into OBS. This happens when your password or your account changes.",
+            "You have a new bearer token. The old one no longer works, so put the new one into OBS. This happens when your password or your account changes, or when an admin resets it.",
             TOKEN_REPLACED,
         )
         assertEquals("You have a new bearer token. The old one no longer works, so put the new one into OBS.", NEW_TOKEN_MADE)

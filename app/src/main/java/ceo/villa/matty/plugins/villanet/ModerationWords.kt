@@ -82,7 +82,7 @@ internal fun takenOffWords(who: String): String = "$who is off the list."
 /** [makes]: this server makes people's bearer tokens, which somebody unlinked can't have again until an admin allows it. */
 internal fun unlinkWords(who: String, makes: Boolean = false): AskWords = AskWords(
     "Unlink the stream of $who?",
-    if (makes) "Their stream stops counting as theirs at once, and a bearer token made for them here stops working. They can't set up streaming again until you allow it. A token they were given by hand still works on Broadcast Box until you remove it there."
+    if (makes) "Their stream stops counting as theirs at once, and a bearer token that this server looks after stops working. They can't set up streaming again until you allow it. A token set up by hand still works on Broadcast Box until you remove it there."
     else "Their stream stops counting as theirs at once. They can link it again with their bearer token, unless you revoke it in Broadcast Box too.",
     "Unlink",
 )
@@ -116,6 +116,59 @@ internal fun keptFromSetUpLine(p: VnLetInPerson, zone: ZoneId = ZoneId.systemDef
 }
 
 internal fun allowedSetUpWords(who: String): String = "$who can set up streaming again."
+
+// ---- everybody's streams and bearer tokens ---------------------------------------------------------
+
+/** Over everybody who has a stream, on a server that makes bearer tokens. [product]: what this server calls the plugin. */
+internal const val STREAMS_HEAD = "Streams and bearer tokens"
+internal fun streamsHint(product: String): String =
+    "$product looks after the bearer tokens it makes: their owners can look at them, and get another one when their password changes. A stream you set up by hand can be taken over. It keeps its name, its hours and the token it has, so nobody has to change anything in OBS."
+
+internal const val TAKE_OVER = "Take over their stream"
+internal const val RESET_TOKEN = "Reset their bearer token"
+internal const val RESET_TOKEN_HINT = "They get a new one, and the old one stops working"
+internal fun takeAllLabel(count: Int): String = "Take over all $count"
+internal fun takeOverHint(product: String): String = "$product looks after its bearer token from then on"
+
+/** The stream of [p], and who looks after its token. */
+internal fun streamFacts(p: VnStreamPerson, product: String): String =
+    listOfNotNull(p.streamKey.takeIf { it.isNotBlank() }, if (p.made) "Token looked after by $product" else "Token set up by hand").joinToString(" · ")
+
+/** Under somebody who has a stream: their username, what became of their account, the stream (as Broadcast Box writes it), and why it can't be taken over. */
+internal fun streamLine(p: VnStreamPerson, product: String): String =
+    listOf(personFacts(VnLetInPerson(p.userId, p.username, p.name, state = p.state), ""), streamFacts(p, product)).filter { it.isNotEmpty() }.joinToString(" · ") +
+        if (p.why.isBlank()) "" else ". ${p.why}"
+
+internal fun takeOverWords(who: String, product: String): AskWords = AskWords(
+    "Take over the stream of $who?",
+    "$product looks after its bearer token from then on: $who can look at it, and gets another one when their password changes. The stream keeps its name, its hours and the token it has, so nothing changes in their OBS.",
+    "Take over", destructive = false,
+)
+
+internal fun takeAllWords(count: Int, product: String): AskWords = AskWords(
+    "Take over ${counted(count.toLong(), "stream")}?",
+    "$product looks after their bearer tokens from then on: their owners can look at them, and get another one when their password changes. The streams keep their names, their hours and their tokens, so nothing changes in anybody's OBS.",
+    "Take over", destructive = false,
+)
+
+/** What taking over came to. [who]: the one person it was asked for; null for all of them. */
+internal fun tookOverWords(answer: VnTakenStreams, who: String?, product: String): String = listOfNotNull(
+    when {
+        answer.taken > 0 && who != null -> "$product looks after the stream of $who now. Nothing changes in their OBS."
+        answer.taken > 0 -> "$product looks after ${counted(answer.taken.toLong(), "stream")} now. Nothing changes in anybody's OBS."
+        answer.failed.isEmpty() -> "There was no stream to take over."
+        else -> null
+    },
+    *answer.failed.map { if (who != null || it.username.isBlank()) it.error else "@${it.username}: ${it.error}" }.toTypedArray(),
+).joinToString(" ")
+
+internal fun resetTokenWords(who: String): AskWords = AskWords(
+    "Reset the bearer token of $who?",
+    "They get a new one, and the one in their OBS stops working. A stream that is running goes on until it stops.",
+    "Reset",
+)
+
+internal fun tokenResetWords(who: String, product: String): String = "$who has a new bearer token. $product tells them to put it into OBS."
 
 /** Beside the switch that lets every member in. */
 internal const val EVERYBODY_HINT =

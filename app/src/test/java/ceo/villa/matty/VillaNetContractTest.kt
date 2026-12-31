@@ -74,6 +74,7 @@ import ceo.villa.matty.plugins.villanet.VnAccess
 import ceo.villa.matty.plugins.villanet.VnAccounts
 import ceo.villa.matty.plugins.villanet.VnBearerToken
 import ceo.villa.matty.plugins.villanet.VnPublishKeyWord
+import ceo.villa.matty.plugins.villanet.VnPublishKeys
 import ceo.villa.matty.plugins.villanet.setUpOffered
 import ceo.villa.matty.plugins.villanet.tokenMadeHere
 import ceo.villa.matty.plugins.villanet.tokenReplaced
@@ -94,6 +95,7 @@ import ceo.villa.matty.plugins.villanet.VnPersonFacts
 import ceo.villa.matty.plugins.villanet.VnPicturesWord
 import ceo.villa.matty.plugins.villanet.VnSnapshot
 import ceo.villa.matty.plugins.villanet.VnStream
+import ceo.villa.matty.plugins.villanet.VnTakenStreams
 import ceo.villa.matty.plugins.villanet.VnSeen
 import ceo.villa.matty.plugins.villanet.VnTwitchWatch
 import ceo.villa.matty.plugins.villanet.VnClipTicket
@@ -281,6 +283,21 @@ class VillaNetContractTest {
         val guest = decoded("refusal-publish-key-guest.json", VnError.serializer())
         assertEquals("guest", guest.code)
         assertEquals("Guests can’t set up streaming here.", guest.error)
+    }
+
+    @Test
+    fun everybodysStreamsSayWhatCanBeDoneAboutThem() {
+        val keys = decoded("admin-publish-keys.json", VnPublishKeys.serializer())
+        assertTrue(keys.on)
+        assertEquals("erin", keys.blocked.single().username)
+        assertEquals(listOf("tv-gone", "tv-allday", "tv-dan", "tv-dave"), keys.people.map { it.streamKey })
+        assertEquals(listOf(true, false, true, false), keys.people.map { it.canTake })
+        assertEquals(listOf("dave"), keys.people.filter { it.canReset }.map { it.username })
+        assertTrue(keys.people[1].why.startsWith("It is one of the 24/7 stream keys"))
+        val taken = decoded("admin-publish-keys-taken.json", VnTakenStreams.serializer())
+        assertEquals(1, taken.taken)
+        assertEquals("bob", taken.failed.single().username)
+        assertEquals("not_made", decoded("refusal-publish-key-reset.json", VnError.serializer()).code)
     }
 
     @Test
@@ -1056,6 +1073,7 @@ class VillaNetContractTest {
         )
         mapOf(
             "admin-ntfy-test.json" to mapOf("results" to "done and failed say the same in words"),
+            "admin-publish-keys-taken.json" to mapOf("ok" to "always true: taken and failed say what became of it"),
             "boards-quiet.json" to boards,
             "boards.json" to boards + mapOf(
                 "watchAllTime[].displayName" to names, "watchAllTime[].username" to names,

@@ -99,6 +99,19 @@ class ModerationRoutesTest {
     }
 
     @Test
+    fun aStreamIsTakenOverOrAllOfThemAndATokenReset() {
+        val done = """{"ok":true,"taken":1,"failed":[{"userId":"u2","username":"bob","error":"No."}]}"""
+        val (one, asked) = asking(200, done) { it.takeStreamsOver("u1") }
+        asked.was("POST", "/publish-keys/take-over", """{"userId":"u1"}""")
+        assertEquals(VnTakenStreams(1, listOf(VnNotTaken("u2", "bob", "No."))), one)
+        asking(200, """{"ok":true,"taken":7,"failed":[]}""") { it.takeStreamsOver(null) }.second.was("POST", "/publish-keys/take-over", """{"all":true}""")
+        asking(200, """{"ok":true}""") { it.resetToken("u1") }.second.was("POST", "/publish-keys/reset", """{"userId":"u1"}""")
+        val refused = refused(409, """{"error":"Take the stream over first.","code":"not_made"}""") { it.resetToken("u1") }
+        assertEquals("not_made", refused.code)
+        assertEquals("Take the stream over first.", refused.serverMessage)
+    }
+
+    @Test
     fun letEverybodyInIsOneSettingOfTheForm() {
         val form = """{"revision":"r7","sections":[{"id":"x","settings":[{"key":"Other","value":"on"}]},{"id":"access","settings":[{"key":"LetEverybodyIn","value":false}]}]}"""
         val (now, asked) = asking(200, form) { it.letEverybodyIn() }

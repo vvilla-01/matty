@@ -195,7 +195,7 @@ internal const val NEW_TOKEN_READY = "Your old bearer token no longer works. The
  * did, the server doesn't say: a new password, an account that was switched off for a while, or an
  * admin who unlinked the stream and let it be set up again.
  */
-internal const val TOKEN_REPLACED = "$NEW_TOKEN_MADE This happens when your password or your account changes."
+internal const val TOKEN_REPLACED = "$NEW_TOKEN_MADE This happens when your password or your account changes, or when an admin resets it."
 
 /** The token came while nobody could read it here, and was put away again. */
 internal const val TOKEN_MISSED = "Press Show to see your token."

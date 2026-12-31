@@ -673,7 +673,11 @@ module's own admin pages, which are panels of the plugin's route for system admi
   pictures, sounds, connected accounts, chat levels and announcements. The hook `AdminUserCards` puts
   the same for one person on their page under People. Whom an admin unlinked and kept from setting up
   streaming (`GET /admin/publish-keys`, from plugin 4.15.0) stands under the people let in, with **Allow
-  again** (`DELETE /admin/publish-keys?userId=`); an older plugin answers 404, and nothing is shown
+  again** (`DELETE /admin/publish-keys?userId=`); an older plugin answers 404, and nothing is shown.
+  Everybody's streams (`people` in the same answer, from plugin 4.16.0) stand there too, and each on the
+  person's own page. `canTake` and `canReset` alone decide on the two buttons: taking a token that was set
+  up by hand over (`POST /admin/publish-keys/take-over`, `{"userId"}` or `{"all": true}`) and another
+  token (`POST /admin/publish-keys/reset`). Both ask first, and no answer has a token in it
 - **History cleanup** (`HistoryCleanupUi.kt`, from plugin 4.8.0): the rules, a count of what would go,
   and confirming, pausing and resuming it. Only the plugin's nightly run deletes
 

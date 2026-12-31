@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PersonRemove
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,7 +44,11 @@ import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.components.SwitchRow
 import ceo.villa.matty.ui.theme.Matty
 
-/** Who may watch without a stream of their own: everybody, or the people let in one by one. And unlinking somebody's stream, which keeps them from setting it up again. */
+/**
+ * Who may watch without a stream of their own: everybody, or the people let in one by one. And everybody
+ * who has a stream: having the server look after its bearer token, resetting that, and unlinking it,
+ * which keeps them from setting it up again.
+ */
 @Composable
 internal fun AccessPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () -> Unit) {
     val repo = host.repo
@@ -61,6 +67,7 @@ internal fun AccessPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () ->
     var letting by rememberSaveable { mutableStateOf(false) }
     var unlinking by rememberSaveable { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<VnLetInPerson?>(null) }
+    var stream by remember { mutableStateOf<VnStreamPerson?>(null) }
     var asking by remember { mutableStateOf<Asking?>(null) }
     val everybodyIn = everybody.value?.setting
     val readOnly = list.value?.readOnly == true
@@ -89,14 +96,32 @@ internal fun AccessPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () ->
         }
         if (d.problem.isNotBlank()) item(key = "problem") { PageLine(d.problem, error = true) }
         item(key = "head") { SectionLabel(letInHead(d), Modifier.padding(start = 16.dp, top = 8.dp)) }
-        if (searchShown(d.people.size, query)) item(key = "search") { SearchBox(query, "Search the list") { query = it } }
+        // The one box searches everybody on the page: who is let in and who has a stream.
+        val streams = keys.value?.people.orEmpty()
+        if (searchShown(maxOf(d.people.size, streams.size), query)) item(key = "search") { SearchBox(query, "Search the list") { query = it } }
         val shown = matching(d.people, query) { listOf(it.name, it.username) }
         if (d.people.isEmpty()) item(key = "none") { PageLine("Everybody needs a stream of their own to watch" + if (everybodyIn?.on == true) ", or to be a member." else ".") }
         else if (shown.isEmpty()) item(key = "nobody") { PageLine("Nobody matches “${query.trim()}”.") }
         items(shown, key = { "in:" + it.userId }) { p ->
             PersonRow(host, p.userId, personCalled(p.name, p.username, p.userId), letInLine(p), enabled = !work.busy) { chosen = p }
         }
-        // Only where the server makes bearer tokens and an admin has unlinked somebody: an older plugin has no such list.
+        // Only where the server makes bearer tokens: an older plugin has no such list.
+        if (streams.isNotEmpty()) {
+            item(key = "streams") { SectionLabel(STREAMS_HEAD, Modifier.padding(start = 16.dp, top = 16.dp)) }
+            item(key = "streamshint") { PageLine(streamsHint(plugin.shownName)) }
+            val byHand = streams.count { it.canTake }
+            if (byHand > 1) item(key = "takeall") {
+                PillButton(takeAllLabel(byHand), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), icon = Icons.Outlined.Key, enabled = !work.busy, loading = work.doing == TAKING_ALL) {
+                    asking = Asking(takeAllWords(byHand, plugin.shownName)) { takeOver(work, null, null, plugin.shownName) }
+                }
+            }
+            val found = matching(streams, query) { listOf(it.name, it.username, it.streamKey) }
+            if (found.isEmpty()) item(key = "nostream") { PageLine("Nobody matches “${query.trim()}”.") }
+            items(found, key = { "stream:" + it.userId }) { p ->
+                PersonRow(host, p.userId, personCalled(p.name, p.username, p.userId), streamLine(p, plugin.shownName), enabled = !work.busy) { stream = p }
+            }
+        }
+        // Only where an admin has unlinked somebody.
         val kept = keys.value?.blocked.orEmpty()
         if (kept.isNotEmpty() || keys.failed != null) item(key = "kept") { SectionLabel(NO_SET_UP, Modifier.padding(start = 16.dp, top = 16.dp)) }
         keys.failed?.let { why -> item(key = "keptfailed") { PageLine(why, error = true) } }
@@ -120,6 +145,21 @@ internal fun AccessPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () ->
             }
         }
     }
+    stream?.let { p ->
+        val who = personCalled(p.name, p.username, p.userId)
+        val close = { stream = null }
+        RowsSheet(who, streamLine(p, plugin.shownName), onDismiss = close) {
+            if (p.state != LET_IN_GONE) ActionRow(Icons.Outlined.Person, "Open their profile") { close(); host.openUser(p.userId) }
+            StreamRows(p, plugin.shownName, enabled = !work.busy, onTake = { close(); asking = Asking(takeOverWords(who, plugin.shownName)) { takeOver(work, p.userId, who, plugin.shownName) } }) {
+                close()
+                asking = Asking(resetTokenWords(who)) { resetToken(work, p.userId, who, plugin.shownName) }
+            }
+            if (p.state == LET_IN_ACTIVE) ActionRow(Icons.Outlined.LinkOff, "Unlink their stream", "It stops counting as theirs", tint = Matty.colors.destructive) {
+                close()
+                asking = Asking(unlinkWords(who, makes = true)) { work.run("unlink", "Couldn't unlink their stream") { api -> unlinkedWords(who, api.unlinkPerson(usernameOf(repo, p.userId)), plugin.shownName) } }
+            }
+        }
+    }
     AskFirst(asking) { asking = null }
     if (letting) MenuPickSheet(repo, MenuSource.People, null, "Let somebody in", onDismiss = { letting = false }) { id, _ ->
         letting = false
@@ -133,7 +173,25 @@ internal fun AccessPage(plugin: VillaNetPlugin, host: PluginHost, onClose: () ->
     }
     // The person whose row was open may have gone from the list meanwhile.
     LaunchedEffect(list.value) { if (chosen != null && list.value?.people?.none { it.userId == chosen?.userId } == true) chosen = null }
+    // And their stream may have changed: what can be done about it is asked of the row as it is now.
+    LaunchedEffect(keys.value) { stream = stream?.let { open -> keys.value?.people?.firstOrNull { it.userId == open.userId } } }
 }
+
+/** What can be done about somebody's stream, by what the server offers alone. */
+@Composable
+internal fun StreamRows(p: VnStreamPerson, product: String, enabled: Boolean, onTake: () -> Unit, onReset: () -> Unit) {
+    if (p.canTake) ActionRow(Icons.Outlined.Key, TAKE_OVER, takeOverHint(product), enabled = enabled, onClick = onTake)
+    if (p.canReset) ActionRow(Icons.Outlined.RestartAlt, RESET_TOKEN, RESET_TOKEN_HINT, tint = Matty.colors.destructive, enabled = enabled, onClick = onReset)
+}
+
+private const val TAKING_ALL = "take"
+
+/** Has the server look after the stream of [userId], or with null after all it can. */
+internal fun takeOver(work: PageWork, userId: String?, who: String?, product: String) =
+    work.run(if (userId == null) TAKING_ALL else "take:$userId", "Couldn't take it over") { tookOverWords(it.takeStreamsOver(userId), who, product) }
+
+internal fun resetToken(work: PageWork, userId: String, who: String, product: String) =
+    work.run("reset:$userId", "Couldn't reset their bearer token") { it.resetToken(userId); tokenResetWords(who, product) }
 
 /** Lets somebody who was unlinked set up streaming again. It takes nothing away, so nothing is asked first. */
 internal fun allowSetUp(work: PageWork, userId: String, who: String) =

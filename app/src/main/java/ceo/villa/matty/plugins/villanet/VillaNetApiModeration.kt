@@ -70,9 +70,38 @@ data class VnUnlinkedPerson(
 /**
  * `GET /admin/publish-keys` (4.15.0): whether this server makes people's bearer tokens ([on]), and
  * whom an admin unlinked and has not allowed to set up streaming since ([blocked], the latest first).
+ * From 4.16.0 also everybody who has a stream ([people], by username).
  */
 @Serializable
-data class VnPublishKeys(val on: Boolean = false, val made: Int = 0, val blocked: List<VnLetInPerson> = emptyList())
+data class VnPublishKeys(val on: Boolean = false, val made: Int = 0, val blocked: List<VnLetInPerson> = emptyList(), val people: List<VnStreamPerson> = emptyList())
+
+/** Somebody who has a stream. No admin is ever sent its token. */
+@Serializable
+data class VnStreamPerson(
+    val userId: String = "",
+    val username: String = "",
+    /** "" when it only repeats the username. */
+    val name: String = "",
+    /** [LET_IN_ACTIVE], [LET_IN_DEACTIVATED] or [LET_IN_GONE]. */
+    val state: String = "",
+    /** The stream's name on Broadcast Box. */
+    val streamKey: String = "",
+    /** The server looks after its token: the person can look at it, and it is replaced when their password changes. */
+    val made: Boolean = false,
+    /** It was set up by hand, and can be taken over ([takeStreamsOver]). */
+    val canTake: Boolean = false,
+    /** Its token can be replaced ([resetToken]). */
+    val canReset: Boolean = false,
+    /** Why it can't be taken over, in a sentence, or "". */
+    val why: String = "",
+)
+
+/** What taking streams over did: how many the server looks after now, and who wasn't, with why. */
+@Serializable
+data class VnTakenStreams(val taken: Int = 0, val failed: List<VnNotTaken> = emptyList())
+
+@Serializable
+data class VnNotTaken(val userId: String = "", val username: String = "", val error: String = "")
 
 internal suspend fun VillaNetApi.letInList(): VnLetInList = get("/admin/let-in", VnLetInList.serializer())
 
@@ -98,6 +127,18 @@ internal suspend fun VillaNetApi.publishKeys(): VnPublishKeys = try {
 
 /** Lets somebody an admin unlinked set up streaming again. Somebody who was not kept from it is no refusal. */
 internal suspend fun VillaNetApi.allowSetUp(userId: String) { delete<Unit>("/admin/publish-keys?userId=${enc(userId)}", null) }
+
+/** Has the server look after the stream of [userId], which was set up by hand, or with null after every one it can. The stream and its token stay as they are. */
+internal suspend fun VillaNetApi.takeStreamsOver(userId: String?): VnTakenStreams =
+    exchange(
+        req("/admin/publish-keys/take-over").post(buildJsonObject { if (userId == null) put("all", true) else put("userId", userId) }.toString().toRequestBody(json)).build(),
+        VnTakenStreams.serializer(), publishKeyHttp(),
+    ).second ?: VnTakenStreams()
+
+/** Gives somebody another bearer token. The answer doesn't hold it: it is for them to look at. */
+internal suspend fun VillaNetApi.resetToken(userId: String) {
+    exchange<Unit>(req("/admin/publish-keys/reset").post(buildJsonObject { put("userId", userId) }.toString().toRequestBody(json)).build(), null, publishKeyHttp())
+}
 
 /** The first plugin whose settings a client may read and change (`/admin/settings/form`). */
 internal const val SETTINGS_FORM_SINCE = "4.10.0"
