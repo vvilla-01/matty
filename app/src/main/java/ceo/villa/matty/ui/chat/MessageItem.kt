@@ -72,6 +72,7 @@ import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.TimeZone
 
 /** Everything one row needs, precomputed by the list so rows stay cheap. */
 @Immutable
@@ -122,10 +123,11 @@ fun dateLabel(ms: Long, long: Boolean = false, year: Boolean? = null): String {
 
 fun timeLabel(ms: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ms))
 
+/** Whether two times are on one day where the reader is. Asked for every row of a list, so it makes no calendar: the days are counted in the clock's own time. */
 fun sameDay(a: Long, b: Long): Boolean {
-    val ca = Calendar.getInstance().apply { timeInMillis = a }
-    val cb = Calendar.getInstance().apply { timeInMillis = b }
-    return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) && ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
+    val zone = TimeZone.getDefault()
+    fun day(ms: Long) = Math.floorDiv(ms + zone.getOffset(ms), 86_400_000L)
+    return day(a) == day(b)
 }
 
 /** Builds row info for a newest-first list of posts (reverse layout). */
