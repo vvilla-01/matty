@@ -35,7 +35,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
@@ -77,6 +76,7 @@ import ceo.villa.matty.ui.chat.InlineMarkdown
 import ceo.villa.matty.ui.chat.Markdown
 import ceo.villa.matty.ui.chat.readable
 import ceo.villa.matty.ui.chat.shownText
+import ceo.villa.matty.ui.components.MattySheet
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.sheetVerticalScroll
 import ceo.villa.matty.ui.theme.Matty
@@ -281,7 +281,7 @@ internal fun SystemWideSheet(nav: Navigator) {
     }
     val colors = remember(n.color, n.textColor, c.card) { barColors(n, c.card) }
     val text = remember(n.text) { sheetText(n.text) }
-    ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+    MattySheet(close, sheet) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(36.dp).background(colors.ground, CircleShape), contentAlignment = Alignment.Center) {

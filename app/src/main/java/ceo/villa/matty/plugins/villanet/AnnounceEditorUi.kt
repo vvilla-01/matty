@@ -32,7 +32,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -54,7 +53,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -95,6 +93,7 @@ import ceo.villa.matty.ui.components.FloatingTopBar
 import ceo.villa.matty.ui.components.ListLoad
 import ceo.villa.matty.ui.components.LoadFailed
 import ceo.villa.matty.ui.components.MattyCard
+import ceo.villa.matty.ui.components.MattySheet
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.SearchBox
 import ceo.villa.matty.ui.components.SectionLabel
@@ -252,8 +251,8 @@ private fun ChannelSheet(plugin: VillaNetPlugin, repo: ChatRepository, chosen: L
             (plugin.asking ?: throw java.io.IOException("Not attached")).announceChannels(words).also { none = it.note }.channels
         }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding()) {
+    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true), share = 0.9f) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight().navigationBarsPadding()) {
             Text("Add a channel", style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() })
             SearchBox(query, "Search public channels") { query = it }
             Text("For a private channel, type its team and channel as in its address: team/channel.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
@@ -366,8 +365,8 @@ internal fun ZoneSheet(
     val c = Matty.colors
     var query by rememberSaveable { mutableStateOf("") }
     val zones = remember(query, now) { found(query) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding()) {
+    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true), share = 0.9f) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight().navigationBarsPadding()) {
             Text("Time zone", style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() })
             SearchBox(query, "Search for a city") { query = it }
             if (zones.isEmpty()) Text("Not in the list. Try a bigger city with the same time.", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))

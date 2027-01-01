@@ -35,7 +35,6 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -67,6 +66,7 @@ import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.data.session.SavedServer
 import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.AskServerUnreads
+import ceo.villa.matty.ui.components.MattySheet
 import ceo.villa.matty.ui.components.ServerUnreadBadge
 import ceo.villa.matty.ui.components.rememberServerName
 import ceo.villa.matty.ui.components.MattyDialog
@@ -228,7 +228,7 @@ internal fun ClosedServer(
 private fun SwitchServerSheet(servers: List<SavedServer>, onDismiss: () -> Unit, onPick: (SavedServer) -> Unit) {
     AskServerUnreads()
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = Matty.colors.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+    MattySheet(onDismiss, sheet) {
         Column(Modifier.navigationBarsPadding().sheetVerticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
             servers.forEach { s ->
                 ActionRow(Icons.Outlined.Dns, s.shownName, lockSheetHint(s.policy.asksUnlock, s.username, s.url), trailing = { ServerUnreadBadge(s) }) { onPick(s) }

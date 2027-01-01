@@ -70,7 +70,7 @@ class EditProfileTest {
      */
     @Test fun aSheetThatSavesIsHeldMeanwhileAndAlwaysGoesAfter() {
         val shared = File(ui, "components/PageParts.kt").readText().substringAfter("fun SavingSheet(").substringBefore("\n)\n")
-        assertTrue(shared.contains("sheetGesturesEnabled = !held"))
+        assertTrue(shared.contains("gestures = !held"))
         assertTrue(shared.contains("ModalBottomSheetProperties(shouldDismissOnBackPress = !held, shouldDismissOnClickOutside = !held)"))
         val words = File(ui, "profile/YourProfile.kt").readText()
         assertTrue(words.contains("SavingSheet(held = busy, sheet, onDismiss) {"))

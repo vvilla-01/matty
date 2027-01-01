@@ -59,7 +59,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -103,6 +102,7 @@ import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
 import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.EmptyState
+import ceo.villa.matty.ui.components.MattySheet
 import ceo.villa.matty.ui.components.Pill
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.PillIconButton
@@ -302,10 +302,7 @@ private fun VoiceJoinSheet(plugin: VillaNetPlugin, host: PluginHost, channelId: 
     if (room == null) return
     val action = voiceJoinActionOf(mayJoin, status, channel, moving, channelId, room.full)
     fun close() { scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() } }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    ) {
+    MattySheet(onDismiss, sheet) {
         // The people scroll, and Join stays in sight below them however many there are.
         Column(Modifier.weight(1f, fill = false).sheetVerticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Block
@@ -27,7 +26,6 @@ import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -61,6 +59,7 @@ import ceo.villa.matty.ui.components.ConfirmDialog
 import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.LoadFailed
 import ceo.villa.matty.ui.components.MattyCard
+import ceo.villa.matty.ui.components.MattySheet
 import ceo.villa.matty.ui.components.MenuPickSheet
 import ceo.villa.matty.ui.components.MenuSource
 import ceo.villa.matty.ui.components.PillButton
@@ -131,12 +130,9 @@ internal fun AdminSoundsSheet(plugin: VillaNetPlugin, host: PluginHost, onDismis
         if (blocked) "Couldn't stop $who" else "Couldn't let $who back",
     ) { api -> api.blockFromSounds(usernameOf(repo, userId), blocked) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    ) {
+    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true), share = 0.9f) {
         val now = list
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight()) {
             Column(Modifier.padding(horizontal = 20.dp)) {
                 Text("Everybody's sounds", color = c.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
                 if (now != null) Text(adminSoundTotals(now.totals), color = c.textSecondary, style = MaterialTheme.typography.bodySmall)

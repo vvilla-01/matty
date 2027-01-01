@@ -32,7 +32,6 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -69,6 +68,7 @@ import ceo.villa.matty.ui.chat.timeLabel
 import ceo.villa.matty.ui.components.ActionRow
 import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.MarkedImage
+import ceo.villa.matty.ui.components.MattySheet
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.sheetVerticalScroll
 import ceo.villa.matty.ui.theme.Matty
@@ -166,10 +166,7 @@ internal fun TitleSheet(plugin: VillaNetPlugin, host: PluginHost, about: TitleSh
     val now = rememberNow()
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val close = { plugin.plans.closeShown() }
-    ModalBottomSheet(
-        onDismissRequest = close, sheetState = sheet, containerColor = Matty.colors.card,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    ) {
+    MattySheet(close, sheet) {
         Column(Modifier.sheetVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
             when (about) {
                 is TitleShown.OfPlan -> {

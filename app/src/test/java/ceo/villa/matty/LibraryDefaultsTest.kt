@@ -108,15 +108,16 @@ class LibraryDefaultsTest {
         assertEquals(listOf("ClipTrimmer.kt"), uses)
     }
 
-    /** A sheet given none can need two backs to close: see ReactionsWhoSheet. */
+    /**
+     * Material's own sheet jumps under a slow finger when it is about as high as the screen, and given no
+     * state it can need two backs to close: every sheet is a [ceo.villa.matty.ui.components.MattySheet],
+     * which asks for a state (see ReactionsWhoSheet) and keeps its height (see SheetHeightTest).
+     */
     @Test
-    fun everySheetHasAStateOfItsOwn() {
-        val sheet = Regex("""(?<![A-Za-z.])ModalBottomSheet\(""")
-        val calls = File("src/main/java").walk().filter { it.extension == "kt" }.flatMap { f ->
-            val text = f.readText()
-            sheet.findAll(text).map { f.name to text.substring(it.range.last, minOf(text.length, it.range.last + 300)) }
-        }.toList()
-        assertTrue(calls.size > 10)
-        assertEquals(emptyList<String>(), calls.filter { "sheetState = " !in it.second }.map { it.first })
+    fun everySheetIsMattys() {
+        fun uses(name: String) = File("src/main/java").walk().filter { it.extension == "kt" }
+            .flatMap { f -> Regex("""(?<![A-Za-z.])$name\(""").findAll(f.readText()).map { f.name } }.toList()
+        assertEquals(listOf("MattySheet.kt"), uses("ModalBottomSheet"))
+        assertTrue(uses("MattySheet").size > 15)
     }
 }
