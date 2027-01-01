@@ -320,7 +320,7 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
                             plugin, host, snap, snapError,
                             shown = watched ?: ended, ended = watched == null && ended != null,
                             side = landscape && wide, top = headerH, navBottom = navBottom,
-                            videoElsewhere = fullscreen,
+                            videoElsewhere = fullscreen, open = tab == 0,
                             onFullscreen = { enterFullscreen() },
                             onCloseEnded = { plugin.watching.closeEnded() },
                         )

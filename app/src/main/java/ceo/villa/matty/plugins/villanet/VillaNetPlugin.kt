@@ -131,12 +131,13 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     internal val myStream = MyStreamFeature(this)
     internal val sounds = SoundsFeature(this)
     internal val watching = WatchFeature(this)
+    internal val streamChat = StreamChatFeature(this)
     internal val settings = SettingsFeature(this)
     internal val attention = AdminNewsFeature(this)
     internal val announcing = AnnounceDesk(this)
     internal val personDesk = PersonDesk(this)
     private val features: List<VillaNetFeature> =
-        listOf(awards, clipMaking, plans, freeTimes, myStream, sounds, watching, settings, attention, announcing, personDesk)
+        listOf(awards, clipMaking, plans, freeTimes, myStream, sounds, watching, streamChat, settings, attention, announcing, personDesk)
 
     /**
      * What every avatar, member row and status line asks about a person, by user id: see

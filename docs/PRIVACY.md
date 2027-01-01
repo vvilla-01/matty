@@ -157,8 +157,9 @@ or you delete it, so that a restart doesn't lose it: encrypted with a key of its
 by the Android Keystore, bound to its server, in a folder Android never backs up. The file goes with
 the last such message, at sign-out, and when keeping messages is switched off (they are then kept
 only while Matty runs). Drafts are in memory only, per account, and go when Matty closes or you sign
-out of that account. Matty compares what you are about to send with this phone's own sign-ins, and
-refuses a message that has one in it; neither is written down for that.
+out of that account. So is the chat of a stream, which goes as soon as you stop watching it. Matty
+compares what you are about to send with this phone's own sign-ins, and refuses a message that has
+one in it; neither is written down for that.
 
 **Pasting.** What the clipboard holds is read only when you choose Paste. A pasted picture is copied
 into the app's cache until it is sent or removed.

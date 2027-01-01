@@ -770,6 +770,8 @@ data class VnStream(
     val clipFrom: Long = 0,
     /** Until when (ms) the held end of an earlier run of it can still be clipped; 0 for none. */
     val clipTail: Long = 0,
+    /** Whoever watches it can write beside it (from 4.17.0): see [VnStreamChat]. */
+    val chat: Boolean = false,
 ) {
     val isTwitch get() = source == "twitch"
     val name get() = displayName.ifBlank { title.ifBlank { username } }

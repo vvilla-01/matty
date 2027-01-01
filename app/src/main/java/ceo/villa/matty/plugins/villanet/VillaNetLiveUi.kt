@@ -1,6 +1,12 @@
 package ceo.villa.matty.plugins.villanet
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.Image
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -139,13 +145,17 @@ import org.webrtc.SurfaceViewRenderer
 
 /**
  * Browsing: a feed of streams (a grid on a wide window). Watching: the stream pinned at the top
- * with what else is on under it, or, on a wide window, the stream on the left and the rest beside
- * it. The picture itself never scrolls, moves or animates, but with the whole tab as a swipe turns it.
+ * with its chat under it, or (folded away, or where it has none) what else is on; on a wide window,
+ * the stream on the left and the rest beside it. The picture itself never scrolls, moves or
+ * animates, but with the whole tab as a swipe turns it, and gives way where the keyboard leaves no room.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LiveTab(
     plugin: VillaNetPlugin, host: PluginHost, snap: VnSnapshot?, snapError: String?,
     shown: VnStream?, ended: Boolean, side: Boolean, top: Dp, navBottom: Dp, videoElsewhere: Boolean,
+    /** Off while another tab is the one that is open. */
+    open: Boolean,
     onFullscreen: () -> Unit, onCloseEnded: () -> Unit,
 ) {
     var refreshing by remember { mutableStateOf(false) }
@@ -160,46 +170,55 @@ internal fun LiveTab(
             padding = PaddingValues(start = 16.dp, top = top, end = 16.dp, bottom = navBottom + 24.dp), gutter = 16.dp,
             refreshing = refreshing, onRefresh = onRefresh,
         )
-        !side -> BoxWithConstraints(Modifier.fillMaxSize().padding(top = top)) {
-            // Whole, but never so tall that it pushes the controls (64dp) and the start of the list
-            // off a short window.
-            val colW = min(maxWidth, 720.dp) - 32.dp
-            val playerW = min(colW, ((maxHeight - 64.dp - 120.dp) * (16f / 9f)).coerceAtLeast(160.dp))
-            val room = (maxHeight - playerW * (9f / 16f) - 64.dp - 120.dp).coerceAtLeast(96.dp)
-            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Column(Modifier.widthIn(max = 720.dp).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    InlinePlayer(plugin, host, snap, shown, ended, videoElsewhere, onFullscreen, Modifier.size(playerW, playerW * (9f / 16f)))
-                    // With the scissors among the buttons, a phone has no room for the face beside the name.
-                    NowPlaying(plugin, host, shown, ended, avatar = colW >= 388.dp || !clipOffered(plugin, shown), room = room, gutter = 16.dp, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
-                }
-                StreamFeed(
+        else -> {
+            val chat = rememberChatPlace(plugin, host, shown, ended)
+            val typing = chat?.open == true && WindowInsets.isImeVisible
+            // The chat, or what else is on. While somebody types there is room for the words only.
+            val under: @Composable ColumnScope.(gutter: Dp, feed: PaddingValues, width: Modifier) -> Unit = { gutter, feed, width ->
+                if (chat != null && !typing) StreamChatHead(plugin, chat, width.padding(horizontal = gutter))
+                if (chat?.open == true) StreamChat(plugin, host, shown, active = open && !videoElsewhere, modifier = width.weight(1f))
+                else StreamFeed(
                     plugin, host, snap, compact = true, exclude = shown.handle,
-                    padding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = navBottom + 24.dp), gutter = 16.dp,
-                    refreshing = refreshing, onRefresh = onRefresh,
-                    modifier = Modifier.widthIn(max = 720.dp).weight(1f),
+                    padding = feed, gutter = gutter, refreshing = refreshing, onRefresh = onRefresh, modifier = width.weight(1f),
                 )
             }
-        }
-        else -> BoxWithConstraints(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = top + 4.dp)) {
-            // As big as fits beside a usable column, always whole, never scrolled away.
-            val playerW = min(maxWidth * 0.6f, (maxHeight - navBottom - 8.dp) * (16f / 9f))
-            val railW = maxWidth - playerW - 16.dp
-            val room = (maxHeight * 0.5f).coerceAtLeast(96.dp)
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                InlinePlayer(plugin, host, snap, shown, ended, videoElsewhere, onFullscreen, Modifier.size(playerW, playerW * (9f / 16f)))
-                Column(Modifier.width(railW).fillMaxHeight()) {
-                    NowPlaying(plugin, host, shown, ended, avatar = railW >= if (clipOffered(plugin, shown)) 388.dp else 340.dp, room = room, gutter = 0.dp, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
-                    StreamFeed(
-                        plugin, host, snap, compact = true, exclude = shown.handle,
-                        padding = PaddingValues(top = 4.dp, bottom = navBottom + 16.dp), gutter = 0.dp,
-                        refreshing = refreshing, onRefresh = onRefresh,
-                        modifier = Modifier.weight(1f),
-                    )
+            val keyboard = if (chat?.open == true) Modifier.imePadding() else Modifier
+            if (!side) BoxWithConstraints(Modifier.fillMaxSize().padding(top = top)) {
+                // Where the keyboard will stand, not where it is on its way there: the picture changes its size once.
+                val typed = if (typing) with(LocalDensity.current) { WindowInsets.imeAnimationTarget.getBottom(this).toDp() } else 0.dp
+                // Whole, but never so tall that it pushes the controls (64dp) and the start of the list
+                // off a short window; over the keyboard, nor the box with a name or a message above it.
+                val colW = min(maxWidth, 720.dp) - 32.dp
+                val playerW = min(colW, ((maxHeight - typed - 64.dp - (if (typing) 168.dp else 120.dp)) * (16f / 9f)).coerceAtLeast(160.dp))
+                val rest = maxHeight - playerW * (9f / 16f) - 64.dp
+                val room = if (chat?.open == true) (rest - CHAT_LEAST).coerceAtLeast(56.dp) else (rest - 120.dp).coerceAtLeast(96.dp)
+                Column(Modifier.fillMaxSize().then(keyboard), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.widthIn(max = 720.dp).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        InlinePlayer(plugin, host, snap, shown, ended, videoElsewhere, onFullscreen, Modifier.size(playerW, playerW * (9f / 16f)))
+                        // With the scissors among the buttons, a phone has no room for the face beside the name.
+                        NowPlaying(plugin, host, shown, ended, avatar = colW >= 388.dp || !clipOffered(plugin, shown), facts = !typing, room = room, gutter = 16.dp, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
+                    }
+                    under(16.dp, PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = navBottom + 24.dp), Modifier.widthIn(max = 720.dp))
+                }
+            } else BoxWithConstraints(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = top + 4.dp)) {
+                // As big as fits beside a usable column, always whole, never scrolled away.
+                val playerW = min(maxWidth * 0.6f, (maxHeight - navBottom - 8.dp) * (16f / 9f))
+                val railW = maxWidth - playerW - 16.dp
+                val room = if (chat?.open == true) (maxHeight - 64.dp - CHAT_LEAST).coerceIn(56.dp, maxOf(maxHeight * 0.5f, 56.dp)) else (maxHeight * 0.5f).coerceAtLeast(96.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    InlinePlayer(plugin, host, snap, shown, ended, videoElsewhere, onFullscreen, Modifier.size(playerW, playerW * (9f / 16f)))
+                    Column(Modifier.width(railW).fillMaxHeight().then(keyboard)) {
+                        NowPlaying(plugin, host, shown, ended, avatar = railW >= if (clipOffered(plugin, shown)) 388.dp else 340.dp, facts = !typing, room = room, gutter = 0.dp, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
+                        under(0.dp, PaddingValues(top = 4.dp, bottom = navBottom + 16.dp), Modifier)
+                    }
                 }
             }
         }
     }
 }
+
+/** What is left for the chat, its line and its box at the least, whatever there is to say of the stream above it. */
+private val CHAT_LEAST = 300.dp
 
 /** Everything on VillaNET right now: who's live, who's in voice, what's planned, the 24/7 channels. */
 @Composable
@@ -795,7 +814,10 @@ private fun WholeParts(parts: List<String>, color: Color, style: TextStyle) {
  */
 @Composable
 private fun NowPlaying(
-    plugin: VillaNetPlugin, host: PluginHost, s: VnStream, ended: Boolean, avatar: Boolean, room: Dp, gutter: Dp,
+    plugin: VillaNetPlugin, host: PluginHost, s: VnStream, ended: Boolean, avatar: Boolean,
+    /** Off while the keyboard has their room. */
+    facts: Boolean,
+    room: Dp, gutter: Dp,
     onFullscreen: () -> Unit, onCloseEnded: () -> Unit,
 ) {
     val api = plugin.api ?: return
@@ -844,7 +866,7 @@ private fun NowPlaying(
     }
     val myId = host.repo.me.collectAsState().value?.id.orEmpty()
     val own = myId.isNotEmpty() && s.userId == myId
-    if (!ended) Column(Modifier.fillMaxWidth().heightIn(max = room).verticalScroll(rememberScrollState())) {
+    if (!ended && facts) Column(Modifier.fillMaxWidth().heightIn(max = room).verticalScroll(rememberScrollState())) {
         // The reader's own title is with the way to change it.
         if (!(own && access?.linked == true && s.linkSource == "manual")) FoldedTitle(host, s)
         WatchedFacts(plugin, host, s, gutter)

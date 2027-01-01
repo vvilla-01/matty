@@ -382,8 +382,8 @@ ready).
   update line, the Admin page's Matty Plugin card and a minimum Matty 4.4.0, last online from the
   plugin and Twitch inside Matty 4.6.0, the three most upvoted clips kept 4.7.0, and levels,
   looks, the WHIP address, members, voice over TCP and the phone's leave word 4.8.0, when everyone is
-  free 4.14.0, setting up streaming 4.15.0, and taking over streams that were set up by hand
-  4.16.0): who is live, in voice or
+  free 4.14.0, setting up streaming 4.15.0, taking over streams that were set up by hand 4.16.0,
+  and the chat of a stream 4.17.0): who is live, in voice or
   wearing the plugin's badge is decided once, on the server, and the app asks only what changed.
   Links to clips and plans posted under the plugin's earlier id, `ceo.villa.villanet`, open as
   the new ones do
@@ -405,6 +405,13 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   their channel there. When a stream drops, Matty waits up to 45 seconds and plays it again by
   itself. If the plugin's lock closes while you watch, it says why, and the stream goes on once you
   unlock. The Live tab lists the games people are playing on Steam now
+- **Chatting with a stream** (Matty Plugin 4.17.0): everybody who watches can read and write in the
+  chat under the picture, or beside it on a wide window, with the same messages, emoji, GIFs,
+  reactions and editing as in a channel. Tap its line to fold it away and see what else is on. It
+  is in nobody's channel list, and it is deleted for good when the stream ends. Your own stream's
+  chat is on from the start: the switch on that line, or **Let people chat with my stream** in Your
+  stream and accounts, turns it off for this stream and later ones. Files, threads and slash
+  commands stay with your channels, and a stream from Twitch has no chat here
 - **Clips**: with a linked stream, tap the scissors on a stream you are watching to clip the last two
   minutes (or what your server keeps); one that has just ended can still be clipped for a while. The
   editor plays the part you chose round and round while you drag its two handles, or use Start here

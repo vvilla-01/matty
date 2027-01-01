@@ -812,7 +812,6 @@ fun MessageActionsSheet(
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val mine = post.userId == repo.myId
     val pending = post.id.contains(':')
-    val quick = rememberQuickReactions(repo)
     var confirmDelete by remember { mutableStateOf(false) }
     // Somebody else's message, where the reader's roles let them: a team's admins, unless the server says otherwise.
     val rightsChanged by repo.channelRights.changes.collectAsState()
@@ -823,21 +822,7 @@ fun MessageActionsSheet(
     MattySheet(onDismiss, sheet) {
         // Its rows are more than a small phone, a turned one or large text has room for.
         Column(Modifier.sheetVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
-            if (!pending) {
-                SheetLazyRow {
-                    items(quick.map { it.name }) { name ->
-                        Box(Modifier.size(48.dp).clip(CircleShape).background(c.pill).clickable { repo.toggleReaction(post.id, name); close() }, contentAlignment = Alignment.Center) {
-                            EmojiGlyph(name, 26.dp)
-                        }
-                    }
-                    item {
-                        Box(Modifier.size(48.dp).clip(CircleShape).background(c.pill).clickable { close(); onMoreReactions() }, contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.AddReaction, "More reactions", tint = c.icon)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
+            if (!pending) QuickReactionsRow(onReact = { repo.toggleReaction(post.id, it); close() }, onMore = { close(); onMoreReactions() })
             Column(Modifier.padding(horizontal = 12.dp)) {
                 if (!pending && !inThread) ActionRow(Icons.AutoMirrored.Outlined.Reply, "Reply") { close(); nav.openThread(post.rootId.ifEmpty { post.id }) }
                 if (quoteOffered(post.message, repo.channels.value.containsKey(post.channelId))) ActionRow(Icons.Outlined.FormatQuote, "Quote") {
@@ -884,17 +869,43 @@ fun MessageActionsSheet(
     }
     if (confirmDelete) {
         val whose = if (mine) null else post.overrideUsername(repo.postUsernameOverride) ?: repo.nameOf(post.userId)
-        MattyDialog(deleteQuestion(whose), onDismiss = { confirmDelete = false }, icon = Icons.Outlined.Delete, actions = {
-            androidx.compose.material3.TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
-            androidx.compose.material3.TextButton(onClick = {
-                confirmDelete = false
-                // On the session's scope: closing the sheet must not cancel the delete half-way.
-                repo.launchAction("Couldn't delete the message") { repo.deletePost(post.id) }
-                close()
-            }) { Text("Delete", color = c.destructive) }
-        }) {
-            Text(if (mine) "This can't be undone." else "It goes for everybody. This can't be undone.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+        DeleteMessageDialog(whose, onDismiss = { confirmDelete = false }) {
+            confirmDelete = false
+            // On the session's scope: closing the sheet must not cancel the delete half-way.
+            repo.launchAction("Couldn't delete the message") { repo.deletePost(post.id) }
+            close()
         }
+    }
+}
+
+/** At the top of a message's menu: the reactions that stand ready on this server, and the way to all the others. */
+@Composable
+internal fun QuickReactionsRow(onReact: (String) -> Unit, onMore: () -> Unit) {
+    val c = Matty.colors
+    val quick = rememberQuickReactions(LocalRepo.current)
+    SheetLazyRow {
+        items(quick.map { it.name }) { name ->
+            Box(Modifier.size(48.dp).clip(CircleShape).background(c.pill).clickable { onReact(name) }, contentAlignment = Alignment.Center) {
+                EmojiGlyph(name, 26.dp)
+            }
+        }
+        item {
+            Box(Modifier.size(48.dp).clip(CircleShape).background(c.pill).clickable(onClick = onMore), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.AddReaction, "More reactions", tint = c.icon)
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+}
+
+/** Asked before a message goes: [whose] as in [deleteQuestion]. */
+@Composable
+internal fun DeleteMessageDialog(whose: String?, onDismiss: () -> Unit, onDelete: () -> Unit) {
+    MattyDialog(deleteQuestion(whose), onDismiss = onDismiss, icon = Icons.Outlined.Delete, actions = {
+        androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") }
+        androidx.compose.material3.TextButton(onClick = onDelete) { Text("Delete", color = Matty.colors.destructive) }
+    }) {
+        Text(if (whose == null) "This can't be undone." else "It goes for everybody. This can't be undone.", style = MaterialTheme.typography.bodyMedium, color = Matty.colors.textSecondary)
     }
 }
 

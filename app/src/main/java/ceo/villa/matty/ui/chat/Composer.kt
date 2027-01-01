@@ -300,6 +300,18 @@ object Drafts {
     internal fun taken(key: String) { waiting.remove(key) }
 }
 
+/**
+ * Where a box's words go when they are no channel's: the chat of a stream, which the plugin keeps. It
+ * takes words only, so there are no files and no slash commands, and nobody is told of typing.
+ */
+class WordsOutlet(
+    /** Why these words can't be sent, or null. */
+    val refuses: (String) -> String?,
+    val send: (String) -> Unit,
+    /** Throws what is in the way. */
+    val edit: suspend (id: String, text: String) -> Unit,
+)
+
 private sealed interface Suggest {
     data class Users(val token: String, val list: List<User>) : Suggest
     data class Channels(val token: String, val list: List<Channel>) : Suggest
@@ -331,6 +343,8 @@ fun Composer(
      * Enter there shows the box rather than sending words nobody has read.
      */
     reveal: (() -> Unit)? = null,
+    /** Not a channel's box: [channelId] then only names its draft. */
+    outlet: WordsOutlet? = null,
 ) {
     val repo = LocalRepo.current
     val context = LocalContext.current
@@ -567,6 +581,7 @@ fun Composer(
 
     /** Pictures from the keyboard or the clipboard, for the conversation they were pasted in. */
     fun pastePictures(handed: List<HandedPicture>) {
+        if (outlet != null) { repo.emitNotice("Pictures and files can't be sent here."); return }
         val limit = ceo.villa.matty.data.media.maxFileSizeOf(repo.config.value)
         repo.scope.launch {
             val taken = PastedPictures.take(context.applicationContext, handed, limit)
@@ -636,6 +651,7 @@ fun Composer(
         if (editing == null && ready.size > FILES_PER_MESSAGE) { repo.emitNotice("A message can have $FILES_PER_MESSAGE files. Remove ${ready.size - FILES_PER_MESSAGE} of them to send it."); return }
         container.plugins.checkOutgoing(text)?.let { blocked = it; return }
         if (container.ownTokens.inside(text)) { blocked = ceo.villa.matty.data.session.HOLDS_SIGN_IN; return }
+        outlet?.refuses(text)?.let { blocked = it; return }
         if (editing != null) {
             // The edit stays in the box until the server has it: if it's refused (too old to edit
             // here, no connection…) the words are still there, under a notice saying why.
@@ -645,7 +661,7 @@ fun Composer(
             if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             savingEdits += id
             scope.launch {
-                val saved = try { repo.runAction("Couldn't save the edit") { repo.editPost(id, text); true } } finally { savingEdits -= id }
+                val saved = try { repo.runAction("Couldn't save the edit") { if (outlet != null) outlet.edit(id, text) else repo.editPost(id, text); true } } finally { savingEdits -= id }
                 // Typed on since the save went out: still editing, with what's been typed since
                 // (Send saves that too). Otherwise the edit is over, and what was being written
                 // here before it comes back.
@@ -653,13 +669,15 @@ fun Composer(
                     onCancelEdit()
                     restoreDraft()
                     suggest = null
+                    blocked = null
                 }
             }
             closeEmoji(showKeyboard = false)
             return
         }
         if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        repo.sendMessage(channelId, rootId, text, ready.mapNotNull { it.info?.id }, files = ready.mapNotNull { it.info })
+        if (outlet != null) outlet.send(text)
+        else repo.sendMessage(channelId, rootId, text, ready.mapNotNull { it.info?.id }, files = ready.mapNotNull { it.info })
         value = TextFieldValue("")
         blocked = null
         uploads.clear()
@@ -675,7 +693,7 @@ fun Composer(
         val t = v.text.replaceRange(v.selection.min, v.selection.max, "\n")
         value = TextFieldValue(t, TextRange(v.selection.min + 1))
         if (editing == null) Drafts.map[draftKey] = t
-        repo.userTyping(channelId, rootId)
+        if (outlet == null) repo.userTyping(channelId, rootId)
     }
 
     // Tapping back into the box to keep typing puts the keyboard back in place of the popup.
@@ -697,7 +715,7 @@ fun Composer(
         val word = upto.takeLastWhile { !it.isWhitespace() }
         delay(120)
         suggest = when {
-            upto.startsWith("/") && !upto.startsWith("//") && upto.length < 120 && !upto.contains('\n') -> {
+            outlet == null && upto.startsWith("/") && !upto.startsWith("//") && upto.length < 120 && !upto.contains('\n') -> {
                 val teamId = repo.channels.value[channelId]?.teamId?.ifEmpty { null } ?: repo.currentTeamId.value ?: repo.teams.value.firstOrNull()?.id
                 if (teamId == null) null else ceo.villa.matty.data.runCatchingCancellable { repo.client.commandSuggestions(teamId, channelId, rootId, upto) }.getOrNull()
                     ?.takeIf { it.isNotEmpty() }?.let { Suggest.Commands(it.take(20)) }
@@ -705,7 +723,7 @@ fun Composer(
             word.startsWith("@") && word.length >= 1 -> {
                 val term = word.drop(1)
                 val teamId = repo.channels.value[channelId]?.teamId?.ifEmpty { null } ?: repo.currentTeamId.value
-                ceo.villa.matty.data.runCatchingCancellable { repo.client.autocompleteUsers(term, teamId, channelId) }.getOrNull()
+                ceo.villa.matty.data.runCatchingCancellable { repo.client.autocompleteUsers(term, teamId, channelId.takeIf { outlet == null }) }.getOrNull()
                     ?.also { list -> repo.users.value = repo.users.value + list.associateBy { it.id } }
                     ?.let { Suggest.Users(word, it.take(12)) }
             }
@@ -756,7 +774,7 @@ fun Composer(
     val onBoxChange: (TextFieldValue) -> Unit = { typed ->
         val v = BoxEmoji.settle(value, typed, shapes.of(value.text).pieces) { shapes.of(it).pieces }
         if (v.text != value.text) {
-            if (v.text.isNotEmpty()) repo.userTyping(channelId, rootId)
+            if (v.text.isNotEmpty() && outlet == null) repo.userTyping(channelId, rootId)
             // Typed into a box that had slid out of sight (a physical keyboard): show it.
             reveal?.invoke()
         }
@@ -802,7 +820,7 @@ fun Composer(
 
     Column(modifier.fillMaxWidth()) {
         AnimatedVisibility(
-            emojiPopup,
+            emojiPopup, Modifier.weight(1f, fill = false),
             enter = fadeIn() + expandVertically(Matty.PillSpring, expandFrom = Alignment.Bottom) +
                 scaleIn(initialScale = 0.9f, transformOrigin = TransformOrigin(1f, 1f)),
             exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom) +
@@ -819,7 +837,8 @@ fun Composer(
                 maxHeight = popupMax,
             )
         }
-        AnimatedVisibility(suggest != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        // What the box leaves of a low place (a stream's chat over the keyboard), never the box's own room.
+        AnimatedVisibility(suggest != null, Modifier.weight(1f, fill = false), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             SuggestionCard(suggest, onUser = { tok, u -> complete(tok, "@${u.username}") }, onChannel = { tok, ch -> complete(tok, "~${ch.name}") },
                 onEmoji = { tok, name -> complete(tok, ":$name:") },
                 onCommand = { s ->
@@ -869,7 +888,7 @@ fun Composer(
         ) {
             // The finger itself: inside a page that slides sideways, the button's own "pressed" comes
             // only after the click when the tap is quick.
-            ComposerIcon(Icons.Outlined.Add, "Attach", Modifier.pointerInput(Unit) {
+            if (outlet != null) Spacer(Modifier.width(12.dp)) else ComposerIcon(Icons.Outlined.Add, "Attach", Modifier.pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     pressedWhileOpen = attachMenu || android.os.SystemClock.uptimeMillis() - attachClosedAt < 300

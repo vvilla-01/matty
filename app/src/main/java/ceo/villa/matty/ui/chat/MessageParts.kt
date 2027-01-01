@@ -582,7 +582,7 @@ private fun AttachmentActionView(post: Post, act: AttachmentAction) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ReactionsRow(post: Post, onAdd: () -> Unit, onShowWho: (String) -> Unit) {
+fun ReactionsRow(post: Post, onAdd: () -> Unit, onShowWho: (String) -> Unit, toggle: ((emoji: String) -> Unit)? = null) {
     val repo = LocalRepo.current
     val c = Matty.colors
     val reactions = post.metadata.reactions.orEmpty()
@@ -597,7 +597,7 @@ fun ReactionsRow(post: Post, onAdd: () -> Unit, onShowWho: (String) -> Unit) {
                 Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
                     .background(if (mine) c.accent.copy(alpha = 0.18f) else c.pill)
                     .border(1.dp, if (mine) c.accent else Color.Transparent, RoundedCornerShape(15.dp))
-                    .combinedClickable(onClick = { repo.toggleReaction(post.id, emoji) }, onLongClickLabel = "See who reacted", onLongClick = { onShowWho(emoji) })
+                    .combinedClickable(onClick = { if (toggle != null) toggle(emoji) else repo.toggleReaction(post.id, emoji) }, onLongClickLabel = "See who reacted", onLongClick = { onShowWho(emoji) })
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

@@ -94,14 +94,7 @@ internal fun UnsentRow(post: Post, state: SendState, inThread: Boolean) {
     val u = unsent.firstOrNull { it.id == post.id }
     val waiting = state == SendState.Waiting
     Column(Modifier.padding(top = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (waiting) Icons.Outlined.Schedule else Icons.Outlined.ErrorOutline, null, tint = if (waiting) c.textSecondary else c.error, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                if (waiting) unsentWords(null, null) else unsentWords(u?.held ?: Held.Old, u?.words),
-                color = if (waiting) c.textSecondary else c.error, style = MaterialTheme.typography.labelMedium,
-            )
-        }
+        UnsentLine(if (waiting) unsentWords(null, null) else unsentWords(u?.held ?: Held.Old, u?.words), waiting)
         FlowRow(Modifier.padding(start = 14.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             UnsentAction(if (waiting) "Try now" else "Send again", c.link) { repo.retry(post.id) }
             if (!waiting && u != null && u.held != Held.Unclear) UnsentAction("Edit", c.link) {
@@ -114,8 +107,19 @@ internal fun UnsentRow(post: Post, state: SendState, inThread: Boolean) {
     }
 }
 
+/** How it stands: [waiting], it goes by itself; otherwise [words] say why it doesn't. */
 @Composable
-private fun UnsentAction(label: String, color: Color, onClick: () -> Unit) {
+internal fun UnsentLine(words: String, waiting: Boolean) {
+    val c = Matty.colors
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(if (waiting) Icons.Outlined.Schedule else Icons.Outlined.ErrorOutline, null, tint = if (waiting) c.textSecondary else c.error, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(words, color = if (waiting) c.textSecondary else c.error, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+internal fun UnsentAction(label: String, color: Color, onClick: () -> Unit) {
     Row(
         Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
