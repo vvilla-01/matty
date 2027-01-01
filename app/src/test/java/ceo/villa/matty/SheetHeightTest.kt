@@ -28,13 +28,13 @@ class SheetHeightTest {
     /** How high the sheet is when what it holds would like to be [content] high. */
     private fun high(screen: Int, content: Int, down: Int): Int {
         val room = SheetRoom(now(screen, down), bar, down)
-        return gap(down) + around + room.high(minOf(content, room.most))
+        return gap(down) + around + room.high(minOf(content, room.most), fills = true)
     }
 
     /** How high it is when it takes a [part] of the screen. */
     private fun high(screen: Int, part: Float, down: Int): Int {
         val room = SheetRoom(now(screen, down), bar, down)
-        return gap(down) + around + room.high(room.share(part))
+        return gap(down) + around + room.high(room.share(part), fills = false)
     }
 
     /** The same two by Material alone, with fillMaxHeight for the part. */
@@ -58,9 +58,14 @@ class SheetHeightTest {
         }
     }
 
-    /** Without it the sheets that only fill the screen together with the bar's room don't. Should this fail after an update, Material may have mended it. */
+    /**
+     * Without it the sheets that only fill the screen together with the bar's room don't. This is Material's
+     * sum written out, not Material itself, so each new version is to be looked at: does the room for the status
+     * bar still close as the sheet goes down (ModalBottomSheet.kt, SheetWindowInsets)? If not, MattySheet may not be needed.
+     */
     @Test
     fun materialsOwnDoesNot() {
+        assertTrue("another Material: look at its sheet, then name it here", "\"androidx.compose.material3:material3:1.5.0\"" in File("build.gradle.kts").readText())
         for (screen in screens) {
             val jump = (1..screen + 200).filter { content -> heights(screen) { material(screen, content, it) } > 1 }
             assertEquals((screen - around - bar + 1 until screen - around).toList(), jump)
@@ -80,6 +85,25 @@ class SheetHeightTest {
             }
         }
         for (part in listOf(0.82f, 0.9f)) assertEquals(rest(891) { material(891, part, it) }, rest(891) { high(891, part, it) })
+    }
+
+    /** One that takes a part of the screen ends at the status bar at the highest, and gets there without a leap while a keyboard comes. */
+    @Test
+    fun aShareStopsAtTheBar() {
+        for (part in listOf(0.82f, 0.9f)) {
+            val rests = (891 downTo 200).map { screen -> rest(screen) { high(screen, part, it) } }
+            assertTrue("$part", rests.zipWithNext().all { (before, after) -> before - after in 0..1 })
+            assertEquals(bar, rests.last())
+        }
+    }
+
+    /** Moved by Material while it is measured, its content still stands below the bar in that very frame: the room above is that of the place before. */
+    @Test
+    fun theContentIsNeverBehindTheBar() {
+        for (before in -5..200) for (after in -5..200) {
+            val room = SheetRoom(now(891, maxOf(0, before)), bar, before)
+            assertEquals("from $before to $after", maxOf(0, after) + gap(maxOf(0, after)), maxOf(0, after) + gap(maxOf(0, before)) + room.opened(after))
+        }
     }
 
     /** What the sheet is given below its content is never seen: the content reaches the screen's edge, or past it. */
@@ -104,7 +128,14 @@ class SheetHeightTest {
         val main = File("src/main/java/ceo/villa/matty")
         val sheet = File(main, "ui/components/MattySheet.kt").readText()
         assertTrue("of the sheet's own window, not of the page behind it", sheet.indexOf("WindowInsets.safeDrawing\n") > sheet.indexOf("    ModalBottomSheet("))
-        assertTrue("SheetRoom(constraints.maxHeight, insets.getTop(this), sheet.down())" in sheet)
+        for (line in listOf(
+            "val down = sheet.down()\n",
+            "SheetRoom(constraints.maxHeight, insets.getTop(this), down)\n",
+            "val fixed = share?.let { room.share(it) }\n",
+            "measurable.measure(constraints.copy(minHeight = fixed ?: 0, maxHeight = fixed ?: room.most))\n",
+            "layout(inside.width, room.high(inside.height, fills = share == null)) { inside.place(0, room.opened(sheet.down())) }\n",
+            "SheetState.down(): Int = try { requireOffset().toInt() } catch",
+        )) assertTrue(line, line in sheet)
         assertTrue("sheetGesturesEnabled = gestures, properties = properties" in sheet)
         assertTrue("contentWindowInsets" !in sheet)
         val parts = main.walk().filter { it.extension == "kt" }.associateWith { f -> Regex("MattySheet\\(.*share = 0\\.\\d+f\\)").findAll(f.readText()).count() }.filterValues { it > 0 }

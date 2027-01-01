@@ -49,10 +49,11 @@ fun MattySheet(
         val insets = WindowInsets.safeDrawing
         Column(
             Modifier.fillMaxWidth().layout { measurable, constraints ->
-                val room = SheetRoom(constraints.maxHeight, insets.getTop(this), sheet.down())
+                val down = sheet.down()
+                val room = SheetRoom(constraints.maxHeight, insets.getTop(this), down)
                 val fixed = share?.let { room.share(it) }
                 val inside = measurable.measure(constraints.copy(minHeight = fixed ?: 0, maxHeight = fixed ?: room.most))
-                layout(inside.width, room.high(inside.height)) { inside.place(0, 0) }
+                layout(inside.width, room.high(inside.height, fills = share == null)) { inside.place(0, room.opened(sheet.down())) }
             },
             content = content,
         )
@@ -68,8 +69,9 @@ private fun SheetState.down(): Int = try { requireOffset().toInt() } catch (_: I
  * content, as much as it went down and no more than the bar. What is in it isn't given that, so
  * nothing in it changes under the finger.
  */
-internal class SheetRoom(private val now: Int, bar: Int, down: Int) {
-    private val whole = now + maxOf(0, bar - down)
+internal class SheetRoom(now: Int, private val bar: Int, down: Int) {
+    private val above = above(down)
+    private val whole = now + above
 
     /** As high as the content can be: what is in view of it with the sheet at the very top. */
     val most = maxOf(0, whole - bar)
@@ -78,9 +80,19 @@ internal class SheetRoom(private val now: Int, bar: Int, down: Int) {
     fun share(part: Float) = minOf((whole * part).roundToInt(), most)
 
     /**
-     * How high the sheet is told its content is. One that is filled reaches the top of the screen,
-     * and keeps its height on the way down by what it was given back. That is under the content, and
-     * out of sight, below the screen's edge. Any other rests below the bar, and was given all back.
+     * How high the sheet is told its content is. Together with the room above, that is the same
+     * wherever the sheet is. One that [fills] the screen with its content reaches behind the status
+     * bar, and what it has more than its content is out of sight, below the screen's edge. Any other
+     * ends at the bar or lower. A [share] never fills: its top would leap over the bar as a keyboard comes.
      */
-    fun high(content: Int) = if (content < most) content else now
+    fun high(content: Int, fills: Boolean) = maxOf(0, (if (fills && content >= most) whole else content) - above)
+
+    /**
+     * How much the room above grows with the sheet at [down], which Material only sees to in the next
+     * frame. It moves a sheet while it measures it, as when what is in it has grown to fill the
+     * screen, and for that frame the content would be behind the status bar.
+     */
+    fun opened(down: Int) = above(down) - above
+
+    private fun above(down: Int) = maxOf(0, bar - maxOf(0, down))
 }
