@@ -50,6 +50,9 @@ internal class Meanwhile {
     val deleted = HashSet<String>()
 }
 
+/** With an id as the server gives them. One of a row that waits ([ChatWaiting.id]) would be in the list twice, which the list can't draw. */
+private val VnChatPost.real: Boolean get() = id.isNotEmpty() && ':' !in id
+
 private val inOrder = compareBy<VnChatPost>({ it.createAt }, { it.id })
 
 private fun List<ChatWaiting>.without(arrived: List<VnChatPost>): List<ChatWaiting> {
@@ -60,12 +63,13 @@ private fun List<ChatWaiting>.without(arrived: List<VnChatPost>): List<ChatWaiti
 
 /**
  * The chat after a read. The answer is the latest [CHAT_PAGE] messages: what is older than all of
- * them stays, and what it lacks otherwise is gone, unless it was told of while the read was out.
+ * them stays, unless this answer stands for the [whole] chat, as older ones may have been deleted
+ * without a word. What it lacks otherwise is gone, unless it was told of while the read was out.
  */
-internal fun StreamTalk.withPage(page: VnStreamChat, meanwhile: Meanwhile): StreamTalk {
-    val read = page.posts.filter { it.id.isNotEmpty() }
+internal fun StreamTalk.withPage(page: VnStreamChat, meanwhile: Meanwhile, whole: Boolean = false): StreamTalk {
+    val read = page.posts.filter { it.real }
     val held = if (page.room == room) posts.associateBy { it.id } else emptyMap()
-    val oldest = if (read.size < CHAT_PAGE) Long.MIN_VALUE else read.minOf { it.createAt }
+    val oldest = if (whole || read.size < CHAT_PAGE) Long.MIN_VALUE else read.minOf { it.createAt }
     val all = held.filterValues { it.createAt < oldest || it.id in meanwhile.told }.toMutableMap()
     for (p in read) if (p.id !in meanwhile.deleted) all[p.id] = held[p.id]?.takeIf { it.updateAt > p.updateAt } ?: p
     val list = all.values.sortedWith(inOrder).takeLast(CHAT_KEPT)
@@ -74,7 +78,7 @@ internal fun StreamTalk.withPage(page: VnStreamChat, meanwhile: Meanwhile): Stre
 
 /** The chat with one message more, or a newer look at one it has. */
 internal fun StreamTalk.withPost(p: VnChatPost): StreamTalk {
-    if (p.id.isEmpty() || posts.any { it.id == p.id && it.updateAt > p.updateAt }) return this
+    if (!p.real || posts.any { it.id == p.id && it.updateAt > p.updateAt }) return this
     return copy(posts = (posts.filter { it.id != p.id } + p).sortedWith(inOrder).takeLast(CHAT_KEPT), waiting = waiting.without(listOf(p)))
 }
 
