@@ -122,8 +122,8 @@ fun ExpressionPicker(
     LaunchedEffect(gifFeed) { repo.client.gifs.route.drop(1).collect { if (it != null) gifFeed.serverTookOver() else gifFeed.serverLeft() } }
     var gifText by remember { mutableStateOf("") }
     if (startOnGif) KeyboardBackOnClose()
-    MattySheet(onDismiss, sheet) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.82f)) {
+    MattySheet(onDismiss, sheet, share = 0.82f) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight()) {
             if (gifsEnabled && onGif != null) {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChipPill("Emoji", selected = !gif) { gif = false; typeAtOnce = false }

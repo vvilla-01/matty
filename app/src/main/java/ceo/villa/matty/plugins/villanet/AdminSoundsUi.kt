@@ -130,9 +130,9 @@ internal fun AdminSoundsSheet(plugin: VillaNetPlugin, host: PluginHost, onDismis
         if (blocked) "Couldn't stop $who" else "Couldn't let $who back",
     ) { api -> api.blockFromSounds(usernameOf(repo, userId), blocked) }
 
-    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true), share = 0.9f) {
         val now = list
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight()) {
             Column(Modifier.padding(horizontal = 20.dp)) {
                 Text("Everybody's sounds", color = c.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
                 if (now != null) Text(adminSoundTotals(now.totals), color = c.textSecondary, style = MaterialTheme.typography.bodySmall)

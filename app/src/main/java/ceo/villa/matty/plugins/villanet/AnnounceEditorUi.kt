@@ -251,8 +251,8 @@ private fun ChannelSheet(plugin: VillaNetPlugin, repo: ChatRepository, chosen: L
             (plugin.asking ?: throw java.io.IOException("Not attached")).announceChannels(words).also { none = it.note }.channels
         }
     }
-    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding()) {
+    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true), share = 0.9f) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight().navigationBarsPadding()) {
             Text("Add a channel", style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() })
             SearchBox(query, "Search public channels") { query = it }
             Text("For a private channel, type its team and channel as in its address: team/channel.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
@@ -365,8 +365,8 @@ internal fun ZoneSheet(
     val c = Matty.colors
     var query by rememberSaveable { mutableStateOf("") }
     val zones = remember(query, now) { found(query) }
-    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding()) {
+    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true), share = 0.9f) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight().navigationBarsPadding()) {
             Text("Time zone", style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() })
             SearchBox(query, "Search for a city") { query = it }
             if (zones.isEmpty()) Text("Not in the list. Try a bigger city with the same time.", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))

@@ -83,8 +83,8 @@ fun ChannelPickerSheet(repo: ChatRepository, title: String, onDismiss: () -> Uni
         pickableChannels(channels.values, query, open, repo::channelTitle) { names[it.teamId].orEmpty() }
     }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    MattySheet(onDismiss, sheet) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding()) {
+    MattySheet(onDismiss, sheet, share = 0.9f) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight().navigationBarsPadding()) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 20.dp))
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).clip(RoundedCornerShape(24.dp)).background(c.pill).padding(horizontal = 16.dp, vertical = 12.dp),

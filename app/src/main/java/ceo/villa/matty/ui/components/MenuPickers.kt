@@ -104,8 +104,8 @@ private fun <T> SearchPickSheet(
         if (words.isNotEmpty()) delay(200)
         list.read({ repo.failureText(failure, it) }) { load(words) }
     }
-    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding()) {
+    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true), share = 0.9f) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight().navigationBarsPadding()) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = c.title, modifier = Modifier.padding(horizontal = 20.dp))
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).clip(RoundedCornerShape(24.dp)).background(c.pill).padding(horizontal = 16.dp, vertical = 12.dp),

@@ -197,7 +197,7 @@ private fun SoundboardSheet(plugin: VillaNetPlugin, host: PluginHost, desk: Soun
     val muted by voice.muted.collectAsState()
     val deafened by voice.deafened.collectAsState()
     val c = Matty.colors
-    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true), share = 0.9f) {
         Soundboard(
             s, phaseNow(s, sounds::now), { s.phaseAt(sounds.now()) }, name, admin = me?.isSystemAdmin == true,
             onPlay = { sound ->
@@ -243,7 +243,7 @@ private fun Soundboard(
     val grid = rememberLazyGridState()
     val scrolling = rememberSheetScrolling { grid.canScrollForward || grid.canScrollBackward }
     val scale = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
-    Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f)) {
+    Column(Modifier.fillMaxWidth().fillMaxHeight()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Soundboard", color = c.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
