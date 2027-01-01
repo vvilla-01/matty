@@ -370,6 +370,8 @@ fun Composer(
     // The edits on their way to the server, by post: one save each, shown while it's out.
     val savingEdits = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     val saving = editing != null && editing.first in savingEdits
+    // When a saved edit gave the box back to what was being written before it.
+    var gaveBackAt by remember { mutableStateOf(0L) }
     // The edit as it stands when a save comes back (it may have been cancelled meanwhile).
     val editingNow by androidx.compose.runtime.rememberUpdatedState(editing)
 
@@ -643,6 +645,8 @@ fun Composer(
     }
 
     fun send() {
+        // The second tap of a double tap was for the edit, not for the words that are back since.
+        if (android.os.SystemClock.uptimeMillis() - gaveBackAt < android.view.ViewConfiguration.getDoubleTapTimeout()) return
         val text = value.text
         val ready = uploads.filter { it.info != null }
         if (uploads.any { it.info == null && !it.failed }) { repo.emitNotice("Still uploading…"); return }
@@ -668,6 +672,7 @@ fun Composer(
                 if (saved == true && editingNow?.first == id && value.text == text) {
                     onCancelEdit()
                     restoreDraft()
+                    gaveBackAt = android.os.SystemClock.uptimeMillis()
                     suggest = null
                     blocked = null
                 }
