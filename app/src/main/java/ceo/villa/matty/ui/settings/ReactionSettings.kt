@@ -16,14 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -52,6 +50,7 @@ import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.chat.EmojiGlyph
 import ceo.villa.matty.ui.chat.rememberQuickReactions
 import ceo.villa.matty.ui.components.ChipPill
+import ceo.villa.matty.ui.components.MattySheet
 import ceo.villa.matty.ui.components.sheetVerticalScroll
 import ceo.villa.matty.ui.picker.ExpressionPicker
 import ceo.villa.matty.ui.theme.Matty
@@ -133,10 +132,7 @@ private fun QuickReactionsSheet(onDismiss: () -> Unit) {
         }, null, serverEmoji = !everywhere) { picking = -1 }
         return
     }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    ) {
+    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().sheetVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
             Text("Quick reactions", style = MaterialTheme.typography.titleMedium, color = c.title)
             Spacer(Modifier.height(4.dp))

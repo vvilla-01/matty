@@ -47,7 +47,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -90,6 +89,7 @@ import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.MattyCard
 import ceo.villa.matty.ui.components.MattyDialog
+import ceo.villa.matty.ui.components.MattySheet
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.SectionLabel
 import ceo.villa.matty.ui.components.nameColor
@@ -242,8 +242,7 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
             if (depth > startDepth) { sheet.hide(); onDismiss() }
         }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card, dragHandle = null,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+    MattySheet(onDismiss, sheet, dragHandle = null) {
         // Scrolls: a VillaNET regular's awards can run longer than the screen.
         Column(Modifier.sheetVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
             // The coloured band, and over it what a plugin draws there (VillaNET: their banner).

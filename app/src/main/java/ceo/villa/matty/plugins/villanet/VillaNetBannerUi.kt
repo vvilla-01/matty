@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.Delete
@@ -24,7 +23,6 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -61,6 +59,7 @@ import ceo.villa.matty.ui.profile.BANNER_LINGER_MS
 import ceo.villa.matty.ui.profile.bannerDrawn
 import ceo.villa.matty.ui.profile.bannerPlays
 import ceo.villa.matty.ui.components.MattyDialog
+import ceo.villa.matty.ui.components.MattySheet
 import ceo.villa.matty.ui.theme.Matty
 import coil3.asDrawable
 import coil3.compose.AsyncImage
@@ -173,7 +172,7 @@ internal fun VillaNetProfileBanner(plugin: VillaNetPlugin, userId: String, host:
         }
     }
     // A state of its own, so one back closes it (see ReactionsWhoSheet).
-    if (menu) ModalBottomSheet(onDismissRequest = { menu = false }, sheetState = rememberModalBottomSheetState(), containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+    if (menu) MattySheet({ menu = false }, rememberModalBottomSheetState()) {
         Column(Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
             entries.forEach { entry ->
                 when (entry) {

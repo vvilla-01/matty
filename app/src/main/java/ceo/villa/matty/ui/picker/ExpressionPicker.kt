@@ -44,7 +44,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -88,6 +87,7 @@ import ceo.villa.matty.ui.components.ChipPill
 import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.FieldHint
 import ceo.villa.matty.ui.components.MarkedImage
+import ceo.villa.matty.ui.components.MattySheet
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.theme.Matty
 import coil3.compose.AsyncImage
@@ -122,7 +122,7 @@ fun ExpressionPicker(
     LaunchedEffect(gifFeed) { repo.client.gifs.route.drop(1).collect { if (it != null) gifFeed.serverTookOver() else gifFeed.serverLeft() } }
     var gifText by remember { mutableStateOf("") }
     if (startOnGif) KeyboardBackOnClose()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+    MattySheet(onDismiss, sheet) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.82f)) {
             if (gifsEnabled && onGif != null) {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

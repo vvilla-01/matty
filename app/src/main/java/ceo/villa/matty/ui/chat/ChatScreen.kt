@@ -70,7 +70,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -110,6 +109,7 @@ import ceo.villa.matty.ui.components.Avatar
 import ceo.villa.matty.ui.components.CenteredLoading
 import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.MattyDialog
+import ceo.villa.matty.ui.components.MattySheet
 import ceo.villa.matty.ui.components.Pill
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.components.sheetVerticalScroll
@@ -820,7 +820,7 @@ fun MessageActionsSheet(
     var deletesOthers by remember(post.id) { mutableStateOf(others && repo.channelRights.deletedOthers(post.channelId)) }
     LaunchedEffect(post.id, rightsChanged) { if (others) deletesOthers = repo.channelRights.mayDeleteOthers(post.channelId) }
     fun close() = onDismiss()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+    MattySheet(onDismiss, sheet) {
         // Its rows are more than a small phone, a turned one or large text has room for.
         Column(Modifier.sheetVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
             if (!pending) {
@@ -909,7 +909,7 @@ fun ReactionsWhoSheet(post: Post, initial: String, onDismiss: () -> Unit) {
     val grouped = reactions.groupBy { it.emojiName }
     var selected by remember { mutableStateOf(initial) }
     // A state of its own: the one a sheet is given otherwise stops half open even when it is small, and closes on the second back.
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(), containerColor = c.card) {
+    MattySheet(onDismiss, rememberModalBottomSheetState()) {
         SheetLazyRow {
             items(grouped.keys.toList()) { e ->
                 Row(

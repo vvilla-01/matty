@@ -35,7 +35,6 @@ import androidx.compose.material.icons.outlined.Hearing
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -89,6 +88,7 @@ import ceo.villa.matty.ui.components.ConfirmDialog
 import ceo.villa.matty.ui.components.EmptyState
 import ceo.villa.matty.ui.components.LoadFailed
 import ceo.villa.matty.ui.components.MattyCard
+import ceo.villa.matty.ui.components.MattySheet
 import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.components.RowsSheet
@@ -197,10 +197,7 @@ private fun SoundboardSheet(plugin: VillaNetPlugin, host: PluginHost, desk: Soun
     val muted by voice.muted.collectAsState()
     val deafened by voice.deafened.collectAsState()
     val c = Matty.colors
-    ModalBottomSheet(
-        onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    ) {
+    MattySheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Soundboard(
             s, phaseNow(s, sounds::now), { s.phaseAt(sounds.now()) }, name, admin = me?.isSystemAdmin == true,
             onPlay = { sound ->

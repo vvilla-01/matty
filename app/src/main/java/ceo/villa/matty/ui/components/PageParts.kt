@@ -25,7 +25,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -121,7 +120,7 @@ fun ConfirmDialog(title: String, body: String, confirm: String, icon: ImageVecto
 fun RowsSheet(title: String, subtitle: String? = null, onDismiss: () -> Unit, notices: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val c = Matty.colors
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+    MattySheet(onDismiss, sheet) {
         Box {
             Column(Modifier.sheetVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = c.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -141,10 +140,9 @@ fun RowsSheet(title: String, subtitle: String? = null, onDismiss: () -> Unit, no
  * a swipe. So what was chosen is still there should the server refuse it.
  */
 @Composable
-fun SavingSheet(held: Boolean, sheet: SheetState, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(
-    onDismissRequest = onDismiss, sheetState = sheet, sheetGesturesEnabled = !held,
-    properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !held, shouldDismissOnClickOutside = !held),
-    containerColor = Matty.colors.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), content = content,
+fun SavingSheet(held: Boolean, sheet: SheetState, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) = MattySheet(
+    onDismiss, sheet, gestures = !held,
+    properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !held, shouldDismissOnClickOutside = !held), content = content,
 )
 
 /**
