@@ -356,7 +356,8 @@ data class PostList(
 @Serializable
 data class Reaction(
     @SerialName("user_id") val userId: String,
-    @SerialName("post_id") val postId: String,
+    /** Left out where it stands on its message already (a stream's chat). */
+    @SerialName("post_id") val postId: String = "",
     @SerialName("emoji_name") val emojiName: String,
     @SerialName("create_at") val createAt: Long = 0,
 )

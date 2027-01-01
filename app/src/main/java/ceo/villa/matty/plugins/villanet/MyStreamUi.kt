@@ -100,6 +100,7 @@ internal fun YouStreamSection(plugin: VillaNetPlugin, host: PluginHost, token: T
         else -> {
             LinkedStream(plugin, host)
             if (tokenMadeHere(a)) BearerToken(plugin, token, a, toToken, onToken)
+            ChatOfMyStream(plugin)
             ClipsOfMyStream(plugin, host, a)
         }
     }
@@ -265,6 +266,22 @@ private fun rememberNow(counting: Boolean): Long {
     LaunchedEffect(counting) { while (counting) { delay(NOW_AGAIN_MS); turns++ } }
     return remember(turns, counting) { System.currentTimeMillis() }
 }
+
+/** Whether whoever watches may write beside the reader's streams. Not there where the server has no such chats. */
+@Composable
+private fun ChatOfMyStream(plugin: VillaNetPlugin) {
+    val me by plugin.me.collectAsState()
+    val switching by plugin.streamChat.switching.collectAsState()
+    val on = switching ?: (me?.streamChat ?: return).on
+    SectionLabel("Chat with your stream")
+    MattyCard(Modifier.fillMaxWidth(), padding = RowsPadding) {
+        Box(Modifier.padding(horizontal = 4.dp)) { SwitchRow("Let people chat with my stream", chatHint(on), on, plugin.streamChat::allow) }
+    }
+}
+
+internal fun chatHint(on: Boolean): String =
+    if (on) "Everybody who watches can read and write beside it. All of it is deleted when the stream ends."
+    else "Nobody sees a chat with your streams until you turn it on."
 
 /** What the reader decides about clips of their stream, what is kept of it now, and wiping that. */
 @Composable

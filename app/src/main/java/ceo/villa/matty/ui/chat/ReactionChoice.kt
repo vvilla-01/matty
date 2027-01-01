@@ -24,7 +24,7 @@ internal fun AppContainer.doubleTapFor(repo: ChatRepository): String? =
  * A double tap on a message: the emoji that was toggled, or null with a notice when the one chosen
  * for this server is gone. It is never swapped for another, which would say something else.
  */
-internal fun AppContainer.doubleTapReact(repo: ChatRepository, postId: String): String? {
+internal fun AppContainer.doubleTapReact(repo: ChatRepository, postId: String, toggle: (emoji: String) -> Unit = { repo.toggleReaction(postId, it) }): String? {
     val emoji = doubleTapFor(repo)
     if (emoji == null) {
         repo.emitNotice(
@@ -33,7 +33,7 @@ internal fun AppContainer.doubleTapReact(repo: ChatRepository, postId: String): 
         )
         return null
     }
-    repo.toggleReaction(postId, emoji)
+    toggle(emoji)
     return emoji
 }
 

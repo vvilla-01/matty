@@ -237,7 +237,7 @@ need 4.4.0, last online and Twitch inside Matty need 4.6.0, the kept top clips n
 levels, looks, the WHIP address, members, voice over TCP, the phone's `bye`, announcements and the
 history cleanup need 4.8.0, changing the plugin's settings needs 4.10.0, the reader's own stream
 and accounts need 4.11.0, free times need 4.14.0, a bearer token made by the server needs 4.15.0,
-and the achievement for adding free times needs 4.16.0. It covers:
+the achievement for adding free times needs 4.16.0, and the chat of a stream needs 4.17.0. It covers:
 
 - The client contract it shares with the plugin (the plugin's `contract/README.md`): the app is
   written for one revision of it, says so when the server's plugin is older ("Matty Plugin needs an
@@ -325,6 +325,19 @@ and the achievement for adding free times needs 4.16.0. It covers:
   never by offering the sound alone. A stream that never connected, on a phone that keeps Matty from
   the local network, whose answer names only local addresses, or one on the network the phone is on,
   says so with **Allow** (`LocalNetwork.inTheWayOfMedia`)
+- The chat of a stream, from plugin 4.17.0 and only for a stream that carries `chat`
+  (`StreamChatDesk`, one for the app; `StreamChatLogic` puts reads and events together). Its
+  messages are posts in a channel nobody is a member of, so Mattermost's own API is never asked
+  about them, and none of them reach the app's conversations, unread counts or notifications.
+  `GET /api/v1/stream-chat?handle=` (with the `ETag` it has) is asked as the chat comes into view,
+  every 30 seconds while it is there, and when Matty or its connection comes back: that is also how
+  the server knows who is looking, and the `stream_chat` event goes only to them. Folded away,
+  covered by another tab or with Matty in the background nothing is asked. Messages are sent with
+  `POST` and a `pending_post_id` of the phone's own, so the row that is on its way becomes the
+  message whichever of the answer and the event comes first; `PUT`, `DELETE` and `POST
+  /stream-chat/reaction` change them. All of it is kept in memory only and dropped with the stream.
+  The streamer's switch is `PUT /api/v1/me/stream-chat`, shown while their own `/me` carries
+  `streamChat`
 - In voice, Up next (join plans), boards, 24/7 channels, watcher faces
 - Voice channels, from plugin 4.3.0 (`VoiceSession`, one for the app; what it does is decided by
   the pure `VoiceCore`): the roster is the snapshot's `voice` object (`channels` in tree order,

@@ -32,6 +32,8 @@ data class VnMe(
     val media: VnLookups? = null,
     /** What others may do with clips of the reader's stream; null when not linked, or not known just now. */
     val clipsStreamer: VnClipsStreamer? = null,
+    /** Whether the reader's streams have a chat; null when not linked, while the server has none, and before 4.17.0. */
+    val streamChat: VnMeStreamChat? = null,
     /** The reader's own connections, linked or not; null while a service is off and nothing of theirs is held. */
     val twitch: VnMeTwitch? = null,
     val steam: VnMeAccount? = null,

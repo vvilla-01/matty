@@ -170,6 +170,10 @@ fun MessageRow(
     doubleTapReacts: Boolean = true,
     /** Lit as the message jumped to, for this ask ([PostFlash.nonce]); 0: not lit. */
     flash: Int = 0,
+    /** Puts a reaction on the message or takes it back, where that is not Mattermost's to keep (a stream's chat). */
+    toggle: ((Post, emoji: String) -> Unit)? = null,
+    /** What stands under one of the reader's own that wasn't sent, where the app's own list of those doesn't have it. */
+    unsent: (@Composable (Post) -> Unit)? = null,
 ) {
     val repo = LocalRepo.current
     val actions = LocalActions.current
@@ -212,7 +216,7 @@ fun MessageRow(
                     },
                     onDoubleClick = if (!doubleTapReacts) null else ({
                         if (!post.id.contains(':')) {
-                            container.doubleTapReact(repo, post.id)?.let { popped = it }
+                            (if (toggle == null) container.doubleTapReact(repo, post.id) else container.doubleTapReact(repo, post.id) { toggle(post, it) })?.let { popped = it }
                         }
                     }),
                 )
@@ -256,8 +260,8 @@ fun MessageRow(
                     }) { Body(remember(post, info.quoted?.below) { post.belowQuote(info.quoted?.below) }) }
                     // The text that would carry the mark is the quote above.
                     if (post.editAt > 0 && info.quoted?.below?.isBlank() == true) Text("(edited)", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
-                    if (info.sendState == SendState.Failed || info.sendState == SendState.Waiting) UnsentRow(post, info.sendState, info.inThread)
-                    ReactionsRow(post, onAdd = { onReact(post) }, onShowWho = { onShowReactions(post, it) })
+                    if (info.sendState == SendState.Failed || info.sendState == SendState.Waiting) { if (unsent != null) unsent(post) else UnsentRow(post, info.sendState, info.inThread) }
+                    ReactionsRow(post, onAdd = { onReact(post) }, onShowWho = { onShowReactions(post, it) }, toggle = if (toggle == null) null else ({ toggle(post, it) }))
                     if (!info.inThread && post.rootId.isEmpty() && post.replyCount > 0 && repo.collapsedThreads) ThreadSummary(post)
                 }
             }

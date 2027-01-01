@@ -13,6 +13,7 @@ import ceo.villa.matty.plugins.villanet.BoardPhase
 import ceo.villa.matty.plugins.villanet.VnSoundBoard
 import ceo.villa.matty.plugins.villanet.VnSoundEmoji
 import ceo.villa.matty.plugins.villanet.VnSoundLimits
+import ceo.villa.matty.plugins.villanet.VnStreamChat
 import ceo.villa.matty.plugins.villanet.Waits
 import ceo.villa.matty.plugins.villanet.addTrouble
 import ceo.villa.matty.plugins.villanet.boardPhase
@@ -25,6 +26,7 @@ import ceo.villa.matty.plugins.villanet.VnDaysOff
 import ceo.villa.matty.plugins.villanet.VnFreeTimes
 import ceo.villa.matty.plugins.villanet.VnHours
 import ceo.villa.matty.plugins.villanet.VnShift
+import ceo.villa.matty.plugins.villanet.chatNews
 import ceo.villa.matty.plugins.villanet.hoursBody
 import ceo.villa.matty.plugins.villanet.VnLevelPerson
 import ceo.villa.matty.plugins.villanet.VnMe
@@ -460,6 +462,26 @@ class VillaNetContractTest {
         // Who is away is always among those who are out.
         free.days.mapNotNull { it.best }.forEach { assertTrue(it.out.containsAll(it.holiday)) }
         assertEquals(listOf("uid-carol"), free.days.last().best?.holiday)
+    }
+
+    @Test
+    fun theChatOfAStreamAndWhatIsToldOfIt() {
+        val chat = decoded("stream-chat.json", VnStreamChat.serializer())
+        assertEquals(listOf("Erin", "Dave"), chat.posts.map { it.who })
+        assertEquals("as any message is drawn", listOf("tada"), chat.posts.first().post.metadata.reactions.orEmpty().map { it.emojiName })
+        assertFalse(chat.moderate)
+        val event = Json.parseToJsonElement(fixture("event-stream-chat.json")).jsonObject
+        assertEquals(setOf("handle", "room", "post"), event.keys)
+        val news = checkNotNull(chatNews(event))
+        assertEquals(listOf(chat.handle, chat.room), listOf(news.handle, news.room))
+        assertEquals("the same message, told and read", chat.posts.first(), news.post)
+
+        // Said by the stream, and to its streamer by their own document: only where the server has chats.
+        assertTrue(decoded("snapshot.json", VnSnapshot.serializer()).streams.any { it.chat })
+        assertFalse(decoded("snapshot-quiet.json", VnSnapshot.serializer()).streams.any { it.chat })
+        assertEquals(true, MattermostJson.decodeFromString(VnMe.serializer(), fixture("me-stream-chat.json")).streamChat?.on)
+        assertNull(MattermostJson.decodeFromString(VnMe.serializer(), fixture("me-linked.json")).streamChat)
+        assertEquals("not_watching", decoded("refusal-not-watching.json", VnError.serializer()).code)
     }
 
     @Test
