@@ -9,7 +9,8 @@ const val KEPT_VILLANET = "villanet"
 /**
  * The plugin's boards (with everybody's awards) and banners as last answered, each with the tag
  * it came under, kept on the device beside the messages. Not the accounts (Steam), and not the
- * snapshot: those are asked afresh.
+ * snapshot: those are asked afresh. (Of an account, the boards say only that somebody has connected
+ * one, from Matty Plugin 4.18.0, and only to a reader who isn't locked.)
  */
 @Serializable
 data class KeptPlugin(

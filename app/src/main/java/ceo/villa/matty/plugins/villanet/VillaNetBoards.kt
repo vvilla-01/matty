@@ -17,6 +17,14 @@ internal const val BOARDS_SPREAD_MS = 3_000L
 /** A profile open with nothing to show, because the read for it failed, asks again this often. */
 internal const val BOARDS_RETRY_MS = 15_000L
 
+/**
+ * Whether the boards are another document for the reader now: locked, or no longer. From Matty
+ * Plugin 4.18.0 a locked reader is answered without the achievements for connected accounts, under
+ * the same version, so nothing else says that the copy in hand isn't theirs any more.
+ */
+internal fun boardsTurned(before: VnAccess?, now: VnAccess): Boolean =
+    before != null && (before.access == "locked") != (now.access == "locked")
+
 /** The boards in hand, if any, and why the last read failed, if it did. */
 internal data class BoardsHeld(val boards: VnBoards? = null, val error: Throwable? = null)
 
@@ -128,6 +136,17 @@ internal class BoardsShelf(
                 if (visible()) read() else behind = true
             }
         }
+    }
+
+    /**
+     * The reader may be told something else than they were ([boardsTurned]): the copy in hand
+     * goes at once, and theirs is read if anybody has looked. The read on its way goes with it.
+     */
+    fun startOver() {
+        val asked = held.value.boards != null || reading?.isActive == true || shown > 0
+        clear()
+        if (!asked) return
+        if (visible()) read() else behind = true
     }
 
     /** Reads again whatever is in hand: Try again. */

@@ -118,7 +118,7 @@ internal fun YouAwardsSection(plugin: VillaNetPlugin, host: PluginHost, open: Bo
         SectionLabel("Your achievements")
         MattyCard(Modifier.fillMaxWidth()) {
             ProgressList(
-                progressRows(kinds, boards?.achievements?.firstOrNull { it.userId == host.repo.myId }?.have.orEmpty(), progress.rows),
+                progressRows(kinds, boards?.achievements?.firstOrNull { it.userId == host.repo.myId }?.have.orEmpty(), progress.rows, linked = access?.linked == true),
                 trouble = progress.trouble.takeIf { progress.rows == null }, onReload = feature::readProgress,
             )
         }

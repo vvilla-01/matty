@@ -146,8 +146,9 @@ without waiting (Settings → Chat switches this off). With them Matty keeps the
 on that server (their names, position and which picture they have, whether they are a bot, and when
 their account was made, last changed or deactivated; never their email address, roles, language,
 time zone or custom status, nor whether they are online) and, with a Matty Plugin, its boards and
-banners (never anybody's connected accounts), so names and profiles show at once and are then
-checked with the server. All of it is encrypted with AES-256-GCM under a key that itself is sealed
+banners, so names and profiles show at once and are then checked with the server. Those never hold
+anybody's connected accounts; from Matty Plugin 4.18.0 they do say who has connected a Steam, Twitch
+or Hytale account, if you can open the panel. All of it is encrypted with AES-256-GCM under a key that itself is sealed
 by the Android Keystore, lives in the app's own cache directory, is capped in size, and is wiped on
 sign-out, like the pictures, or when you switch keeping messages off. What a server's session kept
 goes as Matty signs out of it, even while another server is in use.
@@ -310,7 +311,11 @@ checked with Google. When the service sends you back, Matty does not open that a
 answer to the server you asked, and to no other; that server finishes the connection, which only the
 phone and the session that started it can do. The window's cookies and storage are wiped before it
 opens and when it closes. What your server then keeps is up to Matty Plugin (its own documentation
-says what); you can disconnect at any time, also when your stream is no longer linked.
+says what); you can disconnect at any time, also when your stream is no longer linked. From Matty
+Plugin 4.18.0, on a server whose admins have achievements on, each of the three also gives you an
+achievement while it is connected, such as "Connected Steam". It says that you connected an account
+there and nothing about it. People who can open the panel see it, and everybody on the server does
+only if you choose to show it beside your name.
 
 **Your stream key.** Your server knows it; the phone doesn't need it. Matty Plugin 4.11.0 and newer
 can answer Matty without it, and Matty asks for your own stream and accounts only from a server that
