@@ -2450,6 +2450,12 @@ class ChatRepository(
                 }
             }
         }
+        // What they were typing is here now.
+        typing.update { m ->
+            val key = post.channelId + "|" + post.rootId
+            val others = m[key]?.minus(post.userId) ?: return@update m
+            if (others.isEmpty()) m - key else m + (key to others)
+        }
         // Unread bookkeeping.
         val isRoot = post.rootId.isEmpty()
         val counted = if (post.isCounted) 1 else 0

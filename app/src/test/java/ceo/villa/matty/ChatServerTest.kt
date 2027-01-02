@@ -111,6 +111,17 @@ class ChatServerTest {
         return """{"id":"$id","channel_id":"c1","user_id":"me","message":"$message","pending_post_id":"$pending","create_at":9000000000000}"""
     }
 
+    @Test fun aMessageEndsItsWritersTyping() {
+        val repo = repo()
+        fun typing(who: String, root: String = "") = repo.handle(WsEvent("typing", JsonObject(mapOf("user_id" to JsonPrimitive(who), "parent_id" to JsonPrimitive(root))), JsonObject(mapOf("channel_id" to JsonPrimitive("c1"))), 1))
+        typing("bob"); typing("cy"); typing("bob", root = "r")
+        repo.handle(event("posted", """{"id":"p","channel_id":"c1","user_id":"bob","create_at":1}"""))
+        assertEquals("but not in the thread", mapOf("c1|" to setOf("cy"), "c1|r" to setOf("bob")), repo.typing.value.mapValues { it.value.keys })
+        repo.handle(event("posted", """{"id":"q","channel_id":"c1","user_id":"cy","create_at":2}"""))
+        repo.handle(event("posted", """{"id":"a","channel_id":"c1","root_id":"r","user_id":"bob","create_at":3}"""))
+        assertTrue(repo.typing.value.isEmpty())
+    }
+
     // ---- sending ----
 
     @Test fun aMessageThatFailedGoesAgainAsTheSameOneInItsPlace() {

@@ -105,7 +105,7 @@ ready).
   there. A long thread pages on to the reply (up to 1,000 posts past its first 200); a reply further
   down than that, or a message that does not load, says so. A link to a message opens the same way.
   Holding a result down gives the message's menu; a double tap there adds no reaction
-- Typing indicators, edit, delete, pin, save, mark unread, quote, copy link. An edit the server
+- Typing indicators (gone as soon as the message is there), edit, delete, pin, save, mark unread, quote, copy link. An edit the server
   refuses (a message older than its edit window, say) stays in the box with the reason shown, and
   Edit is greyed, with why, once a message is past that window. Where your roles on the server allow
   it, you can delete other people's messages too: the question names whose message it is
