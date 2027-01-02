@@ -520,7 +520,11 @@ private fun ThreadSummary(post: Post) {
 @Composable
 private fun SystemRow(post: Post) {
     val c = Matty.colors
-    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        // Drawn no further than its own row, as every message is: it has words somebody wrote in it, a channel's new header for one.
+        Modifier.fillMaxWidth().drawWithContent { clipRect { this@drawWithContent.drawContent() } }.padding(start = 24.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Icon(Icons.Outlined.Info, null, tint = c.textTertiary, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(12.dp))
         MarkdownText(post.message, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.weight(1f))

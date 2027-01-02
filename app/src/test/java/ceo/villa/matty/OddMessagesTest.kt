@@ -182,6 +182,9 @@ class OddMessagesTest {
         val row = item.substringAfter("val glow = if (flash != 0)").substringBefore(".combinedClickable(")
         assertTrue(row, ".drawWithContent { clipRect(top = -3.dp.toPx()) { this@drawWithContent.drawContent() } }" in row)
         assertTrue(row.indexOf("clipRect") < row.indexOf(".background("))
+        // One of the server's own too: a channel's new header is in it as somebody wrote it.
+        val system = item.substringAfter("private fun SystemRow(post: Post) {").substringBefore("\n}\n")
+        assertTrue(system, ".fillMaxWidth().drawWithContent { clipRect { this@drawWithContent.drawContent() } }.padding(" in system)
     }
 
     @Test(timeout = 120_000) fun whatIsWrittenInTheBoxIsReadQuicklyToo() {
