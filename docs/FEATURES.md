@@ -47,7 +47,8 @@ ready).
   soon as it is. Two tiles in a row change together, once nothing more will be learned about
   either: each has a stored size, or is a picture that has been shown, or a video whose shape has
   been read or that no frame can be had from (that one stays 16:9). A picture that Mattermost
-  makes no preview of (a HEIC or an AVIF) is drawn from the file itself, up to 24 MB.
+  makes no preview of (a HEIC or an AVIF) is drawn from the file itself, up to 24 MB; so is a WebP
+  that moves, and it plays or holds still as the GIFs do.
 - YouTube and Spotify links show as cards made from the server's link preview: a video with its
   picture, a play mark and its title; a song, album, playlist, artist or podcast with its artwork,
   who made it and what it is. A tap opens it in the YouTube, YouTube Music or Spotify app when it is

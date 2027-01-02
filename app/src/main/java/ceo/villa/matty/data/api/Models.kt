@@ -382,12 +382,14 @@ data class FileInfo(
     val isVideo get() = mimeType.startsWith("video/") || webm
     val isAudio get() = mimeType.startsWith("audio/") && !webm
     val isGif get() = mimeType == "image/gif" || extension.equals("gif", true)
+    /** A WebP that moves: Mattermost says it has a preview of one but makes none, and sends no miniature with it either. */
+    val movingWebp get() = mimeType.equals("image/webp", true) && hasPreviewImage && miniPreview.isNullOrEmpty()
     /**
      * Whether the tile of this picture is drawn from the file itself: Mattermost made no preview of
      * it (it can't of an AVIF or a HEIC), the phone can draw one, and it isn't too large to fetch
      * for a tile. The full view shows the file in any case.
      */
-    val tileFromFile get() = !hasPreviewImage && size in 1..TILE_MOST_BYTES && mimeType.lowercase() in DRAWN_BY_THE_PHONE
+    val tileFromFile get() = (!hasPreviewImage || movingWebp) && size in 1..TILE_MOST_BYTES && mimeType.lowercase() in DRAWN_BY_THE_PHONE
 }
 
 /** The still pictures Android draws by itself. */

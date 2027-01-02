@@ -330,7 +330,7 @@ private fun MediaTile(f: FileInfo, modifier: Modifier, spots: PictureSpots, onOp
     val stills = context.container.videoStills
     val autoplay = context.container.settings.state.collectAsState().value.autoplayGifs
     val model: Any = when {
-        f.isGif -> remember(f.id, autoplay) { gifRequest(context, repo.client.fileUrl(f.id), autoplay) }
+        f.isGif || f.movingWebp && f.tileFromFile -> remember(f.id, autoplay) { gifRequest(context, repo.client.fileUrl(f.id), autoplay) }
         // Mattermost makes no preview for a video: a frame of it, taken by the app.
         f.isVideo && !f.hasPreviewImage -> ceo.villa.matty.data.net.VideoStill(f.id, repo.client.fileUrl(f.id))
         else -> repo.client.tilePictureUrl(f)

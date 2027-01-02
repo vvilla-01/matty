@@ -162,6 +162,15 @@ class MediaLayoutTest {
         assertEquals("a", shows(avif.copy(size = TILE_MOST_BYTES)))
         assertEquals("a/preview", shows(avif.copy(size = TILE_MOST_BYTES + 1)))
         assertEquals("a length nobody gave", "a/preview", shows(avif.copy(size = 0)))
+        // Of a WebP that moves there is no preview, though the server says so; it sends no miniature with one. Of a still one there is.
+        val webp = avif.copy(mimeType = "image/webp", hasPreviewImage = true)
+        assertEquals("a", shows(webp))
+        assertEquals("a", shows(webp.copy(miniPreview = "", mimeType = "image/WebP")))
+        assertEquals("a/preview", shows(webp.copy(miniPreview = "/9j/4AAQSkZJRgABAQAAAQ")))
+        assertEquals("a/preview", shows(webp.copy(size = TILE_MOST_BYTES + 1)))
+        assertEquals("a/preview", shows(webp.copy(mimeType = "image/png")))
+        // It plays or stands still as a GIF does.
+        assertTrue("f.isGif || f.movingWebp && f.tileFromFile -> remember(f.id, autoplay) { gifRequest(" in File("src/main/java/ceo/villa/matty/ui/chat/MessageParts.kt").readText())
         // The tile in a message and the chip of one being sent again.
         assertTrue("else -> repo.client.tilePictureUrl(f)" in File("src/main/java/ceo/villa/matty/ui/chat/MessageParts.kt").readText())
         assertTrue("Uri.parse(repo.client.tilePictureUrl(f))" in File("src/main/java/ceo/villa/matty/ui/chat/Unsent.kt").readText())

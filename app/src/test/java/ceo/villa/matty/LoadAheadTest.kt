@@ -352,7 +352,7 @@ class LoadAheadTest {
         val og = { image: String -> PostEmbed("opengraph", "https://news.example.org/a", buildJsonObject { put("title", "News"); put("images", buildJsonArray { add(buildJsonObject { put("secure_url", image) }) }) }) }
         val posts = listOf(
             Post(id = "a", userId = "u-bob", message = "look :party_parrot: and :smile:", metadata = PostMetadata(
-                files = listOf(FileInfo(id = "f-pic", mimeType = "image/jpeg", hasPreviewImage = true), FileInfo(id = "f-gif", mimeType = "image/gif", hasPreviewImage = true), FileInfo(id = "f-doc", mimeType = "application/pdf")),
+                files = listOf(FileInfo(id = "f-pic", mimeType = "image/jpeg", hasPreviewImage = true), FileInfo(id = "f-gif", mimeType = "image/gif", hasPreviewImage = true), FileInfo(id = "f-moves", mimeType = "image/webp", hasPreviewImage = true), FileInfo(id = "f-doc", mimeType = "application/pdf")),
                 embeds = listOf(og("https://news.example.org/pic.jpg"), og("$origin/api/v4/image?url=x")),
                 emojis = listOf(CustomEmoji(id = "e-cat", name = "cat")),
                 reactions = listOf(Reaction(userId = "u-carol", postId = "a", emojiName = "dance")),
