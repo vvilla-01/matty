@@ -192,14 +192,13 @@ internal fun LiveTab(
                 // Whole, but never so tall that it pushes the controls (64dp) and the start of the list
                 // off a short window; over the keyboard, nor the box with a name or a message above it.
                 val colW = min(maxWidth, 720.dp) - 32.dp
-                val playerW = min(colW, ((maxHeight - typed - 64.dp - (if (typing) 168.dp else 120.dp)) * (16f / 9f)).coerceAtLeast(160.dp))
-                val rest = maxHeight - playerW * (9f / 16f) - 64.dp
-                val room = if (chat?.open == true) (rest - CHAT_LEAST).coerceAtLeast(56.dp) else (rest - 120.dp).coerceAtLeast(96.dp)
+                val playerW = pictureWidth(colW, maxHeight - typed, chat = chat?.open == true, typing = typing, bar = navBottom)
+                val room = factsRoom(maxHeight, maxHeight - playerW * (9f / 16f) - 64.dp, chat = chat?.open == true, bar = navBottom)
                 Column(Modifier.fillMaxSize().then(keyboard), horizontalAlignment = Alignment.CenterHorizontally) {
                     Column(Modifier.widthIn(max = 720.dp).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         InlinePlayer(plugin, host, snap, shown, ended, videoElsewhere, onFullscreen, Modifier.size(playerW, playerW * (9f / 16f)))
                         // With the scissors among the buttons, a phone has no room for the face beside the name.
-                        NowPlaying(plugin, host, shown, ended, avatar = colW >= 388.dp || !clipOffered(plugin, shown), facts = !typing, room = room, gutter = 16.dp, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
+                        NowPlaying(plugin, host, shown, ended, avatar = colW >= 388.dp || !clipOffered(plugin, shown), facts = !typing && room > 0.dp, room = room, gutter = 16.dp, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
                     }
                     under(16.dp, PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = navBottom + 24.dp), Modifier.widthIn(max = 720.dp))
                 }
@@ -207,11 +206,11 @@ internal fun LiveTab(
                 // As big as fits beside a usable column, always whole, never scrolled away.
                 val playerW = min(maxWidth * 0.6f, (maxHeight - navBottom - 8.dp) * (16f / 9f))
                 val railW = maxWidth - playerW - 16.dp
-                val room = if (chat?.open == true) (maxHeight - 64.dp - CHAT_LEAST).coerceIn(56.dp, maxOf(maxHeight * 0.5f, 56.dp)) else (maxHeight * 0.5f).coerceAtLeast(96.dp)
+                val room = if (chat?.open == true) factsRoom(maxHeight, maxHeight - 64.dp, chat = true, bar = navBottom) else (maxHeight * 0.5f).coerceAtLeast(96.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     InlinePlayer(plugin, host, snap, shown, ended, videoElsewhere, onFullscreen, Modifier.size(playerW, playerW * (9f / 16f)))
                     Column(Modifier.width(railW).fillMaxHeight().then(keyboard)) {
-                        NowPlaying(plugin, host, shown, ended, avatar = railW >= if (clipOffered(plugin, shown)) 388.dp else 340.dp, facts = !typing, room = room, gutter = 0.dp, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
+                        NowPlaying(plugin, host, shown, ended, avatar = railW >= if (clipOffered(plugin, shown)) 388.dp else 340.dp, facts = !typing && room > 0.dp, room = room, gutter = 0.dp, onFullscreen = onFullscreen, onCloseEnded = onCloseEnded)
                         under(0.dp, PaddingValues(top = 4.dp, bottom = navBottom + 16.dp), Modifier)
                     }
                 }
@@ -220,8 +219,27 @@ internal fun LiveTab(
     }
 }
 
-/** What is left for the chat, its line and its box at the least, whatever there is to say of the stream above it. */
+/** What is left for the chat, its line and its box, where there is that much, whatever there is to say of the stream above it. */
 private val CHAT_LEAST = 300.dp
+/** The line over an open chat and its message box, which it can't be without. */
+private val CHAT_FRAME = 48.dp + 84.dp
+
+/**
+ * How wide the picture is over the rest of the Live tab, in a [column] of a window [height] high (what the
+ * keyboard leaves of it): whole, and smaller where the controls (64dp) and what is under them would have no
+ * room, such as in half a split screen. An open chat keeps its frame, a message or two and the navigation [bar].
+ */
+internal fun pictureWidth(column: Dp, height: Dp, chat: Boolean, typing: Boolean, bar: Dp): Dp {
+    val under = if (typing) 168.dp else if (chat) CHAT_FRAME + 64.dp + bar else 120.dp
+    return min(column, ((height - 64.dp - under) * (16f / 9f)).coerceAtLeast(160.dp))
+}
+
+/** How much of the [rest] under the controls is for what there is to say of the stream: nothing where an open chat would have no room for a message then. */
+internal fun factsRoom(height: Dp, rest: Dp, chat: Boolean, bar: Dp): Dp = when {
+    !chat -> (rest - 120.dp).coerceAtLeast(96.dp)
+    rest < 56.dp + CHAT_FRAME + 48.dp + bar -> 0.dp
+    else -> (rest - CHAT_LEAST).coerceIn(56.dp, maxOf(height * 0.5f, 56.dp))
+}
 
 /** Everything on VillaNET right now: who's live, who's in voice, what's planned, the 24/7 channels. */
 @Composable
