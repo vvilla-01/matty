@@ -336,6 +336,12 @@ class ServerUnreadsTest {
         val app = File(main, "MattyApp.kt").readText()
         for (said in listOf("Your session on ${'$'}{it.shownName} ended.", "Your session on ${'$'}{server.shownName} ended.", "insecureNotice(insecure.map { it.shownName })", "insecureNotice(listOf(server.shownName))")) assertTrue(said, said in app)
         assertFalse(Regex("(it|server)\\.name\\}").containsMatchIn(app))
+        // And by the name it has now, which the session in use may not know: it may have been given one since.
+        val ended = app.substringAfter("private suspend fun confirmSessionEnded(").substringBefore("\n    }\n")
+        assertTrue(ended.indexOf("val server = c.sessionStore.servers.value.firstOrNull { it.id == repo.server.id } ?: repo.server") in 0..ended.indexOf("c.sessionStore.remove(server.id)"))
+        val everywhere = File(main, "ui/activity/UnreadEverywhere.kt").readText()
+        assertTrue("stateLine(servers.firstOrNull { it.id == repo.server.id } ?: repo.server, ServerUnread.Asking)" in everywhere)
+        assertFalse("stateLine(repo.server" in everywhere)
     }
 
     @Test fun `a new name outlives signing in again`() {

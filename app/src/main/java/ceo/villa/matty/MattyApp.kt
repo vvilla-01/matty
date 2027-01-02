@@ -879,7 +879,8 @@ class SessionManager(private val c: AppContainer) {
             confirming = false
         }
         if (check != PushPlan.SessionCheck.OVER || _current.value !== repo) return
-        val server = repo.server
+        // By the name it has now: the session keeps the one it started with.
+        val server = c.sessionStore.servers.value.firstOrNull { it.id == repo.server.id } ?: repo.server
         teardown(repo)
         _current.value = null
         c.sessionStore.remove(server.id)
