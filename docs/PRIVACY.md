@@ -218,7 +218,9 @@ links** shows the site a link really goes to before anything opens. A link whose
 site's address is always asked about, also with other words around it. There a name counts when it ends
 in a country's two letters, or in .com, .org, .dev and the like. What may as well be a file, something in
 code or a new sentence ("build.sh", "user.id", "here.It"), or has a rarer ending, counts with www. or
-https:// in front, and a number ("1.2.3.4") with https://. **Load pictures from other sites**, switched
+https:// in front, and a number ("1.2.3.4") with https://. A sign that looks like a full stop counts as
+one there. Words with a mark that can change the order they are drawn in are asked about as well, when one
+of them has a dot inside, and the two marks that turn every letter round are never drawn. **Load pictures from other sites**, switched
 off, leaves GIFs and pictures that are not on your server waiting for a tap, so that no other site learns
 that you looked, and turns GIF search off. The mark in a picture's corner says which it was: a shield when
 your server handed it out, a yellow triangle when it came straight from its site, which then saw your

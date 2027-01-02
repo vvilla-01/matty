@@ -24,14 +24,35 @@ private fun isMark(c: Int) = Character.getType(c).toByte().let { it == Character
 
 private val ipv4 = Regex("^\\d{1,3}(?:\\.\\d{1,3}){3}$")
 
-/** [text] as it reads on screen: without the characters that draw nothing. */
+/** [text] as it reads on screen: without the characters that draw nothing, and with a full stop for whatever looks like one. */
 private fun asRead(text: String): String = buildString(text.length) {
     var i = 0
     while (i < text.length) {
         val c = text.codePointAt(i)
-        if (!drawsNothing(c)) appendCodePoint(c)
+        if (!drawsNothing(c)) {
+            if (isNotEmpty() && isWideStop(last()) && isLatinOrDigit(c)) setCharAt(lastIndex, '.')
+            if (isStop(c)) append('.') else appendCodePoint(c)
+        }
         i += Character.charCount(c)
     }
+}
+
+/** What is drawn as a full stop, or almost: one dot leader, the small full stop, a letter of Lisu. */
+private fun isStop(c: Int) = when (c) { 0x2024, 0xFE52, 0xA4F8 -> true; else -> false }
+
+/** The full stops of Chinese and Japanese, which a browser takes for a dot too. They end a sentence there, so they are one only in front of a Latin letter or a digit. */
+private fun isWideStop(c: Char) = when (c) { '\u3002', '\uFF0E', '\uFF61' -> true; else -> false }
+
+private fun isLatinOrDigit(c: Int) = Character.isDigit(c) || Character.UnicodeScript.of(c) == Character.UnicodeScript.LATIN
+
+/**
+ * Whether [text] is drawn in another order than it is written, as far as that can be told, and has an address in it
+ * perhaps: a mark that turns the order of what stands beside it, and a dot inside a word. U+200E is none: no Latin letter turns round for it.
+ */
+private fun mayReadOtherwise(text: String): Boolean {
+    if (text.none { it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' || it == '\u200F' || it == '\u061C' }) return false
+    val read = asRead(text)
+    return (1 until read.length - 1).any { read[it] == '.' && !read[it - 1].isWhitespace() && !read[it + 1].isWhitespace() }
 }
 
 private fun drawsNothing(c: Int): Boolean {
@@ -194,9 +215,11 @@ internal fun siteOf(url: String): String? {
  * it, so a look-alike written in other letters comes out as its xn-- name); otherwise null and the
  * link opens as it always did. The same host, or one under the other (example.com shown,
  * www.example.com reached), is the same site. Words with no address in them, and links that aren't
- * to the web, are never asked about.
+ * to the web, are never asked about. Words that may read otherwise than they are written always are,
+ * when one of them has a dot inside.
  */
 internal fun linkTextNamesAnotherHost(text: String, url: String): String? {
+    if (mayReadOtherwise(text)) return siteOf(url)?.lowercase()?.trimEnd('.')
     val shown = hostNamedBy(text)?.let { sequenceOf(it) } ?: hostsAmong(text)
     var real: String? = null
     for (host in shown) {
