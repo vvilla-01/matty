@@ -83,6 +83,10 @@ class MattermostSocket(
     private val _state = MutableStateFlow(SocketState.Disconnected)
     val state: StateFlow<SocketState> = _state
 
+    /** How many times the connection came up, resumed or not: what failed before that is worth another try. */
+    private val _cameUp = MutableStateFlow(0)
+    val cameUp: StateFlow<Int> = _cameUp
+
     /**
      * Emits each time a fresh (non-resumed) connection is made, and when an event found no room in
      * [events], so callers can resync. While one resyncs, all that comes makes one more of it.
@@ -217,9 +221,7 @@ class MattermostSocket(
             openAt = clock()
             // A resumed connection gets no hello: it is live once the upgrade succeeded. The backoff
             // starts afresh only once it has proved itself ([attemptProved]).
-            if (ws === webSocket && attemptLive(resuming, opened = true, gotHello = gotHello)) {
-                _state.value = SocketState.Connected
-            }
+            if (ws === webSocket && attemptLive(resuming, opened = true, gotHello = gotHello)) live()
             // Belt and braces: some proxies strip the Authorization header on upgrade.
             client.token?.let { t ->
                 val seq = sendSeq.getAndIncrement()
@@ -252,7 +254,7 @@ class MattermostSocket(
                 val resumed = newId.isNotEmpty() && newId == connectionId
                 connectionId = newId
                 if (!resumed) lastSeq.set(0)
-                _state.value = SocketState.Connected
+                live()
                 if (hadConnection && !resumed) _reconnected.tryEmit(Unit)
                 hadConnection = true
             }
@@ -275,6 +277,12 @@ class MattermostSocket(
             if (response?.code == 401) client.onUnauthorized?.invoke()
             dropped(webSocket)
         }
+    }
+
+    private fun live() {
+        if (_state.value == SocketState.Connected) return
+        _state.value = SocketState.Connected
+        _cameUp.value++
     }
 
     private fun dropped(socket: WebSocket) {

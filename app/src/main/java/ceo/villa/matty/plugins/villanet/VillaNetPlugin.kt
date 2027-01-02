@@ -1630,8 +1630,10 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
     internal suspend fun openClip(clipId: String): ClipOpen {
         // A VillaNET too old for this app is asked nothing (the panel says so instead).
         val a = api?.takeIf { _outdated.value == null } ?: return ClipOpen.Failed(VillaNetApi.notAnswering(shownName))
+        // What the reader has done to the clips so far: a vote or a report from here on may not be in the answer.
+        val asked = shelf?.deeds ?: 0
         return runCatchingCancellable { a.clip(clipId) }.fold(
-            onSuccess = { clip -> if (api === a) shelf?.took(clip); ClipOpen.Found(clip) },
+            onSuccess = { clip -> ClipOpen.Found((if (api === a) shelf?.took(clip, asked) else null) ?: clip) },
             onFailure = { e -> clipOpenOf(e).also { if (it is ClipOpen.Gone && api === a) shelf?.gone(clipId) } },
         )
     }

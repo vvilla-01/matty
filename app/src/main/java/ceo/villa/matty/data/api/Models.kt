@@ -44,9 +44,9 @@ data class User(
 ) {
     val fullName: String get() = listOf(firstName, lastName).filter { it.isNotBlank() }.joinToString(" ")
 
-    /** Discord-style display name: nickname, then full name, then username. */
+    /** Discord-style display name: nickname, then full name, then username. Always one line. */
     val displayName: String
-        get() = nickname.ifBlank { fullName.ifBlank { username } }
+        get() = oneLineName(nickname).ifEmpty { oneLineName(fullName).ifEmpty { username } }
 
     val isSystemAdmin: Boolean get() = roles.split(' ').contains("system_admin")
 
@@ -105,8 +105,24 @@ data class NotifyProps(
     val push: String = "",
 )
 
+/**
+ * Somebody's own [name] on one line, as Matty Plasma and the plugin write it: a line break is a space, and
+ * marks that turn the text's direction are left out. Mattermost keeps both in a name.
+ */
+internal fun oneLineName(name: String): String {
+    fun gap(c: Char) = c.isWhitespace() || c.isISOControl()
+    fun turns(c: Char) = c == '\u061C' || c == '\u200E' || c == '\u200F' || c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069'
+    if (name.none { it != ' ' && (gap(it) || turns(it)) }) return name.trim()
+    return buildString(name.length) {
+        for (c in name) when {
+            gap(c) -> if (isNotEmpty() && last() != ' ') append(' ')
+            !turns(c) -> append(c)
+        }
+    }.trimEnd()
+}
+
 /** What an emoji can be called; anything else in a status is no emoji. */
-private val EMOJI_NAME = Regex("[A-Za-z0-9_+-]{1,64}")
+private val EMOJI_NAME = Regex("[A-Za-z0-9_+-]{1,80}")
 
 @Serializable
 data class CustomStatus(
@@ -382,12 +398,14 @@ data class FileInfo(
     val isVideo get() = mimeType.startsWith("video/") || webm
     val isAudio get() = mimeType.startsWith("audio/") && !webm
     val isGif get() = mimeType == "image/gif" || extension.equals("gif", true)
+    /** A WebP that moves: Mattermost says it has a preview of one but makes none, and sends no miniature with it either. */
+    val movingWebp get() = mimeType.equals("image/webp", true) && hasPreviewImage && miniPreview.isNullOrEmpty()
     /**
      * Whether the tile of this picture is drawn from the file itself: Mattermost made no preview of
      * it (it can't of an AVIF or a HEIC), the phone can draw one, and it isn't too large to fetch
      * for a tile. The full view shows the file in any case.
      */
-    val tileFromFile get() = !hasPreviewImage && size in 1..TILE_MOST_BYTES && mimeType.lowercase() in DRAWN_BY_THE_PHONE
+    val tileFromFile get() = (!hasPreviewImage || movingWebp) && size in 1..TILE_MOST_BYTES && mimeType.lowercase() in DRAWN_BY_THE_PHONE
 }
 
 /** The still pictures Android draws by itself. */

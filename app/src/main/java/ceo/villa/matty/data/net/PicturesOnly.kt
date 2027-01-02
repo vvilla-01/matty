@@ -40,7 +40,7 @@ internal object PicturesOnly : CacheStrategy by CacheStrategy.DEFAULT {
      */
     private class WhileWaitedFor(private val body: NetworkResponseBody, private val answer: Response?) : NetworkResponseBody by body {
         // The writing blocks its thread. The request is called off then, and the thread never interrupted:
-        // OkHttp writes a cache of its own there, which drops the part it has when the reading fails.
+        // the reading fails, and Coil drops the part that it has.
         override suspend fun writeTo(fileSystem: FileSystem, path: Path) = suspendCancellableCoroutine { waiting ->
             waiting.invokeOnCancellation { answer?.let(PictureLimits::stop) }
             waiting.resumeWith(runCatching { runBlocking { body.writeTo(fileSystem, path) } })

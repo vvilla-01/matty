@@ -36,6 +36,9 @@ import java.io.IOException
  */
 data class VideoStill(val fileId: String, val url: String, val refusalPasses: Boolean = false)
 
+/** There is no still for this video, and it isn't read for one again. */
+class NoStill : IOException("No still for this video")
+
 /** The most of a file that is fetched for its tile alone, a video's still or a picture without a preview: no more than a thumbnail is worth. */
 const val TILE_MOST_BYTES = 24L * 1024 * 1024
 
@@ -277,7 +280,7 @@ class VideoStills(private val http: () -> OkHttpClient, private val prefs: Share
                 }
                 return@Fetcher SourceFetchResult(ImageSource(snap.data, cache.fileSystem, key, snap), "image/webp", DataSource.DISK)
             }
-            if (givenUpOn(data.fileId)) throw IOException("No still for this video")
+            if (givenUpOn(data.fileId)) throw NoStill()
             val frame = gate.withPermit {
                 if (!TransportPolicy.isAllowed(data.url)) null else coroutineScope {
                     val source = HttpRangeSource(http(), data.url, refusalPasses = data.refusalPasses)
@@ -286,7 +289,7 @@ class VideoStills(private val http: () -> OkHttpClient, private val prefs: Share
                     try { work.await() } catch (e: CancellationException) { source.cancel(); throw e }
                 }
             }
-            if (frame == null) { giveUpOn(data.fileId); throw IOException("No still for this video") }
+            if (frame == null) { giveUpOn(data.fileId); throw NoStill() }
             learn(data.fileId, frame.width, frame.height)
             cache?.openEditor(key)?.let { editor ->
                 try {

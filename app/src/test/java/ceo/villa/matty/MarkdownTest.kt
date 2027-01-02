@@ -31,6 +31,42 @@ class MarkdownTest {
         assertFalse(i.any { it is MdInline.Italic && it.children.toString().contains("case") }, "underscores inside words are literal")
     }
 
+    /** [s] with the styles it is drawn in, as tags. */
+    private fun styled(s: String): String {
+        fun walk(list: List<MdInline>): String = list.joinToString("") {
+            when (it) {
+                is MdInline.Text -> it.text
+                is MdInline.Bold -> "<b>${walk(it.children)}</b>"
+                is MdInline.Italic -> "<i>${walk(it.children)}</i>"
+                is MdInline.Strike -> "<s>${walk(it.children)}</s>"
+                is MdInline.Link -> "<a>${walk(it.children)}</a>"
+                is MdInline.Mention -> "<@${it.name}>"
+                is MdInline.ChannelLink -> "<~${it.name}>"
+                MdInline.LineBreak -> "\n"
+                else -> it.toString()
+            }
+        }
+        return walk(Markdown.parseInlines(s))
+    }
+
+    @Test fun boldAndItalicTogether() {
+        for ((written, drawn) in listOf(
+            "***so***" to "<b><i>so</i></b>", "___so___" to "<b><i>so</i></b>", "***so\nit is***" to "<b><i>so\nit is</i></b>", "a***b***c" to "a<b><i>b</i></b>c",
+            "**a** ***b*** *c*" to "<b>a</b> <b><i>b</i></b> <i>c</i>", "***a b*** c ***d***" to "<b><i>a b</i></b> c <b><i>d</i></b>", "**a**b***c***" to "<b>a</b>b<b><i>c</i></b>",
+            "***@bob***" to "<b><i><@bob></i></b>", "***see https://example.com/a now***" to "<b><i>see <a>https://example.com/a</a> now</i></b>", "***both* bold**" to "<b><i>both</i> bold</b>",
+            // Runs of marks that are none of it.
+            "****" to "****", "***a" to "***a", "**a***" to "<b>a</b>*", "**\\***" to "<b>*</b>", "**5 * 3***" to "<b>5 * 3</b>*",
+        )) assertEquals(drawn, styled(written), written)
+        assertEquals(listOf<MdBlock>(MdBlock.Heading(1, Markdown.parseInlines("***so***"))), Markdown.parse("# ***so***"))
+    }
+
+    @Test fun struckOutWordsAreNoChannels() {
+        for ((written, drawn) in listOf(
+            "use ~~eight~~ nine" to "use <s>eight</s> nine", "was ~~eight~~ now ~~nine~~ ok" to "was <s>eight</s> now <s>nine</s> ok", "~~20:00~~ 21:00" to "<s>20:00</s> 21:00",
+            "~~@bob~~ @alice" to "<s><@bob></s> <@alice>", "~~see ~town-square now~~" to "<s>see <~town-square> now</s>", "(~town-square)" to "(<~town-square>)", "~town-square" to "<~town-square>",
+        )) assertEquals(drawn, styled(written), written)
+    }
+
     @Test fun autolinksDropTrailingPunctuation() {
         val i = inlines("see https://example.com/a(b), ok")
         val link = i.filterIsInstance<MdInline.Link>().single()

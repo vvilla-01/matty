@@ -45,9 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -397,15 +397,10 @@ internal fun TwitchScreen(plugin: VillaNetPlugin, host: PluginHost, login: Strin
     }
     BackHandler(enabled = hold.fullShown) { hold.endFull() }
     // The screen stays on while the player is there.
-    val view = LocalView.current
     val playing = page != null && !stopped
-    DisposableEffect(playing) {
-        view.keepScreenOn = playing
-        onDispose { view.keepScreenOn = false }
-    }
 
     val c = Matty.colors
-    Column(Modifier.fillMaxSize().background(if (sideways) Color.Black else c.background)) {
+    Column(Modifier.fillMaxSize().background(if (sideways) Color.Black else c.background).then(if (playing) Modifier.keepScreenOn() else Modifier)) {
         if (!sideways) FloatingTopBar(name.ifBlank { login }, onBack = { close() }) {
             if (channel != null) PillButton(twitchWords(channel), icon = Icons.AutoMirrored.Outlined.OpenInNew) { openOutside(context, channel) }
         }

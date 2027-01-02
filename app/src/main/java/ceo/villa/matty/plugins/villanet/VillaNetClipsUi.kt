@@ -307,7 +307,8 @@ internal fun androidx.compose.foundation.layout.BoxScope.ClipClosed(icon: ImageV
 internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String, onUnlock: () -> Unit, onClose: () -> Unit) {
     val api = plugin.api ?: return
     val c = Matty.colors
-    var clip by remember { mutableStateOf<VnClip?>(null) }
+    // One in the list shows at once, as the list has it: its video needn't wait until it has been asked about.
+    var clip by remember { mutableStateOf(plugin.clipList.value.clips?.firstOrNull { it.id == clipId }) }
     // Why there is no clip to play, when there isn't: gone, locked, or not answered. Three
     // different things to be told, and only the first is about the clip.
     var closed by remember { mutableStateOf<ClipOpen?>(null) }
@@ -321,6 +322,8 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
     // Its video failed: the video area waits for why, while the rest of the card stays.
     var videoFailed by remember { mutableStateOf(false) }
     var voting by remember { mutableStateOf(false) }
+    // How many votes were cast here.
+    val votes = remember { intArrayOf(0) }
     val access by plugin.access.collectAsState()
     val mayWatch = access?.canWatch == true
     // Asked for by its id: one clip, not everybody's. Again on Try again, and when the reader's
@@ -331,8 +334,10 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
         // Anything but a failed video (Try again, the reader's access changing) tries the video again.
         if (!afterFailure) videoFailed = false
         closed = null
+        // A vote cast while it is asked about, or still on its way then, isn't taken back by the answer.
+        val votesBefore = if (voting) -1 else votes[0]
         val shown = clipShownAfter(plugin.openClip(clipId), afterFailure, clip)
-        clip = shown.clip
+        clip = if (votes[0] == votesBefore) shown.clip else withVoteInHand(shown.clip, clip)
         closed = shown.closed
     }
     fun vote(cl: VnClip) {
@@ -342,12 +347,14 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
         // Counted straight away; the server's answer then settles the real total.
         clip = cl.copy(voted = up, upvotes = (cl.upvotes + if (up) 1 else -1).coerceAtLeast(0))
         voting = true
+        votes[0]++
         host.repo.launchAction("Couldn't vote") {
             try {
                 val v = plugin.vote(cl.id, up)
                 clip = clip?.copy(voted = v.voted, upvotes = v.upvotes)
             } catch (e: Exception) {
-                clip = before
+                // Only the thumb: the clip may have been asked about meanwhile, and have gone.
+                clip = clip?.copy(voted = before.voted, upvotes = before.upvotes)
                 throw e
             } finally {
                 voting = false
@@ -405,7 +412,7 @@ internal fun ClipViewer(plugin: VillaNetPlugin, host: PluginHost, clipId: String
                 when (val why = closed) {
                     // Drawn through a TextureView (clippable), so the card's rounded corners round the video too.
                     null -> if (cl != null && !videoFailed) api.clipVideoUrl(cl.id).let { url ->
-                        VideoPlayer(url, api.mediaHeaders(url), Modifier.fillMaxSize(), startMs = cl.leadMs, controls = VideoControls.PlayPause, clippable = true, poster = api.clipPicture(cl.id, cl.thumb), onError = {
+                        VideoPlayer(url, api.mediaHeaders(url), Modifier.fillMaxSize(), startMs = cl.leadMs, controls = VideoControls.PlayPause, keepsPlayed = clipKept(cl), clippable = true, poster = api.clipPicture(cl.id, cl.thumb), onError = {
                             // The player that failed leaves at once: the wait for why is a
                             // spinner, not a black box. The clip itself stays.
                             videoFailed = true

@@ -14,10 +14,10 @@ import java.io.File
 class EditProfileTest {
     private val ui = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java/ceo/villa/matty/ui") }.first { it.isDirectory }
 
-    /** The words follow the server's setting, as `ChatRepository.nameOf` does. */
-    @Test fun aNicknameIsNotPromisedWhereTheServerShowsAnotherName() {
-        assertTrue(nicknameHint("username").startsWith("This server shows usernames in chat"))
-        assertTrue(nicknameHint("full_name").startsWith("This server shows full names in chat"))
+    /** Both Matty apps show nicknames; where the server shows another name, its own pages do, and the words say so. */
+    @Test fun aNicknameIsPromisedOnlyWhereItShows() {
+        assertEquals("This is what people see in chats in the Matty apps. In the browser this server shows usernames.", nicknameHint("username"))
+        assertEquals("This is what people see in chats in the Matty apps. In the browser this server shows full names.", nicknameHint("full_name"))
         val shown = "This is what people see in chat. Leave it empty to use your full name."
         assertEquals(shown, nicknameHint("nickname_full_name"))
         assertEquals("a server that says nothing", shown, nicknameHint(null))
@@ -31,6 +31,20 @@ class EditProfileTest {
         assertEquals("@alice · Ali · Alice Moreau", otherNames(u, "alice"))
         assertEquals("@alice · Alice", otherNames(u.copy(nickname = "Alice", lastName = ""), "alice"))
         assertEquals("@alice", otherNames(User(id = "u", username = "alice"), "alice"))
+        val spaced = User(id = "u", username = "alice", nickname = "Ali \n")
+        assertEquals("no name twice", "@alice", otherNames(spaced, spaced.displayName))
+    }
+
+    /** Mattermost keeps line breaks in a name. */
+    @Test fun aNameIsAlwaysOneLine() {
+        fun shown(nickname: String) = User(id = "u", username = "eve", firstName = "Eve", lastName = "\nStone", nickname = nickname).displayName
+        assertEquals("Eve !", shown("Eve\n\n\n!"))
+        assertEquals("Eve of the hill", shown("Eve\r\nof the hill"))
+        assertEquals("a b c", shown("\na\u2028b\u0085\tc "))
+        assertEquals("marks that turn the text go", "ab", shown("a\u2067\u202Eb\u200F"))
+        assertEquals("joiners and accents stay", "👩\u200D💻 Zoë", shown("👩\u200D💻 Zoë"))
+        assertEquals("nothing left of it", "Eve Stone", shown("\n\u2067 \n"))
+        assertEquals("eve", User(id = "u", username = "eve", nickname = "\n").displayName)
     }
 
     /** The window reaches under the keyboard, so a page that doesn't make room for it hides its last field and its button. */

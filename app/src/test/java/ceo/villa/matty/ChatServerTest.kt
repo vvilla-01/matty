@@ -111,6 +111,17 @@ class ChatServerTest {
         return """{"id":"$id","channel_id":"c1","user_id":"me","message":"$message","pending_post_id":"$pending","create_at":9000000000000}"""
     }
 
+    @Test fun aMessageEndsItsWritersTyping() {
+        val repo = repo()
+        fun typing(who: String, root: String = "") = repo.handle(WsEvent("typing", JsonObject(mapOf("user_id" to JsonPrimitive(who), "parent_id" to JsonPrimitive(root))), JsonObject(mapOf("channel_id" to JsonPrimitive("c1"))), 1))
+        typing("bob"); typing("cy"); typing("bob", root = "r")
+        repo.handle(event("posted", """{"id":"p","channel_id":"c1","user_id":"bob","create_at":1}"""))
+        assertEquals("but not in the thread", mapOf("c1|" to setOf("cy"), "c1|r" to setOf("bob")), repo.typing.value.mapValues { it.value.keys })
+        repo.handle(event("posted", """{"id":"q","channel_id":"c1","user_id":"cy","create_at":2}"""))
+        repo.handle(event("posted", """{"id":"a","channel_id":"c1","root_id":"r","user_id":"bob","create_at":3}"""))
+        assertTrue(repo.typing.value.isEmpty())
+    }
+
     // ---- sending ----
 
     @Test fun aMessageThatFailedGoesAgainAsTheSameOneInItsPlace() {
@@ -389,13 +400,12 @@ class ChatServerTest {
         assertEquals(setOf("r1"), repo.wholeThreads.value.keys)
     }
 
-    @Test fun whileTheTeamsAreReadAgainTheOpenConversationHasAGap() = runBlocking {
+    @Test fun whileWhatWasMissedIsOnItsWayTheOpenConversationHasAGap() = runBlocking {
         waited = { }
         lateinit var repo: ChatRepository
         val seen = ArrayList<Long?>()
         answer = { line, _ -> when {
-            "/users/me/teams" in line -> { seen += repo.gaps.value["c1"]; null }
-            "/posts?since=" in line -> 200 to """{"order":[],"posts":{}}"""
+            "/posts?since=" in line -> { seen += repo.gaps.value["c1"]; 200 to """{"order":[],"posts":{}}""" }
             line.startsWith("GET /channels/c1/posts") -> 200 to """{"order":["a"],"posts":{"a":{"id":"a","channel_id":"c1","create_at":9}}}"""
             else -> null
         } }
@@ -403,7 +413,7 @@ class ChatServerTest {
         repo.timelines.value = emptyMap()
         repo.openChannel("c1")
         repo.resync()
-        assertEquals(9L, seen.first())
+        assertEquals(listOf<Long?>(9L), seen)
         assertNull(repo.gaps.value["c1"])
     }
 

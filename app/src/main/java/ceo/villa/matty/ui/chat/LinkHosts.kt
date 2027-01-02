@@ -24,14 +24,38 @@ private fun isMark(c: Int) = Character.getType(c).toByte().let { it == Character
 
 private val ipv4 = Regex("^\\d{1,3}(?:\\.\\d{1,3}){3}$")
 
-/** [text] as it reads on screen: without the characters that draw nothing. */
+/** [text] as it reads on screen: without the characters that draw nothing, and with a full stop for whatever looks like one. */
 private fun asRead(text: String): String = buildString(text.length) {
     var i = 0
     while (i < text.length) {
         val c = text.codePointAt(i)
-        if (!drawsNothing(c)) appendCodePoint(c)
+        if (!drawsNothing(c) && c != HAIR_SPACE) {
+            if (isNotEmpty() && isWideStop(last()) && isLatinOrDigit(c)) setCharAt(lastIndex, '.')
+            if (isStop(c)) append('.') else appendCodePoint(c)
+        }
         i += Character.charCount(c)
     }
+}
+
+/** The narrowest of the spaces: inside a word it isn't seen. */
+private const val HAIR_SPACE = 0x200A
+
+/** What is drawn as a full stop, or almost: one dot leader, the small full stop, a letter of Lisu. */
+private fun isStop(c: Int) = when (c) { 0x2024, 0xFE52, 0xA4F8 -> true; else -> false }
+
+/** The full stops of Chinese and Japanese, which a browser takes for a dot too. They end a sentence there, so they are one only in front of a Latin letter or a digit. */
+private fun isWideStop(c: Char) = when (c) { '\u3002', '\uFF0E', '\uFF61' -> true; else -> false }
+
+private fun isLatinOrDigit(c: Int) = Character.isDigit(c) || Character.UnicodeScript.of(c) == Character.UnicodeScript.LATIN
+
+/**
+ * Whether [text] is drawn in another order than it is written, as far as that can be told, and has an address in it
+ * perhaps: a mark that turns the order of what stands beside it, and a dot inside a word. U+200E is none: no Latin letter turns round for it.
+ */
+private fun mayReadOtherwise(text: String): Boolean {
+    if (text.none { it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' || it == '\u200F' || it == '\u061C' }) return false
+    val read = asRead(text)
+    return (1 until read.length - 1).any { read[it] == '.' && !read[it - 1].isWhitespace() && !read[it + 1].isWhitespace() }
 }
 
 private fun drawsNothing(c: Int): Boolean {
@@ -63,8 +87,8 @@ internal fun hostNamedBy(text: String): String? {
 
 private val webAtStart = Regex("^https?://", RegexOption.IGNORE_CASE)
 
-/** What begins an address's path, or what stands in its place. */
-private val PATH_STARTS = "/?#".toCharArray()
+/** What begins an address's path, or what stands in its place. A browser reads a backslash as a slash. */
+private val PATH_STARTS = "/\\?#".toCharArray()
 
 private fun beforePath(t: String): String = t.indexOfAny(PATH_STARTS).let { if (it < 0) t else t.substring(0, it) }
 
@@ -82,7 +106,8 @@ private fun hostsAmong(text: String): Sequence<String> = sequence {
         val from = i
         while (i < read.length && isOfAddress(read.codePointAt(i))) i += Character.charCount(read.codePointAt(i))
         if (i > from) {
-            val part = read.substring(from, i)
+            // What is left of a scheme in front of a name is no path: "//example.com".
+            val part = read.substring(from, i).let { if (inPath) it else it.trimStart(*AFTER_A_SCHEME) }
             // A colon stands between a name and its port, or behind a word or an emoji's name.
             val site = beforePath(part)
             val named = if (inPath) emptyList() else site.split(':').mapNotNull { hostAmong(it.trim(*AT_ITS_ENDS)) }
@@ -109,7 +134,10 @@ private fun isOfAddress(c: Int) = if (c < 0x80) c.toChar().let { it.isLetterOrDi
 private const val ALSO_IN_A_PATH = "!'()*,;[]\$"
 
 /** What is no part of an address where it begins or ends: a full stop behind it, the lines of "_example.com_". */
-private val AT_ITS_ENDS = ".:?_=&+%".toCharArray()
+private val AT_ITS_ENDS = ".:?_=&+%-~".toCharArray()
+
+/** What stands between a scheme and the name behind it, or is read as that. */
+private val AFTER_A_SCHEME = ":/\\".toCharArray()
 
 /** The web address in [part] whose "://" is at [slashes], without what stands in front of it. */
 private fun withScheme(part: String, slashes: Int): String? {
@@ -194,9 +222,11 @@ internal fun siteOf(url: String): String? {
  * it, so a look-alike written in other letters comes out as its xn-- name); otherwise null and the
  * link opens as it always did. The same host, or one under the other (example.com shown,
  * www.example.com reached), is the same site. Words with no address in them, and links that aren't
- * to the web, are never asked about.
+ * to the web, are never asked about. Words that may read otherwise than they are written always are,
+ * when one of them has a dot inside.
  */
 internal fun linkTextNamesAnotherHost(text: String, url: String): String? {
+    if (mayReadOtherwise(text)) return siteOf(url)?.lowercase()?.trimEnd('.')
     val shown = hostNamedBy(text)?.let { sequenceOf(it) } ?: hostsAmong(text)
     var real: String? = null
     for (host in shown) {

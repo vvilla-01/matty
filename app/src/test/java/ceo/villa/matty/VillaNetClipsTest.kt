@@ -23,6 +23,7 @@ import ceo.villa.matty.plugins.villanet.cardRefreshDelay
 import ceo.villa.matty.plugins.villanet.clipOpenAfterPlay
 import ceo.villa.matty.plugins.villanet.ClipShown
 import ceo.villa.matty.plugins.villanet.clipShownAfter
+import ceo.villa.matty.plugins.villanet.withVoteInHand
 import ceo.villa.matty.plugins.villanet.clipOpenOf
 import ceo.villa.matty.plugins.villanet.clipViewerShown
 import ceo.villa.matty.plugins.villanet.isClipId
@@ -107,11 +108,23 @@ class VillaNetClipsTest {
         val unreached = ClipOpen.Failed(CLIP_UNREACHED_WORDS)
         assertEquals(ClipShown(clip, unreached), clipShownAfter(unreached, playFailed = true, known = clip))
         assertEquals(ClipShown(null, unreached), clipShownAfter(unreached, playFailed = false, known = null))
+        // Not answered while its video plays: it plays on. If that fails as well, it is asked about again for it.
+        assertEquals(ClipShown(clip, null), clipShownAfter(unreached, playFailed = false, known = clip))
         // Played: the clip, nothing in the way.
         assertEquals(ClipShown(clip, null), clipShownAfter(found, playFailed = false, known = null))
         // Gone or locked: nothing of it is shown.
         assertEquals(ClipShown(null, ClipOpen.Gone(null)), clipShownAfter(ClipOpen.Gone(null), playFailed = true, known = clip))
         assertEquals(ClipShown(null, ClipOpen.Locked(null)), clipShownAfter(ClipOpen.Locked(null), playFailed = false, known = clip))
+    }
+
+    @Test
+    fun anAnswerFromBeforeTheReadersVoteKeepsTheVote() {
+        val held = VnClip(id = A, title = "Alice's goal", upvotes = 4, voted = true)
+        val read = VnClip(id = A, title = "Alice's best goal", upvotes = 3, voted = false)
+        assertEquals("all else is the answer's", read.copy(upvotes = 4, voted = true), withVoteInHand(read, held))
+        assertEquals("nothing in hand", read, withVoteInHand(read, null))
+        assertEquals("another clip's vote", read, withVoteInHand(read, held.copy(id = "b".repeat(16))))
+        assertNull("gone or locked stays so", withVoteInHand(null, held))
     }
 
     @Test
@@ -388,6 +401,40 @@ class VillaNetClipsTest {
         assertEquals(listOf(B), f.list.value.clips!!.map { it.id })
         assertTrue(f.cards.value.containsKey(A))
         assertNull(f.cards.value[A])
+        f.shelf.clear()
+    }
+
+    @Test
+    fun anAnswerAskedForBeforeAVoteOrAReportKeepsIt() = runBlocking {
+        val f = Fixture(this)
+        f.shelf.follow("v1")
+        f.shelf.showList(true)
+        f.shelf.show(A)
+        f.nextCall()
+        f.settle()
+        fun inList() = f.list.value.clips!!.first { it.id == A }
+
+        // Asked about, then voted for, and only then the answer, which doesn't have the vote.
+        val before = f.shelf.deeds
+        f.shelf.voted(A, VnVote(upvotes = 1, voted = true))
+        val old = VnClip(id = A, title = "renamed", upvotes = 0, voted = false, expiresAt = 123)
+        val now = f.shelf.took(old, asked = before)
+        assertEquals("the viewer's too; all else is the answer's", old.copy(upvotes = 1, voted = true), now)
+        assertEquals(now, inList())
+        val card = f.cards.value.getValue(A)!!
+        assertEquals(1, card.upvotes)
+        assertTrue(card.voted)
+        assertEquals("renamed", card.title)
+        // A report in the same way, and it leaves the count to the answer.
+        val voted = f.shelf.deeds
+        f.shelf.reported(A)
+        assertEquals(old.copy(upvotes = 5, voted = true, reported = true), f.shelf.took(old.copy(upvotes = 5, voted = true), asked = voted))
+        assertTrue(inList().reported)
+        assertEquals(5, inList().upvotes)
+        // Of another clip's vote this answer knows nothing, and one asked for after all that stands as it is.
+        assertEquals(VnClip(id = B, upvotes = 3), f.shelf.took(VnClip(id = B, upvotes = 3), asked = before))
+        assertEquals(old, f.shelf.took(old, asked = f.shelf.deeds))
+        assertEquals(old, inList())
         f.shelf.clear()
     }
 

@@ -9,6 +9,8 @@
 set -euo pipefail
 MM_VERSION="${MM_VERSION:-12.2.1}"
 PG_VERSION="${PG_VERSION:-19.0.0}"
+# The SHA-256 of that version's file. Another PG_VERSION needs its own, which Maven Central has beside the file.
+PG_SHA256="${PG_SHA256:-61dda90676c519d27ad2e0fa080e1ff94b16b01871337cbaf5eb446e16bda147}"
 DIR="${MATTY_DEV_DIR:-$HOME/.cache/matty-dev}"
 mkdir -p "$DIR"
 cd "$DIR"
@@ -17,6 +19,10 @@ if [ ! -x pg/bin/postgres ]; then
   echo "Downloading PostgreSQL $PG_VERSION…"
   mkdir -p pg-dl pg
   curl -sSfL -o pg-dl/pg.jar "https://repo1.maven.org/maven2/io/zonky/test/postgres/embedded-postgres-binaries-linux-amd64/$PG_VERSION/embedded-postgres-binaries-linux-amd64-$PG_VERSION.jar"
+  echo "$PG_SHA256  pg-dl/pg.jar" | sha256sum -c --status || {
+    echo "PostgreSQL $PG_VERSION isn't the file that was expected. For another PG_VERSION, give its SHA-256 as PG_SHA256." >&2
+    exit 1
+  }
   (cd pg && unzip -o -q ../pg-dl/pg.jar && tar xJf postgres-linux-x86_64.txz)
 fi
 if [ ! -x mm/mattermost/bin/mattermost ]; then

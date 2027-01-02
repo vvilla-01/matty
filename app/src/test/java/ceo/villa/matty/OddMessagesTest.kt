@@ -176,6 +176,17 @@ class OddMessagesTest {
         for (f in files) assertFalse(f.name, "findAll(" in f.readText())
     }
 
+    @Test fun aMessageIsDrawnInItsOwnRowOnly() {
+        // However many marks are stacked on a letter: the row is clipped before anything of it is drawn.
+        val item = File("src/main/java/ceo/villa/matty/ui/chat/MessageItem.kt").readText()
+        val row = item.substringAfter("val glow = if (flash != 0)").substringBefore(".combinedClickable(")
+        assertTrue(row, ".drawWithContent { clipRect(top = -3.dp.toPx()) { this@drawWithContent.drawContent() } }" in row)
+        assertTrue(row.indexOf("clipRect") < row.indexOf(".background("))
+        // One of the server's own too: a channel's new header is in it as somebody wrote it.
+        val system = item.substringAfter("private fun SystemRow(post: Post) {").substringBefore("\n}\n")
+        assertTrue(system, ".fillMaxWidth().drawWithContent { clipRect { this@drawWithContent.drawContent() } }.padding(" in system)
+    }
+
     @Test(timeout = 120_000) fun whatIsWrittenInTheBoxIsReadQuicklyToo() {
         for ((name, text) in odd) quick(name) { BoxEmoji.pieces(text, { null }, { false }) }
     }
@@ -282,12 +293,15 @@ class OddMessagesTest {
         val many = Markdown.parse((1..4_000).joinToString("\n") { "- $it" })
         assertTrue(words(many.last()).endsWith("- 4000"))
         // A wide table has so many columns and no more, and its last one what the others have no room for.
-        val wide = Markdown.parse((1..40).joinToString("|") + "\n" + "-|".repeat(40) + "\n" + (41..80).joinToString("|")).single() as MdBlock.Table
+        val wide = Markdown.parse((1..50).joinToString("|") + "\n" + "-|".repeat(50) + "\n" + (51..100).joinToString("|")).single() as MdBlock.Table
         fun cell(c: List<MdInline>) = (c.single() as MdInline.Text).text
         assertEquals(List(2) { Markdown.MOST_COLUMNS }, listOf(wide.header.size, wide.rows.single().size))
-        assertEquals("29", cell(wide.header[28]))
-        assertEquals((30..40).joinToString(" | "), cell(wide.header.last()))
-        assertEquals((70..80).joinToString(" | "), cell(wide.rows.single().last()))
+        assertEquals("39", cell(wide.header[38]))
+        assertEquals((40..50).joinToString(" | "), cell(wide.header.last()))
+        assertEquals((90..100).joinToString(" | "), cell(wide.rows.single().last()))
+        // A month has room in one: a name, 31 days and their sum.
+        val month = Markdown.parse("Name|" + (1..31).joinToString("|") + "|Sum\n" + "-|".repeat(33) + "\nKim|" + "x|".repeat(31) + "31").single() as MdBlock.Table
+        assertEquals(listOf("31", "Sum", "31"), listOf(cell(month.header[31]), cell(month.header[32]), cell(month.rows.single()[32])))
         // The line everybody reads first is the last to lose its looks.
         val long1 = Markdown.parse("|**Team**|:x:|\n|-|-|\n" + "|:x:|:o:|\n".repeat(600)).first() as MdBlock.Table
         assertEquals(listOf(listOf(MdInline.Bold(listOf(MdInline.Text("Team")))), listOf(MdInline.Emoji("x"))), long1.header)
@@ -355,7 +369,7 @@ class OddMessagesTest {
         assertNull(linkTextNamesAnotherHost("\u200Bbank.example", "https://bank.example/x"))
         for (name in listOf("bank.example", "BANK.example.", "a.b.c.de", "1-2.xn--p1ai", "b\u00FCcher.example", "\u4F8B\u5B50.\u6D4B\u8BD5", "\u0909\u0926\u093E\u0939\u0930\u0923.\u092A\u0930\u0940\u0915\u094D\u0937\u093E", "\uD801\uDC37\uD801\uDC37.\uD801\uDC37\uD801\uDC37"))
             assertEquals(name, "evil.example", linkTextNamesAnotherHost(name, "https://evil.example/x"))
-        for (words in listOf("bank", "v1.2", "a.b", "-a.example", "a-.example", "a..example", ".example", "e.g.", "file.7z", "bb.".repeat(40) + "1", "a_b.example"))
+        for (words in listOf("bank", "v1.2", "a.b", "b.-a.example", "a-.example", "a..example", ".example", "e.g.", "file.7z", "bb.".repeat(40) + "1", "a_b.example"))
             assertNull(words, linkTextNamesAnotherHost(words, "https://evil.example/x"))
         assertNull(linkTextNamesAnotherHost("the\u00ADdocs", "https://evil.example/x"))
     }
@@ -409,7 +423,15 @@ class OddMessagesTest {
         }
         val cut = drawnAttachments(List(3) { MessageAttachment(title = "$it", text = "`a` ".repeat(1_100)) })
         assertEquals(listOf("0", "1", "2"), cut.map { it.title })
-        assertEquals(listOf("…", "…"), cut.drop(1).map { it.text })
+        assertTrue("of each its beginning: ${cut.map { it.text.length }}", cut.all { it.text.startsWith("`a` `a`") && it.text.length > 1_000 })
+        // One that takes more than half stays whole beside another that leaves it the room.
+        val uneven = listOf(MessageAttachment(text = "`a` ".repeat(600)), MessageAttachment(text = "all well ".repeat(1_000)))
+        assertEquals(uneven, drawnAttachments(uneven))
+        val dozen = drawnAttachments(List(12) { MessageAttachment(text = "**Step $it** ran `make` on [main](https://ci.example/$it), took a while. ".repeat(45)) })
+        assertTrue("${dozen.map { it.text.length }}", dozen.all { it.text.length > 900 })
+        // Long ones without any formatting share the letters.
+        val plain = drawnAttachments(List(30) { MessageAttachment(text = "a".repeat(20_000)) })
+        assertTrue("${plain.map { it.text.length }}", plain.all { it.text.length > 2_000 } && plain.sumOf { it.text.length } <= MOST_CARD_TEXT + plain.size)
         val menu = drawnAttachments(listOf(MessageAttachment(actions = listOf(AttachmentAction(name = "Zone", options = List(420) { ActionOption("$it", "$it") }), AttachmentAction(name = "OK"))))).single().actions!!
         assertEquals(listOf("Zone" to 420, "OK" to null), menu.map { it.name to it.options?.size })
         assertEquals(MOST_MENU_ENTRIES, drawnAttachments(List(3) { MessageAttachment(actions = listOf(AttachmentAction(options = List(5_000) { ActionOption("$it") }))) }).sumOf { it.actions!!.single().options!!.size })
@@ -425,7 +447,8 @@ class OddMessagesTest {
         // A picture that stays a link takes a link's room, and so leaves the other cards theirs.
         val badges = List(3) { MessageAttachment(text = "- ![ok](https://ci.example/ok.svg) test\n".repeat(70), footer = "ci") }
         assertEquals(badges, drawnAttachments(badges) { false })
-        assertEquals("drawn as pictures they take it from the last card", "…", drawnAttachments(badges).last().text)
+        val drawn = drawnAttachments(badges).map { it.text }
+        assertTrue("drawn as pictures they don't all fit, and each card shows some: ${drawn.map { it.length }}", drawn.all { it.startsWith("- ![ok]") && it.length > 1_000 })
         val fields = drawnAttachments(listOf(MessageAttachment(fields = List(9_000) { AttachmentField("a", JsonPrimitive("b")) }, actions = List(9_000) { AttachmentAction(name = "x") })))
         assertTrue(fields.sumOf { 1 + it.fields!!.size + it.actions!!.size } <= MOST_CARD_PIECES)
     }
@@ -471,8 +494,8 @@ class OddMessagesTest {
 
     @Test fun aStatusHasAnEmojiOrNone() {
         fun status(emoji: String, text: String = "away") = User(id = "u", props = mapOf("customStatus" to buildJsonObject { put("emoji", emoji); put("text", text) }.toString())).customStatus
-        for (name in listOf("tada", "+1", "woman_technologist_light_skin_tone", "e-mail", "x".repeat(64))) assertEquals(name, status(name)?.emoji)
-        for (other in listOf("a" + "\n".repeat(50_000), "x".repeat(65), "two words", ":tada:", "\u202Ebob")) {
+        for (name in listOf("tada", "+1", "woman_technologist_light_skin_tone", "e-mail", "x".repeat(80))) assertEquals(name, status(name)?.emoji)
+        for (other in listOf("a" + "\n".repeat(50_000), "x".repeat(81), "two words", ":tada:", "\u202Ebob")) {
             assertEquals("", status(other)?.emoji)
             assertEquals("away", status(other)?.text)
             assertNull("nothing left of it", status(other, ""))

@@ -105,7 +105,7 @@ fun UnreadEverywhere(nav: Navigator) {
     }
     val ownState = when {
         !collapsed || ownThreads.items != null -> null
-        else -> ownThreads.failed?.let { StateLine(Icons.Outlined.CloudOff, it) } ?: stateLine(repo.server, ServerUnread.Asking)
+        else -> ownThreads.failed?.let { StateLine(Icons.Outlined.CloudOff, it) } ?: stateLine(servers.firstOrNull { it.id == repo.server.id } ?: repo.server, ServerUnread.Asking)
     }
     val others = servers.filter { it.id != repo.server.id }.associateWith { container.serverUnreads.shownFor(it, asked) }
     // A server that keeps its app out of screenshots keeps its conversations' names out of them here too.

@@ -276,6 +276,16 @@ class StreamFactsTest {
         for (none in listOf(VnStream("h"), VnStream("h", source = "twitch"), VnStream("h", alwaysOn = true))) assertNull(cardPictureUrl(api, none, true))
     }
 
+    /** A card's next still has an address of its own: the last one lies beneath it until it is in, and never another stream's. */
+    @Test
+    fun aCardKeepsItsPictureUntilTheNextOneIsIn() {
+        val thumb = panelSource().substringAfter("private fun StreamThumb(").substringBefore("\n}\n")
+        assertTrue("begun afresh for each stream", thumb.contains("var last by remember(s.handle) { mutableStateOf<MemoryCache.Key?>(null) }"))
+        assertTrue(thumb.contains("val request = remember(img) { ImageRequest.Builder(context).data(img).placeholderMemoryCacheKey(last).build() }"))
+        assertTrue(thumb.contains("model = request,"))
+        assertTrue(thumb.contains("onSuccess = { last = it.result.memoryCacheKey },"))
+    }
+
     @Test
     fun onlyASteamProfileIsOpened() {
         assertEquals(page, steamProfileUrl(page))

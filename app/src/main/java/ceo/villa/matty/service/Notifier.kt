@@ -96,11 +96,42 @@ class Notifier(private val app: Application, private val c: AppContainer) {
     fun attach(repo: ChatRepository) {
         job?.cancel()
         job = repo.scope.launch {
-            launch { repo.alerts.collect { (post, event) -> show(noteFor(repo, post, event)) } }
+            launch { repo.alerts.collect { (post, event) -> show(noteFor(repo, post, event), read = { repo.readMeanwhile(post) }) } }
             launch { repo.activeChannelId.collect { id -> if (id != null) cancel(repo.server.id, id) } }
             // A collapsed thread read, here or on another device: its notification goes. By itself,
             // since that can take seconds ([gone]), in which the events would wait for everybody.
             launch { repo.events.collect { e -> NoteRules.threadRead(e, repo.myId)?.let { launch { cancel(repo.server.id, it) } } } }
+            launch { repo.events.collect { e -> readSomewhere(repo, e).forEach { (head, at) -> launch { readUpTo(repo, head, at) } } } }
+        }
+    }
+
+    /** The conversations that may have a notification showing of those [e] says were read, here or on another device, and up to when. */
+    private fun readSomewhere(repo: ChatRepository, e: WsEvent): List<Pair<NoteHead, Long>> {
+        val server = repo.server.id
+        val tag = NoteIdentity.tag(server)
+        NoteRules.threadsReadUntil(e, repo.myId, now = System.currentTimeMillis() + repo.client.clockOffsetMs)?.let { at ->
+            return posted.heads().filter { h ->
+                h.serverId == server && h.threadRoot.isNotEmpty() &&
+                    if (e.channelId.isNotEmpty()) h.channelId == e.channelId else repo.channels.value[h.channelId]?.teamId.let { it == "" || it == e.teamId }
+            }.map { it to at }
+        }
+        // Each message read in the conversation on screen comes back as such an event: Android isn't asked what it
+        // shows for that one, whose notification went as it was opened.
+        val showing by lazy { records().filter { it.tag == tag }.mapTo(HashSet()) { it.id } }
+        return NoteRules.channelsRead(e, repo.myId).filter { (channel, _) ->
+            val id = NoteIdentity.id(channel)
+            posted.holds(key(tag, id)) || (channel != repo.readingChannel && id in showing)
+        }.map { (channel, at) -> NoteHead(server, repo.myId, channel, threadRoot = "", team = "", title = null, group = false) to at }
+    }
+
+    /** The conversation of [head] was read up to [at], the server's time: its notification goes, unless it shows something newer ([NoteRules.allRead]). */
+    private suspend fun readUpTo(repo: ChatRepository, head: NoteHead, at: Long) {
+        val tag = NoteIdentity.tag(head.serverId)
+        val id = NoteIdentity.id(head.conversation)
+        lockOf(tag, id).withLock {
+            val lines = current(tag, id, head)?.lines ?: return@withLock
+            val shownAt = lines.filter { it.person != null }.maxOfOrNull { it.timestamp } ?: 0L
+            if (NoteRules.allRead(at, shownAt, repo.channels.value[head.channelId]?.lastPostAt ?: Long.MAX_VALUE)) removeLocked(tag, id)
         }
     }
 
@@ -215,14 +246,14 @@ class Notifier(private val app: Application, private val c: AppContainer) {
     /**
      * Shows [m], a push for [server], with no live session needed. Not when that conversation was
      * read before it came, not when the post was shown already, and not while the person is
-     * looking at that channel of that server; only then is the one-off client [open]ed. In
+     * looking at that channel or thread of that server; only then is the one-off client [open]ed. In
      * id-loaded mode the post, its sender and its channel are read through it; the sender's
      * picture is loaded with that server's own authorisation, and left out without a client.
      */
     suspend fun showPush(server: SavedServer, m: PushPayload.Message, silent: Boolean, open: suspend () -> OneOff?) {
         if (clears.hides(server.id, m)) return
         if (shown.seen(server.id, m.post)) return
-        if (viewing(server.id, m.channel)) return
+        if (viewing(server.id, m.channel, m.root)) return
         val one = open()
         val message = if (m.idLoaded && one != null) PushNotes.idLoaded(one.client, m) else m
         val draft = PushNotes.note(server.id, server.url, server.userId, message, silent)
@@ -230,21 +261,22 @@ class Notifier(private val app: Application, private val c: AppContainer) {
         show(draft.copy(avatar = avatar), pushed = true)
     }
 
-    /** The live session of [serverId] has [channelId] open in front of the person. */
-    private fun viewing(serverId: String, channelId: String): Boolean {
+    /** The live session of [serverId] has [channelId], or the thread of [root] ("": none), open in front of the person. */
+    private fun viewing(serverId: String, channelId: String, root: String): Boolean {
         val started = runCatching { ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }.getOrDefault(false)
         if (!started) return false
         val repo = c.sessions.current.value?.takeIf { it.server.id == serverId } ?: return false
-        return repo.readingChannel == channelId
+        return repo.readingChannel == channelId || root.isNotEmpty() && repo.readingThread == root
     }
 
     /**
      * Posts [note], after the conversation's earlier lines. The post is counted as shown only as
      * it is posted, so a show cut short (out of time while the picture loads or the lock is
      * waited for) is not lost; two shows of one post still make one notification. [pushed]: it
-     * came by push, and a clear of its conversation that came meanwhile hides it.
+     * came by push, and a clear of its conversation that came meanwhile hides it. [read]: whether it
+     * was read meanwhile, which hides it too.
      */
-    suspend fun show(note: MessageNote, pushed: Boolean = false) {
+    suspend fun show(note: MessageNote, pushed: Boolean = false, read: (() -> Boolean)? = null) {
         if (!permitted()) return
         if (shown.seen(note.serverId, note.postId)) return
         val picture = note.avatar?.takeIf { c.settings.value.messagePreviews }?.let { loadAvatar(it) }
@@ -256,6 +288,7 @@ class Notifier(private val app: Application, private val c: AppContainer) {
         val id = NoteIdentity.id(note.conversation)
         lockOf(tag, id).withLock {
             if (pushed && clears.hides(note.serverId, note.channelId, note.threadRoot, note.at)) return@withLock
+            if (read?.invoke() == true) return@withLock
             if (!shown.firstShow(note.serverId, note.postId)) return@withLock
             val earlier = current(tag, id, note.head)?.lines.orEmpty()
             post(note.head, noteLines(earlier, line), silent = note.silent, shown = true)
@@ -485,10 +518,9 @@ class Notifier(private val app: Application, private val c: AppContainer) {
     private fun permitted() =
         ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    private fun record(tag: String?, id: Int): android.app.Notification? = runCatching {
-        app.getSystemService(NotificationManager::class.java).activeNotifications
-            .firstOrNull { it.tag == tag && it.id == id }?.notification
-    }.getOrNull()
+    private fun record(tag: String?, id: Int): android.app.Notification? = records().firstOrNull { it.tag == tag && it.id == id }?.notification
+
+    private fun records() = runCatching { app.getSystemService(NotificationManager::class.java).activeNotifications.toList() }.getOrDefault(emptyList())
 
     /** The picture, with exactly the headers [avatar] names: never the live session's token for another server. */
     private suspend fun loadAvatar(avatar: Avatar): Bitmap? = ceo.villa.matty.data.runCatchingCancellable {

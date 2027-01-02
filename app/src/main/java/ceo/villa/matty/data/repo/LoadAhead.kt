@@ -94,8 +94,8 @@ internal fun aheadPictures(
     for (p in posts) {
         avatars += p.userId
         p.participants?.forEach { avatars += it.id }
-        // As the message's tile draws them: a GIF plays from the file itself, so only stills.
-        p.metadata.files?.filter { (it.isImage || it.isVideo) && it.hasPreviewImage && !it.isGif }?.forEach { previews += preview(it.id) }
+        // As the message's tile draws them: a GIF or a moving WebP plays from the file itself, so only stills.
+        p.metadata.files?.filter { (it.isImage || it.isVideo) && it.hasPreviewImage && !it.isGif && !it.movingWebp }?.forEach { previews += preview(it.id) }
         p.metadata.emojis?.forEach { emojis += it.id }
         p.metadata.reactions?.forEach { r -> custom[r.emojiName]?.let { emojis += it.id } }
         MdPiece.emojiNames(p.message).forEach { name -> custom[name]?.let { emojis += it.id } }

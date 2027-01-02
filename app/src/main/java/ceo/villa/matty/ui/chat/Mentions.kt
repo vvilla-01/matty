@@ -72,6 +72,22 @@ object Mentions {
         return out
     }
 
+    /** Where the name after the "@" at [at] ends: the same name as the Markdown parser's, not after a letter or digit (an email address). -1: none. */
+    private fun end(m: String, at: Int): Int =
+        if (at > 0 && (m[at - 1] in 'a'..'z' || m[at - 1] in 'A'..'Z' || m[at - 1] in '0'..'9')) -1 else MdPiece.mention(m, at)
+
+    /** Whether [message] names [username], or everybody at once. */
+    fun names(message: String, username: String): Boolean {
+        val who = username.lowercase()
+        var at = message.indexOf('@')
+        while (at >= 0) {
+            val end = end(message, at)
+            if (end > 0) candidates(message.substring(at + 1, end)).let { if (it.firstOrNull() in special || who in it) return true }
+            at = message.indexOf('@', if (end > 0) end else at + 1)
+        }
+        return false
+    }
+
     /**
      * The usernames to ask the server for so the mentions in [messages] can be named: of each
      * token, every candidate longer than the first one already [isKnown] (so "@dave.thanks" still
@@ -85,8 +101,7 @@ object Mentions {
             val full = out.size + MOST_NAMES_OF_ONE
             var at = m.indexOf('@')
             while (at >= 0 && left > 0 && out.size < full) {
-                // The same name as the Markdown parser's, not after a letter or digit (an email address).
-                val end = if (at > 0 && (m[at - 1] in 'a'..'z' || m[at - 1] in 'A'..'Z' || m[at - 1] in '0'..'9')) -1 else MdPiece.mention(m, at)
+                val end = end(m, at)
                 val name = if (end > 0) m.substring(at + 1, end) else ""
                 if (name.isNotEmpty() && name !in special) {
                     val before = out.size

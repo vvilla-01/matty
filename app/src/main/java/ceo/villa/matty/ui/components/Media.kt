@@ -19,9 +19,20 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import ceo.villa.matty.container
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+
+/**
+ * What the player of a short clip holds in memory: the last minute of what it has played too, so
+ * that it starts again at once, without being loaded again. Only for a clip that fits in whole: of
+ * any other the start has gone by its end all the same, and what is kept takes the room of what
+ * would be loaded ahead.
+ */
+@OptIn(UnstableApi::class)
+internal fun clipLoadControl(): LoadControl = DefaultLoadControl.Builder().setBackBuffer(60_000, true).build()
 
 /**
  * ExoPlayer in Compose, fetching through Matty's hardened OkHttp client (TLS-only, no
@@ -45,6 +56,8 @@ fun VideoPlayer(
     onError: ((androidx.media3.common.PlaybackException) -> Unit)? = null,
     /** What the player offers to control it: media3's own controller, or only [VideoControls.PlayPause]. */
     controls: VideoControls = VideoControls.Full,
+    /** It keeps what it has played ([clipLoadControl]), for a clip that is short and small enough to start again from memory. */
+    keepsPlayed: Boolean = false,
     /**
      * Drawn through a TextureView, so a clip or rounded shape round the player rounds the video
      * too. A SurfaceView, the default, is drawn apart from the window and ignores Compose clipping.
@@ -75,6 +88,7 @@ fun VideoPlayer(
                 true,
             )
             .setHandleAudioBecomingNoisy(true)
+            .apply { if (keepsPlayed) setLoadControl(clipLoadControl()) }
             .build().apply {
                 setMediaItem(MediaItem.fromUri(url))
                 repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF

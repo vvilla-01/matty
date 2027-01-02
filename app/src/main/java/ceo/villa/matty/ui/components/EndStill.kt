@@ -21,8 +21,8 @@ import coil3.request.crossfade
  * Tells [onEnd] whether a video waits at its end, where its thumbnail shows: from the end until it
  * plays again, or until somebody has moved it to another place. Playing and being ready both mean
  * that the picture from there is on screen, so the last one never shows in between. With
- * [backToStart] the player goes back to its start by itself ([VideoControls.PlayPause]), which is
- * still the end for whoever watches.
+ * [backToStart] playing it again begins at its start ([VideoControls.PlayPause]), and the thumbnail
+ * stays until that plays: being ready there isn't enough.
  */
 internal fun endListener(backToStart: Boolean, onEnd: (Boolean) -> Unit) = object : Player.Listener {
     override fun onPlaybackStateChanged(state: Int) {
