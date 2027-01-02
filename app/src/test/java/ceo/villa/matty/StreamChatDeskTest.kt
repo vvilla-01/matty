@@ -376,6 +376,64 @@ class StreamChatDeskTest {
     }
 
     @Test
+    fun aReadFromBeforeTodaysChatBeganDoesNotTakeItAway() {
+        // One that was asked before the day was over, or between it and the first message.
+        val yesterday = VnStreamChat("h", "r1", clears = 900, posts = listOf(post("a", 1)))
+        for (known in listOf(true, false)) {
+            desk.begin()
+            port.onRead = { VillaNetApi.Tagged(port.chat, "t1") }
+            port.chat = yesterday
+            desk.look(eye, "h")
+            val read = CompletableDeferred<VillaNetApi.Tagged<VnStreamChat>?>()
+            port.onRead = { read.await() }
+            if (known) desk.heard(ChatNews("h", "", null, "r1", 1800)) else desk.ask()
+            desk.heard(ChatNews("h", "r2", post("m", 20), null))
+            assertEquals(listOf("m"), ids)
+            // And the next one fails.
+            port.onRead = { throw refused("store") }
+            read.complete(VillaNetApi.Tagged(if (known) VnStreamChat("h", "", clears = 1800) else yesterday, "t2"))
+            assertEquals("$known", listOf("m") to "r2", ids to t.room)
+            port.onRead = { VillaNetApi.Tagged(VnStreamChat("h", "r2", clears = 1800, posts = listOf(post("m", 20), post("n", 21))), "t3") }
+            desk.ask()
+            assertEquals(listOf("m", "n"), ids)
+        }
+    }
+
+    @Test
+    fun whatBeganAChatThatIsOverStaysAwayToo() {
+        for (reaction in listOf(false, true)) {
+            desk.begin()
+            port.onRead = { VillaNetApi.Tagged(port.chat, "t1") }
+            port.chat = VnStreamChat("h", "", clears = 900)
+            desk.look(eye, "h")
+            val answer = CompletableDeferred<VnChatPost?>()
+            port.onSay = { _, _ -> answer.await() }
+            port.onChange = { answer.await() }
+            val m = post("m", 20, "night", "me")
+            if (!reaction) desk.say("night")
+            desk.heard(ChatNews("h", "r1", m.copy(pendingPostId = t.waiting.firstOrNull()?.key.orEmpty()), null))
+            if (reaction) desk.react("m", "tada")
+            desk.heard(ChatNews("h", "", null, "r1", 1800))
+            assertEquals(emptyList<String>(), ids)
+            port.onRead = { null }
+            answer.complete(m.copy(updateAt = 30))
+            assertEquals("$reaction", emptyList<String>(), ids)
+        }
+    }
+
+    @Test
+    fun whatWasToldOfBeforeTheFirstAnswerGoesWithItsDay() {
+        port.onRead = { throw refused("store") }
+        desk.look(eye, "h")
+        desk.heard(ChatNews("h", "r1", post("a", 1), null))
+        assertEquals(listOf("a"), ids)
+        desk.heard(ChatNews("h", "", null, "r1", 1800))
+        assertEquals(emptyList<String>(), ids)
+        desk.heard(ChatNews("h", "r2", post("z", 20), null))
+        assertEquals(listOf("z"), ids)
+    }
+
+    @Test
     fun anAnswerOfYesterdayIsNotForToday() {
         port.chat = VnStreamChat("h", "r1", clears = 900, posts = listOf(post("a", 1)))
         desk.look(eye, "h")

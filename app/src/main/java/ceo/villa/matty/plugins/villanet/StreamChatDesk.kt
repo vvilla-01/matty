@@ -50,6 +50,8 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
     private var meanwhile = Meanwhile()
     /** What was deleted for as long as this chat is held, messages and whole chats of this stream: an answer that was on its way for longer doesn't bring it back. */
     private val gone = HashSet<String>()
+    /** How many whole chats the server said are over. */
+    private var days = 0
     private var reading: Job? = null
     private var again = false
     private var beat: Job? = null
@@ -117,6 +119,7 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
         if (reading != null) { again = true; return }
         again = false
         val of = handle
+        val room = _talk.value.room
         val gap = Meanwhile().also { meanwhile = it }
         val whole = missed
         missed = false
@@ -124,8 +127,9 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
         val read = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val answer = port.read(of, tag.takeUnless { whole })
-                if (answer == null) _talk.update { it.copy(trouble = null) } else if (answer.value.room in gone) {
-                    // From before that chat was over.
+                val now = _talk.value
+                if (answer == null) _talk.update { it.copy(trouble = null) } else if (answer.value.room in gone || (now.loaded && now.room != room && now.room != answer.value.room)) {
+                    // From before that chat was over, or the one that is here began. What told of it asked again.
                     missed = true
                 } else {
                     tag = answer.tag.takeIf { gap.told.isEmpty() && gap.deleted.isEmpty() }
@@ -153,8 +157,11 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
         val now = _talk.value
         news.over?.let { over ->
             // All of it. Another chat may have begun by now, and that one stays.
-            if (over == now.room) _talk.value = now.next("", news.clears.takeIf { it > 0 } ?: now.clears)
+            // What came before the first answer may be of either, and that answer is still to come.
+            if (!now.loaded) _talk.value = now.copy(posts = emptyList())
+            else if (over == now.room) _talk.value = now.next("", news.clears.takeIf { it > 0 } ?: now.clears)
             gone += over
+            days++
             tag = null
             ask()
             return
@@ -178,8 +185,8 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
     /** Another chat of the same stream: what is on its way to it stays. */
     private fun StreamTalk.next(room: String, clears: Long) = StreamTalk(handle, room = room, moderate = moderate, clears = clears, loaded = true, waiting = waiting)
 
-    /** What was asked about a message of the chat [room] may be answered when that one is over. Nobody wants the message in the next one. */
-    private fun isOver(room: String): Boolean = room in gone || _talk.value.room.let { it.isNotEmpty() && room.isNotEmpty() && it != room }
+    /** What was asked about a message of the chat [room], on [day], may be answered when that one is over. Nobody wants the message in the next one. */
+    private fun isOver(room: String, day: Int): Boolean = day != days || _talk.value.room.let { it.isNotEmpty() && room.isNotEmpty() && it != room }
 
     /*
      * What is here is no longer the last answer after either of these. With its tag the server would
@@ -211,14 +218,14 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
 
     private fun send(one: ChatWaiting) {
         val of = handle
-        val room = _talk.value.room
+        val day = days
         scope.launch {
             try {
                 val there = port.say(of, one.message, one.key)
                 if (of == handle) {
                     _talk.update { t -> t.copy(waiting = t.waiting.filter { it.key != one.key }) }
                     // Said across the end of a chat, it may be in that one or in the one after it.
-                    if (room in gone) ask() else if (there != null) put(there)
+                    if (day != days) ask() else if (there != null) put(there)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -242,8 +249,9 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
     suspend fun edit(id: String, message: String) {
         val of = handle
         val room = _talk.value.room
+        val day = days
         val there = port.edit(of, id, message) ?: return
-        if (of == handle && !isOver(room)) put(there)
+        if (of == handle && !isOver(room, day)) put(there)
     }
 
     fun delete(id: String) {
@@ -264,12 +272,13 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
     fun react(id: String, emoji: String) {
         val of = handle
         val room = _talk.value.room
+        val day = days
         val on = !_talk.value.reactedBy(id, port.myId, emoji)
         _talk.update { it.reacted(id, port.myId, emoji, on, port.now()) }
         scope.launch {
             try {
                 val there = port.react(of, id, emoji, on)
-                if (of == handle && there != null && !isOver(room)) put(there)
+                if (of == handle && there != null && !isOver(room, day)) put(there)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
