@@ -129,6 +129,43 @@ class BackOnlineTest {
         until("opened again") { "m" in order() }
     }
 
+    @Test(timeout = 60_000) fun threadsFoldedOrNotElsewhereAndOnePageLostStillBringsTheConversation() {
+        repo.config.value = mapOf("CollapsedThreads" to "default_on")
+        var lost = 0
+        answer = { a ->
+            when {
+                a.path == "/users/me/preferences" -> ok("""[{"user_id":"u-me","category":"display_settings","name":"collapsed_reply_threads","value":"off"}]""")
+                a.path != "/channels/c/posts" -> null
+                "since=" in a.query -> page("m" to 12L)
+                lost > 0 -> { lost--; refused(502, "Bad gateway") }
+                else -> page("m" to 12L, "a" to 9L)
+            }
+        }
+        runBlocking { repo.openChannel("c") }
+        lost = 1
+        runBlocking { repo.resync() }
+        until("there, as the other kind of list") { repo.timelines.value["c"]?.loaded == true }
+        assertEquals(listOf("m", "a"), order())
+    }
+
+    @Test(timeout = 60_000) fun aConversationThatNeverCameIsAskedForUntilItDoes() {
+        var lost = 2
+        answer = { a ->
+            when {
+                a.path != "/channels/c/posts" -> null
+                lost > 0 -> { lost--; refused(502, "Bad gateway") }
+                "since=" in a.query -> page("n" to 20L)
+                else -> page("n" to 20L, "m" to 12L, "a" to 9L)
+            }
+        }
+        runBlocking { repo.openChannel("c") }
+        posted("n", 20)
+        runBlocking { repo.resync() }
+        assertEquals("both answers lost", 0, lost)
+        until("asked for again by itself") { repo.timelines.value["c"]?.loaded == true }
+        assertEquals(listOf("n", "m", "a"), order())
+    }
+
     // ---- who is online ----
 
     private val around = HashMap<String, String>()

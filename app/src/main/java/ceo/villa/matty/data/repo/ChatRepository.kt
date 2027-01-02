@@ -684,7 +684,7 @@ class ChatRepository(
         runCatchingCancellable {
             prefs.await()
             activeChannelId.value?.let { id ->
-                val there = id == open && soon?.await() == true || refreshChannel(id, stood[id])
+                val there = id == open && soon?.await() == true && timelines.value[id]?.loaded == true || refreshChannel(id, stood[id])
                 // Asked for as long as it stays open: what comes next would land on top of a stretch that isn't there.
                 if (!there && id in channels.value) {
                     stood[id]?.let { watermarks.putIfAbsent(id, it) }
@@ -1345,9 +1345,9 @@ class ChatRepository(
                     delay(wait)
                     if (channelId !in behind || activeChannelId.value != channelId) break
                     // Not through catchUp's own failure path: this loop is the retrying.
-                    val since = watermarks[channelId]
+                    val since = watermarks[channelId]?.takeIf { timelines.value[channelId]?.loaded == true }
                     if (since == null) {
-                        // It was empty when it was last there, so there is no time to ask from: its newest page.
+                        // It was empty when it was last there, or never came: there is no time to ask from, so its newest page.
                         if (timelines.value[channelId]?.loading != true) loadLatest(channelId, again = true)
                         if (timelines.value[channelId]?.loaded != true) continue
                         behind -= channelId
