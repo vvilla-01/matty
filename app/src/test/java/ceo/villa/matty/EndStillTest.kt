@@ -29,10 +29,10 @@ class EndStillTest {
     }
 
     @Test
-    fun aClipKeepsItWhileItWaitsAtItsStartAgain() {
+    fun aClipKeepsItUntilItPlaysAgain() {
         val listener = endListener(backToStart = true) { heard += it }
         listener.onPlaybackStateChanged(Player.STATE_ENDED)
-        // It goes back by itself and is ready there, paused: still at its end for whoever watches.
+        // Played again, it goes back to its start, and is ready there before it plays.
         listener.onIsPlayingChanged(false)
         listener.onPlaybackStateChanged(Player.STATE_BUFFERING)
         listener.onPlaybackStateChanged(Player.STATE_READY)

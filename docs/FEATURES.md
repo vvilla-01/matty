@@ -318,8 +318,9 @@ ready).
   three clips the server keeps past their time carry a trophy badge "Top 1" to "Top 3" on their
   tile and their card in chat, the list says "The 3 most upvoted clips are kept." under New and
   Top), a viewer with one play and pause button in the middle (shown while the clip is paused and
-  for a moment after a tap; at its end the clip shows its thumbnail and waits at its start) that a tap
-  beside it or Back closes, a frame of its own video for a clip the server has no picture for,
+  for a moment after a tap; at its end the clip shows its thumbnail and waits, and the button plays
+  it from the start again) that a tap beside it or Back closes, a frame of its own video for a clip
+  the server has no picture for,
   the clip's length at the bottom right of its card in chat; under the video only the clip's name,
   whose it is, a big thumbs-up pill with its count and three dots, which hold the rest (how long and
   how old the clip is, when it goes, what was on, **Share**, **Delete** and, for a linked

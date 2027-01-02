@@ -139,6 +139,9 @@ import ceo.villa.matty.ui.theme.Matty
 import ceo.villa.matty.ui.theme.VillaNetRed
 import ceo.villa.matty.ui.twitchWords
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.memory.MemoryCache
+import coil3.request.ImageRequest
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
 
@@ -485,9 +488,14 @@ private fun StreamThumb(
 ) {
     val img = cardPictureUrl(api, s, livePreviews)
     var failed by remember(img) { mutableStateOf(false) }
+    val context = LocalPlatformContext.current
+    // A new still is taken every so often: this stream's last one stays until it is in.
+    var last by remember(s.handle) { mutableStateOf<MemoryCache.Key?>(null) }
+    val request = remember(img) { ImageRequest.Builder(context).data(img).placeholderMemoryCacheKey(last).build() }
     Box(modifier.background(Color.Black)) {
         if (img != null && !failed) AsyncImage(
-            model = img, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+            model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+            onSuccess = { last = it.result.memoryCacheKey },
             onError = { e ->
                 android.util.Log.w("Matty", "VillaNET card picture for ${s.name} didn't load: ${e.result.throwable}")
                 failed = true

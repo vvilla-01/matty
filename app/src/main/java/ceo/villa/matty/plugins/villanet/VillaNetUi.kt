@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -270,13 +271,9 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
         onDispose { if (rotatedByUs) activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
     // While a stream plays (or connects, or is waited for), the screen stays on; an error lets it sleep.
+    // By the modifier: a page that is leaving and the one that comes are both there for a moment, and it counts them.
     val playerFailed = plugin.player?.state?.collectAsState()?.value == WhepState.Failed && held == null
     val holdScreen = watching && !playerFailed
-    val view = androidx.compose.ui.platform.LocalView.current
-    DisposableEffect(holdScreen) {
-        view.keepScreenOn = holdScreen
-        onDispose { view.keepScreenOn = false }
-    }
     BackHandler(enabled = fullscreen) { leaveFullscreen() }
 
     // The streamer ended it (it didn't come back in time): the slot says so for a moment rather
@@ -297,7 +294,7 @@ private fun VillaNetPanelBody(plugin: VillaNetPlugin, host: PluginHost, args: Ma
 
     val tabsVisible = outdated == null && me != null && me?.configured == true && me?.access != "locked"
     val name = nameOf(me)
-    Box(Modifier.fillMaxSize().background(c.background).semantics { paneTitle = name }) {
+    Box(Modifier.fillMaxSize().background(c.background).semantics { paneTitle = name }.then(if (holdScreen) Modifier.keepScreenOn() else Modifier)) {
         Box(
             Modifier.fillMaxSize()
                 // The camera cutout and side navigation bar, once, for the header and every tab.

@@ -20,7 +20,9 @@ accounts (`victor`, `alice`, `bob`, `carol`, `dave`) share the password defined 
 top of `seed.py`; `victor` is the system admin. These are local test accounts only — never reuse
 them on a real server.
 
-Linux x86_64 only (the PostgreSQL binaries come from the zonky embedded-postgres builds).
+Linux x86_64 only (the PostgreSQL binaries come from the zonky embedded-postgres builds). Their
+SHA-256 is beside the version in `start.sh`, and another file stops the script: with a `PG_VERSION`
+of your own, give its sum as `PG_SHA256`.
 
 ## Matty Plugin, with nothing real behind it
 
