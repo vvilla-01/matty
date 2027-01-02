@@ -2,12 +2,9 @@ package ceo.villa.matty
 
 import ceo.villa.matty.data.api.Channel
 import ceo.villa.matty.data.api.CustomEmoji
-import ceo.villa.matty.data.api.MattermostSocket
-import ceo.villa.matty.data.api.SocketState
 import ceo.villa.matty.data.api.Team
 import ceo.villa.matty.data.api.User
 import ceo.villa.matty.data.api.WsEvent
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -23,7 +20,7 @@ import org.junit.Test
 
 /**
  * What a fresh connection asks for, since nothing that happened meanwhile is told again: the open
- * conversation's messages, who is online, what people changed of themselves, new emoji. And who is
+ * conversation's messages and the open thread's, who is online, what people changed of themselves, new emoji. And who is
  * online while it stays.
  */
 class BackOnlineTest {
@@ -51,8 +48,8 @@ class BackOnlineTest {
     }
 
     private fun told(name: String, data: JsonObject) = repo.handle(WsEvent(name, data, JsonObject(emptyMap()), 1))
-    private fun posted(id: String, at: Long) = told("posted", buildJsonObject {
-        put("channel_type", "O"); put("post", """{"id":"$id","channel_id":"c","user_id":"bob","create_at":$at,"update_at":$at,"message":"$id"}""")
+    private fun posted(id: String, at: Long, root: String = "") = told("posted", buildJsonObject {
+        put("channel_type", "O"); put("post", """{"id":"$id","channel_id":"c","root_id":"$root","user_id":"bob","create_at":$at,"update_at":$at,"message":"$id"}""")
     })
 
     // ---- the open conversation ----
@@ -166,6 +163,139 @@ class BackOnlineTest {
         assertEquals(listOf("n", "m", "a"), order())
     }
 
+    // ---- the open thread ----
+
+    private val replies = ArrayList<Pair<String, Long>>()
+    private var threadAnswer: (Asked) -> Reply? = { null }
+
+    /** The thread of "r", with "a" in it, open on top and read; then the connection goes. What [replies] has more is written meanwhile. */
+    private fun openThread() {
+        repo.config.value = mapOf("CollapsedThreads" to "always_on")
+        repo.currentTeamId.value = "t1"
+        replies += listOf("r" to 1000L, "a" to 1100L)
+        answer = { a -> if (a.path != "/posts/r/thread") null else threadAnswer(a) ?: thread(replies) }
+        server.connected()
+        repo.threadOnTop("r", true)
+        runBlocking { repo.loadThread("r") }
+        until("marked read as it opens") { threadReads() == listOf(1101L) }
+        server.asked.clear()
+        server.connected(false)
+    }
+
+    private fun thread(posts: List<Pair<String, Long>>, more: Boolean = false) = ok("""{"has_next":$more,"order":[],"posts":{${
+        posts.joinToString(",") { (id, at) -> """"$id":{"id":"$id","channel_id":"c","user_id":"bob","root_id":"${if (id == "r") "" else "r"}","create_at":$at}""" }}}}""")
+
+    private fun threadReads() = server.asked.toList().mapNotNull { Regex("^/users/u-me/teams/t1/threads/r/read/(\\d+)$").find(it.path)?.groupValues?.get(1)?.toLong() }
+    private fun threadAsked() = server.asked.count { it.path == "/posts/r/thread" }
+    private fun inThread() = repo.threadOrders.value["r"]
+
+    private fun backOnline() { server.connected(); runBlocking { repo.resync() } }
+
+    @Test(timeout = 60_000) fun repliesMissedInTheOpenThreadAreThereBeforeItCountsAsRead() {
+        openThread()
+        replies += "missed" to 1200L
+        backOnline()
+        until("there") { inThread() == listOf("r", "a", "missed") }
+        until("and read") { threadReads() == listOf(1201L) }
+        posted("live", 1300, root = "r")
+        until("as the next one is") { threadReads() == listOf(1201L, 1301L) }
+        assertEquals(listOf("r", "a", "missed", "live"), inThread())
+        assertEquals("asked once", 1, threadAsked())
+    }
+
+    @Test(timeout = 60_000) fun untilTheMissedRepliesComeNothingOfTheThreadCountsAsRead() {
+        openThread()
+        var lost = 1
+        threadAnswer = { if (lost-- > 0) refused(502, "Bad gateway") else null }
+        replies += "missed" to 1200L
+        backOnline()
+        replies += "live" to 1300L
+        posted("live", 1300, root = "r")
+        Thread.sleep(500)
+        assertEquals(listOf("r", "a", "live"), inThread())
+        assertEquals(emptyList<Long>(), threadReads())
+        until("asked for again by itself") { inThread() == listOf("r", "a", "missed", "live") }
+        until("read up to the newest") { threadReads() == listOf(1301L) }
+    }
+
+    @Test(timeout = 60_000) fun aReplyThatComesWhileTheThreadIsReadAgainStaysInIt() {
+        openThread()
+        threadAnswer = {
+            val before = thread(replies + ("missed" to 1200L) + ("gone" to 1250L))
+            posted("live", 1300, root = "r")
+            told("ephemeral_message", buildJsonObject { put("post", """{"id":"only-me","channel_id":"c","root_id":"r","create_at":1350,"message":"x"}""") })
+            told("post_deleted", buildJsonObject { put("post", """{"id":"gone","channel_id":"c","root_id":"r","create_at":1250}""") })
+            before
+        }
+        backOnline()
+        until("read up to the newest") { threadReads().isNotEmpty() }
+        assertEquals(listOf("r", "a", "missed", "live", "only-me"), inThread())
+        assertEquals(listOf(1351L), threadReads())
+        // Away once more: what only the reader was shown is in no answer.
+        threadAnswer = { null }
+        replies += listOf("missed" to 1200L, "later" to 1400L)
+        backOnline()
+        until("there") { "later" in inThread().orEmpty() }
+        assertEquals("one deleted meanwhile is gone", listOf("r", "a", "missed", "only-me", "later"), inThread())
+    }
+
+    @Test(timeout = 60_000) fun aLongThreadIsReadOnToWhatWasMissed() {
+        openThread()
+        posted("held", 1150, root = "r")
+        until("read") { threadReads() == listOf(1151L) }
+        threadAnswer = { a -> if ("fromPost=a" in a.query) thread(listOf("held" to 1150L, "missed" to 1200L)) else thread(replies, more = true) }
+        backOnline()
+        until("read up to the newest") { threadReads() == listOf(1151L, 1201L) }
+        assertEquals(listOf("r", "a", "held", "missed"), inThread())
+    }
+
+    @Test(timeout = 60_000) fun aThreadUnderAnotherPageIsReadAgainOnceItIsOnTop() {
+        openThread()
+        repo.threadOnTop("r", false)
+        replies += "missed" to 1200L
+        backOnline()
+        Thread.sleep(500)
+        assertEquals("nobody looks at it", 0, threadAsked())
+        repo.threadOnTop("r", true)
+        until("there, and read") { threadReads() == listOf(1201L) }
+        assertEquals(listOf("r", "a", "missed"), inThread())
+    }
+
+    @Test(timeout = 60_000) fun aThreadOpenedJustAsTheConnectionCameBackIsReadOnceMore() {
+        openThread()
+        var asked = 0
+        threadAnswer = {
+            if (asked++ > 0) null else thread(replies).also {
+                replies += "missed" to 1200L
+                backOnline()
+            }
+        }
+        runBlocking { repo.loadThread("r") }
+        until("there, and read") { inThread() == listOf("r", "a", "missed") && threadReads().lastOrNull() == 1201L }
+        posted("live", 1300, root = "r")
+        until("as the next one is") { threadReads().last() == 1301L }
+        assertEquals(listOf("r", "a", "missed", "live"), inThread())
+    }
+
+    @Test(timeout = 60_000) fun aThreadMarkedUnreadByHandStaysSoWhenItIsReadAgain() {
+        openThread()
+        runBlocking { repo.markUnread(repo.posts.value.getValue("a")) }
+        replies += "missed" to 1200L
+        backOnline()
+        until("there") { inThread() == listOf("r", "a", "missed") }
+        Thread.sleep(500)
+        assertEquals(emptyList<Long>(), threadReads())
+    }
+
+    @Test(timeout = 60_000) fun aThreadThatIsGoneIsAskedForOnce() {
+        openThread()
+        threadAnswer = { refused(404, "Gone") }
+        backOnline()
+        Thread.sleep(3_500)
+        assertEquals(1, threadAsked())
+        assertEquals(emptyList<Long>(), threadReads())
+    }
+
     // ---- who is online ----
 
     private val around = HashMap<String, String>()
@@ -211,7 +341,7 @@ class BackOnlineTest {
         Thread.sleep(300)
         assertEquals("not without a connection", 0, statusesAsked().size)
         repo.appInForeground = false
-        connected()
+        server.connected()
         Thread.sleep(300)
         assertEquals("nor in the background", 0, statusesAsked().size)
         repo.appInForeground = true
@@ -229,12 +359,6 @@ class BackOnlineTest {
         repo.cameToFront()
         until("asked") { repo.statuses.value == mapOf("bob" to "dnd") }
         assertEquals(listOf(setOf("bob")), statusesAsked())
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    private fun connected() {
-        val socket = repo.javaClass.getDeclaredField("socket").apply { isAccessible = true }.get(repo)
-        (MattermostSocket::class.java.getDeclaredField("_state").apply { isAccessible = true }.get(socket) as MutableStateFlow<SocketState>).value = SocketState.Connected
     }
 
     // ---- people and emoji ----

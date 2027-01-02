@@ -252,7 +252,18 @@ class ChatRepository(
     fun threadOnTop(rootId: String, there: Boolean) {
         if (there) openThread = rootId else if (openThread == rootId) openThread = null
         // What came while pictures lay over it.
-        if (there) readingThread?.let(::markThreadRead)
+        if (there) seeThread()
+    }
+
+    /**
+     * The thread in front is looked at again: what there is of it counts as read. Where replies may be missing
+     * ([threadsBehind]) they are asked for first, and while the connection is away nothing counts: what was written
+     * since isn't known here, and may have been read on another device.
+     */
+    fun seeThread() {
+        val rootId = readingThread ?: return
+        if (rootId in threadsBehind) bringThread(rootId)
+        else if (socket.state.value == ceo.villa.matty.data.api.SocketState.Connected) markThreadRead(rootId)
     }
 
     private val _dialogs = MutableSharedFlow<OpenDialogRequest>(extraBufferCapacity = 4)
@@ -376,7 +387,7 @@ class ChatRepository(
         scope.launch { keepPeople() }
         scope.launch { startUntilReady() }
         outbox.start(::bringBackUnsent)
-        scope.launch { socket.state.collect { if (it == ceo.villa.matty.data.api.SocketState.Connected) outbox.wake() } }
+        scope.launch { socket.state.collect { if (it == ceo.villa.matty.data.api.SocketState.Connected) { outbox.wake(); seeThread() } } }
         // Closed behind the update page nothing is sent; what waited goes once it opens again.
         scope.launch { appNeed.collect { if (it == null) outbox.wake() } }
         socket.connect()
@@ -658,6 +669,9 @@ class ChatRepository(
         // up from a newer post would skip whatever was missed while disconnected.
         val stood = timelines.value.keys.associateWith { newestPostAt(it) }
         loseTouch(stood)
+        // The threads held here lack the replies written meanwhile: the open one is read again at once, any other once it is on top.
+        threadsBehind += threadOrders.value.keys + listOfNotNull(openThread)
+        openThread?.let(::bringThread)
         // What was missed in the open conversation waits for nothing else here. (One that was empty has no time to
         // ask from: its newest page is loaded below.)
         val open = activeChannelId.value?.takeIf { timelines.value[it]?.loaded == true && (watermarks[it] ?: stood[it]) != null }
@@ -1729,30 +1743,88 @@ class ChatRepository(
 
     /** The thread of [rootId] from its start: its first page (200 posts) into [threadOrders]. */
     suspend fun loadThread(rootId: String) {
-        val list = client.thread(rootId)
-        mergePosts(list)
-        threadOrders.update { it + (rootId to (list.posts.values.sortedBy { p -> p.createAt }.map { p -> p.id } + unsentIn(rootId)).distinct()) }
-        noteThreadNext(rootId, list)
+        readThread(rootId)
         leftUnread -= rootId
+        if (openThread == rootId && rootId in threadsBehind) bringThread(rootId)
         markThreadRead(rootId)
     }
 
     /**
+     * Reads the thread of [rootId] into [threadOrders]: its first page, and what came by itself while that was on
+     * its way. [again]: the thread is on screen already, so what is held beyond that page stays, and it is read on to
+     * its end, where the newest replies are.
+     */
+    private suspend fun readThread(rootId: String, again: Boolean = false) {
+        val touch = touches
+        val before = posts.value
+        val list = client.thread(rootId).withoutRemoved()
+        mergePosts(list)
+        val held = if (again) threadOrders.value[rootId].orEmpty().toHashSet() else emptySet()
+        val last = list.posts.values.maxOfOrNull { it.createAt } ?: 0L
+        val stays = posts.value.values.filter { p ->
+            p.rootId == rootId && p.id !in list.posts && !p.id.contains(':') &&
+                (p.id !in before || p.id in held && (p.type == "system_ephemeral" || list.hasNext && p.createAt >= last))
+        }
+        threadOrders.update { it + (rootId to ((list.posts.values + stays).sortedBy { p -> p.createAt }.map { p -> p.id } + unsentIn(rootId)).distinct()) }
+        noteThreadNext(rootId, list)
+        if (again && loadThreadUntil(rootId, postId = "") == PagedTo.Failed) throw java.io.IOException("the rest of the thread didn't come")
+        // The connection was lost and made again while this was on its way: something may be missing.
+        if (touches == touch) threadsBehind -= rootId else threadsBehind += rootId
+        // The server is told again how far this one is read.
+        toldRead -= rootId
+    }
+
+    /**
+     * Threads that may lack replies written while the connection was away, until they are read again. None of them
+     * counts as read meanwhile: what is missing would count with it, unseen.
+     */
+    private val threadsBehind: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private var bringing: Job? = null
+
+    /**
+     * Reads the open thread [rootId] again after a lost connection, and asks until it comes, as [retryCatchUp] does
+     * for a conversation: while it stays open with Matty in front. One marked unread by hand stays so.
+     */
+    private fun bringThread(rootId: String) {
+        bringing?.cancel()
+        bringing = launchSafe {
+            for (wait in sequenceOf(0L, 3_000L, 10_000L, 30_000L) + generateSequence { 60_000L }) {
+                delay(wait)
+                if (rootId !in threadsBehind || openThread != rootId || wait > 0 && !appInForeground) break
+                val failure = runCatchingCancellable { readThread(rootId, again = true) }.exceptionOrNull()
+                if (rootId !in threadsBehind) {
+                    if (readingThread == rootId) markThreadRead(rootId)
+                    break
+                }
+                if (failure != null && !startTriedAgain(failure)) break
+            }
+        }
+    }
+
+    /** Per thread, the time of its newest reply here when the server was last told that it was read (0: it had none). */
+    private val toldRead = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
      * Tells the server that the thread of [rootId] was read, in a moment: up to its newest reply here, by the
-     * server's own time of it, as the phone's clock may be behind. One marked unread by hand stays so.
+     * server's own time of it, as the phone's clock may be behind. One marked unread by hand stays so. Told again
+     * only once there is a newer one, as the server takes an earlier time too: what was read on another device
+     * since would be unread again.
      */
     fun markThreadRead(rootId: String) {
-        if (!collapsedThreads || rootId in leftUnread || rootId !in threadOrders.value) return
+        if (!collapsedThreads || rootId in leftUnread || rootId in threadsBehind || rootId !in threadOrders.value) return
         val teamId = posts.value[rootId]?.let { channels.value[it.channelId]?.teamId }?.ifEmpty { null } ?: currentTeamId.value ?: teams.value.firstOrNull()?.id ?: return
         viewJobs.remove(rootId)?.cancel()
         viewJobs[rootId] = scope.launch {
             try {
                 delay(300)
                 val newest = threadOrders.value[rootId].orEmpty().mapNotNull { id -> posts.value[id]?.takeIf { it.rootId == rootId && !id.contains(':') }?.createAt }.maxOrNull()
+                val told = toldRead[rootId]
+                if (rootId in threadsBehind || told != null && (newest ?: 0L) <= told) return@launch
                 val now = System.currentTimeMillis() + client.clockOffsetMs
                 // One after it: Mattermost still counts a mention at the very time given. With no reply, or more of them on
-                // the server than here, all there is by now.
-                client.markThreadRead(myId, teamId, rootId, if (newest == null) now else if (threadNext.containsKey(rootId)) maxOf(now, newest + 1) else newest + 1)
+                // the server than here as it is opened, all there is by now.
+                client.markThreadRead(myId, teamId, rootId, if (newest == null) now else if (told == null && threadNext.containsKey(rootId)) maxOf(now, newest + 1) else newest + 1)
+                    .onSuccess { toldRead[rootId] = newest ?: 0L }
             } finally {
                 if (viewJobs[rootId] === coroutineContext[Job]) viewJobs.remove(rootId)
             }

@@ -96,7 +96,8 @@ ready).
   you have scrolled away. Scrolled away, a pill above the reply box counts the replies by others
   that arrived below what you have seen ("2 new replies"), counts down as they come into view, and
   glides to the newest reply when tapped. What comes into a thread while it is open in front of you
-  counts as read, as in a channel; one you marked unread stays so until you open it again or write in it
+  counts as read, as in a channel; one you marked unread stays so until you open it again or write in it.
+  After a lost connection that waits until the replies missed meanwhile are there
 - Search, Mentions, Threads, Saved, Pinned, a thread, Channels, New Message and the slash commands
   under Plugins: when loading fails, the page says why, with Try again, and never looks empty.
 - Search, Pinned, Mentions and Saved: tapping a message opens it where it is. In its channel, the
@@ -503,7 +504,7 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   says how many unsent messages would be lost
 - When the live connection has been gone for five seconds with Matty open, a quiet line says
   "Reconnecting…" with **Try again**, or "No connection" while the phone is offline. Once it is back,
-  Matty catches up on what changed meanwhile: the messages missed in the open conversation first,
+  Matty catches up on what changed meanwhile: messages missed in the open chat and thread first,
   asked for until they come, and with them your saved messages and preferences, who is online,
   people's names, pictures and custom statuses, and the server's own emoji
 - A server on your home network, by its address there: Android 17 keeps apps from the local network

@@ -4,6 +4,7 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.api.MattermostSocket
+import ceo.villa.matty.data.api.SocketState
 import ceo.villa.matty.data.repo.ChatCache
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.data.session.AppSettings
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -81,6 +83,13 @@ class FakeMattermost(val myId: String = "u-me", cache: ChatCache? = null, everyD
 
     /** The requests that change something, in order. */
     fun writes() = asked.toList().filter { it.method == "PUT" || it.method == "DELETE" || (it.method == "POST" && !it.path.endsWith("/ids") && !it.path.endsWith("/names") && !it.path.endsWith("/usernames") && !it.path.endsWith("/search")) }
+
+    /** The live connection is there, or no longer ([there]), as the repository sees it. */
+    @Suppress("UNCHECKED_CAST")
+    fun connected(there: Boolean = true) {
+        (MattermostSocket::class.java.getDeclaredField("_state").apply { isAccessible = true }.get(repo.socket) as MutableStateFlow<SocketState>).value =
+            if (there) SocketState.Connected else SocketState.Disconnected
+    }
 
     fun close() = scope.cancel()
 }

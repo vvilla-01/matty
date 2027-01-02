@@ -194,6 +194,7 @@ class ReadMarksTest {
 
     @Test(timeout = 60_000) fun repliesInAThreadOutOfSightStayUnreadUntilItIsSeen() {
         openThread()
+        server.connected()
         repo.threadOnTop("r", false)
         posted("b", "c", at = 1200, root = "r")
         repo.threadOnTop("r", true)
@@ -211,6 +212,28 @@ class ReadMarksTest {
         assertEquals(emptyList<Long>(), threadReads())
         repo.threadOnTop("r", true)
         until("seen") { threadReads() == listOf(1401L) }
+    }
+
+    /** A time before what another device has read since would take that back. */
+    @Test(timeout = 60_000) fun comingBackToAThreadTellsTheServerOnlyOfSomethingNewer() {
+        openThread()
+        server.connected()
+        fun away(meanwhile: () -> Unit = {}) { repo.appInForeground = false; meanwhile(); repo.appInForeground = true; repo.seeThread() }
+        away()
+        // Something lay over it.
+        repo.threadOnTop("r", false)
+        repo.threadOnTop("r", true)
+        Thread.sleep(500)
+        assertEquals("it was told so before", emptyList<Long>(), threadReads())
+        away { posted("b", "c", at = 1200, root = "r") }
+        until("one that came meanwhile is read") { threadReads() == listOf(1201L) }
+        // The connection ended after one more; what came since isn't known here.
+        away { posted("b2", "c", at = 1300, root = "r"); server.connected(false) }
+        Thread.sleep(500)
+        assertEquals("not before it is back", listOf(1201L), threadReads())
+        server.connected()
+        repo.seeThread()
+        until("back") { threadReads() == listOf(1201L, 1301L) }
     }
 
     @Test(timeout = 60_000) fun aThreadMarkedUnreadByHandStaysSoUntilItIsOpenedAgain() {
@@ -245,7 +268,8 @@ class ReadMarksTest {
         fun source(path: String) = File("src/main/java/ceo/villa/matty/$path").readText()
         val page = source("ui/chat/ThreadScreen.kt").substringAfter("fun ThreadScreen(")
         assertTrue("val onTop = nav.top == Route.Thread(rootId)" in page && "repo.threadOnTop(rootId, onTop)" in page && "onDispose { repo.threadOnTop(rootId, false) }" in page)
-        assertTrue("repo.readingThread?.let { repo.markThreadRead(it) }" in source("MattyApp.kt").substringAfter("repo.readingChannel?.let"))
+        assertTrue("repo.seeThread()" in source("MattyApp.kt").substringAfter("repo.readingChannel?.let"))
+        assertTrue("and once the connection is back", "SocketState.Connected) { outbox.wake(); seeThread() }" in source("data/repo/ChatRepository.kt"))
         assertFalse("the phone's clock says nothing of what was read", "client.markThreadRead(myId, teamId, rootId)" in source("data/repo/ChatRepository.kt"))
     }
 
