@@ -132,6 +132,8 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
                     missed = true
                 } else {
                     tag = answer.tag.takeIf { gap.told.isEmpty() && gap.deleted.isEmpty() }
+                    // A refusal that said so may be out of date. What was deleted meanwhile stays deleted.
+                    for (p in answer.value.posts) if (p.id !in gap.deleted) gone -= p.id
                     port.meet(answer.value.posts)
                     _talk.update { it.withPage(answer.value, gap, whole) }
                 }

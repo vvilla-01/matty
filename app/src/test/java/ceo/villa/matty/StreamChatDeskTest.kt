@@ -140,6 +140,8 @@ class StreamChatDeskTest {
             port.onChange = { throw refused("gone") }
             runBlocking { change() }
             assertEquals(emptyList<String>() to true, ids to desk.isGone("a"))
+            desk.ask()
+            assertEquals("messages stay after all, as a later answer says", listOf("a") to false, ids to desk.isGone("a"))
         }
     }
 

@@ -56,6 +56,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import ceo.villa.matty.container
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.api.User
@@ -86,7 +89,9 @@ import ceo.villa.matty.ui.components.PillButton
 import ceo.villa.matty.ui.components.sheetVerticalScroll
 import ceo.villa.matty.ui.picker.ExpressionPicker
 import ceo.villa.matty.ui.theme.Matty
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /** What the Live tab has under the picture of a stream: its chat [open] or folded away, or ([off]) the word to its streamer that there is none. */
 internal data class ChatPlace(val open: Boolean, val off: Boolean, val own: Boolean)
@@ -171,7 +176,8 @@ internal fun StreamChat(plugin: VillaNetPlugin, host: PluginHost, s: VnStream, a
         val strangers = talk.posts.filter { known[it.userId]?.username.isNullOrEmpty() }.associate { it.userId to User(id = it.userId, username = it.username, nickname = it.who) }
         if (strangers.isEmpty()) known else known + strangers
     }
-    val rows = remember(talk.posts, talk.waiting) { chatRows(talk, repo.myId) }
+    val today = rememberToday()
+    val rows = remember(talk.posts, talk.waiting, today) { chatRows(talk, repo.myId) }
     val list = remember(s.handle) { LazyListState() }
     val news = rememberNewReplies(s.handle, list, rows, repo.myId, ::newMessagesWords, byPlace = true)
     FollowNewest(list, s.handle, rows, repo.myId) { newest, followed -> news.decided(newest, followed, rows.getOrNull(list.firstVisibleItemIndex)?.post?.id) }
@@ -260,11 +266,23 @@ internal fun StreamChat(plugin: VillaNetPlugin, host: PluginHost, s: VnStream, a
     }
 }
 
+/** The day it is. A chat may be open when the next one begins, or be looked at again on another day. */
+@Composable
+private fun rememberToday(): LocalDate {
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) { today = LocalDate.now(); delay(30_000) }
+        }
+    }
+    return today
+}
+
 /** [talk] as rows, newest first. A chat that is all of today ([now]) has no line saying so; any other says which day. */
 internal fun chatRows(talk: StreamTalk, myId: String, now: Long = System.currentTimeMillis()): List<MessageRowInfo> {
     val rows = buildRows(talk.newestFirst(myId), lastViewedAt = 0, myId = myId, sendStates = talk.sending, inThread = true)
-    val today = rows.isEmpty() || sameDay(rows.last().post.createAt, now)
-    return if (today) rows.map { if (it.dayHeader == null) it else it.copy(dayHeader = null) } else rows
+    return if (rows.all { it.post.createAt > now || sameDay(it.post.createAt, now) }) rows.map { if (it.dayHeader == null) it else it.copy(dayHeader = null) } else rows
 }
 
 /** Under a message the server didn't take: why ([trouble]), and what can be done about it. */

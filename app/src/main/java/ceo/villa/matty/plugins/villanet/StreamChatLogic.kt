@@ -69,12 +69,14 @@ private fun List<ChatWaiting>.without(arrived: List<VnChatPost>): List<ChatWaiti
  * The chat after a read. The answer is the latest [CHAT_PAGE] messages: what is older than all of
  * them stays, unless this answer stands for the [whole] chat, as older ones may have been deleted
  * without a word. What it lacks otherwise is gone, unless it was told of while the read was out.
+ * Where messages go one by one ([StreamTalk.lasts]) older ones are over by the server's own times.
  */
 internal fun StreamTalk.withPage(page: VnStreamChat, meanwhile: Meanwhile, whole: Boolean = false): StreamTalk {
     val read = page.posts.filter { it.real }
     val held = if (page.room == room) posts.associateBy { it.id } else emptyMap()
     val oldest = if (whole || read.size < CHAT_PAGE) Long.MIN_VALUE else read.minOf { it.createAt }
-    val all = held.filterValues { it.createAt < oldest || it.id in meanwhile.told }.toMutableMap()
+    val over = if (page.lasts > 0 && read.isNotEmpty()) read.maxOf { it.createAt } - page.lasts else Long.MIN_VALUE
+    val all = held.filterValues { it.createAt in (over + 1)..<oldest || it.id in meanwhile.told }.toMutableMap()
     for (p in read) if (p.id !in meanwhile.deleted) all[p.id] = held[p.id]?.takeIf { it.updateAt > p.updateAt } ?: p
     val list = all.values.sortedWith(inOrder).takeLast(CHAT_KEPT)
     return copy(room = page.room, moderate = page.moderate, lasts = page.lasts, loaded = true, trouble = null, posts = list, waiting = waiting.without(list))

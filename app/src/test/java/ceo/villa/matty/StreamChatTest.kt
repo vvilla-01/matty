@@ -58,6 +58,9 @@ class StreamChatTest {
         // A read that isn't full is all there is.
         assertFalse("old" in talk(post("old", 5)).withPage(page(*latest.drop(1).toTypedArray()), Meanwhile()).ids)
         assertFalse("it may have been deleted without a word", "old" in talk(post("old", 5)).withPage(page(*latest), Meanwhile(), whole = true).ids)
+        // Where messages go one by one: over by the server's times, or up to the one after it.
+        for ((lasts, stays) in listOf(0L to true, 1_000L + CHAT_PAGE - 5 to false, 1_001L + CHAT_PAGE - 5 to true))
+            assertEquals("$lasts", stays, "old" in talk(post("old", 5)).withPage(page(*latest).copy(lasts = lasts), Meanwhile()).ids)
         assertTrue("told of while that read was out", "old" in talk(post("old", 5)).withPage(page(*latest), Meanwhile().apply { told += "old" }, whole = true).ids)
     }
 
@@ -126,6 +129,9 @@ class StreamChatTest {
         assertTrue("one after another by the same person", one.first().grouped)
         assertEquals(listOf(true, true), chatRows(talk(post("a", evening), post("b", evening + 3_600_000)), "me", now = evening + 3_600_000).map { it.dayHeader != null })
         assertEquals("yesterday's", listOf(false, true), chatRows(talk(post("a", evening), post("b", evening + 1_000)), "me", now = evening + 3_600_000).map { it.dayHeader != null })
+        val unsent = talk(post("a", evening + 3_600_000)).copy(waiting = listOf(ChatWaiting("w", "unsent", evening)))
+        assertEquals("one of yesterday that wasn't sent stands below", listOf("stream:w" to true, "a" to true), chatRows(unsent, "me", now = evening + 3_700_000).map { it.post.id to (it.dayHeader != null) })
+        assertEquals("this phone's clock is behind", listOf(false), chatRows(talk(post("a", evening + 3_600_000)), "me", now = evening).map { it.dayHeader != null })
         assertEquals(emptyList<Any>(), chatRows(talk(), "me"))
     }
 
