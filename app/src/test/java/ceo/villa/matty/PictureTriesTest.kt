@@ -1,5 +1,7 @@
 package ceo.villa.matty
 
+import android.graphics.ImageDecoder
+import ceo.villa.matty.data.net.NoStill
 import ceo.villa.matty.data.net.PictureLimits
 import ceo.villa.matty.ui.chat.PictureTries
 import coil3.network.HttpException
@@ -58,7 +60,11 @@ class PictureTriesTest {
     @Test fun onlyWhatMayComeAnotherTime() {
         fun answered(code: Int) = HttpException(NetworkResponse(code = code))
         for (why in listOf(offline, IOException("unexpected end of stream"), answered(500), answered(503))) assertTrue("$why", PictureTries.mayComeYet(why))
-        for (why in listOf(answered(403), answered(404), answered(429), PictureLimits.TooLarge(1), IllegalStateException("no picture"))) {
+        // A broken GIF or moving WebP: Android's decoder for these has a failure of its own, which only it can make.
+        val broken = Class.forName("sun.misc.Unsafe").let { c ->
+            c.getMethod("allocateInstance", Class::class.java).invoke(c.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null), ImageDecoder.DecodeException::class.java) as IOException
+        }
+        for (why in listOf(answered(403), answered(404), answered(429), PictureLimits.TooLarge(1), NoStill(), broken, IllegalStateException("no picture"))) {
             assertFalse("$why", PictureTries.mayComeYet(why))
             val tries = PictureTries(cameUp).apply { failed(why) }
             assertTrue("its words are shown all the same", tries.failed)

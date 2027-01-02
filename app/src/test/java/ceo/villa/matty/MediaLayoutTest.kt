@@ -515,7 +515,7 @@ class MediaLayoutTest {
         assertTrue(parts.any { it.contains("mediaRows(rowTileShapes(media, container.mediaShapes, container.videoStills::aspect, container.videoStills::known), width.value)") })
         // Every decode of a picture is kept, so its row knows when nothing more is coming for it.
         assertTrue(tile.contains("shapes.decoded(f.id, shapeLearned(image.width, image.height, fileShape(f.width, f.height, f.isVideo)))"))
-        assertTrue(code("data/net/VideoStills.kt").contains("if (frame == null) { giveUpOn(data.fileId); throw IOException(\"No still for this video\") }"))
+        assertTrue(code("data/net/VideoStills.kt").contains("if (frame == null) { giveUpOn(data.fileId); throw NoStill() }"))
         assertTrue(parts.contains("val shape = remember(f.id, shapesLearned, stillsLearned) { tileShapeOf(f, container.mediaShapes, container.videoStills::aspect) }"))
         assertEquals(1, parts.count { it.contains("tileShapeOf(") })
         assertTrue(parts.any { it.contains("val width = min(300.dp, maxWidth)") })

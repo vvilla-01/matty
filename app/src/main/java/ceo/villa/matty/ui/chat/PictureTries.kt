@@ -1,5 +1,6 @@
 package ceo.villa.matty.ui.chat
 
+import android.graphics.ImageDecoder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -7,6 +8,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import ceo.villa.matty.data.net.NoStill
 import ceo.villa.matty.data.net.PictureLimits
 import ceo.villa.matty.ui.LocalRepo
 import coil3.network.HttpException
@@ -44,9 +46,10 @@ internal class PictureTries(private val cameUp: StateFlow<Int>) {
     }
 
     companion object {
-        /** Whether what failed for [why] may come another time: not what the server refused or doesn't have, nor what is no picture or too large a one. */
+        /** Whether what failed for [why] may come another time: not what the server refused or doesn't have, nor what is no picture, a broken or too large one, or a video without a still. */
         fun mayComeYet(why: Throwable): Boolean = when (why) {
-            is PictureLimits.TooLarge -> false
+            // An IOException too, but not of the network: that of Android's own decoder, which draws what moves.
+            is PictureLimits.TooLarge, is NoStill, is ImageDecoder.DecodeException -> false
             is HttpException -> why.response.code >= 500
             else -> why is IOException
         }
