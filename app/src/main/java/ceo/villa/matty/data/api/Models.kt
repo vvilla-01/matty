@@ -44,9 +44,9 @@ data class User(
 ) {
     val fullName: String get() = listOf(firstName, lastName).filter { it.isNotBlank() }.joinToString(" ")
 
-    /** Discord-style display name: nickname, then full name, then username. */
+    /** Discord-style display name: nickname, then full name, then username. Always one line. */
     val displayName: String
-        get() = nickname.ifBlank { fullName.ifBlank { username } }
+        get() = oneLineName(nickname).ifEmpty { oneLineName(fullName).ifEmpty { username } }
 
     val isSystemAdmin: Boolean get() = roles.split(' ').contains("system_admin")
 
@@ -104,6 +104,22 @@ data class NotifyProps(
     /** When Mattermost sends them mobile pushes: "all", "mention" or "none". */
     val push: String = "",
 )
+
+/**
+ * Somebody's own [name] on one line, as Matty Plasma and the plugin write it: a line break is a space, and
+ * marks that turn the text's direction are left out. Mattermost keeps both in a name.
+ */
+internal fun oneLineName(name: String): String {
+    fun gap(c: Char) = c.isWhitespace() || c.isISOControl()
+    fun turns(c: Char) = c == '\u061C' || c == '\u200E' || c == '\u200F' || c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069'
+    if (name.none { it != ' ' && (gap(it) || turns(it)) }) return name.trim()
+    return buildString(name.length) {
+        for (c in name) when {
+            gap(c) -> if (isNotEmpty() && last() != ' ') append(' ')
+            !turns(c) -> append(c)
+        }
+    }.trimEnd()
+}
 
 /** What an emoji can be called; anything else in a status is no emoji. */
 private val EMOJI_NAME = Regex("[A-Za-z0-9_+-]{1,80}")

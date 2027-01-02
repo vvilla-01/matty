@@ -64,6 +64,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import ceo.villa.matty.container
 import ceo.villa.matty.data.api.User
+import ceo.villa.matty.data.api.oneLineName
 import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.Route
@@ -83,7 +84,7 @@ internal fun nicknameHint(nameDisplay: String?): String = when (nameDisplay) {
 
 /** Your names under the one that heads the page ([shown], the one people see): your username, your nickname and your full name. */
 internal fun otherNames(u: User, shown: String): String =
-    (listOf("@${u.username}") + listOf(u.nickname, u.fullName).filter { it.isNotBlank() && it != shown }.distinct()).joinToString(" · ")
+    (listOf("@${u.username}") + listOf(oneLineName(u.nickname), oneLineName(u.fullName)).filter { it.isNotEmpty() && it != shown }.distinct()).joinToString(" · ")
 
 /** What a sheet on Your profile changes. */
 private enum class ProfileWords { Name, About }

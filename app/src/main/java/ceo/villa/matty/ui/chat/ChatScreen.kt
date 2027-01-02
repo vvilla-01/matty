@@ -818,7 +818,7 @@ fun TypingIndicator(channelId: String, parentId: String, onScreen: Boolean = tru
                 })
             }
             Spacer(Modifier.width(6.dp))
-            Text(text, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, fontWeight = FontWeight.Medium)
+            Text(text, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
