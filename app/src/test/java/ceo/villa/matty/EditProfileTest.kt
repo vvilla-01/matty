@@ -16,8 +16,8 @@ class EditProfileTest {
 
     /** Both Matty apps show nicknames; where the server shows another name, its own pages do, and the words say so. */
     @Test fun aNicknameIsPromisedOnlyWhereItShows() {
-        assertEquals("This is what people see in the Matty apps. In the browser this server shows usernames.", nicknameHint("username"))
-        assertEquals("This is what people see in the Matty apps. In the browser this server shows full names.", nicknameHint("full_name"))
+        assertEquals("This is what people see in chats in the Matty apps. In the browser this server shows usernames.", nicknameHint("username"))
+        assertEquals("This is what people see in chats in the Matty apps. In the browser this server shows full names.", nicknameHint("full_name"))
         val shown = "This is what people see in chat. Leave it empty to use your full name."
         assertEquals(shown, nicknameHint("nickname_full_name"))
         assertEquals("a server that says nothing", shown, nicknameHint(null))

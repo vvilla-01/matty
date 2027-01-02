@@ -77,7 +77,7 @@ import kotlinx.coroutines.launch
 
 /** What nicknames do: both Matty apps show them first. Mattermost's own apps go by the server's choice (its TeammateNameDisplay), which may leave them out. */
 internal fun nicknameHint(nameDisplay: String?): String = when (nameDisplay) {
-    "username", "full_name" -> "This is what people see in the Matty apps. In the browser this server shows ${if (nameDisplay == "username") "usernames" else "full names"}."
+    "username", "full_name" -> "This is what people see in chats in the Matty apps. In the browser this server shows ${if (nameDisplay == "username") "usernames" else "full names"}."
     else -> "This is what people see in chat. Leave it empty to use your full name."
 }
 
