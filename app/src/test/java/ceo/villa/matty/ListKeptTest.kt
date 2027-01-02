@@ -88,4 +88,13 @@ class ListKeptTest {
         assertTrue(asks < row.lines().indexOfFirst { "val custom = ownStatus(user, facts)" in it })
         assertEquals(1, Regex("""LocalListInSight""").findAll(row).count())
     }
+
+    @Test
+    fun aCoveredListFollowsToAnotherTeamAMomentLater() {
+        val side = function("ui/home/Sidebar.kt", "fun ChannelSidebar(")
+        // In sight it changes at once; behind the chat, not in the frame that opens the conversation.
+        assertTrue("if (inSight) shown = current" in side)
+        assertTrue("LaunchedEffect(current, inSight) { if (!inSight) { delay(FOLLOW_MS); shown = current } }" in side)
+        assertTrue("shown.let { if (it == null) DmSidebar(nav) else TeamSidebar(nav, it) }" in side)
+    }
 }

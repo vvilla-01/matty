@@ -110,6 +110,7 @@ import ceo.villa.matty.ui.components.CountBadge
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.theme.Matty
 import coil3.compose.SubcomposeAsyncImage
+import kotlinx.coroutines.delay
 
 /** The vertical team rail, Discord's server list. */
 @Composable
@@ -279,13 +280,22 @@ private fun threadsCollapsed(): Boolean {
     return remember(prefs, config) { repo.collapsedThreads }
 }
 
+/** How long a covered list waits before it follows the chat to another team, or to the direct messages. */
+private const val FOLLOW_MS = 1000L
+
 @Composable
 fun ChannelSidebar(nav: Navigator, modifier: Modifier = Modifier) {
     val repo = LocalRepo.current
     val current by repo.currentTeamId.collectAsState()
+    // A conversation opened elsewhere (a tapped notification, a link) brings its team's list. Covered by the
+    // chat (OverlappingPanels), that isn't built in the very frame that opens the conversation, but soon after.
+    val inSight = LocalListInSight.current
+    var shown by remember { mutableStateOf(current) }
+    if (inSight) shown = current
+    LaunchedEffect(current, inSight) { if (!inSight) { delay(FOLLOW_MS); shown = current } }
     Box(modifier.fillMaxSize().padding(end = ChannelPanelGap).statusBarsPadding().padding(top = 8.dp)
         .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(Matty.colors.card)) {
-        if (current == null) DmSidebar(nav) else TeamSidebar(nav, current!!)
+        shown.let { if (it == null) DmSidebar(nav) else TeamSidebar(nav, it) }
     }
 }
 
