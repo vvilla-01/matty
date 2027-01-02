@@ -203,7 +203,7 @@ internal fun StreamChat(plugin: VillaNetPlugin, host: PluginHost, s: VnStream, a
                     PillButton("Try again", onClick = chat::ask)
                 }
                 talk.loaded -> Text(
-                    chatHello(talk.clears),
+                    chatHello(talk.lasts),
                     Modifier.align(Alignment.Center).widthIn(max = 320.dp).padding(horizontal = 24.dp, vertical = 8.dp),
                     color = c.textTertiary, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
                 )
@@ -221,6 +221,7 @@ internal fun StreamChat(plugin: VillaNetPlugin, host: PluginHost, s: VnStream, a
             editing = editing, onCancelEdit = { editing = null },
             onOpenPicker = { mode, insert -> picker = mode to insert },
             modifier = Modifier.navigationBarsPadding(), active = active, outlet = outlet,
+            editGone = talk.lost > 0 && editing?.let { chat.isGone(it.first) } == true,
         )
     }
 
@@ -259,11 +260,11 @@ internal fun StreamChat(plugin: VillaNetPlugin, host: PluginHost, s: VnStream, a
     }
 }
 
-/** [talk] as rows, newest first. A chat that began today has no line saying so; one that runs past midnight says which day. */
-internal fun chatRows(talk: StreamTalk, myId: String): List<MessageRowInfo> {
+/** [talk] as rows, newest first. A chat that is all of today ([now]) has no line saying so; any other says which day. */
+internal fun chatRows(talk: StreamTalk, myId: String, now: Long = System.currentTimeMillis()): List<MessageRowInfo> {
     val rows = buildRows(talk.newestFirst(myId), lastViewedAt = 0, myId = myId, sendStates = talk.sending, inThread = true)
-    val oneDay = rows.isEmpty() || sameDay(rows.first().post.createAt, rows.last().post.createAt)
-    return if (oneDay) rows.map { if (it.dayHeader == null) it else it.copy(dayHeader = null) } else rows
+    val today = rows.isEmpty() || sameDay(rows.last().post.createAt, now)
+    return if (today) rows.map { if (it.dayHeader == null) it else it.copy(dayHeader = null) } else rows
 }
 
 /** Under a message the server didn't take: why ([trouble]), and what can be done about it. */

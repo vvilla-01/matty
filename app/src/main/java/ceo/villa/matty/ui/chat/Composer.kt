@@ -345,6 +345,8 @@ fun Composer(
     reveal: (() -> Unit)? = null,
     /** Not a channel's box: [channelId] then only names its draft. */
     outlet: WordsOutlet? = null,
+    /** The message of [editing] was deleted, by somebody else or by itself. */
+    editGone: Boolean = false,
 ) {
     val repo = LocalRepo.current
     val context = LocalContext.current
@@ -653,6 +655,17 @@ fun Composer(
         gaveBackAt = android.os.SystemClock.uptimeMillis()
         suggest = null
         blocked = null
+    }
+
+    // An edit whose message was deleted ends. What it was being changed to is what is being written
+    // now, after what was being written before; what the message said stays deleted. One that is on
+    // its way to the server may still have been in time.
+    LaunchedEffect(editGone, editing, saving) {
+        if (!editGone || saving || editing == null) return@LaunchedEffect
+        val typed = value.text.takeIf { it.isNotBlank() && (it != editing.second || editSent) }
+        if (typed != null) Drafts.map[draftKey] = Drafts.join(Drafts.map[draftKey].orEmpty(), typed)
+        closeEdit()
+        repo.emitNotice("The message you were changing was deleted." + if (typed != null) " This would be a new one." else "")
     }
 
     fun send() {
