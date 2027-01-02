@@ -91,6 +91,13 @@ internal fun clipShownAfter(opened: ClipOpen, playFailed: Boolean, known: VnClip
     }
 
 /**
+ * The clip the server gave ([read]) with the thumbs up of the one in hand ([held]): for an answer
+ * asked for before the reader's vote, which may not have that vote in it yet.
+ */
+internal fun withVoteInHand(read: VnClip?, held: VnClip?): VnClip? =
+    if (read == null || held == null || read.id != held.id) read else read.copy(voted = held.voted, upvotes = held.upvotes)
+
+/**
  * Whether the clip viewer offers Report: the clip says the reader may report it, and they are
  * still linked (the server takes reports from nobody else).
  */

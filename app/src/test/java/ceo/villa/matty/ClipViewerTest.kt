@@ -123,6 +123,18 @@ class ClipViewerTest {
         assertTrue(viewer.contains("if (!afterFailure) videoFailed = false"))
     }
 
+    /** The list has all of a clip already, so the viewer plays it at once and asks about it beside that. */
+    @Test
+    fun aClipInTheListShowsBeforeItHasBeenAskedAbout() {
+        val viewer = body("internal fun ClipViewer(")
+        assertTrue(viewer.contains("var clip by remember { mutableStateOf(plugin.clipList.value.clips?.firstOrNull { it.id == clipId }) }"))
+        // A thumbs up given meanwhile isn't taken back by an answer from before it, and a refused one changes only the thumb.
+        assertTrue(viewer.contains("val votesBefore = if (voting) -1 else votes[0]\n        val shown = clipShownAfter("))
+        assertTrue(viewer.contains("clip = if (votes[0] == votesBefore) shown.clip else withVoteInHand(shown.clip, clip)"))
+        assertTrue(viewer.contains("voting = true\n        votes[0]++\n"))
+        assertTrue(viewer.contains("clip = clip?.copy(voted = before.voted, upvotes = before.upvotes)\n                throw e"))
+    }
+
     /** The viewer is a window over the app: what became of a vote, a report or a share is told in it, not behind it. */
     @Test
     fun whatBecameOfAVoteIsToldInTheViewer() {

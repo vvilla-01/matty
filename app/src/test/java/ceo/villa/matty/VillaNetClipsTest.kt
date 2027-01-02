@@ -23,6 +23,7 @@ import ceo.villa.matty.plugins.villanet.cardRefreshDelay
 import ceo.villa.matty.plugins.villanet.clipOpenAfterPlay
 import ceo.villa.matty.plugins.villanet.ClipShown
 import ceo.villa.matty.plugins.villanet.clipShownAfter
+import ceo.villa.matty.plugins.villanet.withVoteInHand
 import ceo.villa.matty.plugins.villanet.clipOpenOf
 import ceo.villa.matty.plugins.villanet.clipViewerShown
 import ceo.villa.matty.plugins.villanet.isClipId
@@ -112,6 +113,16 @@ class VillaNetClipsTest {
         // Gone or locked: nothing of it is shown.
         assertEquals(ClipShown(null, ClipOpen.Gone(null)), clipShownAfter(ClipOpen.Gone(null), playFailed = true, known = clip))
         assertEquals(ClipShown(null, ClipOpen.Locked(null)), clipShownAfter(ClipOpen.Locked(null), playFailed = false, known = clip))
+    }
+
+    @Test
+    fun anAnswerFromBeforeTheReadersVoteKeepsTheVote() {
+        val held = VnClip(id = A, title = "Alice's goal", upvotes = 4, voted = true)
+        val read = VnClip(id = A, title = "Alice's best goal", upvotes = 3, voted = false)
+        assertEquals("all else is the answer's", read.copy(upvotes = 4, voted = true), withVoteInHand(read, held))
+        assertEquals("nothing in hand", read, withVoteInHand(read, null))
+        assertEquals("another clip's vote", read, withVoteInHand(read, held.copy(id = "b".repeat(16))))
+        assertNull("gone or locked stays so", withVoteInHand(null, held))
     }
 
     @Test
