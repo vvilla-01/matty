@@ -2673,6 +2673,14 @@ class ChatRepository(
         }
     }
 
+    /** Whether [post], which alerts, was read since, here or on another device: nothing is unread any more where it stands. */
+    fun readMeanwhile(post: Post): Boolean {
+        if (post.rootId.isNotEmpty() && collapsedThreads)
+            return threads.value.firstOrNull { it.id == post.rootId }?.let { it.lastReplyAt >= post.createAt && it.unreadReplies == 0 } == true
+        val ch = channels.value[post.channelId] ?: return false
+        return post.isCounted && ch.id in members.value && !unreadOf(ch).unread
+    }
+
     // ---- misc ------------------------------------------------------------------------------
 
     fun launchSafe(block: suspend () -> Unit) = scope.launch {

@@ -20,6 +20,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlin.coroutines.EmptyCoroutineContext
 
 /**
@@ -206,6 +209,14 @@ class LastLines<L>(private val max: Int = 64, private val now: () -> Long = Syst
         return Recall.Dismissed
     }
 
+    /** Whether [key] was posted from this process, and may be showing. */
+    @Synchronized
+    fun holds(key: String): Boolean = key in map
+
+    /** What the conversations posted from this process are about. */
+    @Synchronized
+    fun heads(): List<NoteHead> = map.values.map { it.head }
+
     @Synchronized
     fun forget(key: String) { map.remove(key) }
 
@@ -357,6 +368,33 @@ object NoteRules {
         if (e.data.str("unread_replies")?.toLongOrNull() != 0L) return null
         return e.data.str("thread_id")?.ifEmpty { null }
     }
+
+    /**
+     * The channels and direct messages that live event [e], seen by [me], says were read, here or on
+     * another device, each up to the server's time that comes with it. Empty for anything else.
+     */
+    fun channelsRead(e: WsEvent, me: String): Map<String, Long> {
+        if (e.event != "multiple_channels_viewed" || me.isEmpty() || e.userId != me) return emptyMap()
+        val times = e.data["channel_times"] as? JsonObject ?: return emptyMap()
+        return times.mapNotNull { (id, at) -> (at as? JsonPrimitive)?.longOrNull?.let { id to it } }.toMap()
+    }
+
+    /**
+     * Until when (the server's time) live event [e], seen by [me], says that every thread was read at
+     * once: those of its channel, or of its team and the direct messages when it names no channel. Of a
+     * team no time comes with it: until [now]. Null for anything else.
+     */
+    fun threadsReadUntil(e: WsEvent, me: String, now: Long): Long? {
+        if (e.event != "thread_read_changed" || me.isEmpty() || e.userId != me || !e.data.str("thread_id").isNullOrEmpty()) return null
+        return e.data.str("timestamp")?.toLongOrNull() ?: now
+    }
+
+    /**
+     * Whether a conversation read up to [readTo] leaves nothing unseen in its notification: its newest
+     * line from somebody else ([shownAt]) came then or before. When no line is known (0), that goes by
+     * the conversation's newest message ([lastPostAt]). All of them the server's times.
+     */
+    fun allRead(readTo: Long, shownAt: Long, lastPostAt: Long): Boolean = (if (shownAt > 0) shownAt else lastPostAt) <= readTo
 }
 
 /** How many lines of a conversation a notification shows. */

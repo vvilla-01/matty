@@ -11,8 +11,10 @@ import ceo.villa.matty.service.NoteHead
 import ceo.villa.matty.service.NoteKind
 import ceo.villa.matty.service.NoteRules
 import ceo.villa.matty.service.ShownPosts
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -338,7 +340,7 @@ class NotificationShowingTest {
             "else NotificationCompat.Builder(app, CH_MESSAGES)", "nm.notify(tag, id, n)")
         assertEquals("the lines are shown only there", 1, notifier.split(".setStyle(style)").size - 1)
         // Nor is the sender's picture asked for, and the notices name no server.
-        assertTrue("note.avatar?.takeIf { c.settings.value.messagePreviews }" in body(notifier, "suspend fun show(note: MessageNote, pushed: Boolean = false)"))
+        assertTrue("note.avatar?.takeIf { c.settings.value.messagePreviews }" in body(notifier, "suspend fun show(note: MessageNote, pushed: Boolean = false, read: (() -> Boolean)? = null)"))
         for (words in listOf(NoteRules.PLAIN_TESTED, NoteRules.PLAIN_ENDED_TITLE, NoteRules.PLAIN_ENDED)) assertFalse("$" in words)
         assertTrue("if (c.settings.value.messagePreviews) \"Connected to \$serverName\" else \"Connected\"" in notifier)
         // One that shows no lines still has its conversation, so a mark or a failed one ends its spinner.
@@ -409,10 +411,10 @@ class NotificationShowingTest {
     }
 
     @Test fun aConversationIsReadAndPostedUnderItsLock() {
-        val show = body(notifier, "suspend fun show(note: MessageNote, pushed: Boolean = false)")
+        val show = body(notifier, "suspend fun show(note: MessageNote, pushed: Boolean = false, read: (() -> Boolean)? = null)")
         inOrder(show, "shown.seen(note.serverId, note.postId)", "loadAvatar", "withLock",
             "if (pushed && clears.hides(note.serverId, note.channelId, note.threadRoot, note.at)) return@withLock",
-            "if (!shown.firstShow(note.serverId, note.postId)) return@withLock", "current(tag, id", "post(note.head")
+            "if (read?.invoke() == true) return@withLock", "if (!shown.firstShow(note.serverId, note.postId)) return@withLock", "current(tag, id", "post(note.head")
         assertFalse("counted as shown only under the lock, as it is posted", "firstShow" in before(show, "withLock"))
         assertTrue("a push's show looks for a clear once more", "show(draft.copy(avatar = avatar), pushed = true)" in body(notifier, "suspend fun showPush("))
         val current = body(notifier, "private fun current(")
@@ -456,6 +458,52 @@ class NotificationShowingTest {
         assertTrue("apart from the reading of the events", "repo.events.collect { e -> NoteRules.threadRead(e, repo.myId)?.let { launch { cancel(repo.server.id, it) } } }" in body(notifier, "fun attach(repo: ChatRepository)"))
         inOrder(body(root, "private fun handleIntent("), "nav.openChannel(channelId)", "Notifier.EXTRA_ROOT_ID", "nav.openThread(it)")
         inOrder(root, "is Route.Thread ->", "notifier.cancel(nav.repo.server.id, route.rootId)", "ThreadScreen(nav, route.rootId)")
+    }
+
+    private fun told(name: String, user: String = "me", data: String) =
+        WsEvent(name, Json.parseToJsonElement(data).jsonObject, buildJsonObject { put("user_id", user) }, 1)
+
+    @Test fun theLiveConnectionSaysWhatWasReadAndUpToWhen() {
+        val viewed = """{"channel_times":{"c1":100,"d1":200,"odd":"x"}}"""
+        assertEquals(mapOf("c1" to 100L, "d1" to 200L), NoteRules.channelsRead(told("multiple_channels_viewed", data = viewed), "me"))
+        assertEquals("somebody else's", emptyMap<String, Long>(), NoteRules.channelsRead(told("multiple_channels_viewed", user = "bob", data = viewed), "me"))
+        assertEquals(emptyMap<String, Long>(), NoteRules.channelsRead(told("multiple_channels_viewed", data = "{}"), "me"))
+        assertEquals(emptyMap<String, Long>(), NoteRules.channelsRead(told("posted", data = viewed), "me"))
+        // Every thread of a channel or of a team at once; one thread has its own rule.
+        assertEquals(100L, NoteRules.threadsReadUntil(told("thread_read_changed", data = """{"timestamp":100}"""), "me", now = 900))
+        assertEquals("no time comes with a whole team", 900L, NoteRules.threadsReadUntil(told("thread_read_changed", data = "{}"), "me", now = 900))
+        assertNull(NoteRules.threadsReadUntil(told("thread_read_changed", data = """{"timestamp":100,"thread_id":"r"}"""), "me", now = 900))
+        assertNull(NoteRules.threadsReadUntil(told("thread_read_changed", user = "bob", data = """{"timestamp":100}"""), "me", now = 900))
+        assertNull(NoteRules.threadsReadUntil(told("posted", data = "{}"), "me", now = 900))
+    }
+
+    @Test fun aNotificationGoesOnceItsNewestLineIsRead() {
+        assertTrue("up to that very line", NoteRules.allRead(readTo = 100, shownAt = 100, lastPostAt = 900))
+        assertTrue(NoteRules.allRead(readTo = 101, shownAt = 100, lastPostAt = 900))
+        assertFalse("it shows a newer one", NoteRules.allRead(readTo = 99, shownAt = 100, lastPostAt = 90))
+        assertTrue("no line known: by the conversation's newest message", NoteRules.allRead(readTo = 100, shownAt = 0, lastPostAt = 100))
+        assertFalse(NoteRules.allRead(readTo = 100, shownAt = 0, lastPostAt = Long.MAX_VALUE))
+    }
+
+    @Test fun aConversationReadElsewhereTakesItsNotificationAlong() {
+        val attach = body(notifier, "fun attach(repo: ChatRepository)")
+        assertTrue("apart from the reading of the events", "repo.events.collect { e -> readSomewhere(repo, e).forEach { (head, at) -> launch { readUpTo(repo, head, at) } } }" in attach)
+        assertTrue("an alert read before its notification is made shows none", "show(noteFor(repo, post, event), read = { repo.readMeanwhile(post) })" in attach)
+        val which = body(notifier, "private fun readSomewhere(")
+        inOrder(which, "NoteRules.threadsReadUntil(e, repo.myId, now = System.currentTimeMillis() + repo.client.clockOffsetMs)", "posted.heads()", "h.threadRoot.isNotEmpty()", "NoteRules.channelsRead(e, repo.myId)", "posted.holds(key(tag, id))", "channel != repo.readingChannel && id in showing")
+        inOrder(body(notifier, "private suspend fun readUpTo("), "lockOf(tag, id).withLock", "current(tag, id, head)?.lines ?: return@withLock", "it.person != null", "NoteRules.allRead(", "removeLocked(tag, id)")
+    }
+
+    @Test fun whatWasPostedHereIsKnownUntilItGoes() {
+        val lines = LastLines<String>()
+        val head = NoteHead("s1", "me", "c1", "", "t", null, false)
+        assertFalse(lines.holds("k"))
+        lines.put("k", head, listOf("a"), true)
+        assertTrue(lines.holds("k"))
+        assertEquals(listOf(head), lines.heads())
+        lines.forget("k")
+        assertFalse(lines.holds("k"))
+        assertEquals(emptyList<NoteHead>(), lines.heads())
     }
 
     @Test fun shownPostsAndClearsOutliveTheProcessAndTheFetchIsBounded() {
@@ -516,7 +564,7 @@ class NotificationShowingTest {
         assertTrue("a message shown after it began keeps it", NoteRules.keptAfterReply(again.shownAt, since = 4_000))
         assertEquals("never shown here", 0L, LastLines<String>().apply { put("j", head, listOf("x")) }.let { (it.recall("j", true) as LastLines.Recall.Here).entry.shownAt })
         // Only show posts as a message shown; Matty's own posts again do not.
-        assertTrue("post(note.head, noteLines(earlier, line), silent = note.silent, shown = true)" in body(notifier, "suspend fun show(note: MessageNote, pushed: Boolean = false)"))
+        assertTrue("post(note.head, noteLines(earlier, line), silent = note.silent, shown = true)" in body(notifier, "suspend fun show(note: MessageNote, pushed: Boolean = false, read: (() -> Boolean)? = null)"))
         assertFalse("shown = true" in body(notifier, "suspend fun couldNotSend(") || "shown = true" in body(notifier, "suspend fun replied("))
         assertEquals("one post shows a message", 1, Regex("shown = true\\)").findAll(notifier).count())
     }

@@ -5,6 +5,7 @@ import ceo.villa.matty.data.api.ChannelMember
 import ceo.villa.matty.data.api.MattermostJson
 import ceo.villa.matty.data.api.Post
 import ceo.villa.matty.data.api.User
+import ceo.villa.matty.data.api.UserThread
 import ceo.villa.matty.data.api.WsEvent
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -12,6 +13,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Which of the messages that come over the live connection alert the reader. */
@@ -114,4 +117,22 @@ class AlertsTest {
         assertEquals(listOf("other thread", "direct again", "reply again", "reply, the thread closed"), heard)
     }
 
+    /** An alert whose notification takes a while to make: read on another device meanwhile, it needn't show. */
+    @Test fun anAlertKnowsWhetherItWasReadMeanwhile() {
+        val s = session()
+        val repo = s.repo
+        s.bob("direct", "d")
+        val direct = repo.posts.value.values.single()
+        assertFalse(repo.readMeanwhile(direct))
+        repo.handle(WsEvent("channel_viewed", buildJsonObject { put("channel_id", "d") }, JsonObject(emptyMap()), 1))
+        assertTrue(repo.readMeanwhile(direct))
+        assertFalse("a channel nobody knows", repo.readMeanwhile(Post(id = "x", channelId = "unknown", createAt = 1)))
+        // A reply counts in its thread, whose list can be a moment older than it.
+        val reply = Post(id = "a", channelId = "c", rootId = "r", createAt = 50)
+        fun thread(last: Long, unread: Int) { repo.threads.value = listOf(UserThread(id = "r", lastReplyAt = last, unreadReplies = unread, post = Post(id = "r", channelId = "c"))) }
+        assertFalse(repo.readMeanwhile(reply))
+        thread(last = 40, unread = 0); assertFalse("as it was before the reply", repo.readMeanwhile(reply))
+        thread(last = 50, unread = 1); assertFalse(repo.readMeanwhile(reply))
+        thread(last = 50, unread = 0); assertTrue(repo.readMeanwhile(reply))
+    }
 }
