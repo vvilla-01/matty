@@ -511,7 +511,8 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   "Reconnecting…" with **Try again**, or "No connection" while the phone is offline. Once it is back,
   Matty catches up on what changed meanwhile: the messages missed in the open conversation first,
   asked for until they come, and with them your saved messages and preferences, who is online,
-  people's names, pictures and custom statuses, and the server's own emoji
+  people's names, pictures and custom statuses, and the server's own emoji. A picture of a message that
+  didn't come meanwhile is asked for again
 - A server on your home network, by its address there: Android 17 keeps apps from the local network
   until you allow it, so Matty asks when you sign in to such a server, and says so with **Allow**
   where it, a stream or a voice channel can't be reached for want of it. A server on the internet
