@@ -63,4 +63,29 @@ class ListKeptTest {
         for (list in listOf("fun ServerRail(", "private fun TeamSidebar(", "fun DmSidebar("))
             assertTrue(list, ".requestScrollToItem(0)" in function("ui/home/Sidebar.kt", list).substringAfter("WhenListLeaves {").substringBefore("}"))
     }
+
+    @Test
+    fun threadsSwitchedOnOrOffElsewhereReachTheKeptList() {
+        val followed = function("ui/home/Sidebar.kt", "private fun threadsCollapsed(")
+        assertTrue("val prefs by repo.preferences.collectAsState()" in followed && "val config by repo.config.collectAsState()" in followed)
+        assertTrue("return remember(prefs, config) { repo.collapsedThreads }" in followed)
+        val sidebar = File(main, "ui/home/Sidebar.kt").readText()
+        // Asked of the repository anywhere else, it would be as it was when the list was built.
+        assertEquals(1, Regex("""repo\.collapsedThreads\b""").findAll(sidebar).count())
+        for (list in listOf("fun ServerRail(", "private fun TeamSidebar(", "fun DmSidebar("))
+            assertTrue(list, "val crt = threadsCollapsed()" in function("ui/home/Sidebar.kt", list))
+        assertTrue("if (crt) {" in function("ui/home/Sidebar.kt", "private fun TeamSidebar("))
+        val counts = Regex("""repo\.unreadOf\(.*?]([^)]*)\)""").findAll(sidebar).map { it.groupValues[1] }.toList()
+        assertEquals("each row is told too", listOf(", crt", ", crt", ", crt", ", crt"), counts)
+    }
+
+    @Test
+    fun aCustomStatusIsLookedAtAgainWhenTheListShows() {
+        val row = function("ui/home/Sidebar.kt", "fun DmRow(")
+        // Before the status is worked out, and only in a row that has one: the others aren't composed again.
+        val asks = row.lines().indexOfFirst { it.trim() == "if (!user?.props?.get(\"customStatus\").isNullOrBlank()) LocalListInSight.current" }
+        assertTrue(asks >= 0)
+        assertTrue(asks < row.lines().indexOfFirst { "val custom = ownStatus(user, facts)" in it })
+        assertEquals(1, Regex("""LocalListInSight""").findAll(row).count())
+    }
 }
