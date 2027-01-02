@@ -53,6 +53,9 @@ android {
     }
 
     packaging {
+        // libwebrtc, for both processors, is compressed: 13 MB of the download instead of 28. Android
+        // unpacks the one the phone needs as it installs.
+        jniLibs.useLegacyPackaging = true
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/versions/9/OSGI-INF/MANIFEST.MF")
     }
 }
