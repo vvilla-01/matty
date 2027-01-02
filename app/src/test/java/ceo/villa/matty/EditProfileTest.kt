@@ -14,10 +14,10 @@ import java.io.File
 class EditProfileTest {
     private val ui = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java/ceo/villa/matty/ui") }.first { it.isDirectory }
 
-    /** The words follow the server's setting, as `ChatRepository.nameOf` does. */
-    @Test fun aNicknameIsNotPromisedWhereTheServerShowsAnotherName() {
-        assertTrue(nicknameHint("username").startsWith("This server shows usernames in chat"))
-        assertTrue(nicknameHint("full_name").startsWith("This server shows full names in chat"))
+    /** Both Matty apps show nicknames; where the server shows another name, its own pages do, and the words say so. */
+    @Test fun aNicknameIsPromisedOnlyWhereItShows() {
+        assertEquals("This is what people see in the Matty apps. In the browser this server shows usernames.", nicknameHint("username"))
+        assertEquals("This is what people see in the Matty apps. In the browser this server shows full names.", nicknameHint("full_name"))
         val shown = "This is what people see in chat. Leave it empty to use your full name."
         assertEquals(shown, nicknameHint("nickname_full_name"))
         assertEquals("a server that says nothing", shown, nicknameHint(null))

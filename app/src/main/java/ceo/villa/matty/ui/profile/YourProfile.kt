@@ -75,14 +75,13 @@ import ceo.villa.matty.ui.components.sheetVerticalScroll
 import ceo.villa.matty.ui.theme.Matty
 import kotlinx.coroutines.launch
 
-/** What nicknames do here: the server decides which name stands in chat (its TeammateNameDisplay), and not all show nicknames. */
+/** What nicknames do: both Matty apps show them first. Mattermost's own apps go by the server's choice (its TeammateNameDisplay), which may leave them out. */
 internal fun nicknameHint(nameDisplay: String?): String = when (nameDisplay) {
-    "username" -> "This server shows usernames in chat, so a nickname isn't seen there."
-    "full_name" -> "This server shows full names in chat, so a nickname isn't seen there."
+    "username", "full_name" -> "This is what people see in the Matty apps. In the browser this server shows ${if (nameDisplay == "username") "usernames" else "full names"}."
     else -> "This is what people see in chat. Leave it empty to use your full name."
 }
 
-/** Your names under the one that heads the page ([shown], the one the server has people see): your username, your nickname and your full name. */
+/** Your names under the one that heads the page ([shown], the one people see): your username, your nickname and your full name. */
 internal fun otherNames(u: User, shown: String): String =
     (listOf("@${u.username}") + listOf(u.nickname, u.fullName).filter { it.isNotBlank() && it != shown }.distinct()).joinToString(" · ")
 

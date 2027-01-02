@@ -54,8 +54,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
@@ -315,22 +315,16 @@ class ChatRepository(
     val postIconOverride: Boolean get() = config.value["EnablePostIconOverride"] == "true"
     val siteName: String get() = config.value["SiteName"]?.ifBlank { null } ?: server.name
 
-    fun nameOf(user: User?): String {
-        if (user == null || user.username.isEmpty()) return "…"
-        return when (config.value["TeammateNameDisplay"]) {
-            "username" -> user.username
-            "full_name" -> user.fullName.ifBlank { user.username }
-            else -> user.displayName
-        }
-    }
+    /** As in Matty Plasma: the nickname first, whichever name the server is set to show (its TeammateNameDisplay). */
+    fun nameOf(user: User?): String = nameShown(user) ?: "…"
 
     fun nameOf(userId: String): String = users.value[userId]?.let { nameOf(it) } ?: "…"
 
     /**
      * Each known username, in lower case, to the name drawn for a mention of them. Worked out once
-     * when people or the name setting change, so a message only looks up its own mentions.
+     * when people change, so a message only looks up its own mentions.
      */
-    val mentionLabels: StateFlow<Map<String, String>> = combine(users, config) { all, _ ->
+    val mentionLabels: StateFlow<Map<String, String>> = users.map { all ->
         all.values.filter { it.username.isNotEmpty() }.associate { it.username.lowercase() to nameOf(it) }
     }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
 

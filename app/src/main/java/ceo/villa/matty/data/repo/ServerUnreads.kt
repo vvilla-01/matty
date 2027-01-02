@@ -99,15 +99,8 @@ internal fun threadsCollapsed(config: Map<String, String>, prefs: List<Preferenc
     }
 }
 
-/** A person's name as a server with [config] shows it. */
-internal fun nameShown(user: User?, config: Map<String, String>): String? {
-    if (user == null || user.username.isEmpty()) return null
-    return when (config["TeammateNameDisplay"]) {
-        "username" -> user.username
-        "full_name" -> user.fullName.ifBlank { user.username }
-        else -> user.displayName
-    }
-}
+/** A person's name as Matty shows it, null while nothing is known of them. */
+internal fun nameShown(user: User?): String? = user?.takeIf { it.username.isNotEmpty() }?.displayName
 
 /** What a saved server that is not on screen has unread, as last asked. */
 sealed interface ServerUnread {
@@ -235,7 +228,7 @@ class ServerUnreads(private val c: AppContainer) {
         }
 
         private fun titleOf(ch: Channel, server: SavedServer, users: Map<String, User>, config: Map<String, String>): String = when {
-            ch.isDirect -> nameShown(users[ch.otherUserId(server.userId)], config) ?: ch.displayName.ifBlank { "Direct message" }
+            ch.isDirect -> nameShown(users[ch.otherUserId(server.userId)]) ?: ch.displayName.ifBlank { "Direct message" }
             ch.isGroup -> ch.displayName.split(",").map { it.trim() }.filter { it.isNotEmpty() && it != server.username }.joinToString(", ").ifBlank { ch.displayName }
             else -> ch.displayName.ifBlank { ch.name }
         }
