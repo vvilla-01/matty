@@ -142,9 +142,13 @@ class BackOnlineTest {
         repo.users.value = mapOf("bob" to User(id = "bob", username = "bob"))
         repo.statuses.value = mapOf("bob" to "online", "u-me" to "online")
         around += mapOf("bob" to "away", "u-me" to "dnd")
+        val heard = ArrayList<String>()
+        server.scope.launch { repo.alerts.collect { heard += it.first.id } }
         runBlocking { repo.resync() }
         until("told") { repo.statuses.value == mapOf("bob" to "away", "u-me" to "dnd") }
         assertEquals("once, with everybody in it", listOf(setOf("bob", "u-me")), statusesAsked())
+        told("posted", buildJsonObject { put("channel_type", "D"); put("mentions", "[\"u-me\"]"); put("post", """{"id":"p","channel_id":"d","user_id":"bob","create_at":5,"message":"hi"}""") })
+        assertEquals("Do Not Disturb, set elsewhere meanwhile, holds", emptyList<String>(), heard)
     }
 
     @Test(timeout = 60_000) fun anAnswerAboutTheReaderFromBeforeTheirOwnChangeIsNotUsed() {

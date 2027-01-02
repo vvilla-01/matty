@@ -215,14 +215,14 @@ class Notifier(private val app: Application, private val c: AppContainer) {
     /**
      * Shows [m], a push for [server], with no live session needed. Not when that conversation was
      * read before it came, not when the post was shown already, and not while the person is
-     * looking at that channel of that server; only then is the one-off client [open]ed. In
+     * looking at that channel or thread of that server; only then is the one-off client [open]ed. In
      * id-loaded mode the post, its sender and its channel are read through it; the sender's
      * picture is loaded with that server's own authorisation, and left out without a client.
      */
     suspend fun showPush(server: SavedServer, m: PushPayload.Message, silent: Boolean, open: suspend () -> OneOff?) {
         if (clears.hides(server.id, m)) return
         if (shown.seen(server.id, m.post)) return
-        if (viewing(server.id, m.channel)) return
+        if (viewing(server.id, m.channel, m.root)) return
         val one = open()
         val message = if (m.idLoaded && one != null) PushNotes.idLoaded(one.client, m) else m
         val draft = PushNotes.note(server.id, server.url, server.userId, message, silent)
@@ -230,12 +230,12 @@ class Notifier(private val app: Application, private val c: AppContainer) {
         show(draft.copy(avatar = avatar), pushed = true)
     }
 
-    /** The live session of [serverId] has [channelId] open in front of the person. */
-    private fun viewing(serverId: String, channelId: String): Boolean {
+    /** The live session of [serverId] has [channelId], or the thread of [root] ("": none), open in front of the person. */
+    private fun viewing(serverId: String, channelId: String, root: String): Boolean {
         val started = runCatching { ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }.getOrDefault(false)
         if (!started) return false
         val repo = c.sessions.current.value?.takeIf { it.server.id == serverId } ?: return false
-        return repo.readingChannel == channelId
+        return repo.readingChannel == channelId || root.isNotEmpty() && repo.readingThread == root
     }
 
     /**

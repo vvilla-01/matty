@@ -424,7 +424,8 @@ class NotificationShowingTest {
 
     @Test fun aPushIsCheckedBeforeAnythingIsAskedOfItsServer() {
         val showPush = body(notifier, "suspend fun showPush(")
-        inOrder(showPush, "clears.hides", "shown.seen", "viewing(", "open()", "PushNotes.idLoaded")
+        inOrder(showPush, "clears.hides", "shown.seen", "viewing(server.id, m.channel, m.root)", "open()", "PushNotes.idLoaded")
+        assertTrue("the channel or the thread on screen", "return repo.readingChannel == channelId || root.isNotEmpty() && repo.readingThread == root" in body(notifier, "private fun viewing("))
         assertTrue("no picture without the push's own client", "if (one == null) null" in showPush)
         val show = body(center, "override suspend fun arrived(")
         assertTrue("the client is opened only when the notifier asks", "c.notifier.showPush(server, arrival.message, arrival.silent) {" in show)

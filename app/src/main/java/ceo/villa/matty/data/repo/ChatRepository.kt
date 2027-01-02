@@ -2663,7 +2663,12 @@ class ChatRepository(
         val channelType = e.data.str("channel_type").orEmpty()
         val muted = members.value[post.channelId]?.isMuted == true
         val dm = channelType == "D" || channelType == "G"
-        if (!viewing && !post.isSystem && (mentioned || (dm && settings.value.notifyAllDms && !muted))) {
+        // Mattermost names the reader in "mentions" of every direct and group message, and in "followers" of a reply
+        // in a thread they follow when they want to hear of those.
+        val wanted = if (dm) settings.value.notifyAllDms || me.value?.username?.let { ceo.villa.matty.ui.chat.Mentions.names(post.message, it) } == true
+        else mentioned || myId in e.decodeString("followers", ListSerializer(String.serializer())).orEmpty()
+        // A muted conversation and Do Not Disturb hold all of it back, as they do a push.
+        if (wanted && !viewing && !inThreadOnScreen && !post.isSystem && !muted && statuses.value[myId] !in QUIET) {
             _alerts.tryEmit(post to e)
         }
     }
@@ -2781,6 +2786,9 @@ private const val SINCE_LIMIT = 1000
 
 /** Mattermost's name for having no channel in a team. */
 private const val NO_CHANNELS = "app.channel.get_channels.not_found.app_error"
+
+/** The statuses in which nothing alerts: Do Not Disturb and Out of Office. */
+private val QUIET = setOf("dnd", "ooo")
 
 /** In what is to be read again: each team, and the list of teams with everything in it. A team's id is neither. */
 private const val EACH_TEAM = "each"
