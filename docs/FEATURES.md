@@ -95,7 +95,9 @@ ready).
   one it goes to it, and somebody else's is followed while you are at the newest end, not while
   you have scrolled away. Scrolled away, a pill above the reply box counts the replies by others
   that arrived below what you have seen ("2 new replies"), counts down as they come into view, and
-  glides to the newest reply when tapped
+  glides to the newest reply when tapped. What comes into a thread while it is open in front of you
+  counts as read, as in a channel; one you marked unread stays so until you open it again or write in it.
+  After a lost connection that waits until the replies missed meanwhile are there
 - Search, Mentions, Threads, Saved, Pinned, a thread, Channels, New Message and the slash commands
   under Plugins: when loading fails, the page says why, with Try again, and never looks empty.
 - Search, Pinned, Mentions and Saved: tapping a message opens it where it is. In its channel, the
@@ -105,7 +107,7 @@ ready).
   there. A long thread pages on to the reply (up to 1,000 posts past its first 200); a reply further
   down than that, or a message that does not load, says so. A link to a message opens the same way.
   Holding a result down gives the message's menu; a double tap there adds no reaction
-- Typing indicators, edit, delete, pin, save, mark unread, quote, copy link. An edit the server
+- Typing indicators (gone as soon as the message is there), edit, delete, pin, save, mark unread, quote, copy link. An edit the server
   refuses (a message older than its edit window, say) stays in the box with the reason shown, and
   Edit is greyed, with why, once a message is past that window. Where your roles on the server allow
   it, you can delete other people's messages too: the question names whose message it is
@@ -504,7 +506,9 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   says how many unsent messages would be lost
 - When the live connection has been gone for five seconds with Matty open, a quiet line says
   "Reconnecting…" with **Try again**, or "No connection" while the phone is offline. Once it is back,
-  Matty catches up on what changed meanwhile, your saved messages and preferences included
+  Matty catches up on what changed meanwhile: messages missed in the open chat and thread first,
+  asked for until they come, and with them your saved messages and preferences, who is online,
+  people's names, pictures and custom statuses, and the server's own emoji
 - A server on your home network, by its address there: Android 17 keeps apps from the local network
   until you allow it, so Matty asks when you sign in to such a server, and says so with **Allow**
   where it, a stream or a voice channel can't be reached for want of it. A server on the internet
@@ -536,8 +540,9 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   Mattermost's own, and words too close to the bar's colour are black or white. It is not one of the
   Matty Plugin's announcements, which are posts
 - Notifications with inline reply and mark-as-read, fed by UnifiedPush (end-to-end encrypted, with no connection kept open; needs Matty Plugin 4.1.0 on the server; Settings → Notifications says how it stands for the server on screen) or, while push does not work for the server, by the live WebSocket; replying from one doesn't make you show as online, and a thread's notification opens that thread, and its Mark as read marks the thread read up to the newest message it showed; with more than one server signed in, each notification says which server it is from. **Show who and what in notifications** (Settings → Notifications), switched off, leaves only that there is a new message, on the lock screen too
+- Over the live connection Matty notifies you of mentions, of direct and group messages, and of replies in the threads you follow. **Notify for every DM** (Settings → Notifications), switched off, leaves of the direct and group messages those that name you. A muted conversation, Do Not Disturb and Out of Office hold all of it back, and nothing comes for the conversation or the thread in front of you. Read a conversation or a thread on another device, and its notification here goes too, unless it shows something newer
 - **Stay connected in the background** (Settings → Notifications) keeps the live WebSocket open while Matty is in the background, only while push does not work for the server, and Android shows a silent notification while it runs. Matty does not stay connected while push works for this server: it stops by itself when push starts working and starts again, the next time Matty is in front, when push stops working; the switch stays as you left it. While push works, notifications in the background follow your Mattermost push preferences. While it runs, **Hide its notification** opens Android's settings for its "Background connection" channel: turning that off hides the notification and Matty stays connected. While Matty stays connected, Mattermost shows you as Away instead of Offline
-- Presence follows Matty: in the background, with no background connection, stream or voice call running, the live WebSocket closes after 15 seconds, so Mattermost shows you Offline; while Matty is open, touching it keeps you Online, and coming back to it shows you Online at once
+- Presence follows Matty: in the background, with no background connection, stream or voice call running, the live WebSocket closes after 15 seconds, so Mattermost shows you Offline; while Matty is open, touching it keeps you Online, and coming back to it shows you Online at once. Other people's presence is asked for as you come back to Matty, and once a minute while it is in front
 - Share text, images and files into Matty from other apps: the channel list opens, whatever
   screen was open, with "Pick a conversation to share into" and Cancel, which takes you back to
   where you were; tapping a channel or a direct message takes the share there

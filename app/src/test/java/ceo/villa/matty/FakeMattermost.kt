@@ -4,6 +4,7 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import ceo.villa.matty.data.api.MattermostClient
 import ceo.villa.matty.data.api.MattermostSocket
+import ceo.villa.matty.data.api.SocketState
 import ceo.villa.matty.data.repo.ChatCache
 import ceo.villa.matty.data.repo.ChatRepository
 import ceo.villa.matty.data.session.AppSettings
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -52,9 +54,9 @@ data class Asked(val method: String, val path: String, val query: String, val bo
 /**
  * A Mattermost that answers from memory, for a repository without a phone or a network. [answer]
  * gives the reply to a request (its path from /api/v4 on), null for one it has no word on, which
- * is told as an empty list or object.
+ * is told as an empty list or object. [everyDm]: the reader's "Notify for every DM".
  */
-class FakeMattermost(val myId: String = "u-me", cache: ChatCache? = null, startWait: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) }, private val answer: FakeMattermost.(Asked) -> Reply?) {
+class FakeMattermost(val myId: String = "u-me", cache: ChatCache? = null, everyDm: Boolean = true, startWait: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) }, private val answer: FakeMattermost.(Asked) -> Reply?) {
     val asked: MutableList<Asked> = Collections.synchronizedList(ArrayList())
     /** While set, nothing reaches the server. */
     @Volatile var offline = false
@@ -71,7 +73,7 @@ class FakeMattermost(val myId: String = "u-me", cache: ChatCache? = null, startW
     }.build()
 
     private val settings = AppSettings(object : ContextWrapper(null) {
-        private val prefs = NoPrefs()
+        private val prefs = NoPrefs(mapOf("notify_dms" to everyDm))
         override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefs
     })
 
@@ -82,18 +84,25 @@ class FakeMattermost(val myId: String = "u-me", cache: ChatCache? = null, startW
     /** The requests that change something, in order. */
     fun writes() = asked.toList().filter { it.method == "PUT" || it.method == "DELETE" || (it.method == "POST" && !it.path.endsWith("/ids") && !it.path.endsWith("/names") && !it.path.endsWith("/usernames") && !it.path.endsWith("/search")) }
 
+    /** The live connection is there, or no longer ([there]), as the repository sees it. */
+    @Suppress("UNCHECKED_CAST")
+    fun connected(there: Boolean = true) {
+        (MattermostSocket::class.java.getDeclaredField("_state").apply { isAccessible = true }.get(repo.socket) as MutableStateFlow<SocketState>).value =
+            if (there) SocketState.Connected else SocketState.Disconnected
+    }
+
     fun close() = scope.cancel()
 }
 
-/** Settings that say what they say by default. */
-private class NoPrefs : SharedPreferences {
+/** Settings that say what they say by default, but for the switches in [set]. */
+private class NoPrefs(private val set: Map<String, Boolean>) : SharedPreferences {
     override fun getAll(): Map<String, *> = emptyMap<String, Any?>()
     override fun getString(key: String?, defValue: String?) = defValue
     override fun getStringSet(key: String?, defValues: MutableSet<String>?) = defValues
     override fun getInt(key: String?, defValue: Int) = defValue
     override fun getLong(key: String?, defValue: Long) = defValue
     override fun getFloat(key: String?, defValue: Float) = defValue
-    override fun getBoolean(key: String?, defValue: Boolean) = defValue
+    override fun getBoolean(key: String?, defValue: Boolean) = set[key] ?: defValue
     override fun contains(key: String?) = false
     override fun edit(): SharedPreferences.Editor = throw UnsupportedOperationException()
     override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
