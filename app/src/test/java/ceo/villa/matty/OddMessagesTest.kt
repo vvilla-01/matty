@@ -417,7 +417,15 @@ class OddMessagesTest {
         }
         val cut = drawnAttachments(List(3) { MessageAttachment(title = "$it", text = "`a` ".repeat(1_100)) })
         assertEquals(listOf("0", "1", "2"), cut.map { it.title })
-        assertEquals(listOf("…", "…"), cut.drop(1).map { it.text })
+        assertTrue("of each its beginning: ${cut.map { it.text.length }}", cut.all { it.text.startsWith("`a` `a`") && it.text.length > 1_000 })
+        // One that takes more than half stays whole beside another that leaves it the room.
+        val uneven = listOf(MessageAttachment(text = "`a` ".repeat(600)), MessageAttachment(text = "all well ".repeat(1_000)))
+        assertEquals(uneven, drawnAttachments(uneven))
+        val dozen = drawnAttachments(List(12) { MessageAttachment(text = "**Step $it** ran `make` on [main](https://ci.example/$it), took a while. ".repeat(45)) })
+        assertTrue("${dozen.map { it.text.length }}", dozen.all { it.text.length > 900 })
+        // Long ones without any formatting share the letters.
+        val plain = drawnAttachments(List(30) { MessageAttachment(text = "a".repeat(20_000)) })
+        assertTrue("${plain.map { it.text.length }}", plain.all { it.text.length > 2_000 } && plain.sumOf { it.text.length } <= MOST_CARD_TEXT + plain.size)
         val menu = drawnAttachments(listOf(MessageAttachment(actions = listOf(AttachmentAction(name = "Zone", options = List(420) { ActionOption("$it", "$it") }), AttachmentAction(name = "OK"))))).single().actions!!
         assertEquals(listOf("Zone" to 420, "OK" to null), menu.map { it.name to it.options?.size })
         assertEquals(MOST_MENU_ENTRIES, drawnAttachments(List(3) { MessageAttachment(actions = listOf(AttachmentAction(options = List(5_000) { ActionOption("$it") }))) }).sumOf { it.actions!!.single().options!!.size })
@@ -433,7 +441,8 @@ class OddMessagesTest {
         // A picture that stays a link takes a link's room, and so leaves the other cards theirs.
         val badges = List(3) { MessageAttachment(text = "- ![ok](https://ci.example/ok.svg) test\n".repeat(70), footer = "ci") }
         assertEquals(badges, drawnAttachments(badges) { false })
-        assertEquals("drawn as pictures they take it from the last card", "…", drawnAttachments(badges).last().text)
+        val drawn = drawnAttachments(badges).map { it.text }
+        assertTrue("drawn as pictures they don't all fit, and each card shows some: ${drawn.map { it.length }}", drawn.all { it.startsWith("- ![ok]") && it.length > 1_000 })
         val fields = drawnAttachments(listOf(MessageAttachment(fields = List(9_000) { AttachmentField("a", JsonPrimitive("b")) }, actions = List(9_000) { AttachmentAction(name = "x") })))
         assertTrue(fields.sumOf { 1 + it.fields!!.size + it.actions!!.size } <= MOST_CARD_PIECES)
     }

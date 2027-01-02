@@ -26,9 +26,10 @@ private const val LEFT_OUT = "…"
 /**
  * [all] as far as they are drawn: what a message's cards are drawn with has a limit, as its own text
  * does. The titles, field names, buttons and footers come first, so that a button always says what it
- * does; then the texts, the shorter ones first, which share what one message may be drawn with
- * ([Markdown.shareOf]): a picture that stands [apart] from the words beside it takes more of it than one
- * that stays a link. A text or a card that no longer fits is an ellipsis.
+ * does; then the texts, which share what one message may be drawn with ([Markdown.shareOf]): a picture
+ * that stands [apart] from the words beside it takes more of it than one that stays a link. Where they
+ * don't all fit, the shorter ones come first and each of the others shows its beginning. A card that no
+ * longer fits is an ellipsis.
  */
 internal fun drawnAttachments(all: List<MessageAttachment>, apart: (url: String) -> Boolean = { true }): List<MessageAttachment> {
     var letters = MOST_CARD_TEXT
@@ -43,11 +44,18 @@ internal fun drawnAttachments(all: List<MessageAttachment>, apart: (url: String)
     }
     // Drawn as it is written.
     fun line(s: String): String = fitting(s, 1_000)
-    // Drawn as Markdown.
-    fun words(s: String): String {
+    // Drawn as Markdown, where not all texts fit: [toCome] of them, this one included, share what is left.
+    // What would take more than its part is tried again shorter, so none is read much further than it is shown.
+    fun words(s: String, toCome: Int): String {
         if (s.isEmpty()) return s
-        if (share <= 0f) return LEFT_OUT
-        return fitting(s, LONGEST_MARKDOWN).also { share -= Markdown.shareOf(it, apart) }
+        val part = share / toCome
+        var longest = minOf(LONGEST_MARKDOWN, letters / toCome)
+        repeat(4) {
+            val takes = Markdown.shareOf(readable(s, longest), apart)
+            if (takes <= part) return fitting(s, longest).also { share -= takes }
+            longest = (minOf(s.length, longest) * part / takes * 0.9f).toInt()
+        }
+        return LEFT_OUT
     }
     fun address(s: String): String = if (s.length > LONGEST_ADDRESS) "" else s
     fun picture(s: String): String = if (s.isBlank() || s.length > LONGEST_ADDRESS || pictures == 0) "" else s.also { pictures-- }
@@ -67,7 +75,11 @@ internal fun drawnAttachments(all: List<MessageAttachment>, apart: (url: String)
         )
     }
     val texts = cards.flatMap { a -> listOf(a.pretext, a.text) + a.fields.orEmpty().map { it.valueText } }.toMutableList()
-    for (i in texts.indices.sortedBy { texts[it].length }) texts[i] = words(texts[i])
+    val order = texts.indices.sortedBy { texts[it].length }
+    // They fit while there is something left for each; the last one may take more than that.
+    val fits = texts.sumOf { it.length } <= letters && order.all { i -> (share > 0f).also { if (it) share -= Markdown.shareOf(texts[i], apart) } }
+    if (!fits) share = 1f
+    order.forEachIndexed { n, i -> texts[i] = if (fits) fitting(texts[i], LONGEST_MARKDOWN) else words(texts[i], order.size - n) }
     val next = texts.iterator()
     val drawn = cards.mapTo(ArrayList()) { a ->
         a.copy(pretext = next.next(), text = next.next(), fields = a.fields?.map { it.copy(value = JsonPrimitive(next.next())) })
