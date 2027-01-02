@@ -107,6 +107,8 @@ ready).
   threads, a message further back, or one in a channel you are not in opens in its thread, lit
   there. A long thread pages on to the reply (up to 1,000 posts past its first 200); a reply further
   down than that, or a message that does not load, says so. A link to a message opens the same way.
+  A link to a channel opens it in the team that the link names, and says so when you aren't in that team
+  or that channel. Nothing opens over a conversation or a page you went on to while it was being fetched.
   Holding a result down gives the message's menu; a double tap there adds no reaction
 - Typing indicators (gone as soon as the message is there), edit, delete, pin, save, mark unread, quote, copy link. An edit the server
   refuses (a message older than its edit window, say) stays in the box with the reason shown, and

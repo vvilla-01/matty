@@ -399,6 +399,16 @@ class Navigator(
         if (ch != null) openChannel(ch.id) else repo.emitNotice("You're not in ~$name")
     }
 
+    /**
+     * To be asked again once an answer of the server is there: whether the reader is still in the conversation and on the
+     * page of now. It opens nothing over what they went on to meanwhile.
+     */
+    private fun stillHere(): () -> Boolean {
+        val channel = channelId
+        val page = top
+        return { channelId == channel && top == page }
+    }
+
     override fun openThread(rootId: String) {
         if (ShareInbox.pending) ShareInbox.target = "thread:$rootId"
         push(Route.Thread(rootId))
@@ -485,14 +495,29 @@ class Navigator(
             // An invitation to a team of this server: joined here, once the reader has seen what it is.
             if (inviteInLink(target, repo.client.origin) != null) { push(Route.Teams(target)); return }
             val path = target.toWebUrlOrNull()?.encodedPath?.removePrefix(repo.client.origin.encodedPath.trimEnd('/')).orEmpty()
-            Regex("^/[^/]+/pl/([a-z0-9]{26})").find(path)?.let { m ->
-                scope.launch {
-                    ceo.villa.matty.data.runCatchingCancellable { repo.client.post(m.groupValues[1]) }.onSuccess { p -> openPost(p) }
+            when (val place = serverPlaceOf(path)) {
+                is ServerPlace.Message -> {
+                    val here = stillHere()
+                    scope.launch {
+                        ceo.villa.matty.data.runCatchingCancellable { repo.client.post(place.id) }.onSuccess { p -> if (here()) openPost(p) }
+                            .onFailure { repo.emitNotice(repo.failureText("Couldn't open the message", it)) }
+                    }
+                    return
                 }
-                return
+                is ServerPlace.InTeam -> {
+                    val team = repo.teams.value.firstOrNull { it.name == place.team }
+                    when {
+                        place.team == ServerPlace.ANY_TEAM -> openChannelByName(place.name)
+                        team == null -> repo.emitNotice("You're not in the team ${place.team}")
+                        else -> channelLinked(team.id, place.name, repo.channels.value.values)?.let { openChannel(it.id) } ?: repo.emitNotice("You're not in ~${place.name}")
+                    }
+                    return
+                }
+                is ServerPlace.Person -> { openUsername(place.username); return }
+                // One that isn't known here opens in the browser, as anything else of the server does.
+                is ServerPlace.Group -> repo.channels.value.values.firstOrNull { it.isGroup && it.name == place.name }?.let { openChannel(it.id); return }
+                null -> {}
             }
-            Regex("^/[^/]+/channels/([a-z0-9_\\-]+)").find(path)?.let { m -> openChannelByName(m.groupValues[1]); return }
-            Regex("^/[^/]+/messages/@([a-zA-Z0-9._\\-]+)").find(path)?.let { m -> openUsername(m.groupValues[1]); return }
         }
         if (asks(target, inApp = false)) return
         if (handedOn(target)) return
@@ -612,9 +637,10 @@ class Navigator(
     override fun openPlugin(pluginId: String, args: Map<String, String>) = push(Route.Plugin(pluginId, args))
 
     override fun messageUser(userId: String) {
+        val here = stillHere()
         scope.launch {
             ceo.villa.matty.data.runCatchingCancellable { repo.openDirect(userId) }
-                .onSuccess { ch -> profileUserId = null; repo.selectTeam(repo.currentTeamId.value); openChannel(ch.id) }
+                .onSuccess { ch -> if (here()) { profileUserId = null; repo.selectTeam(repo.currentTeamId.value); openChannel(ch.id) } }
                 .onFailure { repo.emitNotice(repo.failureText("Couldn't open the conversation", it)) }
         }
     }
