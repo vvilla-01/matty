@@ -73,6 +73,8 @@ ready).
   zone or custom status) and, with Matty Plugin, its boards and banners, so names and profiles show
   at once and are then checked with the server. Switch it off in Settings → Chat ("Keep recent
   messages on this device"), which also wipes what was kept
+- Matty opens in the conversation that was open last, beside the list it was open with: its team's, whose
+  channels are asked for with the very first requests, or the direct messages
 - **Load ahead** (Settings › Chat, on by default): while Matty is open, the newest messages of up to
   12 conversations, unread ones first, are fetched before you open them and kept as above (only
   while recent messages are kept), without marking anything read; on a network that isn't metered

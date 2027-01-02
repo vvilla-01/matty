@@ -508,6 +508,81 @@ class StartAgainTest {
         tried(1)
     }
 
+    // ---- which team it opens with ----------------------------------------------------------------
+
+    /** The start on a server with the teams [mine], after [lastTeam] and [lastChannel] were open last; [answer] comes before the usual answers. */
+    private fun started(lastTeam: String = "", lastChannel: String = "", mine: List<String> = listOf("t1", "t2"), answer: FakeMattermost.(Asked) -> Reply? = { null }, check: (FakeMattermost) -> Unit) {
+        val server = FakeMattermost(lastTeamId = lastTeam, lastChannelId = lastChannel, startWait = { error("a start that needs no second try") }) { a ->
+            answer(a) ?: when {
+                a.path == "/users/me" -> ok("""{"id":"u-me","username":"me"}""")
+                a.path == "/users/me/teams" -> ok(mine.joinToString(",", "[", "]") { """{"id":"$it","display_name":"$it"}""" })
+                a.path == "/users/me/preferences" || "/channels/members" in a.path -> ok("[]")
+                a.path.endsWith("/channels") -> a.path.split('/')[4].let { ok("""[{"id":"c-$it","team_id":"$it","type":"O","name":"town-square"},{"id":"dm","team_id":"","type":"D","name":"u-me__u-bob"}]""") }
+                else -> null
+            }
+        }
+        try {
+            runBlocking { withTimeout(10_000) { server.repo.startUntilReady() } }
+            assertNull(server.repo.fatalError.value)
+            assertTrue(server.repo.ready.value)
+            check(server)
+        } finally { server.close() }
+    }
+
+    /** How often each team's channels were asked for, by its id. */
+    private fun FakeMattermost.teamsRead() = asked.toList().filter { it.path.endsWith("/channels") }.groupingBy { it.path.split('/')[4] }.eachCount()
+
+    @Test
+    fun theTeamOpenLastIsAskedForWithTheFirstRequests() {
+        val early = CountDownLatch(1)
+        started("t2", "c-t2", answer = { a ->
+            if (a.path == "/users/me/teams/t2/channels") early.countDown()
+            // The teams are known only once its channels were asked for.
+            if (a.path == "/users/me/teams") assertTrue("asked for at once", early.await(5, TimeUnit.SECONDS))
+            null
+        }) { server ->
+            assertEquals("t2", server.repo.currentTeamId.value)
+            assertEquals("none is read twice", mapOf("t1" to 1, "t2" to 1), server.teamsRead())
+            assertEquals(setOf("c-t1", "c-t2", "dm"), server.repo.channels.value.keys)
+        }
+    }
+
+    @Test
+    fun aTeamWhoseEarlyReadFailedIsReadWithTheOthers() {
+        val tries = AtomicInteger()
+        started("t2", "c-t2", mine = listOf("t2"), answer = { a ->
+            if (a.path == "/users/me/teams/t2/channels" && tries.incrementAndGet() == 1) throw IOException("one request that got lost") else null
+        }) { server ->
+            assertEquals(2, tries.get())
+            assertEquals("t2", server.repo.currentTeamId.value)
+            assertEquals(setOf("c-t2", "dm"), server.repo.channels.value.keys)
+        }
+    }
+
+    @Test
+    fun ofATeamTheReaderIsNoLongerInNothingStays() {
+        // The server refuses it, or still answers: an archived one, or to an admin.
+        for (refuses in listOf(true, false)) started("gone", "c-gone", answer = { a -> if (refuses && "/teams/gone/" in a.path) refused(403, "No") else null }) { server ->
+            assertEquals("the first of the others", "t1", server.repo.currentTeamId.value)
+            assertEquals(setOf("c-t1", "c-t2", "dm"), server.repo.channels.value.keys)
+            assertFalse("gone" in server.repo.categories.value)
+        }
+    }
+
+    @Test
+    fun withNoTeamSavedNoneIsAskedForEarly() = started { server ->
+        val paths = server.asked.toList().map { it.path }
+        assertTrue(paths.indexOfFirst { it.endsWith("/channels") } > paths.indexOf("/users/me/teams"))
+        assertEquals(mapOf("t1" to 1, "t2" to 1), server.teamsRead())
+        assertEquals("the first one, where nothing was open yet", "t1", server.repo.currentTeamId.value)
+    }
+
+    @Test
+    fun whereADirectMessageWasOpenLastTheirListIsShownAgain() = started(lastChannel = "dm") { server ->
+        assertNull(server.repo.currentTeamId.value)
+        assertEquals("the teams are all there", setOf("c-t1", "c-t2", "dm"), server.repo.channels.value.keys)
+    }
+
     @Test
     fun comingToTheFrontAsksForTheStartAgain() {
         val app = File("src/main/java/ceo/villa/matty/MattyApp.kt").readText()

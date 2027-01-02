@@ -52,9 +52,10 @@ data class Asked(val method: String, val path: String, val query: String, val bo
 /**
  * A Mattermost that answers from memory, for a repository without a phone or a network. [answer]
  * gives the reply to a request (its path from /api/v4 on), null for one it has no word on, which
- * is told as an empty list or object. [everyDm]: the reader's "Notify for every DM".
+ * is told as an empty list or object. [everyDm]: the reader's "Notify for every DM". [lastTeamId] and
+ * [lastChannelId]: what the phone saved as open last there.
  */
-class FakeMattermost(val myId: String = "u-me", cache: ChatCache? = null, everyDm: Boolean = true, startWait: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) }, private val answer: FakeMattermost.(Asked) -> Reply?) {
+class FakeMattermost(val myId: String = "u-me", cache: ChatCache? = null, everyDm: Boolean = true, startWait: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) }, lastTeamId: String = "", lastChannelId: String = "", private val answer: FakeMattermost.(Asked) -> Reply?) {
     val asked: MutableList<Asked> = Collections.synchronizedList(ArrayList())
     /** While set, nothing reaches the server. */
     @Volatile var offline = false
@@ -76,7 +77,7 @@ class FakeMattermost(val myId: String = "u-me", cache: ChatCache? = null, everyD
     })
 
     val client = MattermostClient("https://chat.example.test", "token", http)
-    val repo = ChatRepository(SavedServer(id = "s", url = "https://chat.example.test", name = "Chat", userId = myId, username = "me", sealedToken = ""),
+    val repo = ChatRepository(SavedServer(id = "s", url = "https://chat.example.test", name = "Chat", userId = myId, username = "me", sealedToken = "", lastTeamId = lastTeamId, lastChannelId = lastChannelId),
         client, MattermostSocket(client, http, scope), settings, scope, chatCache = cache, startWait = startWait)
 
     /** The requests that change something, in order. */
