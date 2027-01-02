@@ -148,8 +148,9 @@ dependencies {
 
     // WebRTC for the Matty plugin's WHEP stream playback (receive-only) and its voice channels
     // (audio both ways, to the plugin), with no ICE servers. The webrtc-sdk
-    // build of libwebrtc (M150): kept current, and it has VideoTrack.setShouldReceive, which
-    // minimised playback needs to stop decoding the picture (Google's own builds lack it).
+    // build of libwebrtc (M150) is the newest release; its WebRTC code is from June 2026. It has
+    // VideoTrack.setShouldReceive, which minimised playback needs to stop decoding the picture
+    // (Google's own builds lack it).
     implementation("io.github.webrtc-sdk:android:150.7871.10")
 
     testImplementation("junit:junit:4.13.2")

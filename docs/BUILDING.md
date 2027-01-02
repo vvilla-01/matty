@@ -61,6 +61,10 @@ It always names ten of the build tools' that can't move, and `build.gradle.kts` 
 the app's own libraries asks for a newer version than a constraint does, the newer one wins, and
 the constraint can go.
 
+WebRTC (`io.github.webrtc-sdk:android`) is at its newest release too; its WebRTC code is from June 2026.
+A newer one shows first as a branch: look in `git ls-remote https://github.com/webrtc-sdk/webrtc` for one
+after `m150_release`.
+
 Raising only what the build tools bring must not change the app: `app-release-unsigned.apk` comes
 out byte for byte the same, which is the quickest check there is.
 
