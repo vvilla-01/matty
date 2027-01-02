@@ -401,12 +401,15 @@ class Navigator(
 
     /**
      * To be asked again once an answer of the server is there: whether the reader is still in the conversation and on the
-     * page of now. It opens nothing over what they went on to meanwhile.
+     * page of now, in the same tab and with the same one of the rail's pages open. It opens nothing over what they went
+     * on to meanwhile.
      */
     private fun stillHere(): () -> Boolean {
         val channel = channelId
         val page = top
-        return { channelId == channel && top == page }
+        val where = tab
+        val rail = railPages.current
+        return { channelId == channel && top == page && tab == where && railPages.current == rail }
     }
 
     override fun openThread(rootId: String) {

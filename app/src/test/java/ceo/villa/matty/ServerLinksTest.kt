@@ -58,7 +58,7 @@ class ServerLinksTest {
 
     @Test
     fun anAnswerThatComesLateOpensNothingOverWhatWasPickedMeanwhile() {
-        assertTrue("return { channelId == channel && top == page }" in function("private fun stillHere(): () -> Boolean {"))
+        assertTrue("return { channelId == channel && top == page && tab == where && railPages.current == rail }" in function("private fun stillHere(): () -> Boolean {"))
         // Asked before the request is sent, and again once its answer is there.
         for (signature in listOf("override fun openUrl(url: String) {", "override fun messageUser(userId: String) {")) {
             val body = function(signature)
