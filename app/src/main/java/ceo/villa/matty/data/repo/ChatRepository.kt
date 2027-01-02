@@ -69,6 +69,7 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 data class Timeline(
@@ -1818,20 +1819,26 @@ class ChatRepository(
         if (channelId in leftUnread) return
         viewJobs.remove(channelId)?.cancel()
         viewJobs[channelId] = scope.launch {
+            var newest: Long? = null
             try {
                 delay(300)
+                newest = channels.value[channelId]?.lastPostAt
                 // Never throws: offline, the server is told the next time the channel is viewed.
                 client.viewChannel(channelId)
             } finally {
                 if (viewJobs[channelId] === coroutineContext[Job]) viewJobs.remove(channelId)
             }
             val ch = channels.value[channelId] ?: return@launch
+            // Written since this was asked, with the channel no longer looked at: that one isn't read. How far the
+            // server took it comes as an event ([readUpTo]).
+            if (ch.lastPostAt != newest) return@launch
             toldOf(channelId)
             members.update { m ->
                 val mem = m[channelId] ?: return@update m
+                // Read up to its newest message, as the server has it: the phone's own clock may be another.
                 m + (channelId to mem.copy(
                     msgCount = ch.totalMsgCount, msgCountRoot = ch.totalMsgCountRoot,
-                    mentionCount = 0, mentionCountRoot = 0, lastViewedAt = System.currentTimeMillis(),
+                    mentionCount = 0, mentionCountRoot = 0, lastViewedAt = maxOf(mem.lastViewedAt, ch.lastPostAt),
                 ))
             }
         }
@@ -2289,7 +2296,7 @@ class ChatRepository(
                     m + (cid to mem.copy(msgCount = ch.totalMsgCount, msgCountRoot = ch.totalMsgCountRoot, mentionCount = 0, mentionCountRoot = 0))
                 }
             }
-            "multiple_channels_viewed" -> readAgain(EACH_TEAM)
+            "multiple_channels_viewed" -> readUpTo(e)
             // Marked unread, here or on another device: how far it is read now stands with the channel.
             "post_unread" -> readAgain(teamOf(e))
             // The channel comes with it, so nothing is asked for one the list has. Its counts are the ones kept here.
@@ -2374,6 +2381,29 @@ class ChatRepository(
             // Requirements arrive with a licence, and so does the system-wide notification (Mattermost's
             // own app reads the config again too).
             "license_changed" -> launchSafe { readConfig() }
+        }
+    }
+
+    /**
+     * Conversations read, here or on another device, each up to the server's time that comes with it
+     * ("channel_times"). Every message read on this phone comes back as this, so the server is asked only
+     * where the phone has a newer one than that, or doesn't know the channel: how much is unread there,
+     * only the server can say.
+     */
+    private fun readUpTo(e: WsEvent) {
+        val times = (e.data["channel_times"] as? JsonObject).orEmpty()
+            .mapNotNull { (id, at) -> (at as? JsonPrimitive)?.longOrNull?.let { id to it } }
+        if (times.isEmpty()) return readAgain(EACH_TEAM)
+        val known = channels.value
+        val (read, unsure) = times.partition { (id, at) -> id in members.value && known[id].let { it != null && it.lastPostAt <= at } }
+        unsure.forEach { (id, _) -> readAgain(known[id]?.teamId?.ifEmpty { null } ?: EACH_TEAM) }
+        read.forEach { (id, _) -> toldOf(id) }
+        // All in one go: "Mark all as read" names every channel of a team.
+        members.update { m ->
+            m + read.mapNotNull { (id, at) ->
+                val ch = known[id] ?: return@mapNotNull null
+                m[id]?.let { id to it.copy(msgCount = ch.totalMsgCount, msgCountRoot = ch.totalMsgCountRoot, mentionCount = 0, mentionCountRoot = 0, lastViewedAt = at) }
+            }
         }
     }
 
