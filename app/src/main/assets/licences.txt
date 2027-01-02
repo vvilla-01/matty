@@ -38,6 +38,7 @@ WebRTC also contains these parts, on the same conditions under their own authors
 - libsrtp. Cisco Systems, Inc. BSD 3-Clause.
 - BoringSSL. Google, the OpenSSL Project, Eric Young. Apache 2.0, OpenSSL and ISC.
 - Abseil. The Abseil Authors. Apache 2.0.
+- The list of certificate authorities. Mozilla, by way of curl.se. MPL 2.0: https://www.mozilla.org/MPL/2.0/
 
 The complete list is in WebRTC's own licence files:
 https://webrtc.googlesource.com/src/+/refs/heads/main/LICENSE.third_party

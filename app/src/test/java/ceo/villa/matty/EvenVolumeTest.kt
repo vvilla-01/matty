@@ -97,7 +97,7 @@ class EvenVolumeTest {
 
     private fun EvenVolumeProcessor.heard(b: ByteBuffer): DoubleArray { queueInput(b); return samples(output, false) }
 
-    private fun processor(rate: Int = 48_000, channels: Int = 2, on: () -> Boolean) = EvenVolumeProcessor(on).apply {
+    private fun processor(rate: Int = 48_000, channels: Int = 2, on: () -> Boolean) = EvenVolumeProcessor(on = on).apply {
         configure(AudioProcessor.AudioFormat(rate, channels, C.ENCODING_PCM_16BIT))
         flush()
     }

@@ -78,15 +78,18 @@ internal class SoundLevel(private val channels: Int, rate: Int) {
 /**
  * [PlaybackGain] over the sound a player decoded, before it reaches the speaker: measured and
  * turned down in short steps, each step easing into the next so the change is not heard as a click.
- * While it isn't [on], the sound passes as it is; switched meanwhile, that is heard at once.
+ * While it isn't [on], the sound passes as it is; switched meanwhile, that is heard at once. On top
+ * of it comes the [volume] it may be heard at, from 0 to 1, which the evening out takes no notice of.
  *
  * One for each player, and so for each video. Whatever the player starts over meanwhile (a jump to
  * another place, a handle dragged in the clip editor) keeps the gain, or a loud video would start
  * loud again each time.
  */
 @OptIn(UnstableApi::class)
-internal class EvenVolumeProcessor(private val on: () -> Boolean) : BaseAudioProcessor() {
+internal class EvenVolumeProcessor(private val volume: () -> Double = { 1.0 }, private val on: () -> Boolean) : BaseAudioProcessor() {
     private val gain = PlaybackGain()
+    /** The volume the last step ended at. */
+    private var reached = 1.0
     private var level = SoundLevel(1, 1)
     private var squares = DoubleArray(1)
 
@@ -116,7 +119,8 @@ internal class EvenVolumeProcessor(private val on: () -> Boolean) : BaseAudioPro
         val width = if (floats) 4 else 2
         val out = replaceOutputBuffer(inputBuffer.remaining())
         val even = on()
-        if (!even && gain.value == 1.0) {
+        val volume = volume()
+        if (!even && gain.value == 1.0 && reached == 1.0 && volume == 1.0) {
             out.put(inputBuffer)
             out.flip()
             return
@@ -124,7 +128,7 @@ internal class EvenVolumeProcessor(private val on: () -> Boolean) : BaseAudioPro
         val step = max(1, rate / SoundLevel.STEPS_A_SECOND) * channels
         while (inputBuffer.remaining() >= width) {
             val n = min(step, inputBuffer.remaining() / width)
-            val was = gain.value
+            val was = reached
             if (even) {
                 val from = inputBuffer.position()
                 squares.fill(0.0)
@@ -133,12 +137,13 @@ internal class EvenVolumeProcessor(private val on: () -> Boolean) : BaseAudioPro
                     squares[i % channels] += v * v
                 }
                 gain.update(level.after(squares, n / channels), n.toDouble() / channels / rate)
-            } else {
+            } else if (gain.value != 1.0) {
                 // Just switched off: back to how loud it was made, within this one step.
                 gain.reset()
                 measureAfresh()
             }
-            val now = gain.value
+            val now = gain.value * volume
+            reached = now
             for (i in 0 until n) {
                 val g = was + (now - was) * (i + 1) / n
                 if (floats) out.putFloat((inputBuffer.getFloat() * g).toFloat()) else out.putShort((inputBuffer.getShort() * g).toInt().toShort())
@@ -158,6 +163,6 @@ internal fun renderersFor(context: Context, even: () -> Boolean): DefaultRendere
             DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(enableFloatOutput)
                 .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
-                .setAudioProcessors(arrayOf<AudioProcessor>(EvenVolumeProcessor(even)))
+                .setAudioProcessors(arrayOf<AudioProcessor>(EvenVolumeProcessor(on = even)))
                 .build()
     }

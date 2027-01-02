@@ -1,13 +1,14 @@
 package ceo.villa.matty.plugins.villanet
 
+import android.media.AudioRecord
 import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.sin
 
 /**
  * The debug builds' test voice: a speech-like signal in place of what the microphone hears, so
- * that an emulator can talk in a voice channel. Debug builds always build the voice audio module
- * with [onBuffer] as its buffer callback; release builds never call it.
+ * that an emulator can talk in a voice channel. In debug builds WebRTC's recording thread reads the
+ * microphone by way of [read] (`WebRtcMicrophone` in app/build.gradle.kts); release builds never call it.
  *
  * Off, the recording passes untouched. On, every buffer is overwritten with bursts of about
  * 300 ms of a harmonic tone whose pitch wanders, then 200 ms of silence, at the buffer's own rate
@@ -22,10 +23,15 @@ object VoiceTestSignal {
     private var t = 0L
     private var phase = 0.0
 
-    /** The callback WebRTC calls on its recording thread with each buffer it read. */
-    fun onBuffer(buffer: ByteBuffer, format: Int, channels: Int, sampleRate: Int, bytesRead: Int, captureTimeNs: Long): Long {
-        if (on && format == PCM_16BIT) fill(buffer, channels.coerceAtLeast(1), sampleRate, bytesRead)
-        return captureTimeNs
+    /** In place of `microphone.read(buffer, bytes)`, with its answer: how many bytes were read, or Android's error. */
+    @JvmStatic
+    fun read(microphone: AudioRecord, buffer: ByteBuffer, bytes: Int): Int = microphone.read(buffer, bytes).also {
+        heard(buffer, microphone.audioFormat, microphone.channelCount, microphone.sampleRate, it)
+    }
+
+    /** What the microphone heard is in [buffer]: [bytesRead] bytes of it. */
+    internal fun heard(buffer: ByteBuffer, format: Int, channels: Int, sampleRate: Int, bytesRead: Int) {
+        if (on && format == PCM_16BIT && bytesRead > 0) fill(buffer, channels.coerceAtLeast(1), sampleRate, bytesRead)
     }
 
     /**

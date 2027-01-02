@@ -11,10 +11,12 @@ import android.os.SystemClock
 import android.util.Log
 import ceo.villa.matty.BuildConfig
 import ceo.villa.matty.data.net.LocalNetwork
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,7 +25,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import org.webrtc.AudioTrack
 import org.webrtc.DataChannel
 import org.webrtc.DefaultVideoDecoderFactory
-import org.webrtc.DefaultVideoEncoderFactory
 import org.webrtc.EglBase
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
@@ -35,6 +36,9 @@ import org.webrtc.RtpReceiver
 import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
+import org.webrtc.VideoCodecInfo
+import org.webrtc.VideoDecoder
+import org.webrtc.VideoDecoderFactory
 import org.webrtc.VideoSink
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
@@ -83,15 +87,27 @@ object Rtc {
                 // Receive-only: no microphone processing, nothing that switches to call mode.
                 .setUseHardwareAcousticEchoCanceler(false)
                 .setUseHardwareNoiseSuppressor(false)
+                // A thread that wakes up every half minute to write the phone's volume in the log.
+                .setEnableVolumeLogger(false)
                 .createAudioDeviceModule()
+            // No encoders: a stream is only ever received.
             PeerConnectionFactory.builder()
                 .setAudioDeviceModule(adm)
-                .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
-                .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+                .setVideoDecoderFactory(StreamDecoders(DefaultVideoDecoderFactory(egl.eglBaseContext)))
                 .createPeerConnectionFactory()
                 .also { factory = it }
         }
     }
+}
+
+/**
+ * The pictures a stream can be had in: what the phone decodes, less H.265, which Jitsi's build of
+ * WebRTC has no code to receive. Looked up once: WebRTC asks at every offer.
+ */
+internal class StreamDecoders(private val phone: VideoDecoderFactory) : VideoDecoderFactory {
+    private val known by lazy { phone.supportedCodecs.filterNot { it.name.equals("H265", ignoreCase = true) }.toTypedArray() }
+    override fun getSupportedCodecs(): Array<VideoCodecInfo> = known
+    override fun createDecoder(codec: VideoCodecInfo): VideoDecoder? = phone.createDecoder(codec)
 }
 
 enum class WhepState { Idle, Connecting, Playing, Failed }
@@ -142,6 +158,8 @@ class WhepPlayer(
          * long: a glance at another app and back changes nothing. After it, only the sound is.
          */
         private const val PICTURE_OFF_AFTER_MS = 10_000L
+        /** This many checks with a picture arriving and no frame coming of it (20 s), and it is said that there is none to see. */
+        private const val PICTURE_CHECKS = 4
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -149,8 +167,6 @@ class WhepPlayer(
     /** The connection being made. Stopped with it: a closed one is never touched again. */
     private var setup: kotlinx.coroutines.Job? = null
     private val audioManager = context.getSystemService(AudioManager::class.java)
-    /** Volume the current audio focus allows (1 normally; 0 or a duck while something else talks). */
-    private var focusGain = 1.0
 
     // Like any video player: hold audio focus while the stream can be heard.
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -173,49 +189,18 @@ class WhepPlayer(
         }
         .build()
 
-    private fun setGain(g: Double) = synchronized(volumeLock) {
-        focusGain = g
-        setVolume()
-    }
+    /** The volume the audio focus allows: 1 normally, 0 or a duck while something else talks. */
+    private var gain = 1.0
+    private fun setGain(g: Double) { gain = g; setVolume() }
+    /** What goes to the speaker: nothing of a muted stream, whatever WebRTC plays of it. */
+    private fun setVolume() { tone.volume = if (muted) 0.0 else gain }
 
-    /**
-     * Setting a track's volume waits for WebRTC, and evening out does it up to fifty times a second:
-     * so it is done here, and not on the main thread, which draws Matty. [volumeLock] keeps the track
-     * and what its volume is made of from changing meanwhile, and the track from going.
-     */
-    private val volumeWork = Dispatchers.IO.limitedParallelism(1)
-    private val volumeLock = Any()
+    /** "Even out volume" is on. Read by WebRTC's playing thread. */
+    @Volatile private var evenOut = false
+    /** This session's sound on its way to the speaker: evened out, and as loud as the audio focus allows. */
+    private var tone = StreamTone { evenOut }
 
-    /** "Even out volume" is on. */
-    private var evenOut = false
-    /** Listens to this session's sound while [evenOut]: see [StreamEvenness]. */
-    private var evenness: StreamEvenness? = null
-
-    init { scope.launch { evenVolume.collect { evenOut = it; evenOutOrNot() } } }
-
-    /**
-     * Begins or ends the evening out, as [evenOut] says. While nobody hears the stream its volume is
-     * left as it is: the audio focus coming back, or being asked for again, brings it up to date ([setGain]).
-     */
-    private fun evenOutOrNot() {
-        synchronized(volumeLock) {
-            val track = audioTrack ?: return
-            if (evenOut == (evenness != null)) return
-            if (evenOut) evenness = StreamEvenness { scope.launch(volumeWork) { followEvenness() } }.also { track.addSink(it) }
-            else letGoOfEvenness()
-            setVolume()
-        }
-    }
-
-    private fun followEvenness() = synchronized(volumeLock) { if (!muted && focusGain > 0) setVolume() }
-
-    private fun letGoOfEvenness() {
-        evenness?.let { e -> audioTrack?.let { t -> runCatching { t.removeSink(e) } } }
-        evenness = null
-    }
-
-    /** What the audio focus allows, of what the evening out leaves. A muted stream stays silent whatever this says. */
-    private fun setVolume() = synchronized(volumeLock) { audioTrack?.setVolume(focusGain * (evenness?.take() ?: 1.0)) }
+    init { scope.launch { evenVolume.collect { evenOut = it } } }
 
     // Headphones unplugged or Bluetooth dropped: don't let the stream jump to the loudspeaker.
     private var noisyRegistered = false
@@ -241,8 +226,14 @@ class WhepPlayer(
     private var videoTrack: VideoTrack? = null
     private var audioTrack: AudioTrack? = null
     private var generation = 0
-    /** The answer to this session's offer, until the stream has played: only one that never did may be blocked. */
-    private var answered: String? = null
+    /** The server's answer to this session's offer. */
+    private var answer: String? = null
+    /** This session has played: only one that never did may be blocked. */
+    private var everPlayed = false
+    /** Whose stream this session is. */
+    private var playing: String? = null
+    /** The picture's half of the connection. Goes with it, and with the first look at the connection's `transceivers`. */
+    private var pictureSection: RtpTransceiver? = null
 
     /** When the picture stopped being wanted; null while it is wanted. */
     private var unwantedSince: Long? = null
@@ -278,14 +269,11 @@ class WhepPlayer(
     internal fun comeBack() = heard { sound.comeBack() }
     internal fun stayQuiet() = sound.stayQuiet()
 
-    /**
-     * After [change], the stream is heard or not as [sound] now has it. All of it is one step for the
-     * evening out: between the volume being set and the stream no longer being muted, it would find a
-     * muted stream, leave it alone, and never be told of its sound again.
-     */
+    /** After [change], the stream is heard or not as [sound] now has it. */
     private fun heard(change: () -> Unit) {
-        synchronized(volumeLock) { change() }
+        change()
         audioTrack?.setEnabled(!muted)
+        setVolume()
     }
 
     private val _picture = MutableStateFlow(true)
@@ -295,6 +283,10 @@ class WhepPlayer(
      * the stream's still).
      */
     val picture: StateFlow<Boolean> = _picture
+
+    private val _pictureFails = MutableStateFlow(false)
+    /** The stream sends a picture in a form Matty can't show, and plays for its sound: see [PictureWatch]. */
+    val pictureFails: StateFlow<Boolean> = _pictureFails
 
     /**
      * Whether anybody can see the picture: false while Matty is minimised or the screen is off,
@@ -329,6 +321,13 @@ class WhepPlayer(
         }
     }
 
+    /** Changes the connection to what [receivePicture] last asked for; it ends once it has. */
+    private var switching: kotlinx.coroutines.Job? = null
+    /** What the connection receives, as [switching] left it. */
+    private var received = true
+    /** A stream whose connection wouldn't have its picture switched: it keeps it from then on. */
+    private var unswitchable: String? = null
+
     /**
      * Starts or stops receiving the picture. Stopped, its packets are dropped as they arrive:
      * nothing is put together or decoded, and nothing of it is counted as received. Started
@@ -336,21 +335,68 @@ class WhepPlayer(
      */
     private fun receivePicture(on: Boolean) {
         val track = videoTrack ?: return
-        if (on == receiving) return
+        if (on == receiving || (!on && unswitchable == playing)) return
         receiving = on
-        if (!on) {
-            awaitingFrame.set(false)
-            runCatching { track.removeSink(firstFrameBack) }
-            _picture.value = false
-        }
-        val began = SystemClock.elapsedRealtime()
-        runCatching { track.setShouldReceive(on) }.onFailure { Log.w("Matty", "Couldn't switch the stream's picture", it) }
         if (on) {
             awaitedSince = SystemClock.elapsedRealtime()
             awaitingFrame.set(true)
             runCatching { track.addSink(firstFrameBack) }
+        } else {
+            awaitingFrame.set(false)
+            runCatching { track.removeSink(firstFrameBack) }
+            _picture.value = false
         }
-        if (BuildConfig.DEBUG) Log.d("Matty", "stream picture: ${if (on) "received again" else "no longer received (sound only)"}, switched in ${SystemClock.elapsedRealtime() - began} ms")
+        if (switching?.isActive == true) return
+        val gen = generation
+        switching = scope.launch {
+            // Asked for the other way round while this was going on: then that is next.
+            while (gen == generation && received != receiving) {
+                val to = receiving
+                val began = SystemClock.elapsedRealtime()
+                try {
+                    switchPicture(to)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (gen != generation) return@launch
+                    Log.w("Matty", "Couldn't switch the stream's picture", e)
+                    // What the connection receives now isn't known. A new one has its picture from the start, and keeps it.
+                    unswitchable = playing
+                    playing?.let { play(it) }
+                    return@launch
+                }
+                received = to
+                if (BuildConfig.DEBUG) Log.d("Matty", "stream picture: ${if (to) "received again" else "no longer received (sound only)"}, switched in ${SystemClock.elapsedRealtime() - began} ms")
+            }
+        }
+    }
+
+    /**
+     * Tells this side's end of the connection whether there is a picture to receive, by going
+     * through the offer and the answer once more. Nothing is sent: the server goes on as it
+     * was, and its one answer is taken again, with the picture switched off in it or not.
+     */
+    private suspend fun switchPicture(on: Boolean) {
+        val peer = pc ?: return
+        val answer = answer ?: return
+        val section = pictureSection ?: return
+        fun receive(direction: RtpTransceiver.RtpTransceiverDirection) = check(section.setDirection(direction)) { "WebRTC keeps the picture as it is" }
+        suspend fun agree(answer: String) {
+            peer.awaitSetLocal(peer.awaitOffer(MediaConstraints()).inStereo())
+            peer.awaitSetRemote(SessionDescription(SessionDescription.Type.ANSWER, answer))
+        }
+        if (on) {
+            receive(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY)
+            agree(answer)
+        } else {
+            // First as if the server sent another picture, so that WebRTC lets go of all it keeps of this one. It
+            // knows the packets by numbers that begin again after 65,536, and would take an H.264 picture's for old
+            // ones once half of those have gone by. So each time it begins afresh.
+            val another = withAnotherPicture(answer)
+            if (another != answer) agree(another)
+            receive(RtpTransceiver.RtpTransceiverDirection.INACTIVE)
+            agree(withoutPicture(another))
+        }
     }
 
     fun attachSink(s: VideoSink) { if (sinks.add(s)) videoTrack?.addSink(s) }
@@ -361,11 +407,16 @@ class WhepPlayer(
         stop()
         _session.value++
         val gen = ++generation
-        answered = null
+        answer = null
+        everPlayed = false
+        playing = handle
         _state.value = WhepState.Connecting
         _error.value = null
-        focusGain = 1.0
+        tone = StreamTone { evenOut }
+        gain = 1.0
         sound.begin()
+        setVolume()
+        StreamSpeaker.play(tone)
         listenForNoisy(true)
         setup = scope.launch {
             // Stopped, or another stream chosen, before this had its turn: a connection made now would be nobody's to close.
@@ -379,19 +430,19 @@ class WhepPlayer(
                 pc = peer
                 val recv = RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY)
                 peer.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, recv)
-                peer.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, recv)
+                pictureSection = peer.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, recv)
                 val constraints = MediaConstraints().apply {
                     mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
                 }
                 val offer = peer.awaitOffer(constraints)
                 if (gen != generation) return@launch
-                val munged = SessionDescription(offer.type, offer.description.replace("useinbandfec=1", "useinbandfec=1;stereo=1"))
+                val munged = offer.inStereo()
                 peer.awaitSetLocal(munged)
                 if (gen != generation) return@launch
-                val answer = api.whep(handle, munged.description)
+                val answered = withFewAddresses(api.whep(handle, munged.description))
                 if (gen != generation) return@launch
-                answered = answer
-                peer.awaitSetRemote(SessionDescription(SessionDescription.Type.ANSWER, answer))
+                answer = answered
+                peer.awaitSetRemote(SessionDescription(SessionDescription.Type.ANSWER, answered))
             } catch (t: Throwable) {
                 if (gen != generation) return@launch
                 Log.w("Matty", "WHEP failed", t)
@@ -415,14 +466,16 @@ class WhepPlayer(
         silenceWatch?.cancel()
         silenceWatch = scope.launch {
             val watch = StreamWatch(SILENCE_CHECKS, DEAD_CHECKS, PICTURE_OFF_AFTER_MS)
+            val pictures = PictureWatch(PICTURE_CHECKS)
             while (gen == generation && _state.value == WhepState.Playing) {
-                kotlinx.coroutines.delay(SILENCE_CHECK_MS)
+                delay(SILENCE_CHECK_MS)
                 val peer = pc ?: return@launch
                 if (gen != generation || _state.value != WhepState.Playing) return@launch
                 val got = runCatching { peer.received() }.getOrNull() ?: continue
                 if (gen != generation || _state.value != WhepState.Playing) return@launch
                 val look = watch.look(got.audio, got.video, unwantedSince?.let { SystemClock.elapsedRealtime() - it })
                 receivePicture(look.picture)
+                _pictureFails.value = pictures.cantBeShown(got.video, got.frames)
                 if (BuildConfig.DEBUG) Log.d("Matty", "stream watch: sound ${got.audio} B, picture ${got.video} B, ${got.frames} frames decoded; picture ${if (receiving) "received" else "not received"}${if (look.ask) "; nothing arriving, asking VillaNET" else ""}")
                 if (!look.ask) continue
                 if (!watch.answered(onAir(handle))) continue
@@ -461,6 +514,10 @@ class WhepPlayer(
     }
 
     private fun closePeer() {
+        switching?.cancel()
+        switching = null
+        received = true
+        pictureSection = null
         videoTrack?.let { t ->
             sinks.forEach { runCatching { t.removeSink(it) } }
             runCatching { t.removeSink(firstFrameBack) }
@@ -469,13 +526,13 @@ class WhepPlayer(
         awaitingFrame.set(false)
         receiving = true
         _picture.value = true
+        _pictureFails.value = false
         videoTrack = null
-        synchronized(volumeLock) {
-            letGoOfEvenness()
-            audioTrack = null
-        }
+        audioTrack = null
         pc?.let { runCatching { it.close(); it.dispose() } }
         pc = null
+        // After the connection: until that is closed it plays on, and is to be no louder than it was.
+        StreamSpeaker.stop(tone)
     }
 
     private fun observer(gen: Int, handle: String) = object : PeerConnection.Observer {
@@ -500,10 +557,10 @@ class WhepPlayer(
             scope.launch {
                 if (gen != generation || closed) return@launch
                 when (newState) {
-                    PeerConnection.PeerConnectionState.CONNECTED -> { answered = null; _state.value = WhepState.Playing; watchForSilence(gen, handle) }
+                    PeerConnection.PeerConnectionState.CONNECTED -> { everPlayed = true; _state.value = WhepState.Playing; watchForSilence(gen, handle) }
                     // 'disconnected' recovers on its own most of the time; only 'failed' is final.
                     PeerConnection.PeerConnectionState.FAILED -> {
-                        _error.value = if (answered?.let(blocked) == true) LocalNetwork.STREAM_NEEDS else "Lost the connection to this stream."
+                        _error.value = if (!everPlayed && answer?.let(blocked) == true) LocalNetwork.STREAM_NEEDS else "Lost the connection to this stream."
                         _state.value = WhepState.Failed
                         closePeer()
                         sound.end()
@@ -519,16 +576,18 @@ class WhepPlayer(
             scope.launch {
                 if (gen != generation || closed) return@launch
                 when (track) {
-                    is VideoTrack -> { videoTrack = track; sinks.forEach { track.addSink(it) } }
-                    is AudioTrack -> { audioTrack = track; track.setEnabled(!muted); setVolume(); evenOutOrNot() }
+                    // Received again, it is told of again, and is the same one: what shows it is still on it.
+                    // The receiver is the connection's own, which lets go of each of them when it is closed.
+                    is VideoTrack -> if (videoTrack == null) { videoTrack = track; sinks.forEach { track.addSink(it) } }
+                    is AudioTrack -> if (audioTrack == null) { audioTrack = track; track.setEnabled(!muted) }
                 }
             }
         }
     }
 }
 
-/** What has been received so far: the sound's bytes, the picture's, and the frames decoded. */
-private class Received(val audio: Long, val video: Long, val frames: Long)
+/** The offer, asking for the sound in both channels. */
+private fun SessionDescription.inStereo() = SessionDescription(type, description.replace("useinbandfec=1", "useinbandfec=1;stereo=1"))
 
 private suspend fun PeerConnection.received(): Received = suspendCancellableCoroutine { cont ->
     getStats { report ->

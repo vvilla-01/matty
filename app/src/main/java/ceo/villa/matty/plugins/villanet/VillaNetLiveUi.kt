@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.VideocamOff
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -666,6 +667,7 @@ private fun StreamVideo(plugin: VillaNetPlugin, s: VnStream, poster: @Composable
     val error by player.error.collectAsState()
     val session by player.session.collectAsState()
     val picture by player.picture.collectAsState()
+    val pictureFails by player.pictureFails.collectAsState()
     val held by plugin.watching.held.collectAsState()
     val waiting = held?.takeIf { it.stream.handle == s.handle }
     // A renderer per stream and per play (Try again, Resume): its first-frame signal comes once
@@ -748,11 +750,15 @@ private fun StreamVideo(plugin: VillaNetPlugin, s: VnStream, poster: @Composable
                 else -> {}
             }
             if (state == WhepState.Playing && s.paused) GlassBadge("Paused", Icons.Outlined.Pause, modifier = Modifier.align(Alignment.Center))
+            else if (state == WhepState.Playing && pictureFails) GlassBadge(PICTURE_FAILS, Icons.Outlined.VideocamOff, modifier = Modifier.align(Alignment.Center))
         }
     }
 }
 
 private const val POSTER_FADE_MS = 250
+
+/** Over the still of a stream that is heard and can't be seen. */
+private const val PICTURE_FAILS = "Matty can't show this stream's picture"
 
 /** What opens the sheet about a stream is called: its whole title, who is watching, and the rest. */
 private const val ABOUT_STREAM = "About this stream"
