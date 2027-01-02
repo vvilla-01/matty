@@ -352,9 +352,11 @@ class ChatRepository(
     fun start() {
         if (started) return
         started = true
+        peopleSince = System.currentTimeMillis()
         scope.launch { socketLoop() }
         scope.launch { socket.reconnected.collect { resync() } }
         scope.launch { typingSweeper() }
+        scope.launch { whoIsAround() }
         scope.launch { keepNameColors() }
         scope.launch { keepPeople() }
         scope.launch { startUntilReady() }
@@ -623,6 +625,7 @@ class ChatRepository(
 
     private suspend fun loadCustomEmojis() {
         if (config.value["EnableCustomEmoji"] != "true") return
+        val before = customEmojis.value
         val all = ArrayList<CustomEmoji>()
         var page = 0
         while (page < 20) {
@@ -631,7 +634,8 @@ class ChatRepository(
             if (batch.size < 200) break
             page++
         }
-        customEmojis.value = all.associateBy { it.name }
+        // One added while the answer was on its way may not be in it.
+        customEmojis.update { now -> all.associateBy { it.name } + (now - before.keys) }
     }
 
     internal suspend fun resync() {
@@ -647,6 +651,11 @@ class ChatRepository(
         refreshPlugins()
         // So may the config (and what it requires of the app): its config_changed is not replayed.
         launchSafe { rereadConfig() }
+        // Nor is who came and went, the reader's own status with it, which decides over alerts.
+        launchSafe { untilRead { refreshStatuses(users.value.keys + myId) } }
+        // Nor what people changed of themselves, nor a new emoji of the server's.
+        launchSafe { untilRead { rereadPeople() } }
+        launchSafe { untilRead { runCatchingCancellable { loadCustomEmojis() }.isSuccess } }
         // What was saved, hidden or set elsewhere meanwhile: its events are not replayed either.
         val prefs = scope.async { runCatchingCancellable { rereadPreferences() } }
         // The first requests on a network that has only just come back may still fail. Left at that, a
@@ -673,6 +682,36 @@ class ChatRepository(
             }
         }
         loadAhead()
+    }
+
+    /** Three tries for a [read] of what a fresh connection reads again: the first may still fail, as [resync] says. */
+    private suspend fun untilRead(read: suspend () -> Boolean) {
+        for (wait in listOf(0L, 2_000L, 10_000L)) {
+            startWait(wait)
+            if (read()) return
+        }
+    }
+
+    /** Since when what people changed of themselves may not have been told, by the phone's clock: the start, then the last [rereadPeople] that came. */
+    private var peopleSince = 0L
+
+    /** The people the app knows who changed since [peopleSince], and the reader: names, pictures, custom statuses. False when the server didn't answer. */
+    private suspend fun rereadPeople(): Boolean {
+        val asked = System.currentTimeMillis()
+        // By the server's clock, which is only known to the second: with a minute to spare.
+        val since = (peopleSince + client.clockOffsetMs - 60_000).coerceAtLeast(0)
+        // One told while the answer was on its way is newer than it.
+        fun came(list: List<User>) = users.update { m ->
+            m + list.filter { u -> u.username.isNotEmpty() && u.updateAt >= (m[u.id]?.updateAt ?: 0) }.associateBy { it.id }
+        }
+        for (ids in (users.value.keys - myId).chunked(100)) {
+            came(runCatchingCancellable { client.usersByIds(ids, since) }.getOrNull() ?: return false)
+        }
+        val mine = runCatchingCancellable { client.me() }.getOrNull() ?: return false
+        if (mine.updateAt >= (me.value?.updateAt ?: 0)) me.value = mine
+        came(listOf(mine))
+        peopleSince = asked
+        return true
     }
 
     /** The reader's preferences as the server has them now. */
@@ -829,12 +868,27 @@ class ChatRepository(
         }
     }
 
-    suspend fun refreshStatuses(ids: Collection<String>) {
-        if (ids.isEmpty()) return
-        ids.chunked(200).forEach { chunk ->
-            runCatchingCancellable { client.statusesByIds(chunk) }.onSuccess { list ->
-                statuses.update { it + list.associate { s -> s.userId to s.status } }
-            }
+    /** Counts the times the reader's own status was told or set here: an answer that was asked for before that is the older one. */
+    @Volatile private var ownStatusTold = 0
+
+    /** What the server answered about people's statuses; the reader's own stays as it was told or set since that was asked ([told]). */
+    private fun statusesCame(list: List<ceo.villa.matty.data.api.UserStatus>, told: Int) =
+        statuses.update { it + list.filter { s -> s.userId != myId || told == ownStatusTold }.associate { s -> s.userId to s.status } }
+
+    /** Reads the statuses of [ids]; false when one of the answers didn't come. */
+    suspend fun refreshStatuses(ids: Collection<String>): Boolean = ids.chunked(200).map { chunk ->
+        val told = ownStatusTold
+        runCatchingCancellable { client.statusesByIds(chunk) }.onSuccess { statusesCame(it, told) }.isSuccess
+    }.all { it }
+
+    /**
+     * Mattermost tells a status only to the person it is of: everybody else's is asked for again and
+     * again while Matty is in front and connected. The reader's own is left to its events.
+     */
+    internal suspend fun whoIsAround(everyMs: Long = STATUSES_MS) {
+        while (scope.isActive) {
+            delay(everyMs)
+            if (appInForeground && socket.state.value == ceo.villa.matty.data.api.SocketState.Connected) refreshStatuses(users.value.keys - myId)
         }
     }
 
@@ -843,11 +897,14 @@ class ChatRepository(
      * the answer (with when they were last active) is the caller's to keep. Null when it couldn't
      * be asked.
      */
-    suspend fun statusOf(userId: String): ceo.villa.matty.data.api.UserStatus? =
-        runCatchingCancellable { client.status(userId) }.onSuccess { s -> statuses.update { it + (s.userId to s.status) } }.getOrNull()
+    suspend fun statusOf(userId: String): ceo.villa.matty.data.api.UserStatus? {
+        val told = ownStatusTold
+        return runCatchingCancellable { client.status(userId) }.onSuccess { s -> statusesCame(listOf(s), told) }.getOrNull()
+    }
 
     suspend fun setMyStatus(status: String) {
         client.setStatus(myId, status)
+        ownStatusTold++
         statuses.update { it + (myId to status) }
     }
 
@@ -1483,6 +1540,8 @@ class ChatRepository(
     /** Matty came to the front: [loadAhead], unless a round began within [AHEAD_EVERY_MS]. */
     fun cameToFront(): Job? {
         outbox.wake()
+        // Who came and went meanwhile isn't told ([whoIsAround]).
+        launchSafe { refreshStatuses(users.value.keys - myId) }
         return loadAhead(front = true)
     }
 
@@ -2300,6 +2359,7 @@ class ChatRepository(
             "status_change" -> {
                 val uid = e.data.str("user_id") ?: return
                 val st = e.data.str("status") ?: return
+                if (uid == myId) ownStatusTold++
                 statuses.update { it + (uid to st) }
             }
             "user_updated" -> (e.data["user"] as? JsonObject)?.let { obj ->
@@ -2683,6 +2743,9 @@ private const val NO_CHANNELS = "app.channel.get_channels.not_found.app_error"
 /** In what is to be read again: each team, and the list of teams with everything in it. A team's id is neither. */
 private const val EACH_TEAM = "each"
 private const val THE_TEAMS = "teams"
+
+/** How often people's statuses are asked for while Matty is in front. */
+private const val STATUSES_MS = 60_000L
 
 /** How long a read that events asked for waits after the one before it. */
 private const val READ_AGAIN_MS = 1_000L
