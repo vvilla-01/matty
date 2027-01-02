@@ -1,9 +1,13 @@
 package ceo.villa.matty
 
+import androidx.compose.ui.unit.dp
 import ceo.villa.matty.data.api.PostMetadata
 import ceo.villa.matty.data.api.Reaction
 import ceo.villa.matty.data.repo.SendState
 import ceo.villa.matty.plugins.villanet.*
+import ceo.villa.matty.ui.Route
+import ceo.villa.matty.ui.profile.MentionBox
+import ceo.villa.matty.ui.profile.mentionBox
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -202,5 +206,50 @@ class StreamChatTest {
             assertNull("nothing new", runBlocking { api.streamChat("h", first.tag) })
             assertEquals(listOf("GET /stream-chat?handle=h", "GET /stream-chat?handle=h"), server.asked.map { it.route() })
         }
+    }
+
+    // ---- its room ----
+
+    /** What the chat itself has left, over its box, where it stands under the picture of a window [height] high under the panel's header. */
+    private fun words(width: Int, height: Int, bar: Int): Float {
+        val picture = pictureWidth(width.dp - 32.dp, height.dp, chat = true, typing = false, bar = bar.dp)
+        val rest = height.dp - picture * (9f / 16f) - 64.dp
+        return (rest - factsRoom(height.dp, rest, chat = true, bar = bar.dp) - 48.dp - 84.dp - bar.dp).value
+    }
+
+    @Test
+    fun anOpenChatHasRoomInHalfASplitScreen() {
+        // The upper half, and the lower one over a gesture bar and over three buttons.
+        for (bar in listOf(0, 24, 48)) assertTrue("a message, with a bar of $bar: ${words(411, 374, bar)}", words(411, 374, bar) >= 40f)
+        // Lower than this, the picture at its smallest and the box are all that fits.
+        for (height in 340..900 step 7) for (bar in listOf(0, 24, 48)) assertTrue("$height high over $bar", words(411, height, bar) >= 0f)
+        // On its side after full screen: the picture is beside it.
+        for (bar in listOf(0, 24)) assertTrue((212.dp - factsRoom(276.dp, 212.dp, chat = true, bar = bar.dp) - 48.dp - 84.dp - bar.dp).value >= 48f)
+    }
+
+    @Test
+    fun onAWholePhoneNothingGivesWay() {
+        val column = 379.dp
+        assertEquals("the picture is as wide as it was", column, pictureWidth(column, 800.dp, chat = true, typing = false, bar = 24.dp))
+        assertEquals(column, pictureWidth(column, 800.dp, chat = false, typing = false, bar = 24.dp))
+        assertTrue(factsRoom(800.dp, 520.dp, chat = true, bar = 24.dp) >= 200.dp)
+        // Folded away, what is said of the stream has the room that it had.
+        assertEquals(96.dp, factsRoom(374.dp, 120.dp, chat = false, bar = 24.dp))
+        assertEquals("and the picture too", 338f, pictureWidth(column, 374.dp, chat = false, typing = false, bar = 24.dp).value, 1f)
+        assertEquals("never smaller than can be made out", 160.dp, pictureWidth(column, 200.dp, chat = true, typing = false, bar = 48.dp))
+    }
+
+    // ---- Mention on a profile over it ----
+
+    @Test
+    fun aMentionGoesIntoTheBoxInView() {
+        val stream = chatDraft("h") + "|"
+        fun box(top: Route?, chat: String? = stream) = mentionBox(top, "general", threadsChannel = { if (it == "root") "town" else null }, panelsBox = { if (it == "ceo.villa.matty") chat else null })
+        assertEquals("the chat of the stream that is watched", MentionBox(stream, inView = true), box(Route.Plugin("ceo.villa.matty")))
+        assertEquals("folded away, or another tab", MentionBox("general|", inView = false), box(Route.Plugin("ceo.villa.matty"), chat = null))
+        assertEquals("another plugin's panel", MentionBox("general|", inView = false), box(Route.Plugin("other")))
+        assertEquals("a thread over the panel", MentionBox("town|root", inView = true), box(Route.Thread("root")))
+        assertNull("one that isn't here any more", box(Route.Thread("gone")))
+        assertEquals("no page, or one that covers the chat", MentionBox("general|", inView = false), box(null))
     }
 }

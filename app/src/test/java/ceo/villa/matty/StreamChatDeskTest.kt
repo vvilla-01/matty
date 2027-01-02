@@ -413,4 +413,18 @@ class StreamChatDeskTest {
         answer.complete(post("b", user = "me"))
         assertEquals(StreamTalk("other"), t)
     }
+
+    @Test
+    fun itsBoxIsInViewWhileItIsShown() {
+        assertFalse(desk.inView)
+        desk.look(eye, "h")
+        assertTrue(desk.inView)
+        desk.foreground(false)
+        assertTrue("under another window it is there still", desk.inView)
+        desk.away(eye)
+        assertFalse("folded away, or under another tab", desk.inView)
+        desk.look(eye, "h")
+        desk.close()
+        assertFalse(desk.inView)
+    }
 }

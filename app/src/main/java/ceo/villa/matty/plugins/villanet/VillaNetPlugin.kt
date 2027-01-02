@@ -1931,6 +1931,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         androidx.compose.runtime.DisposableEffect(Unit) { onDispose { poppedClip.value = null; voiceSheet.value = null } }
     }
 
+    override fun messageBox(): String? = streamChat.desk.value?.takeIf { it.inView }?.let { chatDraft(it.handle) + "|" }
+
     override fun closeOverlays() {
         poppedClip.value = null
         voiceSheet.value = null

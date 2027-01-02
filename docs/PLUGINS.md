@@ -337,7 +337,9 @@ the achievement for adding free times needs 4.16.0, and the chat of a stream nee
   message whichever of the answer and the event comes first; `PUT`, `DELETE` and `POST
   /stream-chat/reaction` change them. The `ETag` is let go of once anything changed what it stands
   for, so that the next answer is the whole chat. The messages are kept in memory only and dropped
-  with the stream; their pictures go through the app's picture cache like any others.
+  with the stream; their pictures go through the app's picture cache like any others. **Mention** on a
+  profile opened over the chat writes into the chat's own box (`MattyPlugin.messageBox`), and not into
+  the channel that was open before the panel.
   The streamer's switch is `PUT /api/v1/me/stream-chat`, shown while their own `/me` carries
   `streamChat`
 - In voice, Up next (join plans), boards, 24/7 channels, watcher faces

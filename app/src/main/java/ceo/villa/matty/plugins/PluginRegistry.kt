@@ -99,6 +99,12 @@ interface MattyPlugin {
     /** A panel shown from the channel header, the plugin hub and deep links. */
     val panel: PluginPanel? get() = null
 
+    /**
+     * The draft of the message box that the [panel] shows right now (the chat of a stream), which a
+     * mention from a profile opened over the panel goes into. Null while it shows none.
+     */
+    fun messageBox(): String? = null
+
     /** A count shown in red on the panel's button in the channel header (0 shows none). */
     @Composable
     fun panelBadge(): Int = 0

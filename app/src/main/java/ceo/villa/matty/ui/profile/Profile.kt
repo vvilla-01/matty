@@ -207,6 +207,20 @@ internal fun Modifier.circleClick(radius: androidx.compose.ui.unit.Dp, label: St
         onClick = onClick,
     )
 
+/** The message box that Mention on a profile writes into: whose [draft], and whether it is [inView] behind the sheet. */
+internal data class MentionBox(val draft: String, val inView: Boolean)
+
+/**
+ * The message box in view, with the page [top] over the app: the thread's when a thread is open, the
+ * one in a plugin's panel when it has one (the chat of a stream), else the channel's, which has to be
+ * brought into view if the member list, a page or another tab covers it.
+ */
+internal fun mentionBox(top: Route?, channelId: String?, threadsChannel: (rootId: String) -> String?, panelsBox: (pluginId: String) -> String?): MentionBox? {
+    if (top is Route.Thread) return threadsChannel(top.rootId)?.let { MentionBox("$it|${top.rootId}", inView = true) }
+    (top as? Route.Plugin)?.let { panelsBox(it.id) }?.let { return MentionBox(it, inView = true) }
+    return channelId?.let { MentionBox("$it|", inView = false) }
+}
+
 @Composable
 fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
     val repo = LocalRepo.current
@@ -314,13 +328,13 @@ fun ProfileSheet(nav: Navigator, userId: String, onDismiss: () -> Unit) {
                     ProfileAction("Message", Icons.AutoMirrored.Outlined.Chat, tile, primary = true,
                         colors = ceo.villa.matty.ui.home.accentButton(facts.look, c.isDark)) { actions.messageUser(userId) }
                     ProfileAction("Mention", Icons.Outlined.AlternateEmail, tile) {
-                        // Into the message box in view: the thread's when a thread is open, else the
-                        // channel's (brought into view if the member list or another tab covers it).
-                        val thread = (nav.top as? Route.Thread)?.rootId
-                        val key = if (thread != null) repo.posts.value[thread]?.channelId?.let { "$it|$thread" } else nav.channelId?.let { "$it|" }
-                        if (key != null && u != null) {
-                            ceo.villa.matty.ui.chat.Drafts.append(key, "@${u.username} ")
-                            if (thread == null) {
+                        val box = mentionBox(
+                            nav.top, nav.channelId, threadsChannel = { repo.posts.value[it]?.channelId },
+                            panelsBox = { id -> plugins.firstOrNull { it.id == id }?.messageBox() },
+                        )
+                        if (box != null && u != null) {
+                            ceo.villa.matty.ui.chat.Drafts.append(box.draft, "@${u.username} ")
+                            if (!box.inView) {
                                 // Search, Pinned or Channel Info may cover the chat: close them, as
                                 // opening a channel does, so the box with the mention is in view.
                                 nav.stack.clear()

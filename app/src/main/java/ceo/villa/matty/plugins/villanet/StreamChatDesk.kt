@@ -95,6 +95,9 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
         pulse()
     }
 
+    /** Whether its message box is on screen, or only covered by a sheet. */
+    val inView: Boolean get() = eyes.isNotEmpty() && handle.isNotEmpty()
+
     private val looking: Boolean get() = front && eyes.isNotEmpty() && handle.isNotEmpty()
 
     private fun pulse() {
