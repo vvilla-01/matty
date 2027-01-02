@@ -290,6 +290,176 @@ class StreamChatDeskTest {
     }
 
     @Test
+    fun aChatThatIsDeletedEveryDayGoesAtOnceAndKeepsWhatIsOnItsWay() {
+        port.chat = VnStreamChat("h", "r1", clears = 500, posts = listOf(post("a"), post("b")))
+        port.onSay = { _, _ -> throw refused("locked") }
+        desk.look(eye, "h")
+        desk.say("good morning")
+        port.onRead = { throw refused("locked") }
+        desk.heard(ChatNews("h", "", null, "r1"))
+        assertEquals("gone before anything is read again", emptyList<String>(), ids)
+        assertEquals("", t.room)
+        assertEquals("it still says when", 500L, t.clears)
+        assertEquals("the same people read it", listOf("good morning"), t.waiting.map { it.message })
+        // A chat that isn't any more, because its admin switched that off.
+        port.chat = VnStreamChat("h", "r2", posts = listOf(post("z")))
+        port.onRead = { VillaNetApi.Tagged(port.chat, null) }
+        desk.ask()
+        assertEquals(listOf("z") to 0L, ids to t.clears)
+    }
+
+    @Test
+    fun whatComesLateOfADayThatIsOverStaysAway() {
+        val read = CompletableDeferred<VillaNetApi.Tagged<VnStreamChat>?>()
+        val said = CompletableDeferred<VnChatPost?>()
+        val reacted = CompletableDeferred<VnChatPost?>()
+        val yesterday = VnStreamChat("h", "r1", clears = 500, posts = listOf(post("a", 1), post("b", 2)))
+        port.chat = yesterday
+        desk.look(eye, "h")
+        port.onSay = { _, _ -> said.await() }
+        port.onChange = { reacted.await() }
+        port.onRead = { read.await() }
+        desk.say("across")
+        desk.react("a", "tada")
+        desk.ask()
+        desk.heard(ChatNews("h", "", null, "r1", clears = 900))
+        desk.heard(ChatNews("h", "r1", post("c", 3), null))
+        assertEquals(emptyList<String>() to 900L, ids to t.clears)
+        reacted.complete(post("a", 1).copy(updateAt = 9))
+        assertEquals("the answer to a reaction", emptyList<String>(), ids)
+
+        // The read that was out has the old chat, and the one after it today's, with the message in it.
+        port.chat = VnStreamChat("h", "r2", clears = 900, posts = listOf(post("m", 20, "across", "me")))
+        port.onRead = { VillaNetApi.Tagged(port.chat, "t2") }
+        val before = port.reads().size
+        read.complete(VillaNetApi.Tagged(yesterday, "t1"))
+        assertEquals(listOf("m") to "r2", ids to t.room)
+        assertEquals(before + 1, port.reads().size)
+        said.complete(post("old", 3, "across", "me"))
+        assertEquals("where a message went is read, not guessed", listOf("m"), ids)
+        assertEquals(before + 2, port.reads().size)
+        assertTrue(t.waiting.isEmpty())
+
+        // The word of it comes after the first message of the new day.
+        desk.heard(ChatNews("h", "", null, "r1", clears = 900))
+        assertEquals(listOf("m") to "r2", ids to t.room)
+    }
+
+    /** Between the hour and the server's next look nobody has been told that the day is over, and once somebody has begun the next chat nobody is. */
+    @Test
+    fun theFirstMessageOfTheDayIsAMessageLikeAnyOther() {
+        for (before in listOf(VnStreamChat("h", "r1", clears = 900, posts = listOf(post("a", 1))), VnStreamChat("h", "", clears = 900))) for (answerFirst in listOf(true, false)) {
+            val case = "${before.room} $answerFirst"
+            desk.begin()
+            port.onRead = { VillaNetApi.Tagged(port.chat, "t1") }
+            port.chat = before
+            desk.look(eye, "h")
+            val said = CompletableDeferred<VnChatPost?>()
+            val read = CompletableDeferred<VillaNetApi.Tagged<VnStreamChat>?>()
+            port.onSay = { _, key -> said.await()?.copy(pendingPostId = key) }
+            port.onRead = { read.await() }
+            desk.say("morning")
+            val m = post("m", 20, "morning", "me")
+            val told = { desk.heard(ChatNews("h", "r2", m, null)) }
+            if (answerFirst) { said.complete(m); told() } else { told(); said.complete(m) }
+            port.chat = VnStreamChat("h", "r2", clears = 900, posts = listOf(m))
+            port.onRead = { VillaNetApi.Tagged(port.chat, "t3") }
+            assertEquals(case, listOf("m"), ids)
+            read.complete(VillaNetApi.Tagged(port.chat, "t2"))
+            assertEquals(case, listOf("m") to "r2", ids to t.room)
+            desk.heard(ChatNews("h", "r2", m.copy(message = "changed", updateAt = 30), null))
+            assertEquals(case, listOf("changed"), t.posts.map { it.message })
+            port.onChange = { m.copy(message = "changed by me", updateAt = 40) }
+            runBlocking { desk.edit("m", "changed by me") }
+            assertEquals(case, listOf("changed by me"), t.posts.map { it.message })
+        }
+    }
+
+    @Test
+    fun aReadFromBeforeTodaysChatBeganDoesNotTakeItAway() {
+        // One that was asked before the day was over, or between it and the first message.
+        val yesterday = VnStreamChat("h", "r1", clears = 900, posts = listOf(post("a", 1)))
+        for (known in listOf(true, false)) {
+            desk.begin()
+            port.onRead = { VillaNetApi.Tagged(port.chat, "t1") }
+            port.chat = yesterday
+            desk.look(eye, "h")
+            val read = CompletableDeferred<VillaNetApi.Tagged<VnStreamChat>?>()
+            port.onRead = { read.await() }
+            if (known) desk.heard(ChatNews("h", "", null, "r1", 1800)) else desk.ask()
+            desk.heard(ChatNews("h", "r2", post("m", 20), null))
+            assertEquals(listOf("m"), ids)
+            // And the next one fails.
+            port.onRead = { throw refused("store") }
+            read.complete(VillaNetApi.Tagged(if (known) VnStreamChat("h", "", clears = 1800) else yesterday, "t2"))
+            assertEquals("$known", listOf("m") to "r2", ids to t.room)
+            port.onRead = { VillaNetApi.Tagged(VnStreamChat("h", "r2", clears = 1800, posts = listOf(post("m", 20), post("n", 21))), "t3") }
+            desk.ask()
+            assertEquals(listOf("m", "n"), ids)
+        }
+    }
+
+    @Test
+    fun whatBeganAChatThatIsOverStaysAwayToo() {
+        for (reaction in listOf(false, true)) {
+            desk.begin()
+            port.onRead = { VillaNetApi.Tagged(port.chat, "t1") }
+            port.chat = VnStreamChat("h", "", clears = 900)
+            desk.look(eye, "h")
+            val answer = CompletableDeferred<VnChatPost?>()
+            port.onSay = { _, _ -> answer.await() }
+            port.onChange = { answer.await() }
+            val m = post("m", 20, "night", "me")
+            if (!reaction) desk.say("night")
+            desk.heard(ChatNews("h", "r1", m.copy(pendingPostId = t.waiting.firstOrNull()?.key.orEmpty()), null))
+            if (reaction) desk.react("m", "tada")
+            desk.heard(ChatNews("h", "", null, "r1", 1800))
+            assertEquals(emptyList<String>(), ids)
+            port.onRead = { null }
+            answer.complete(m.copy(updateAt = 30))
+            assertEquals("$reaction", emptyList<String>(), ids)
+        }
+    }
+
+    @Test
+    fun whatWasToldOfBeforeTheFirstAnswerGoesWithItsDay() {
+        port.onRead = { throw refused("store") }
+        desk.look(eye, "h")
+        desk.heard(ChatNews("h", "r1", post("a", 1), null))
+        assertEquals(listOf("a"), ids)
+        desk.heard(ChatNews("h", "", null, "r1", 1800))
+        assertEquals(emptyList<String>(), ids)
+        desk.heard(ChatNews("h", "r2", post("z", 20), null))
+        assertEquals(listOf("z"), ids)
+    }
+
+    @Test
+    fun anAnswerOfYesterdayIsNotForToday() {
+        port.chat = VnStreamChat("h", "r1", clears = 900, posts = listOf(post("a", 1)))
+        desk.look(eye, "h")
+        val reacted = CompletableDeferred<VnChatPost?>()
+        port.onChange = { reacted.await() }
+        desk.react("a", "tada")
+        port.chat = VnStreamChat("h", "r2", clears = 900, posts = listOf(post("z", 20)))
+        desk.ask()
+        reacted.complete(post("a", 1).copy(updateAt = 9))
+        assertEquals(listOf("z"), ids)
+    }
+
+    @Test
+    fun aChatThatIsOverBeforeItWasReadOnceIsReadAgain() {
+        val read = CompletableDeferred<VillaNetApi.Tagged<VnStreamChat>?>()
+        port.onRead = { read.await() }
+        desk.look(eye, "h")
+        desk.heard(ChatNews("h", "", null, "r1", clears = 900))
+        port.onRead = { VillaNetApi.Tagged(VnStreamChat("h", "", clears = 900), "t2") }
+        read.complete(VillaNetApi.Tagged(port.chat, "t1"))
+        assertTrue(t.loaded)
+        assertEquals(emptyList<String>() to "", ids to t.room)
+        assertEquals(2, port.reads().size)
+    }
+
+    @Test
     fun aMessageShowsAtOnceAndIsThereOnce() {
         val answer = CompletableDeferred<VnChatPost?>()
         desk.look(eye, "h")
