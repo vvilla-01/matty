@@ -108,6 +108,8 @@ class VillaNetClipsTest {
         val unreached = ClipOpen.Failed(CLIP_UNREACHED_WORDS)
         assertEquals(ClipShown(clip, unreached), clipShownAfter(unreached, playFailed = true, known = clip))
         assertEquals(ClipShown(null, unreached), clipShownAfter(unreached, playFailed = false, known = null))
+        // Not answered while its video plays: it plays on. If that fails as well, it is asked about again for it.
+        assertEquals(ClipShown(clip, null), clipShownAfter(unreached, playFailed = false, known = clip))
         // Played: the clip, nothing in the way.
         assertEquals(ClipShown(clip, null), clipShownAfter(found, playFailed = false, known = null))
         // Gone or locked: nothing of it is shown.
