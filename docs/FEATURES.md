@@ -419,9 +419,9 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
 - **Chatting with a stream** (Matty Plugin 4.17.0): everybody who watches can read and write in the
   chat under the picture, or beside it on a wide window, with the same messages, emoji, GIFs,
   reactions and editing as in a channel. Tap its line to fold it away and see what else is on. It
-  is in nobody's channel list, and it is deleted for good when the stream ends. A 24/7 channel's can
-  be deleted once a day instead, if your server's admin wants that (Matty Plugin 4.18.0): then the
-  empty chat says at what time, and what you are writing stays where it is. Your own stream's
+  is in nobody's channel list, and it is deleted for good when the stream ends. In a 24/7 channel's,
+  which never ends, each message can be deleted 24 hours after it was sent instead, if your server's
+  admin wants that (Matty Plugin 4.18.0): the empty chat says so. Your own stream's
   chat is on from the start: the switch on that line, or **Let people chat with my stream** in Your
   stream and accounts, turns it off for this stream and later ones. Files, threads and slash
   commands stay with your channels, and a stream from Twitch has no chat here

@@ -6,7 +6,6 @@ import ceo.villa.matty.data.api.Reaction
 import ceo.villa.matty.data.api.shallowJson
 import ceo.villa.matty.data.api.str
 import ceo.villa.matty.data.repo.SendState
-import ceo.villa.matty.ui.chat.timeLabel
 import kotlinx.serialization.json.JsonObject
 
 /*
@@ -32,13 +31,15 @@ internal data class StreamTalk(
     val handle: String = "",
     val room: String = "",
     val moderate: Boolean = false,
-    /** As [VnStreamChat.clears]. */
-    val clears: Long = 0,
+    /** As [VnStreamChat.lasts]. */
+    val lasts: Long = 0,
     val loaded: Boolean = false,
     val trouble: String? = null,
     /** Oldest first. */
     val posts: List<VnChatPost> = emptyList(),
     val waiting: List<ChatWaiting> = emptyList(),
+    /** How many messages were deleted so far: what [StreamChatDesk.isGone] says changes with it. */
+    val lost: Int = 0,
 ) {
     /** As a list that grows from the bottom draws it: newest first, and the reader's own that aren't there yet below all. */
     fun newestFirst(myId: String): List<Post> =
@@ -68,15 +69,17 @@ private fun List<ChatWaiting>.without(arrived: List<VnChatPost>): List<ChatWaiti
  * The chat after a read. The answer is the latest [CHAT_PAGE] messages: what is older than all of
  * them stays, unless this answer stands for the [whole] chat, as older ones may have been deleted
  * without a word. What it lacks otherwise is gone, unless it was told of while the read was out.
+ * Where messages go one by one ([StreamTalk.lasts]) older ones are over by the server's own times.
  */
 internal fun StreamTalk.withPage(page: VnStreamChat, meanwhile: Meanwhile, whole: Boolean = false): StreamTalk {
     val read = page.posts.filter { it.real }
     val held = if (page.room == room) posts.associateBy { it.id } else emptyMap()
     val oldest = if (whole || read.size < CHAT_PAGE) Long.MIN_VALUE else read.minOf { it.createAt }
-    val all = held.filterValues { it.createAt < oldest || it.id in meanwhile.told }.toMutableMap()
+    val over = if (page.lasts > 0 && read.isNotEmpty()) read.maxOf { it.createAt } - page.lasts else Long.MIN_VALUE
+    val all = held.filterValues { it.createAt in (over + 1)..<oldest || it.id in meanwhile.told }.toMutableMap()
     for (p in read) if (p.id !in meanwhile.deleted) all[p.id] = held[p.id]?.takeIf { it.updateAt > p.updateAt } ?: p
     val list = all.values.sortedWith(inOrder).takeLast(CHAT_KEPT)
-    return copy(room = page.room, moderate = page.moderate, clears = page.clears, loaded = true, trouble = null, posts = list, waiting = waiting.without(list))
+    return copy(room = page.room, moderate = page.moderate, lasts = page.lasts, loaded = true, trouble = null, posts = list, waiting = waiting.without(list))
 }
 
 /** The chat with one message more, or a newer look at one it has. */
@@ -97,21 +100,18 @@ internal fun StreamTalk.reacted(id: String, me: String, emoji: String, on: Boole
 internal fun StreamTalk.reactedBy(id: String, me: String, emoji: String): Boolean =
     posts.firstOrNull { it.id == id }?.metadata?.reactions.orEmpty().any { it.userId == me && it.emojiName == emoji }
 
-/** What a chat without a message says. One that is deleted every day says at what time, this phone's. */
-internal fun chatHello(clears: Long): String =
-    "Everybody who watches can read and write here. It's deleted ${if (clears > 0) "every day at ${timeLabel(clears)}" else "when the stream ends"}."
+/** What a chat without a message says. */
+internal fun chatHello(lasts: Long): String =
+    "Everybody who watches can read and write here. " + if (lasts > 0) "Messages are deleted after ${Math.round(lasts / 3_600_000.0)} hours." else "It's deleted when the stream ends."
 
-/** What the event `stream_chat` says: one of [post] and [deleted], which is the last chat itself where all of it went while its stream goes on. */
-internal class ChatNews(val handle: String, val room: String, val post: VnChatPost?, val deleted: String?, /** As [VnStreamChat.clears], of the chat after that one. */ val clears: Long = 0) {
-    /** The chat that is over, if that is what it says. */
-    val over: String? get() = deleted.takeIf { room.isEmpty() }
-}
+/** What the event `stream_chat` says: one of [post] and [deleted]. */
+internal class ChatNews(val handle: String, val room: String, val post: VnChatPost?, val deleted: String?)
 
 /** Null for anything else than the contract has. */
 internal fun chatNews(data: JsonObject): ChatNews? {
     val handle = data.str("handle") ?: return null
     val room = data.str("room") ?: return null
-    data.str("deleted")?.takeIf { it.isNotEmpty() }?.let { return ChatNews(handle, room, null, it, data.str("clears")?.toLongOrNull() ?: 0) }
+    data.str("deleted")?.takeIf { it.isNotEmpty() }?.let { return ChatNews(handle, room, null, it) }
     val post = data.str("post")?.let { runCatching { MattermostJson.decodeFromString(VnChatPost.serializer(), shallowJson(it)) }.getOrNull() }
     return if (post == null || post.id.isEmpty()) null else ChatNews(handle, room, post, null)
 }

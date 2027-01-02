@@ -340,9 +340,10 @@ the achievement for adding free times needs 4.16.0, and the chat of a stream nee
   with the stream; their pictures go through the app's picture cache like any others. **Mention** on a
   profile opened over the chat writes into the chat's own box (`MattyPlugin.messageBox`), and not into
   the channel that was open before the panel.
-  From 4.18.0 a 24/7 channel's chat can be deleted once a day while its stream goes on. `clears` in the
-  answer says when next, for the words in an empty chat, and the event then has an empty `room` and
-  the old one in `deleted`: the messages go at once, and the draft and what is on its way stay.
+  From 4.18.0 each message in a 24/7 channel's chat can be deleted 24 hours after it was sent while the
+  chat goes on. `lasts` in the answer says so, for the words in an empty chat; the messages go by the same
+  `deleted` in the event as any other. Somebody who is changing one just then keeps what they typed, as a
+  new message to send.
   The streamer's switch is `PUT /api/v1/me/stream-chat`, shown while their own `/me` carries
   `streamChat`
 - In voice, Up next (join plans), boards, 24/7 channels, watcher faces
