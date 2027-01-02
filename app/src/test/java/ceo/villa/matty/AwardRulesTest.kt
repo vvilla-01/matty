@@ -49,6 +49,8 @@ class AwardRulesTest {
 
     private val times = VnAchievementKind("freetimes", "Free times", "once", listOf(1), listOf("Added free times"))
 
+    private val accounts = listOf("steam" to "Steam", "twitch" to "Twitch", "hytale" to "Hytale").map { (id, name) -> VnAchievementKind(id, name, "account", listOf(1), listOf("Connected $name")) }
+
     private fun held(vararg ids: String) = ids.map { VnAwardHeld(id = it, kind = it.substringBefore(':'), label = it) }
 
     @Test
@@ -180,6 +182,21 @@ class AwardRulesTest {
         // The quickest there is, for a board nobody is on yet; a server that checks no app has none to open.
         assertEquals("The quickest is opening the official Matty app.", quickest(listOf(hours, phone)))
         assertEquals("The first comes at 10 hours streamed or watched.", quickest(listOf(hours, radio)))
+    }
+
+    @Test
+    fun anAccountIsConnectedOrItIsNotAndEachServiceHasItsOwn() {
+        accounts.forEach { kind ->
+            assertEquals("Connected", stepShort(kind, 1))
+            assertEquals(kind.name to "Connected their ${kind.name} account", familyHead(kind) to familyCounts(kind))
+            assertEquals(kind.name, awardNameOf("ach:${kind.id}", accounts, emptyList()))
+            val without = progressRows(listOf(kind), emptyList(), listOf(VnProgress(kind.id, 0, 1))).single()
+            assertEquals("Next: Connected ${kind.name}" to "Connect your ${kind.name} account to get it", without.title to without.words)
+            val member = progressRows(listOf(kind), emptyList(), listOf(VnProgress(kind.id, 0, 1)), linked = false).single()
+            assertEquals("only linked people can", "Link your stream, then connect your ${kind.name} account to get it", member.words)
+            val with = progressRows(listOf(kind), listOf(VnStepHeld(kind.id, 1)), listOf(VnProgress(kind.id, 1, 0))).single()
+            assertEquals("Connected ${kind.name}" to "All done", with.title to with.words)
+        }
     }
 
     @Test

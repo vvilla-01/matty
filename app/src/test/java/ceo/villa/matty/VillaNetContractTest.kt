@@ -609,14 +609,14 @@ class VillaNetContractTest {
         // are the server's; the app gives each a tile with its figures and nothing more.
         val tiles = VillaNetAwardLogic.tilesFor(b, "u-bob")
         assertEquals(
-            listOf("Runner-up", "Champion", "Top Snooper", "Best Clipper", "Biggest fan of Dave", "On the podium 1 month", "Added free times", "Official Matty for Android", "Monthly champion", "Monthly runner-up"),
+            listOf("Runner-up", "Champion", "Top Snooper", "Best Clipper", "Biggest fan of Dave", "On the podium 1 month", "Added free times", "Connected Steam", "Connected Twitch", "Official Matty for Android", "Monthly champion", "Monthly runner-up"),
             tiles.map { it.title },
         )
         assertEquals(
-            listOf("All time · 1h", "${b.monthLabel} · 10m", "All time · 25h watching others", "All time · 12 upvotes on 3 clips", "25 hours watching", "Achievement", "Achievement", "Achievement"),
-            tiles.take(8).map { it.detail },
+            listOf("All time · 1h", "${b.monthLabel} · 10m", "All time · 25h watching others", "All time · 12 upvotes on 3 clips", "25 hours watching", "Achievement", "Achievement", "Achievement", "Achievement", "Achievement"),
+            tiles.take(10).map { it.detail },
         )
-        assertEquals(List(10) { 1 }, tiles.map { it.count })
+        assertEquals(List(12) { 1 }, tiles.map { it.count })
         // And who is whose biggest fan, the other way round, from the list.
         assertEquals("Bob Turner", VillaNetAwardLogic.biggestFan(b, "u-dave")?.fan)
         assertTrue(VillaNetAwardLogic.tilesFor(b, "u-nobody").isEmpty())
@@ -1033,13 +1033,16 @@ class VillaNetContractTest {
         assertEquals(Triple("u-bob", 12, 3), b.bestClipper?.let { Triple(it.userId, it.upvotes, it.clips) })
         assertEquals("a clip by its id, asked for only by those who may watch it", "00000000000000a1", b.bestClipper?.bestClip?.id)
         // The achievements there are, with the server's name for every step, and who stands on which.
-        assertEquals(listOf("streamed" to "hours", "podium" to "months", "freetimes" to "once", "android" to "app", "plasma" to "app"), b.achievementKinds.map { it.id to it.unit })
+        assertEquals(listOf("streamed" to "hours", "podium" to "months", "freetimes" to "once", "steam" to "account", "twitch" to "account", "hytale" to "account", "android" to "app", "plasma" to "app"), b.achievementKinds.map { it.id to it.unit })
         b.achievementKinds.forEach { assertEquals("a name for every step of ${it.id}", it.tiers.size, it.names.size) }
         assertEquals(listOf("u-bob", "u-dave"), ladder(b.achievementKinds[1], b.achievements).last().people.map { it.userId })
         assertEquals("On the podium 1 month", stepName(b.achievementKinds[1], 1))
         val times = b.achievementKinds.single { it.id == "freetimes" }
         assertEquals("Free times" to "Added free times", times.name to stepName(times, 1))
         assertEquals("that they were added, and nothing of them", listOf("u-bob"), ladder(times, b.achievements).single().people.map { it.userId })
+        val connected = b.achievementKinds.filter { it.unit == "account" }
+        assertEquals(listOf("Connected Steam", "Connected Twitch", "Connected Hytale"), connected.map { stepName(it, 1) })
+        assertEquals(listOf(listOf("u-bob", "u-dave"), listOf("u-bob"), listOf("u-dave")), connected.map { kind -> ladder(kind, b.achievements).single().people.map { it.userId } })
         assertEquals("Matty Plasma", b.achievementKinds.last().name)
         assertEquals(listOf("u-dave"), ladder(b.achievementKinds.last(), b.achievements).single().people.map { it.userId })
         assertEquals(listOf(BoardTab.Streamers, BoardTab.Snoopers, BoardTab.Clippers, BoardTab.Achievements), boardTabs(b, clipsOn = false, chatOn = false, own = false))

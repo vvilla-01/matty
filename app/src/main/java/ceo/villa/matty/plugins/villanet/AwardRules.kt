@@ -18,11 +18,12 @@ internal const val AWARD_NOT_HELD = "Not yours right now"
 internal fun stepName(kind: VnAchievementKind, tier: Int): String =
     kind.names.getOrNull(minOf(kind.names.size, tier).coerceAtLeast(1) - 1)?.ifBlank { null } ?: kind.name
 
-/** A step in a word, for a ladder: "250 h", "6 months", "100"; for what is done once and has the one, "Added" free times and an "Official" app. */
+/** A step in a word, for a ladder: "250 h", "6 months", "100"; for what is done once and has the one, "Added" free times, a "Connected" account and an "Official" app. */
 internal fun stepShort(kind: VnAchievementKind, step: Long): String = when (kind.unit) {
     "months" -> counted(step, "month")
     "thumbs" -> "$step"
     "once" -> "Added"
+    "account" -> "Connected"
     "app" -> "Official"
     else -> "$step h"
 }
@@ -34,7 +35,7 @@ internal fun unitOf(kind: VnAchievementKind, count: Long): String = when (kind.u
     else -> if (count == 1L) "hour" else "hours"
 }
 
-/** What a family is listed under: "On air", "Podium", or an official app's or a 24/7 channel's own name. */
+/** What a family is listed under: "On air", "Podium", or a service's, an official app's or a 24/7 channel's own name. */
 internal fun familyHead(kind: VnAchievementKind): String = when (kind.id) {
     "streamed" -> "On air"
     "snooped" -> "Snooper"
@@ -50,6 +51,7 @@ internal fun familyCounts(kind: VnAchievementKind): String = when (kind.id) {
     "podium" -> "Months ended on a podium"
     "thumbs" -> "Thumbs up on their clips"
     "freetimes" -> "Added their free times"
+    "steam", "twitch", "hytale" -> "Connected their ${kind.name} account"
     "android", "plasma" -> "Opened the official app"
     else -> "Hours watching"
 }
@@ -105,7 +107,7 @@ internal fun moved(choice: List<String>, id: String, by: Int): List<String> {
 }
 
 /** How far along one family the reader is: [tier] steps reached, and [value] of the [next] step (0 once there is none left). */
-internal data class StepProgress(val kind: VnAchievementKind, val tier: Int, val value: Long?, val next: Long) {
+internal data class StepProgress(val kind: VnAchievementKind, val tier: Int, val value: Long?, val next: Long, val linked: Boolean = true) {
     /** The share of the way to the next step, by the same figures as [words]; null while they aren't known. */
     val share: Float? get() = when {
         value == null -> null
@@ -115,7 +117,8 @@ internal data class StepProgress(val kind: VnAchievementKind, val tier: Int, val
 
     /**
      * "62 of 100 hours", or that there is nothing left to reach; null while the figures aren't
-     * known. Free times are added and an app is opened, or they aren't, so there it is what to do.
+     * known. Free times are added, an account is connected and an app is opened, or they aren't,
+     * so there it is what to do. Only a [linked] reader can connect an account.
      * Whoever reads this has Matty for Android open, so what that one waits for is the server's
      * check of it.
      */
@@ -123,6 +126,7 @@ internal data class StepProgress(val kind: VnAchievementKind, val tier: Int, val
         value == null -> null
         next <= 0 -> "All done"
         kind.unit == "once" -> "Add your free times to get it"
+        kind.unit == "account" -> if (linked) "Connect your ${kind.name} account to get it" else "Link your stream, then connect your ${kind.name} account to get it"
         kind.id == "android" -> "Yours once this phone's Matty passes the app check in Settings > Verification"
         kind.unit == "app" -> "Open the official app on your computer to get it"
         else -> "$value of $next ${unitOf(kind, next)}"
@@ -135,14 +139,14 @@ internal data class StepProgress(val kind: VnAchievementKind, val tier: Int, val
 /**
  * The reader's own progress, family by family: from [progress] once the server has answered, and
  * until then (null) only the step the boards say they hold ([have]), with no figure, rather than
- * "0 of 10 hours" for somebody at 250.
+ * "0 of 10 hours" for somebody at 250. [linked] is whether the reader has linked their stream.
  */
-internal fun progressRows(kinds: List<VnAchievementKind>, have: List<VnStepHeld>, progress: List<VnProgress>?): List<StepProgress> = kinds.map { kind ->
-    if (progress == null) StepProgress(kind, have.firstOrNull { it.id == kind.id }?.tier ?: 0, null, 0)
+internal fun progressRows(kinds: List<VnAchievementKind>, have: List<VnStepHeld>, progress: List<VnProgress>?, linked: Boolean = true): List<StepProgress> = kinds.map { kind ->
+    if (progress == null) StepProgress(kind, have.firstOrNull { it.id == kind.id }?.tier ?: 0, null, 0, linked)
     else {
         val mine = progress.firstOrNull { it.id == kind.id }
         val value = (mine?.value ?: 0).coerceAtLeast(0)
-        StepProgress(kind, kind.tiers.count { value >= it }, value, mine?.next ?: kind.tiers.firstOrNull() ?: 0)
+        StepProgress(kind, kind.tiers.count { value >= it }, value, mine?.next ?: kind.tiers.firstOrNull() ?: 0, linked)
     }
 }
 

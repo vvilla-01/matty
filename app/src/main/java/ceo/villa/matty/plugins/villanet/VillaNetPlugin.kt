@@ -836,6 +836,8 @@ class VillaNetPlugin(private val c: AppContainer) : MattyPlugin {
         // the moment access does. The clips too, which are for readers who may watch. (The
         // snapshot stays in hand, and what it said of the clips is still where they start.)
         if (!next.canWatch) { accountsJob?.cancel(); showAccounts(null, null); shelf?.clear(keepFollowing = true) } else derive()
+        // And the boards, which say who has connected an account to whoever isn't locked.
+        if (boardsTurned(before, next)) { if (closed()) boardShelf?.clear() else boardShelf?.startOver() }
         seedKept(next)
         features.forEach { it.accessShown(next) }
     }

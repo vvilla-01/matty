@@ -4,8 +4,10 @@ import ceo.villa.matty.plugins.villanet.BOARDS_FRESH_MS
 import ceo.villa.matty.plugins.villanet.BoardsHeld
 import ceo.villa.matty.plugins.villanet.BoardsShelf
 import ceo.villa.matty.plugins.villanet.VillaNetApi
+import ceo.villa.matty.plugins.villanet.VnAccess
 import ceo.villa.matty.plugins.villanet.VnBoards
 import ceo.villa.matty.plugins.villanet.VnLeader
+import ceo.villa.matty.plugins.villanet.boardsTurned
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -17,6 +19,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -91,6 +94,59 @@ class VillaNetBoardsTest {
         f.now += BOARDS_FRESH_MS - 1
         f.shelf.lookedAt()
         f.noCallWithin(30)
+        f.shelf.close()
+    }
+
+    @Test
+    fun theCopyGoesTheMomentTheReaderIsLockedOrNoLongerIs() = runBlocking {
+        fun access(word: String) = VnAccess(access = word)
+        assertTrue(boardsTurned(access("linked"), access("locked")))
+        assertTrue(boardsTurned(access("letIn"), access("locked")))
+        assertTrue(boardsTurned(access("locked"), access("linked")))
+        assertFalse(boardsTurned(access("letIn"), access("linked")))
+        assertFalse(boardsTurned(access("locked"), access("locked")))
+        assertFalse("the first answer", boardsTurned(null, access("locked")))
+
+        val f = Fixture(this)
+        // Nobody has looked: nothing to let go of, and nothing is asked.
+        f.shelf.startOver()
+        f.noCallWithin(30)
+
+        f.shelf.lookedAt()
+        f.nextCall()
+        f.settle()
+        // Gone before the answer, which is asked for whole though the copy's version still stands.
+        f.boards = boardsOf("v1", 10); f.tag = "\"locked\""
+        f.shelf.startOver()
+        assertNull(f.held.value.boards)
+        assertEquals("(no tag)", f.nextCall())
+        f.settle()
+        assertEquals(10L, f.held.value.boards?.allTime?.single()?.seconds)
+
+        // An answer on its way from before brings nothing back.
+        val gate = CompletableDeferred<Unit>()
+        f.gate = gate
+        f.now += BOARDS_FRESH_MS
+        f.boards = boardsOf("v1", 90); f.tag = "\"before\""
+        f.shelf.lookedAt()
+        f.nextCall()
+        f.gate = null
+        f.boards = boardsOf("v1", 20); f.tag = "\"after\""
+        f.shelf.startOver()
+        assertEquals("(no tag)", f.nextCall())
+        gate.complete(Unit)
+        f.settle()
+        assertEquals(20L, f.held.value.boards?.allTime?.single()?.seconds)
+
+        // Minimised: gone at once all the same, and read when they come back.
+        f.onScreen = false
+        f.shelf.startOver()
+        assertNull(f.held.value.boards)
+        f.noCallWithin(30)
+        f.onScreen = true
+        f.shelf.cameBack()
+        assertEquals("(no tag)", f.nextCall())
+        f.settle()
         f.shelf.close()
     }
 

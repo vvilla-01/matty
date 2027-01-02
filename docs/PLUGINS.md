@@ -237,7 +237,8 @@ need 4.4.0, last online and Twitch inside Matty need 4.6.0, the kept top clips n
 levels, looks, the WHIP address, members, voice over TCP, the phone's `bye`, announcements and the
 history cleanup need 4.8.0, changing the plugin's settings needs 4.10.0, the reader's own stream
 and accounts need 4.11.0, free times need 4.14.0, a bearer token made by the server needs 4.15.0,
-the achievement for adding free times needs 4.16.0, and the chat of a stream needs 4.17.0. It covers:
+the achievement for adding free times needs 4.16.0, the chat of a stream needs 4.17.0, and the
+achievements for connecting Steam, Twitch and Hytale need 4.18.0. It covers:
 
 - The client contract it shares with the plugin (the plugin's `contract/README.md`): the app is
   written for one revision of it, says so when the server's plugin is older ("Matty Plugin needs an
