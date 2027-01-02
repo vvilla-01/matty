@@ -128,7 +128,6 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
                     // From before that chat was over.
                     missed = true
                 } else {
-                    if (answer.value.room != _talk.value.room && answer.value.clears > 0) forget()
                     tag = answer.tag.takeIf { gap.told.isEmpty() && gap.deleted.isEmpty() }
                     port.meet(answer.value.posts)
                     _talk.update { it.withPage(answer.value, gap, whole) }
@@ -154,7 +153,7 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
         val now = _talk.value
         news.over?.let { over ->
             // All of it. Another chat may have begun by now, and that one stays.
-            if (over == now.room) next("", news.clears.takeIf { it > 0 } ?: now.clears)
+            if (over == now.room) _talk.value = now.next("", news.clears.takeIf { it > 0 } ?: now.clears)
             gone += over
             tag = null
             ask()
@@ -163,7 +162,7 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
         if (news.room in gone) return
         if (news.room != now.room) {
             // The first message of a chat that had none, or a chat that ended and may have begun again.
-            if (now.loaded) next(news.room, now.clears)
+            if (now.loaded) _talk.value = now.next(news.room, now.clears)
             tag = null
             // Where nothing could be read yet the beat asks again, not every message that somebody writes.
             if (now.loaded || reading != null) ask()
@@ -177,13 +176,10 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
     }
 
     /** Another chat of the same stream: what is on its way to it stays. */
-    private fun next(room: String, clears: Long) {
-        if (clears > 0) forget()
-        _talk.update { StreamTalk(it.handle, room = room, moderate = it.moderate, clears = clears, loaded = true, waiting = it.waiting) }
-    }
+    private fun StreamTalk.next(room: String, clears: Long) = StreamTalk(handle, room = room, moderate = moderate, clears = clears, loaded = true, waiting = waiting)
 
-    /** The day of what is here is over, and no late answer about one of these messages brings it back. */
-    private fun forget() = _talk.value.posts.mapTo(gone) { it.id }
+    /** What was asked about a message of the chat [room] may be answered when that one is over. Nobody wants the message in the next one. */
+    private fun isOver(room: String): Boolean = room in gone || _talk.value.room.let { it.isNotEmpty() && room.isNotEmpty() && it != room }
 
     /*
      * What is here is no longer the last answer after either of these. With its tag the server would
@@ -245,8 +241,9 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
     /** Throws what is in the way, for the message box to say. */
     suspend fun edit(id: String, message: String) {
         val of = handle
+        val room = _talk.value.room
         val there = port.edit(of, id, message) ?: return
-        if (of == handle) put(there)
+        if (of == handle && !isOver(room)) put(there)
     }
 
     fun delete(id: String) {
@@ -266,12 +263,13 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
     /** Puts [emoji] on a message or takes it back: shown at once, and put right by the server's answer. */
     fun react(id: String, emoji: String) {
         val of = handle
+        val room = _talk.value.room
         val on = !_talk.value.reactedBy(id, port.myId, emoji)
         _talk.update { it.reacted(id, port.myId, emoji, on, port.now()) }
         scope.launch {
             try {
                 val there = port.react(of, id, emoji, on)
-                if (of == handle && there != null) put(there)
+                if (of == handle && there != null && !isOver(room)) put(there)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
