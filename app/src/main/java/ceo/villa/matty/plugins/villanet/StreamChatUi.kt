@@ -210,7 +210,8 @@ internal fun StreamChat(plugin: VillaNetPlugin, host: PluginHost, s: VnStream, a
                 else -> CenteredLoading(Modifier.align(Alignment.Center), size = 32.dp)
             }
             NewestPill(
-                news.count > 0, news.words, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 4.dp),
+                // A list that emptied itself doesn't count any more.
+                rows.isNotEmpty() && news.count > 0, news.words, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 4.dp),
                 actionLabel = "Jump to the newest message", role = Role.Button, announce = true,
             ) { scope.launch { list.glideToPresent() } }
         }

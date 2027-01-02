@@ -480,7 +480,8 @@ class VillaNetContractTest {
         val daily = decoded("stream-chat-daily.json", VnStreamChat.serializer())
         assertEquals(0L to 1_791_255_600_000L, chat.clears to daily.clears)
         val over = checkNotNull(chatNews(Json.parseToJsonElement(fixture("event-stream-chat-over.json")).jsonObject))
-        assertEquals(listOf(daily.handle, "", daily.room), listOf(over.handle, over.room, over.deleted))
+        assertEquals(listOf(daily.handle, daily.room), listOf(over.handle, over.over))
+        assertEquals("and when the next one goes, a day later", daily.clears + 86_400_000L, over.clears)
 
         // Said by the stream, and to its streamer by their own document: only where the server has chats.
         assertTrue(decoded("snapshot.json", VnSnapshot.serializer()).streams.any { it.chat })

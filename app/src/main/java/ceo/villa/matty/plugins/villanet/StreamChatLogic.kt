@@ -102,13 +102,16 @@ internal fun chatHello(clears: Long): String =
     "Everybody who watches can read and write here. It's deleted ${if (clears > 0) "every day at ${timeLabel(clears)}" else "when the stream ends"}."
 
 /** What the event `stream_chat` says: one of [post] and [deleted], which is the last chat itself where all of it went while its stream goes on. */
-internal class ChatNews(val handle: String, val room: String, val post: VnChatPost?, val deleted: String?)
+internal class ChatNews(val handle: String, val room: String, val post: VnChatPost?, val deleted: String?, /** As [VnStreamChat.clears], of the chat after that one. */ val clears: Long = 0) {
+    /** The chat that is over, if that is what it says. */
+    val over: String? get() = deleted.takeIf { room.isEmpty() }
+}
 
 /** Null for anything else than the contract has. */
 internal fun chatNews(data: JsonObject): ChatNews? {
     val handle = data.str("handle") ?: return null
     val room = data.str("room") ?: return null
-    data.str("deleted")?.takeIf { it.isNotEmpty() }?.let { return ChatNews(handle, room, null, it) }
+    data.str("deleted")?.takeIf { it.isNotEmpty() }?.let { return ChatNews(handle, room, null, it, data.str("clears")?.toLongOrNull() ?: 0) }
     val post = data.str("post")?.let { runCatching { MattermostJson.decodeFromString(VnChatPost.serializer(), shallowJson(it)) }.getOrNull() }
     return if (post == null || post.id.isEmpty()) null else ChatNews(handle, room, post, null)
 }
