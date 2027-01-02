@@ -64,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -151,12 +152,9 @@ private fun SoundMakingScreen(plugin: VillaNetPlugin, host: PluginHost, maker: S
             }
             onDispose {}
         }
-        DisposableEffect(view, d.recording) {
-            view.keepScreenOn = d.recording
-            onDispose { view.keepScreenOn = false }
-        }
         Column(
-            Modifier.fillMaxSize().background(c.background).windowInsetsPadding(WindowInsets.safeDrawing).semantics { paneTitle = "New sound" },
+            Modifier.fillMaxSize().background(c.background).windowInsetsPadding(WindowInsets.safeDrawing).semantics { paneTitle = "New sound" }
+                .then(if (d.recording) Modifier.keepScreenOn() else Modifier),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

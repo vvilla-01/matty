@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -94,10 +95,10 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import ceo.villa.matty.container
 import ceo.villa.matty.data.net.VideoStill
@@ -412,7 +413,6 @@ private class DraftPreview(val player: ExoPlayer, private val e: ClipEditing) {
     }
 }
 
-@OptIn(UnstableApi::class)
 /**
  * What the preview's player holds in memory. It plays the chosen part over and over, so the last
  * minute of what it has played stays: a part of up to a minute is loaded once. And it loads 15
@@ -422,6 +422,7 @@ private class DraftPreview(val player: ExoPlayer, private val e: ClipEditing) {
 internal fun draftLoadControl(): LoadControl =
     DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 15_000, 1_000, 2_000).setBackBuffer(60_000, true).build()
 
+@OptIn(UnstableApi::class)
 @Composable
 private fun rememberDraftPreview(plugin: VillaNetPlugin, maker: ClipMaker, e: ClipEditing, draft: VnDraft, api: VillaNetApi): DraftPreview {
     val context = LocalContext.current
@@ -434,8 +435,8 @@ private fun rememberDraftPreview(plugin: VillaNetPlugin, maker: ClipMaker, e: Cl
             .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(http))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
-            .build().apply {
             .setLoadControl(draftLoadControl())
+            .build().apply {
                 setMediaItem(MediaItem.fromUri(url))
                 repeatMode = Player.REPEAT_MODE_ONE
                 seekTo(e.positionMs)
@@ -577,14 +578,11 @@ private fun ClipEditor(plugin: VillaNetPlugin, host: PluginHost, maker: ClipMake
             onDispose {}
         }
         val awake = preview?.playing == true
-        DisposableEffect(view, awake) {
-            view.keepScreenOn = awake
-            onDispose { view.keepScreenOn = false }
-        }
         val conf = LocalConfiguration.current
         val side = conf.screenWidthDp > conf.screenHeightDp && conf.screenWidthDp >= 600
         Column(
-            Modifier.fillMaxSize().background(c.background).windowInsetsPadding(WindowInsets.safeDrawing).semantics { paneTitle = "New clip" },
+            Modifier.fillMaxSize().background(c.background).windowInsetsPadding(WindowInsets.safeDrawing).semantics { paneTitle = "New clip" }
+                .then(if (awake) Modifier.keepScreenOn() else Modifier),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
