@@ -72,7 +72,7 @@ object Markdown {
     internal const val MOST_BLOCKS = 1_500
 
     /** How many columns a table is drawn with; what a wider row holds beyond them stays in its last cell. */
-    internal const val MOST_COLUMNS = 30
+    internal const val MOST_COLUMNS = 40
 
     /** What a picture takes of that beside its own place: each is asked for and held, so one message has 150 of them. */
     private const val PICTURE_ROOM = 9

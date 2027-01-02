@@ -106,7 +106,7 @@ data class NotifyProps(
 )
 
 /** What an emoji can be called; anything else in a status is no emoji. */
-private val EMOJI_NAME = Regex("[A-Za-z0-9_+-]{1,64}")
+private val EMOJI_NAME = Regex("[A-Za-z0-9_+-]{1,80}")
 
 @Serializable
 data class CustomStatus(

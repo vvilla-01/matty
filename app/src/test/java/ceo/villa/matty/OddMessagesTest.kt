@@ -290,12 +290,15 @@ class OddMessagesTest {
         val many = Markdown.parse((1..4_000).joinToString("\n") { "- $it" })
         assertTrue(words(many.last()).endsWith("- 4000"))
         // A wide table has so many columns and no more, and its last one what the others have no room for.
-        val wide = Markdown.parse((1..40).joinToString("|") + "\n" + "-|".repeat(40) + "\n" + (41..80).joinToString("|")).single() as MdBlock.Table
+        val wide = Markdown.parse((1..50).joinToString("|") + "\n" + "-|".repeat(50) + "\n" + (51..100).joinToString("|")).single() as MdBlock.Table
         fun cell(c: List<MdInline>) = (c.single() as MdInline.Text).text
         assertEquals(List(2) { Markdown.MOST_COLUMNS }, listOf(wide.header.size, wide.rows.single().size))
-        assertEquals("29", cell(wide.header[28]))
-        assertEquals((30..40).joinToString(" | "), cell(wide.header.last()))
-        assertEquals((70..80).joinToString(" | "), cell(wide.rows.single().last()))
+        assertEquals("39", cell(wide.header[38]))
+        assertEquals((40..50).joinToString(" | "), cell(wide.header.last()))
+        assertEquals((90..100).joinToString(" | "), cell(wide.rows.single().last()))
+        // A month has room in one: a name, 31 days and their sum.
+        val month = Markdown.parse("Name|" + (1..31).joinToString("|") + "|Sum\n" + "-|".repeat(33) + "\nKim|" + "x|".repeat(31) + "31").single() as MdBlock.Table
+        assertEquals(listOf("31", "Sum", "31"), listOf(cell(month.header[31]), cell(month.header[32]), cell(month.rows.single()[32])))
         // The line everybody reads first is the last to lose its looks.
         val long1 = Markdown.parse("|**Team**|:x:|\n|-|-|\n" + "|:x:|:o:|\n".repeat(600)).first() as MdBlock.Table
         assertEquals(listOf(listOf(MdInline.Bold(listOf(MdInline.Text("Team")))), listOf(MdInline.Emoji("x"))), long1.header)
@@ -488,8 +491,8 @@ class OddMessagesTest {
 
     @Test fun aStatusHasAnEmojiOrNone() {
         fun status(emoji: String, text: String = "away") = User(id = "u", props = mapOf("customStatus" to buildJsonObject { put("emoji", emoji); put("text", text) }.toString())).customStatus
-        for (name in listOf("tada", "+1", "woman_technologist_light_skin_tone", "e-mail", "x".repeat(64))) assertEquals(name, status(name)?.emoji)
-        for (other in listOf("a" + "\n".repeat(50_000), "x".repeat(65), "two words", ":tada:", "\u202Ebob")) {
+        for (name in listOf("tada", "+1", "woman_technologist_light_skin_tone", "e-mail", "x".repeat(80))) assertEquals(name, status(name)?.emoji)
+        for (other in listOf("a" + "\n".repeat(50_000), "x".repeat(81), "two words", ":tada:", "\u202Ebob")) {
             assertEquals("", status(other)?.emoji)
             assertEquals("away", status(other)?.text)
             assertNull("nothing left of it", status(other, ""))
