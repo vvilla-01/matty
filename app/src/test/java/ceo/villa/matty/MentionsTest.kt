@@ -35,6 +35,13 @@ class MentionsTest {
         assertEquals(setOf("dave", "dave.thanks"), Mentions.names(p.inlines))
     }
 
+    @Test fun aMessageNamesSomebodyAsTheServerReadsIt() {
+        for (m in listOf("@dave", "hi @Dave, there", "thanks @dave.", "(@dave)", "me@x.com and @dave", "@bob @dave", "@here", "a @channel b", "@all!"))
+            assertEquals(true, Mentions.names(m, "Dave"), m)
+        for (m in listOf("", "dave", "@davex", "@ dave", "me@dave", "me@here", "@bob", "@@", "x @"))
+            assertEquals(false, Mentions.names(m, "dave"), m)
+    }
+
     @Test fun onlyUnknownNamesAreAskedFor() {
         val known = setOf("dave")
         val asked = Mentions.unknown(listOf("hi @dave, @dave.thanks @Bob.", "mail me@x.com, @here", "`@walter` none"), known::contains)

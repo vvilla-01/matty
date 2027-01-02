@@ -61,6 +61,9 @@ data class SavedServer(
     /** What it is called wherever servers are told apart: the person's name for it, else its own. */
     val shownName: String get() = label.ifBlank { name }
 
+    /** Whether a conversation was open last, and the direct messages were what the list showed: both are empty where none was open yet. */
+    val onDirectMessages: Boolean get() = lastTeamId.isEmpty() && lastChannelId.isNotEmpty()
+
     /**
      * Whose account it is, among all servers: signing in again there gives the same. An id is only
      * unique on its own server, so the server's address is part of it.

@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -143,11 +144,11 @@ fun PostMediaImage(url: String, images: Map<String, PostImage>, alt: String = ""
     // Whether the picture is drawn, and whether it is long in coming: one kept in memory comes at once, with nothing flashing up before it.
     var there by remember(url) { mutableStateOf(false) }
     var late by remember(url) { mutableStateOf(false) }
-    var failed by remember(url) { mutableStateOf(false) }
+    val tries = rememberPictureTries(url)
     // Which way it came, for the mark in its corner.
     var way by remember(url) { mutableStateOf<PictureWay?>(null) }
     if (link != null && !waits) LaunchedEffect(url) { delay(150); late = true }
-    val words = link != null && !there && (waits || late || failed)
+    val words = link != null && !there && (waits || late || tries.failed)
     val haptics = LocalHapticFeedback.current
     val src = remember(url, waits) { if (waits) null else repo.client.proxiedImage(url, repo.imageProxyEnabled) }
     val meta = remember(url, images, repo) { measureOf(url, images, repo.client) }
@@ -173,7 +174,7 @@ fun PostMediaImage(url: String, images: Map<String, PostImage>, alt: String = ""
     PlaceWhileHere(spots, url)
     val widest = if (link == null) maxWidth else min(maxWidth, linkedWidth(meta, size, shape))
     // One that isn't loaded, or can't be, has only its words to show, all of them.
-    val bare = link != null && (waits || failed)
+    val bare = link != null && (waits || tries.failed)
     Box(
         (if (bare) Modifier.widthIn(max = maxWidth) else Modifier.widthIn(max = widest).heightIn(max = maxHeight).aspectRatio(ratio.coerceIn(0.5f, if (link == null) 3f else 6f), matchHeightConstraintsFirst = ratio < 1f))
             .pictureSpot(spots, url, cropped = contentScale == ContentScale.Crop)
@@ -200,7 +201,7 @@ fun PostMediaImage(url: String, images: Map<String, PostImage>, alt: String = ""
             else -> Icon(Icons.Outlined.Image, null, tint = Matty.colors.textTertiary, modifier = Modifier.align(Alignment.Center))
         }
         // Whole, inside its own shape (a 16:9 box until that is known); any bars are the tile's colour.
-        if (model != null && !bare) AsyncImage(
+        if (model != null && !bare) key(tries.round) { AsyncImage(
             model = model, contentDescription = alt.ifBlank { null }, contentScale = contentScale, modifier = Modifier.fillMaxSize(),
             onSuccess = {
                 spots.of(url).painter = it.painter
@@ -215,8 +216,8 @@ fun PostMediaImage(url: String, images: Map<String, PostImage>, alt: String = ""
                     if (shapeOf(meta) == null) container.mediaShapes.learn(address, seen)
                 }
             },
-            onError = { failed = true; way = null },
-        )
+            onError = { tries.failed(it.result.throwable); way = null },
+        ) }
         if (model != null && !bare) WayMark(way, shape = if (contentScale == ContentScale.Fit) own ?: shape else null)
     }
 }
@@ -330,7 +331,7 @@ private fun MediaTile(f: FileInfo, modifier: Modifier, spots: PictureSpots, onOp
     val stills = context.container.videoStills
     val autoplay = context.container.settings.state.collectAsState().value.autoplayGifs
     val model: Any = when {
-        f.isGif -> remember(f.id, autoplay) { gifRequest(context, repo.client.fileUrl(f.id), autoplay) }
+        f.isGif || f.movingWebp && f.tileFromFile -> remember(f.id, autoplay) { gifRequest(context, repo.client.fileUrl(f.id), autoplay) }
         // Mattermost makes no preview for a video: a frame of it, taken by the app.
         f.isVideo && !f.hasPreviewImage -> ceo.villa.matty.data.net.VideoStill(f.id, repo.client.fileUrl(f.id))
         else -> repo.client.tilePictureUrl(f)
@@ -357,7 +358,8 @@ private fun MediaTile(f: FileInfo, modifier: Modifier, spots: PictureSpots, onOp
         // says is learned, and its tile takes that shape; any decode is kept, so the picture's row
         // knows nothing more is coming for it. A video the server gave no size takes
         // its shape from the video's own memory: a still learns it there itself, a preview here.
-        AsyncImage(
+        val tries = rememberPictureTries(f.id)
+        key(tries.round) { AsyncImage(
             model = model, contentDescription = Downloader.safeName(f.name), contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
             onSuccess = {
                 spots.of(f.id).painter = it.painter
@@ -370,7 +372,8 @@ private fun MediaTile(f: FileInfo, modifier: Modifier, spots: PictureSpots, onOp
                     shapes.decoded(f.id, shapeLearned(image.width, image.height, fileShape(f.width, f.height, f.isVideo)))
                 }
             },
-        )
+            onError = { tries.failed(it.result.throwable) },
+        ) }
         if (f.isVideo) {
             Box(Modifier.align(Alignment.Center).size(PlayDiscSize).background(PlayDisc, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(PlayArrowSize))

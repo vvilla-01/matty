@@ -17,7 +17,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,8 +31,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -53,10 +61,12 @@ class PanelsState(initial: PanelValue) {
     val progressEnd: Float get() = (-offset.value / endPx).coerceIn(0f, 1f)
 
     /** Slides to [value]. [target] changes before the first suspension, so a caller that starts
-     *  this undispatched has the new target in the same frame. */
+     *  this undispatched has the new target in the same frame. A panel opens with a little bounce.
+     *  The chat comes to rest without one: a few pixels past it is the panel on the other side,
+     *  which would be built, list and all, for those pixels. */
     suspend fun open(value: PanelValue) {
         target = value
-        offset.animateTo(positionOf(value), spring(dampingRatio = 0.86f, stiffness = 520f))
+        offset.animateTo(positionOf(value), spring(dampingRatio = if (value == PanelValue.Center) 1f else 0.86f, stiffness = 520f))
     }
 
     /** Jumps straight to [value], for when the panels weren't on screen to watch them move. */
@@ -95,12 +105,30 @@ class PanelsState(initial: PanelValue) {
 fun rememberPanelsState(initial: PanelValue = PanelValue.Center) = remember { PanelsState(initial) }
 
 /**
+ * Whether the channel list this is read in can be seen: false while a phone's chat covers it,
+ * where the list stays built (see [OverlappingPanels]).
+ */
+internal val LocalListInSight = compositionLocalOf { true }
+
+/** Calls [gone] once the channel list has slid out of sight: for what must not be met again with it, such as an open menu. */
+@Composable
+internal fun WhenListLeaves(gone: () -> Unit) {
+    val inSight = LocalListInSight.current
+    LaunchedEffect(inSight) { if (!inSight) gone() }
+}
+
+/**
  * Discord's mobile layout: the chat sits on top and slides right to reveal the team rail and
  * channel list, or left to reveal the member list. A strip of chat stays peeking so a tap
  * brings it back, and so does a swipe to the left anywhere on the rail or the list, or to the
  * right anywhere on the member list (snapping as the chat's own drag does, and stopping at the
  * chat). Their vertical scrolling stays theirs: a drag is horizontal only once it has gone
  * sideways first.
+ *
+ * Where the panels stand is read only as they are laid out and drawn, so a slide composes nothing.
+ * The rail and the list are built the first time they show and then stay, for the next swipe finds
+ * them ready in its first frame: while the chat covers them they are measured but not placed, so
+ * they are not drawn, touched or read aloud.
  */
 @Composable
 fun OverlappingPanels(
@@ -124,7 +152,7 @@ fun OverlappingPanels(
         // Each time the panels appear (first launch, or the window narrowing again after the
         // side-by-side layout), and whenever their widths change, they go where they're meant
         // to be now: the target may have changed while they weren't on screen.
-        androidx.compose.runtime.LaunchedEffect(state.startPx, state.endPx) { state.place() }
+        LaunchedEffect(state.startPx, state.endPx) { state.place() }
         val drag = rememberDraggableState { delta ->
             val min = if (endEnabled) -state.endPx else 0f
             scope.launch { state.offset.snapTo((state.offset.value + delta).coerceIn(min, state.startPx)) }
@@ -135,20 +163,31 @@ fun OverlappingPanels(
         // where a touch reaches the panel underneath.
         val listDrag = rememberDraggableState { delta -> scope.launch { state.dragList(delta) } }
         val membersDrag = rememberDraggableState { delta -> scope.launch { state.dragMembers(delta) } }
-        val x = state.offset.value
+        val listInSight by remember(state) { derivedStateOf { state.offset.value > 0.5f || state.target == PanelValue.Start } }
+        val membersInSight by remember(state) { derivedStateOf { state.offset.value < -0.5f || state.target == PanelValue.End } }
+        val onListSide by remember(state) { derivedStateOf { state.offset.value >= 0f } }
+        var listBuilt by remember { mutableStateOf(false) }
+        if (listInSight) listBuilt = true
+        // A physical keyboard's focus leaves with the list: its next Enter isn't for a row nobody sees.
+        val focus = LocalFocusManager.current
+        var focusInList by remember { mutableStateOf(false) }
+        LaunchedEffect(listInSight) { if (!listInSight && focusInList) focus.clearFocus() }
         Box(
-            Modifier.fillMaxHeight().width(startW).zIndex(if (x >= 0) 1f else 0f)
+            Modifier.fillMaxHeight().width(startW).zIndex(if (onListSide) 1f else 0f)
+                .layout { list, room -> list.measure(room).let { layout(it.width, it.height) { if (listInSight) it.place(0, 0) } } }
+                .onFocusChanged { focusInList = it.hasFocus }
                 .draggable(listDrag, Orientation.Horizontal, enabled = state.target == PanelValue.Start, onDragStopped = { v -> scope.launch { state.settle(v, endEnabled = false) } }),
-        ) { if (x > 0.5f || state.target == PanelValue.Start) start() }
+        ) { if (listBuilt) CompositionLocalProvider(LocalListInSight provides listInSight, content = start) }
         Box(
-            Modifier.fillMaxHeight().width(endW).align(Alignment.TopEnd).zIndex(if (x < 0) 1f else 0f)
+            Modifier.fillMaxHeight().width(endW).align(Alignment.TopEnd).zIndex(if (onListSide) 0f else 1f)
                 .draggable(membersDrag, Orientation.Horizontal, enabled = state.target == PanelValue.End, onDragStopped = { v -> scope.launch { state.settle(v, endEnabled, startEnabled = false) } }),
-        ) { if (x < -0.5f || state.target == PanelValue.End) end() }
-        val moved = abs(x) > 0.5f
+        ) { if (membersInSight) end() }
+        val moved by remember(state) { derivedStateOf { abs(state.offset.value) > 0.5f } }
+        val wellAway by remember(state) { derivedStateOf { abs(state.offset.value) > 40f } }
         val corner = if (moved) 24.dp else 0.dp
         Box(
             Modifier.fillMaxSize().zIndex(2f)
-                .offset { IntOffset(x.roundToInt(), 0) }
+                .offset { IntOffset(state.offset.value.roundToInt(), 0) }
                 .graphicsLayer {
                     val p = maxOf(state.progressStart, state.progressEnd)
                     val s = 1f - 0.04f * p
@@ -159,10 +198,11 @@ fun OverlappingPanels(
                 .draggable(drag, Orientation.Horizontal, onDragStopped = { v -> scope.launch { state.settle(v, endEnabled) } }),
         ) {
             center()
-            if (moved && (state.target != PanelValue.Center || abs(x) > 40f)) {
+            if (moved && (state.target != PanelValue.Center || wellAway)) {
                 // The peeking strip: tap to close.
+                val shade = Matty.colors.background
                 Box(
-                    Modifier.fillMaxSize().background(Matty.colors.background.copy(alpha = 0.25f * maxOf(state.progressStart, state.progressEnd)))
+                    Modifier.fillMaxSize().drawBehind { drawRect(shade.copy(alpha = 0.25f * maxOf(state.progressStart, state.progressEnd))) }
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                             scope.launch { state.open(PanelValue.Center) }
                         }

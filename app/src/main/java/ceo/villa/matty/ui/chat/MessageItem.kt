@@ -43,9 +43,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -206,6 +208,9 @@ fun MessageRow(
         val glow = if (flash != 0) rememberFlash(flash) else null
         Row(
             Modifier.fillMaxWidth()
+                // Letters with many marks stacked on them are drawn no further than their own message's row, so that
+                // nobody else's name or words are covered. Just above it, room for an accent on a large capital.
+                .drawWithContent { clipRect(top = -3.dp.toPx()) { this@drawWithContent.drawContent() } }
                 .background(if (mentionsMe) c.mention else Color.Transparent)
                 .then(if (glow != null) Modifier.drawBehind { drawRect(c.accent.copy(alpha = FLASH_ALPHA * glow.value)) } else Modifier)
                 .combinedClickable(
@@ -515,7 +520,11 @@ private fun ThreadSummary(post: Post) {
 @Composable
 private fun SystemRow(post: Post) {
     val c = Matty.colors
-    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        // Drawn no further than its own row, as every message is: it has words somebody wrote in it, a channel's new header for one.
+        Modifier.fillMaxWidth().drawWithContent { clipRect { this@drawWithContent.drawContent() } }.padding(start = 24.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Icon(Icons.Outlined.Info, null, tint = c.textTertiary, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(12.dp))
         MarkdownText(post.message, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.weight(1f))

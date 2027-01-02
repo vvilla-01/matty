@@ -9,12 +9,19 @@ package ceo.villa.matty.ui.chat
 /** The longest text that is read as Markdown: twice Mattermost's 16,383 characters, as an emoji counts as two here. */
 internal const val LONGEST_MARKDOWN = 32_766
 
-/** [text] as far as it is read and drawn, with an ellipsis when that is not all of it; never cut inside a character. */
-internal fun readable(text: String, longest: Int = LONGEST_MARKDOWN): String {
+/**
+ * [written] as far as it is read and drawn, with an ellipsis when that is not all of it; never cut inside a character.
+ * Without the two marks that turn letters round whatever they are: no language is written with them, and a link's
+ * words are judged in the order in which they are written ([linkTextNamesAnotherHost]).
+ */
+internal fun readable(written: String, longest: Int = LONGEST_MARKDOWN): String {
+    val text = if (written.none(::forcesOrder)) written else written.filterNot(::forcesOrder)
     if (text.length <= longest) return text
     val end = if (longest > 0 && text[longest - 1].isHighSurrogate()) longest - 1 else longest
     return text.substring(0, end) + "…"
 }
+
+private fun forcesOrder(c: Char) = c == '\u202D' || c == '\u202E'
 
 /**
  * How much of a bare web address is the address: trailing punctuation is almost never part of it, and a

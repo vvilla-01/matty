@@ -103,7 +103,7 @@ class NotificationActionsTest {
     @Test
     fun aThreadIsReadUpToTheNewestLineTheNotificationShowed() = runBlocking {
         assertEquals(Outcome.Done, NotificationActions.markRead(client, "victor-id", "chan1", threadRoot = "root1", team = "team1", shownAt = 1_234, now = 9_999))
-        assertEquals("the server's time of the line shown, not the phone's", "/api/v4/users/victor-id/teams/team1/threads/root1/read/1234", calls.single().path)
+        assertEquals("one after the server's time of the line shown, not the phone's", "/api/v4/users/victor-id/teams/team1/threads/root1/read/1235", calls.single().path)
         calls.clear()
         assertEquals(Outcome.Done, NotificationActions.markRead(client, "victor-id", "chan1", threadRoot = "root1", team = "team1", shownAt = 0, now = 9_999))
         assertEquals("none known: the phone's", "/api/v4/users/victor-id/teams/team1/threads/root1/read/9999", calls.single().path)

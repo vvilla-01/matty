@@ -72,7 +72,7 @@ object Markdown {
     internal const val MOST_BLOCKS = 1_500
 
     /** How many columns a table is drawn with; what a wider row holds beyond them stays in its last cell. */
-    internal const val MOST_COLUMNS = 30
+    internal const val MOST_COLUMNS = 40
 
     /** What a picture takes of that beside its own place: each is asked for and held, so one message has 150 of them. */
     private const val PICTURE_ROOM = 9
@@ -376,7 +376,8 @@ object Markdown {
                     if (code.ticks > 0) { add(MdInline.Code(src.substring(i + code.ticks, code.close).trim())); i = code.close + code.ticks }
                 }
                 (c == '*' || c == '_') && i + 1 < n && src[i + 1] == c && (c == '*' || boundary) -> {
-                    val close = marks.emphasisEnd("$c$c", i + 2)
+                    // "***so***": of the three marks that close both, the first is the italics'.
+                    val close = marks.emphasisEnd("$c$c", i + 2).let { if (it > i + 3 && src[i + 2] == c && it + 2 < n && src[it + 2] == c) it + 1 else it }
                     if (close > i + 2) { add(MdInline.Bold(inside(i + 2, close))); i = close + 2 } else { buf.append(c).append(c); i += 2 }
                 }
                 (c == '*' || c == '_') && (c == '*' || boundary) && i + 1 < n && !src[i + 1].isWhitespace() -> {

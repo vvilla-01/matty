@@ -50,7 +50,7 @@ class NewRepliesWiringTest {
         val dock = line(screen, "if (root != null) ComposerDock(")
         val pill = line(screen, "if (ids != null && why == null) NewRepliesPill(newReplies, threadList,")
         assertTrue("drawn after the dock, so over it", pill > dock)
-        assertEquals("Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = dock + 8.dp + bar).offset { IntOffset(0, drop.roundToPx()) })", screen[pill + 1])
+        assertEquals("Modifier.align(Alignment.BottomEnd).padding(end = 12.dp).padding(RoomBelow(dockHeight, 8.dp + bar)).offset { IntOffset(0, drop.roundToPx()) })", screen[pill + 1])
         assertTrue(screen.contains("if (scrollAway.hidden) (dock - navBottom).coerceAtLeast(0.dp) else 0.dp,"))
         assertTrue(screen.contains("val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()"))
         assertTrue("the thread's own count", screen.contains("val newReplies = rememberNewReplies(rootId, threadList, rows, repo.myId)"))
@@ -101,7 +101,7 @@ class NewRepliesWiringTest {
     fun theChannelsPillShowsOnANumberOrFarUpAndIsPlacedAsItWas() {
         val screen = code(body(channel, "fun ChatScreen("))
         val dock = line(screen, "ComposerDock(inView && !scrollAway.hidden, Modifier.align(Alignment.BottomCenter), onHeight = { dock = it }) {")
-        val call = line(screen, "JumpToPresent(listState, newMessages, jumps, inView, dock, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = dock + 8.dp + bar)")
+        val call = line(screen, "JumpToPresent(listState, newMessages, jumps, inView, dockHeight, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp).padding(RoomBelow(dockHeight, 8.dp + bar))")
         assertTrue("drawn after the dock, so over it", call > dock)
         assertEquals(".offset { androidx.compose.ui.unit.IntOffset(0, drop.roundToPx()) })", screen[call + 1])
         assertTrue(screen.contains("if (scrollAway.hidden) (dock - navBottom).coerceAtLeast(0.dp) else 0.dp,"))

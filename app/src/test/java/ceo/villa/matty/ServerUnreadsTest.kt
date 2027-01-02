@@ -125,12 +125,14 @@ class ServerUnreadsTest {
         assertFalse(on("default_off", null)); assertTrue(on("default_off", "on")); assertFalse(on("disabled", "on")); assertFalse(on(null, "on"))
     }
 
-    @Test fun `people are named as their server names them`() {
+    /** As in Matty Plasma: the nickname, else the full name, else the username, whatever the server's own pages show. */
+    @Test fun `people go by their nickname`() {
         val u = User(id = "u", username = "alice", firstName = "Alice", lastName = "Smith", nickname = "Al")
-        assertEquals("alice", nameShown(u, mapOf("TeammateNameDisplay" to "username")))
-        assertEquals("Alice Smith", nameShown(u, mapOf("TeammateNameDisplay" to "full_name")))
-        assertEquals("alice", nameShown(User(id = "u", username = "alice"), mapOf("TeammateNameDisplay" to "full_name")))
-        assertNull(nameShown(null, emptyMap()))
+        assertEquals("Al", nameShown(u))
+        assertEquals("Alice Smith", nameShown(u.copy(nickname = " ")))
+        assertEquals("alice", nameShown(User(id = "u", username = "alice")))
+        assertNull("nothing is known of them yet", nameShown(User(id = "u", username = "")))
+        assertNull(nameShown(null))
     }
 
     // ---- asking a server ------------------------------------------------------------------
@@ -151,7 +153,7 @@ class ServerUnreadsTest {
         {"id":"gm","type":"G","name":"x","display_name":"ann, bob, victor","last_post_at":70,"total_msg_count":3}]"""
     private val members = """[{"channel_id":"town","msg_count":4},{"channel_id":"dm","msg_count":1,"mention_count":2},{"channel_id":"dm2","msg_count":3},{"channel_id":"gm","msg_count":1}]"""
     private val answers = mapOf(
-        "GET /config/client" to """{"CollapsedThreads":"disabled","TeammateNameDisplay":"full_name"}""", "GET /users/me/preferences" to "[]",
+        "GET /config/client" to """{"CollapsedThreads":"disabled","TeammateNameDisplay":"username"}""", "GET /users/me/preferences" to "[]",
         "GET /users/me/teams" to """[{"id":"t1","display_name":"Friends","name":"friends"},{"id":"t2","display_name":"More","name":"more"}]""",
         "GET /users/me/teams/t1/channels" to channels, "GET /users/me/teams/t2/channels" to channels,
         "GET /users/me/teams/t1/channels/members" to members, "GET /users/me/teams/t2/channels/members" to members,
@@ -336,6 +338,12 @@ class ServerUnreadsTest {
         val app = File(main, "MattyApp.kt").readText()
         for (said in listOf("Your session on ${'$'}{it.shownName} ended.", "Your session on ${'$'}{server.shownName} ended.", "insecureNotice(insecure.map { it.shownName })", "insecureNotice(listOf(server.shownName))")) assertTrue(said, said in app)
         assertFalse(Regex("(it|server)\\.name\\}").containsMatchIn(app))
+        // And by the name it has now, which the session in use may not know: it may have been given one since.
+        val ended = app.substringAfter("private suspend fun confirmSessionEnded(").substringBefore("\n    }\n")
+        assertTrue(ended.indexOf("val server = c.sessionStore.servers.value.firstOrNull { it.id == repo.server.id } ?: repo.server") in 0..ended.indexOf("c.sessionStore.remove(server.id)"))
+        val everywhere = File(main, "ui/activity/UnreadEverywhere.kt").readText()
+        assertTrue("stateLine(servers.firstOrNull { it.id == repo.server.id } ?: repo.server, ServerUnread.Asking)" in everywhere)
+        assertFalse("stateLine(repo.server" in everywhere)
     }
 
     @Test fun `a new name outlives signing in again`() {

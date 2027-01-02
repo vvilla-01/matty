@@ -78,17 +78,33 @@ internal data class ClipShown(val clip: VnClip?, val closed: ClipOpen?)
 
 /**
  * What the viewer shows once the clip has been asked about ([opened]; [playFailed] when it was
- * asked because its video wouldn't play). A clip whose video failed, or that couldn't be asked
- * about again, keeps everything known about it ([known], or the clip the server just gave): its
- * title, streamer line, thumbs up and the dots stay, and only the video says it didn't
- * load. A clip that is gone, or that the reader may not watch, is not shown.
+ * asked because its video wouldn't play). A clip whose video failed keeps everything known about
+ * it ([known], or the clip the server just gave): its title, streamer line, thumbs up and the dots
+ * stay, and only the video says it didn't load. One in hand whose video hasn't failed plays on
+ * without an answer, which says nothing about the clip: if the video can't be loaded either, it
+ * fails by itself and is asked about then. A clip that is gone, or that the reader may not watch,
+ * is not shown.
  */
 internal fun clipShownAfter(opened: ClipOpen, playFailed: Boolean, known: VnClip?): ClipShown =
     when (val why = clipOpenAfterPlay(opened, playFailed)) {
         is ClipOpen.Found -> ClipShown(why.clip, null)
-        is ClipOpen.Failed -> ClipShown((opened as? ClipOpen.Found)?.clip ?: known, why)
+        is ClipOpen.Failed -> ClipShown((opened as? ClipOpen.Found)?.clip ?: known, why.takeIf { playFailed || known == null })
         else -> ClipShown(null, why)
     }
+
+/**
+ * The clip the server gave ([read]) with the thumbs up of the one in hand ([held]): for an answer
+ * asked for before the reader's vote, which may not have that vote in it yet.
+ */
+internal fun withVoteInHand(read: VnClip?, held: VnClip?): VnClip? =
+    if (read == null || held == null || read.id != held.id) read else read.copy(voted = held.voted, upvotes = held.upvotes)
+
+/** The longest and the biggest clip a player holds whole: the minute it keeps of what it has played, and a little less than media3 lets it hold in all (144 MB). */
+internal const val CLIP_KEPT_MS = 60_000L
+internal const val CLIP_KEPT_BYTES = 128L * 1024 * 1024
+
+/** Whether the player of [clip] keeps what it has played, so that it starts again from memory. One that doesn't say how long it is isn't kept. */
+internal fun clipKept(clip: VnClip): Boolean = clip.durationMs in 1..CLIP_KEPT_MS && clip.bytes <= CLIP_KEPT_BYTES
 
 /**
  * Whether the clip viewer offers Report: the clip says the reader may report it, and they are
@@ -217,6 +233,13 @@ internal class ClipShelf(
     private var listVersion: String? = null
     private var refreshedAt: Long? = null
     private var behind = false
+
+    /** Counts the reader's votes and reports, so that an answer asked for before one of them is known from a later one (see [took]). */
+    var deeds = 0
+        private set
+    /** The last vote on a clip, and the reports, each with its number among the [deeds]. */
+    private val votes = HashMap<String, Pair<Int, VnVote>>()
+    private val reports = HashMap<String, Int>()
 
     // ---- the list ----
 
@@ -395,19 +418,31 @@ internal class ClipShelf(
 
     /** The reader's vote, as the server counted it: the same in the list, the viewer and the card. */
     fun voted(id: String, vote: VnVote) {
+        votes[id] = ++deeds to vote
         cards.update { held -> held[id]?.let { held + (id to it.copy(upvotes = vote.upvotes, voted = vote.voted)) } ?: held }
         list.update { held -> held.copy(clips = held.clips?.map { if (it.id == id) it.copy(upvotes = vote.upvotes, voted = vote.voted) else it }) }
     }
 
     /** The reader has reported [id]: the list says so too. A card has no word for it. */
     fun reported(id: String) {
+        reports[id] = ++deeds
         list.update { held -> held.copy(clips = held.clips?.map { if (it.id == id) it.copy(reported = true) else it }) }
     }
 
-    /** One clip, read fresh for the viewer: the list and its card take its word. */
-    fun took(clip: VnClip) {
+    /**
+     * One clip, read fresh for the viewer ([read]): the list and its card take its word. Asked for
+     * before the reader's vote or report ([asked], the [deeds] of then), it may not have that in it
+     * yet, so that stays. What comes back is the clip as they have it now.
+     */
+    fun took(read: VnClip, asked: Int = deeds): VnClip {
+        val vote = votes[read.id]?.takeIf { it.first > asked }?.second
+        val clip = read.copy(
+            upvotes = vote?.upvotes ?: read.upvotes, voted = vote?.voted ?: read.voted,
+            reported = read.reported || (reports[read.id] ?: 0) > asked,
+        )
         list.update { held -> held.copy(clips = held.clips?.map { if (it.id == clip.id) clip else it }) }
         cards.update { held -> held[clip.id]?.let { held + (clip.id to it.copy(title = clip.title, upvotes = clip.upvotes, voted = clip.voted, expiresAt = clip.expiresAt, top = clip.top)) } ?: held }
+        return clip
     }
 
     /** The server said [id] has gone: it leaves the list, and its card says so. */
@@ -438,6 +473,8 @@ internal class ClipShelf(
         listVersion = null
         refreshedAt = null
         behind = false
+        votes.clear()
+        reports.clear()
         cards.value = emptyMap()
         list.value = ClipList()
         unchecked.value = emptySet()

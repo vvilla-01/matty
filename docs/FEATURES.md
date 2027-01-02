@@ -47,7 +47,8 @@ ready).
   soon as it is. Two tiles in a row change together, once nothing more will be learned about
   either: each has a stored size, or is a picture that has been shown, or a video whose shape has
   been read or that no frame can be had from (that one stays 16:9). A picture that Mattermost
-  makes no preview of (a HEIC or an AVIF) is drawn from the file itself, up to 24 MB.
+  makes no preview of (a HEIC or an AVIF) is drawn from the file itself, up to 24 MB; so is a WebP
+  that moves, and it plays or holds still as the GIFs do.
 - YouTube and Spotify links show as cards made from the server's link preview: a video with its
   picture, a play mark and its title; a song, album, playlist, artist or podcast with its artwork,
   who made it and what it is. A tap opens it in the YouTube, YouTube Music or Spotify app when it is
@@ -73,6 +74,8 @@ ready).
   zone or custom status) and, with Matty Plugin, its boards and banners, so names and profiles show
   at once and are then checked with the server. Switch it off in Settings → Chat ("Keep recent
   messages on this device"), which also wipes what was kept
+- Matty opens in the conversation that was open last, beside the list it was open with: its team's, whose
+  channels are asked for with the very first requests, or the direct messages
 - **Load ahead** (Settings › Chat, on by default): while Matty is open, the newest messages of up to
   12 conversations, unread ones first, are fetched before you open them and kept as above (only
   while recent messages are kept), without marking anything read; on a network that isn't metered
@@ -95,7 +98,9 @@ ready).
   one it goes to it, and somebody else's is followed while you are at the newest end, not while
   you have scrolled away. Scrolled away, a pill above the reply box counts the replies by others
   that arrived below what you have seen ("2 new replies"), counts down as they come into view, and
-  glides to the newest reply when tapped
+  glides to the newest reply when tapped. What comes into a thread while it is open in front of you
+  counts as read, as in a channel; one you marked unread stays so until you open it again or write in it.
+  After a lost connection that waits until the replies missed meanwhile are there
 - Search, Mentions, Threads, Saved, Pinned, a thread, Channels, New Message and the slash commands
   under Plugins: when loading fails, the page says why, with Try again, and never looks empty.
 - Search, Pinned, Mentions and Saved: tapping a message opens it where it is. In its channel, the
@@ -104,8 +109,10 @@ ready).
   threads, a message further back, or one in a channel you are not in opens in its thread, lit
   there. A long thread pages on to the reply (up to 1,000 posts past its first 200); a reply further
   down than that, or a message that does not load, says so. A link to a message opens the same way.
+  A link to a channel opens it in the team that the link names, and says so when you aren't in that team
+  or that channel. Nothing opens over a conversation or a page you went on to while it was being fetched.
   Holding a result down gives the message's menu; a double tap there adds no reaction
-- Typing indicators, edit, delete, pin, save, mark unread, quote, copy link. An edit the server
+- Typing indicators (gone as soon as the message is there), edit, delete, pin, save, mark unread, quote, copy link. An edit the server
   refuses (a message older than its edit window, say) stays in the box with the reason shown, and
   Edit is greyed, with why, once a message is past that window. Where your roles on the server allow
   it, you can delete other people's messages too: the question names whose message it is
@@ -147,8 +154,10 @@ ready).
   stays a WebP. Mattermost's website shows an AVIF as a file, without a picture. Sound files (MP3, AAC,
   FLAC, WAV, AIFF, OGG) lose their tags, dates and cover art before they're sent, without a change
   to what plays
-- Paste pictures, GIFs and stickers from the keyboard or the clipboard into the message box. Matty
-  says so when a message would have more than 10 files or a file is over the server's limit
+- Paste pictures, GIFs and stickers from the keyboard or the clipboard into the message box. The
+  text's menu closes once a picture is pasted from it, and words that were selected stay as they
+  are. For a screen reader, or whatever else presses for you, the menu comes again with each long
+  press. Matty says so when a message would have more than 10 files or a file is over the server's limit
 - A message that can't be sent stays in its conversation, also after a restart, and goes by itself
   once the connection is back, in the order you wrote them (for a day; after that you decide). You
   can send it again, edit it or delete it, and the channel list says how many need a hand. One that
@@ -166,7 +175,8 @@ ready).
   and mentions load further pages as you scroll
 - Menus in a bot's message or a plugin's dialog that ask for a person or a channel, with a search
 - **Ask before opening links** (Settings › Chat) shows the site a link really goes to before it
-  opens. A link whose words show another site's address always asks, also with other words around it
+  opens. A link whose words show another site's address always asks, also with other words around it,
+  and read the way they are drawn: with letters turned round, or other signs for the dots
 - **Load pictures from other sites** (Settings › Chat): off, GIFs and pictures that are not on your
   server wait for a tap, and GIF search is turned off
 - GIFs, pictures and link previews from other sites come from your server's own copy where it has one
@@ -308,8 +318,9 @@ ready).
   three clips the server keeps past their time carry a trophy badge "Top 1" to "Top 3" on their
   tile and their card in chat, the list says "The 3 most upvoted clips are kept." under New and
   Top), a viewer with one play and pause button in the middle (shown while the clip is paused and
-  for a moment after a tap; at its end the clip shows its thumbnail and waits at its start) that a tap
-  beside it or Back closes, a frame of its own video for a clip the server has no picture for,
+  for a moment after a tap; at its end the clip shows its thumbnail and waits, and the button plays
+  it from the start again) that a tap beside it or Back closes, a frame of its own video for a clip
+  the server has no picture for,
   the clip's length at the bottom right of its card in chat; under the video only the clip's name,
   whose it is, a big thumbs-up pill with its count and three dots, which hold the rest (how long and
   how old the clip is, when it goes, what was on, **Share**, **Delete** and, for a linked
@@ -504,7 +515,10 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   says how many unsent messages would be lost
 - When the live connection has been gone for five seconds with Matty open, a quiet line says
   "Reconnecting…" with **Try again**, or "No connection" while the phone is offline. Once it is back,
-  Matty catches up on what changed meanwhile, your saved messages and preferences included
+  Matty catches up on what changed meanwhile: messages missed in the open chat and thread first,
+  asked for until they come, and with them your saved messages and preferences, who is online,
+  people's names, pictures and custom statuses, and the server's own emoji. A picture of a message that
+  didn't come meanwhile is asked for again
 - A server on your home network, by its address there: Android 17 keeps apps from the local network
   until you allow it, so Matty asks when you sign in to such a server, and says so with **Allow**
   where it, a stream or a voice channel can't be reached for want of it. A server on the internet
@@ -536,12 +550,13 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   Mattermost's own, and words too close to the bar's colour are black or white. It is not one of the
   Matty Plugin's announcements, which are posts
 - Notifications with inline reply and mark-as-read, fed by UnifiedPush (end-to-end encrypted, with no connection kept open; needs Matty Plugin 4.1.0 on the server; Settings → Notifications says how it stands for the server on screen) or, while push does not work for the server, by the live WebSocket; replying from one doesn't make you show as online, and a thread's notification opens that thread, and its Mark as read marks the thread read up to the newest message it showed; with more than one server signed in, each notification says which server it is from. **Show who and what in notifications** (Settings → Notifications), switched off, leaves only that there is a new message, on the lock screen too
+- Over the live connection Matty notifies you of mentions, of direct and group messages, and of replies in the threads you follow. **Notify for every DM** (Settings → Notifications), switched off, leaves of the direct and group messages those that name you. A muted conversation, Do Not Disturb and Out of Office hold all of it back, and nothing comes for the conversation or the thread in front of you. Read a conversation or a thread on another device, and its notification here goes too, unless it shows something newer
 - **Stay connected in the background** (Settings → Notifications) keeps the live WebSocket open while Matty is in the background, only while push does not work for the server, and Android shows a silent notification while it runs. Matty does not stay connected while push works for this server: it stops by itself when push starts working and starts again, the next time Matty is in front, when push stops working; the switch stays as you left it. While push works, notifications in the background follow your Mattermost push preferences. While it runs, **Hide its notification** opens Android's settings for its "Background connection" channel: turning that off hides the notification and Matty stays connected. While Matty stays connected, Mattermost shows you as Away instead of Offline
-- Presence follows Matty: in the background, with no background connection, stream or voice call running, the live WebSocket closes after 15 seconds, so Mattermost shows you Offline; while Matty is open, touching it keeps you Online, and coming back to it shows you Online at once
+- Presence follows Matty: in the background, with no background connection, stream or voice call running, the live WebSocket closes after 15 seconds, so Mattermost shows you Offline; while Matty is open, touching it keeps you Online, and coming back to it shows you Online at once. Other people's presence is asked for as you come back to Matty, and once a minute while it is in front
 - Share text, images and files into Matty from other apps: the channel list opens, whatever
   screen was open, with "Pick a conversation to share into" and Cancel, which takes you back to
   where you were; tapping a channel or a direct message takes the share there
-- On a phone, a swipe to the left on the channel list or the server rail, or to the right on the member list, brings the chat back.
+- On a phone, a swipe to the left on the channel list or the server rail, or to the right on the member list, brings the chat back. Once it has been open the channel list stays ready behind the chat, so it follows your finger from the start of the next swipe; it begins at its top each time.
 - Tablet / foldable layout with all three panes side by side
 - OLED, Dim, Light and System themes; Material You, Matty blue or Red accent
 
