@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -117,6 +118,142 @@ class StreamChatDeskTest {
         assertEquals("deleted stays deleted", listOf("b"), ids)
         answer.complete(VillaNetApi.Tagged(port.chat, "t2"))
         assertEquals(listOf("b"), ids)
+    }
+
+    @Test
+    fun aMessageWhoseDeletionWasNotToldOfDoesNotStay() {
+        // The server says "nothing has changed" to whoever names the answer it would give again.
+        port.onRead = { if (it == "t") null else VillaNetApi.Tagged(port.chat, "t") }
+        desk.look(eye, "h")
+        desk.heard(ChatNews("h", "r1", post("b"), null))
+        assertEquals(listOf("a", "b"), ids)
+        desk.ask()
+        assertEquals("what it has is no longer that answer", "read h -", port.asked.last())
+        assertEquals("it came and went, and the chat is as it was", listOf("a"), ids)
+        desk.ask()
+        assertEquals("now it is", "read h t", port.asked.last())
+    }
+
+    @Test
+    fun neitherDoesOneThatCameWhileAReadWasOut() {
+        val answer = CompletableDeferred<Unit>()
+        desk.look(eye, "h")
+        desk.delete("a")
+        port.onRead = { answer.await(); if (it == "t") null else VillaNetApi.Tagged(port.chat, "t") }
+        port.chat = port.chat.copy(posts = listOf(post("c", 3)))
+        desk.ask()
+        desk.heard(ChatNews("h", "r1", post("b"), null))
+        answer.complete(Unit)
+        assertEquals("the answer is older than it", listOf("c", "b"), ids)
+        desk.ask()
+        assertEquals(listOf("c"), ids)
+    }
+
+    @Test
+    fun whatThePhoneDidItselfIsNotTheLastAnswerEither() = runBlocking {
+        desk.look(eye, "h")
+        desk.say("hi")
+        desk.ask()
+        assertEquals("read h -", port.asked.last())
+        port.onChange = { post("a", 1, "better").copy(updateAt = 9, editAt = 9) }
+        desk.edit("a", "better")
+        desk.ask()
+        assertEquals("read h -", port.asked.last())
+        desk.react("a", "tada")
+        desk.ask()
+        assertEquals("read h -", port.asked.last())
+        desk.delete("a")
+        desk.ask()
+        assertEquals("read h -", port.asked.last())
+        desk.ask()
+        assertEquals("read h t", port.asked.last())
+    }
+
+    @Test
+    fun whoeverWasAwayGetsTheChatAsItIsNow() {
+        // A full page, and an older message above it that an earlier page had.
+        port.chat = VnStreamChat("h", "r1", posts = List(CHAT_PAGE) { post("p$it", 100L + it) })
+        desk.look(eye, "h")
+        desk.heard(ChatNews("h", "r1", post("old", 50), null))
+        assertEquals("old", ids.first())
+        desk.ask()
+        assertEquals("above the page it stays while every change is told of", "old", ids.first())
+        listOf<() -> Unit>(
+            { desk.back() },
+            { desk.foreground(false); desk.foreground(true) },
+            { desk.away(eye); desk.look(eye, "h") },
+        ).forEach {
+            desk.heard(ChatNews("h", "r1", post("old", 50), null))
+            it()
+            assertEquals("read h -", port.asked.last())
+            assertEquals("p0", ids.first())
+        }
+    }
+
+    @Test
+    fun aReadThatFailedAfterTheWayBackIsMadeUpFor() {
+        port.chat = VnStreamChat("h", "r1", posts = List(CHAT_PAGE) { post("p$it", 100L + it) })
+        desk.look(eye, "h")
+        desk.heard(ChatNews("h", "r1", post("old", 50), null))
+        port.onRead = { throw java.io.IOException("no network") }
+        desk.back()
+        assertEquals("old", ids.first())
+        port.onRead = { VillaNetApi.Tagged(port.chat, "t") }
+        desk.ask()
+        assertEquals("p0", ids.first())
+    }
+
+    @Test
+    fun soIsOneThatFailedWhileNothingWasMissedYet() {
+        port.chat = VnStreamChat("h", "r1", posts = List(CHAT_PAGE) { post("p$it", 100L + it) })
+        desk.look(eye, "h")
+        desk.heard(ChatNews("h", "r1", post("old", 50), null))
+        // The server stops telling whoever hasn't asked for a while.
+        port.onRead = { throw refused("store") }
+        desk.ask()
+        assertEquals("old", ids.first())
+        port.onRead = { VillaNetApi.Tagged(port.chat, "t") }
+        desk.ask()
+        assertEquals("read h -", port.asked.last())
+        assertEquals("p0", ids.first())
+        desk.ask()
+        assertEquals("read h t", port.asked.last())
+    }
+
+    @Test
+    fun aDeletedMessageIsNotBroughtBackByALateAnswer() = runBlocking {
+        listOf<() -> Unit>(
+            { desk.say("hi") },
+            { desk.react("b", "tada") },
+            { scope.launch { desk.edit("b", "better") } },
+        ).forEach { doing ->
+            desk.begin()
+            port.onRead = { VillaNetApi.Tagged(port.chat, "t") }
+            desk.look(eye, "h")
+            desk.heard(ChatNews("h", "r1", post("b"), null))
+            val answer = CompletableDeferred<VnChatPost?>()
+            port.onChange = { answer.await() }
+            port.onSay = { _, _ -> answer.await() }
+            doing()
+            desk.heard(ChatNews("h", "r1", null, "b"))
+            // A read in between, which knows nothing of the deletion either.
+            desk.ask()
+            desk.heard(ChatNews("h", "r1", post("b", message = "worse"), null))
+            answer.complete(post("b", message = "better", user = "me"))
+            assertEquals(listOf("a"), ids)
+        }
+    }
+
+    @Test
+    fun whileNothingCanBeReadOnlyTheBeatAsks() {
+        port.onRead = { throw refused("store", "The chat can't be read just now.") }
+        desk.look(eye, "h")
+        repeat(20) { desk.heard(ChatNews("h", "r1", post("n$it", 10L + it), null)) }
+        assertEquals(1, port.reads().size)
+        port.onRead = { VillaNetApi.Tagged(port.chat, "t") }
+        desk.ask()
+        assertEquals("a", ids.first())
+        assertTrue(t.loaded)
     }
 
     @Test

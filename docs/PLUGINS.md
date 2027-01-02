@@ -335,7 +335,9 @@ the achievement for adding free times needs 4.16.0, and the chat of a stream nee
   covered by another tab or with Matty in the background nothing is asked. Messages are sent with
   `POST` and a `pending_post_id` of the phone's own, so the row that is on its way becomes the
   message whichever of the answer and the event comes first; `PUT`, `DELETE` and `POST
-  /stream-chat/reaction` change them. All of it is kept in memory only and dropped with the stream.
+  /stream-chat/reaction` change them. The `ETag` is let go of once anything changed what it stands
+  for, so that the next answer is the whole chat. The messages are kept in memory only and dropped
+  with the stream; their pictures go through the app's picture cache like any others.
   The streamer's switch is `PUT /api/v1/me/stream-chat`, shown while their own `/me` carries
   `streamChat`
 - In voice, Up next (join plans), boards, 24/7 channels, watcher faces

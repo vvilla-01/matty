@@ -370,6 +370,10 @@ fun Composer(
     // The edits on their way to the server, by post: one save each, shown while it's out.
     val savingEdits = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     val saving = editing != null && editing.first in savingEdits
+    // Whether anything of this edit has gone to the server: then its first words are a change too.
+    var editSent by remember(editing) { mutableStateOf(false) }
+    // When a saved edit gave the box back to what was being written before it.
+    var gaveBackAt by remember { mutableStateOf(0L) }
     // The edit as it stands when a save comes back (it may have been cancelled meanwhile).
     val editingNow by androidx.compose.runtime.rememberUpdatedState(editing)
 
@@ -642,7 +646,18 @@ fun Composer(
         if (editingNow == null) Drafts.map[draftKey] = t
     }
 
+    /** The edit is over, and the box goes back to what was being written before it. */
+    fun closeEdit() {
+        onCancelEdit()
+        restoreDraft()
+        gaveBackAt = android.os.SystemClock.uptimeMillis()
+        suggest = null
+        blocked = null
+    }
+
     fun send() {
+        // The second tap of a double tap was for the edit, not for the words that are back since.
+        if (android.os.SystemClock.uptimeMillis() - gaveBackAt < android.view.ViewConfiguration.getDoubleTapTimeout()) return
         val text = value.text
         val ready = uploads.filter { it.info != null }
         if (uploads.any { it.info == null && !it.failed }) { repo.emitNotice("Still uploading…"); return }
@@ -658,18 +673,19 @@ fun Composer(
             val id = editing.first
             // Already on its way: nothing more to do, and nothing to tick about.
             if (id in savingEdits) return
-            if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            savingEdits += id
-            scope.launch {
-                val saved = try { repo.runAction("Couldn't save the edit") { if (outlet != null) outlet.edit(id, text) else repo.editPost(id, text); true } } finally { savingEdits -= id }
-                // Typed on since the save went out: still editing, with what's been typed since
-                // (Send saves that too). Otherwise the edit is over, and what was being written
-                // here before it comes back.
-                if (saved == true && editingNow?.first == id && value.text == text) {
-                    onCancelEdit()
-                    restoreDraft()
-                    suggest = null
-                    blocked = null
+            // Only opened and closed again: nothing to save, whatever the message says by now.
+            if (text == editing.second && !editSent) {
+                closeEdit()
+            } else {
+                if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                savingEdits += id
+                editSent = true
+                scope.launch {
+                    val saved = try { repo.runAction("Couldn't save the edit") { if (outlet != null) outlet.edit(id, text) else repo.editPost(id, text); true } } finally { savingEdits -= id }
+                    // Typed on since the save went out: still editing, with what's been typed since
+                    // (Send saves that too). Otherwise the edit is over, and what was being written
+                    // here before it comes back.
+                    if (saved == true && editingNow?.first == id && value.text == text) closeEdit()
                 }
             }
             closeEmoji(showKeyboard = false)

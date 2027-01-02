@@ -43,8 +43,13 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
     /** Whatever shows it: two places do while the window turns. */
     private val eyes = HashSet<Any>()
     private var front = true
+    /** Of the last answer, while what is here is that answer and nothing else. */
     private var tag: String? = null
+    /** It may not have been told of everything since the last read: the next answer stands for all there is. */
+    private var missed = false
     private var meanwhile = Meanwhile()
+    /** What was deleted for as long as this chat is held: an answer that was on its way for longer doesn't bring it back. */
+    private val gone = HashSet<String>()
     private var reading: Job? = null
     private var again = false
     private var beat: Job? = null
@@ -56,7 +61,9 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
         reading = null
         again = false
         tag = null
+        missed = false
         meanwhile = Meanwhile()
+        gone.clear()
         _talk.value = StreamTalk(next)
     }
 
@@ -69,6 +76,7 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
 
     fun foreground(on: Boolean) {
         front = on
+        if (!on) missed = true
         ask()
         pulse()
     }
@@ -83,6 +91,7 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
 
     fun away(eye: Any) {
         eyes -= eye
+        if (eyes.isEmpty()) missed = true
         pulse()
     }
 
@@ -93,6 +102,12 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
         if (beat?.isActive != true) beat = scope.launch { while (true) { delay(BEAT_MS); ask() } }
     }
 
+    /** The connection was gone for a while. */
+    fun back() {
+        missed = true
+        ask()
+    }
+
     /** Reads it, unless nobody is looking. One read at a time; asked again meanwhile, it reads once more. */
     fun ask() {
         if (!looking) return
@@ -100,18 +115,22 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
         again = false
         val of = handle
         val gap = Meanwhile().also { meanwhile = it }
+        val whole = missed
+        missed = false
         // Put in place before it runs: on the main thread it may go as far as its first wait at once.
         val read = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val answer = port.read(of, tag)
+                val answer = port.read(of, tag.takeUnless { whole })
                 if (answer == null) _talk.update { it.copy(trouble = null) } else {
-                    tag = answer.tag
+                    tag = answer.tag.takeIf { gap.told.isEmpty() && gap.deleted.isEmpty() }
                     port.meet(answer.value.posts)
-                    _talk.update { it.withPage(answer.value, gap) }
+                    _talk.update { it.withPage(answer.value, gap, whole) }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // Whoever hasn't asked for a while isn't told any more, whatever the reason.
+                missed = true
                 // What is here already stays, and the next beat asks again.
                 if (!_talk.value.loaded) _talk.update { it.copy(trouble = port.words("Couldn't read the chat", e)) }
             }
@@ -130,16 +149,35 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
             // The first message of a chat that had none, or a chat that ended and began again.
             if (now.loaded) _talk.value = StreamTalk(now.handle, room = news.room, moderate = now.moderate, loaded = true, waiting = now.waiting)
             tag = null
-            ask()
+            // Where nothing could be read yet the beat asks again, not every message that somebody writes.
+            if (now.loaded || reading != null) ask()
         }
         if (news.deleted != null) {
-            meanwhile.deleted += news.deleted
-            _talk.update { it.withoutPost(news.deleted) }
-        } else if (news.post != null && news.post.id !in meanwhile.deleted) {
-            meanwhile.told += news.post.id
+            drop(news.deleted)
+        } else if (news.post != null && news.post.id !in gone) {
             port.meet(listOf(news.post))
-            _talk.update { it.withPost(news.post) }
+            put(news.post)
         }
+    }
+
+    /*
+     * What is here is no longer the last answer after either of these. With its tag the server would
+     * go on saying that nothing has changed once a message that came and went is gone there, and one
+     * whose deletion wasn't told of would stay here.
+     */
+
+    private fun put(post: VnChatPost) {
+        if (post.id in gone) return
+        tag = null
+        meanwhile.told += post.id
+        _talk.update { it.withPost(post) }
+    }
+
+    private fun drop(id: String) {
+        tag = null
+        meanwhile.deleted += id
+        gone += id
+        _talk.update { it.withoutPost(id) }
     }
 
     /** Sends [message], which shows at once and is there once: the event with it is often faster than the answer, and both carry its key. */
@@ -155,7 +193,10 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
         scope.launch {
             try {
                 val there = port.say(of, one.message, one.key)
-                if (of == handle) _talk.update { t -> t.copy(waiting = t.waiting.filter { it.key != one.key }).let { if (there == null) it else it.withPost(there) } }
+                if (of == handle) {
+                    _talk.update { t -> t.copy(waiting = t.waiting.filter { it.key != one.key }) }
+                    if (there != null) put(there)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -178,7 +219,7 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
     suspend fun edit(id: String, message: String) {
         val of = handle
         val there = port.edit(of, id, message) ?: return
-        if (of == handle) _talk.update { it.withPost(there) }
+        if (of == handle) put(there)
     }
 
     fun delete(id: String) {
@@ -186,7 +227,7 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
         scope.launch {
             try {
                 port.delete(of, id)
-                if (of == handle) { meanwhile.deleted += id; _talk.update { it.withoutPost(id) } }
+                if (of == handle) drop(id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -203,7 +244,7 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
         scope.launch {
             try {
                 val there = port.react(of, id, emoji, on)
-                if (of == handle && there != null) _talk.update { it.withPost(there) }
+                if (of == handle && there != null) put(there)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

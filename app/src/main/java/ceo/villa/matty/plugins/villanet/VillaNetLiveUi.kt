@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.Image
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -172,7 +173,9 @@ internal fun LiveTab(
         )
         else -> {
             val chat = rememberChatPlace(plugin, host, shown, ended)
-            val typing = chat?.open == true && WindowInsets.isImeVisible
+            // Only in the chat: a dialog has a window of its own, and one that is opened above the chat
+            // (the title of the stream) would go with what is hidden here once its keyboard comes.
+            val typing = chat?.open == true && WindowInsets.isImeVisible && LocalWindowInfo.current.isWindowFocused
             // The chat, or what else is on. While somebody types there is room for the words only.
             val under: @Composable ColumnScope.(gutter: Dp, feed: PaddingValues, width: Modifier) -> Unit = { gutter, feed, width ->
                 if (chat != null && !typing) StreamChatHead(plugin, chat, width.padding(horizontal = gutter))

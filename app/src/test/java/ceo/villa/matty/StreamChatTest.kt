@@ -53,6 +53,8 @@ class StreamChatTest {
         assertEquals("old", read.ids.first())
         // A read that isn't full is all there is.
         assertFalse("old" in talk(post("old", 5)).withPage(page(*latest.drop(1).toTypedArray()), Meanwhile()).ids)
+        assertFalse("it may have been deleted without a word", "old" in talk(post("old", 5)).withPage(page(*latest), Meanwhile(), whole = true).ids)
+        assertTrue("told of while that read was out", "old" in talk(post("old", 5)).withPage(page(*latest), Meanwhile().apply { told += "old" }, whole = true).ids)
     }
 
     @Test
@@ -71,6 +73,8 @@ class StreamChatTest {
         assertEquals("again", now.withPost(post("a", 1, "again", updated = 10)).posts.single().message)
         assertEquals(emptyList<String>(), now.withoutPost("a").ids)
         assertEquals(listOf("a"), now.withPost(post("", 3)).ids)
+        assertEquals("the list would have that row twice", listOf("a"), now.withPost(post("stream:k1", 3)).ids)
+        assertEquals(listOf("a"), now.withPage(page(post("a", 1), post("stream:k1", 3)), Meanwhile()).ids)
     }
 
     @Test

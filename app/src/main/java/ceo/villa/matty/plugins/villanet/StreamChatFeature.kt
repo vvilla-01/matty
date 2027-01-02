@@ -30,7 +30,9 @@ internal class StreamChatFeature(plugin: VillaNetPlugin) : VillaNetFeature(plugi
         val desk = StreamChatDesk(repo.scope, Port(repo, api))
         _desk.value = desk
         desk.foreground(repo.appInForeground)
-        following += repo.scope.launch { repo.socket.state.collect { if (it == SocketState.Connected) desk.ask() } }
+        following += repo.scope.launch { repo.socket.state.collect { if (it == SocketState.Connected) desk.back() } }
+        // Also when there was more news than the phone could take in.
+        following += repo.scope.launch { repo.socket.reconnected.collect { desk.back() } }
         // Another stream is watched now, or none: nothing of this one's is kept, what was being written included.
         following += repo.scope.launch {
             plugin.playingHandle.collect { playing ->
