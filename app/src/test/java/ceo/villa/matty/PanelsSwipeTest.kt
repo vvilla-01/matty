@@ -3,8 +3,11 @@ package ceo.villa.matty
 import androidx.compose.runtime.MonotonicFrameClock
 import ceo.villa.matty.ui.home.PanelValue
 import ceo.villa.matty.ui.home.PanelsState
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -137,6 +140,49 @@ class PanelsSwipeTest {
         val a = PanelsState(PanelValue.Center).apply { startPx = 1000f; endPx = 360f }
         runBlocking(Frames) { withContext(Frames) { a.settle(1500f, endEnabled = true) } }
         assertEquals(PanelValue.Start, a.target)
+    }
+
+    /** Every place [panels] are in on their way, while [move] slides them. */
+    private fun way(panels: PanelsState, move: suspend (PanelsState) -> Unit): List<Float> {
+        val seen = mutableListOf<Float>()
+        val watched = object : MonotonicFrameClock {
+            override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
+                seen += panels.offset.value
+                yield()
+                return Frames.withFrameNanos(onFrame)
+            }
+        }
+        runBlocking(watched) { move(panels) }
+        return seen + panels.offset.value
+    }
+
+    @Test
+    fun theWayBackToTheChatNeverShowsTheOtherSide() {
+        val fromTheList = way(opened()) { it.open(PanelValue.Center) }
+        assertTrue("${fromTheList.size} frames", fromTheList.size > 10)
+        assertEquals(0f, fromTheList.last())
+        assertTrue("past the chat: ${fromTheList.min()}", fromTheList.all { it >= 0f })
+        val fromTheMembers = way(membersOpen()) { it.open(PanelValue.Center) }
+        assertEquals(0f, fromTheMembers.last())
+        assertTrue("past the chat: ${fromTheMembers.max()}", fromTheMembers.all { it <= 0f })
+        // Turned round while it was still opening, at the speed it had.
+        for (frames in listOf(3, 8, 14)) {
+            val turned = way(PanelsState(PanelValue.Center).apply { startPx = 1000f; endPx = 360f }) { p ->
+                coroutineScope {
+                    val opening = launch { p.open(PanelValue.Start) }
+                    repeat(frames) { yield() }
+                    assertTrue("on its way", p.offset.value > 0f && opening.isActive)
+                    p.open(PanelValue.Center)
+                }
+            }
+            assertEquals(0f, turned.last())
+            assertTrue("turned after $frames: ${turned.min()}", turned.all { it >= 0f })
+        }
+    }
+
+    @Test
+    fun aPanelStillOpensWithALittleBounce() {
+        assertTrue(way(PanelsState(PanelValue.Center).apply { startPx = 1000f; endPx = 360f }) { it.open(PanelValue.Start) }.max() > 1000f)
     }
 
     @Test

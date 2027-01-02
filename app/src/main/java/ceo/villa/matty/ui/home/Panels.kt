@@ -53,10 +53,12 @@ class PanelsState(initial: PanelValue) {
     val progressEnd: Float get() = (-offset.value / endPx).coerceIn(0f, 1f)
 
     /** Slides to [value]. [target] changes before the first suspension, so a caller that starts
-     *  this undispatched has the new target in the same frame. */
+     *  this undispatched has the new target in the same frame. A panel opens with a little bounce.
+     *  The chat comes to rest without one: a few pixels past it is the panel on the other side,
+     *  which would be built, list and all, for those pixels. */
     suspend fun open(value: PanelValue) {
         target = value
-        offset.animateTo(positionOf(value), spring(dampingRatio = 0.86f, stiffness = 520f))
+        offset.animateTo(positionOf(value), spring(dampingRatio = if (value == PanelValue.Center) 1f else 0.86f, stiffness = 520f))
     }
 
     /** Jumps straight to [value], for when the panels weren't on screen to watch them move. */
