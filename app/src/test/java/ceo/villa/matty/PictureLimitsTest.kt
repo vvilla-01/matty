@@ -31,6 +31,7 @@ import okio.Buffer
 import okio.Path.Companion.toOkioPath
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -240,6 +241,10 @@ class PictureLimitsTest {
         assertTrue("concurrentRequestStrategy = { coil3.network.DeDupeConcurrentRequestStrategy() }" in app)
         assertTrue("more at once from one server than OkHttp lets through by itself", "mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = PICTURES_AT_ONCE })" in app)
         assertEquals(8, AppContainer.PICTURES_AT_ONCE)
+        assertFalse("kept once, by the image loader", ".cache(" in app)
+        val whole = File("src/main/java/ceo/villa/matty/MattyApp.kt").readText()
+        assertTrue("File(app.cacheDir, \"http_images\").deleteRecursively()" in whole)
+        for (place in listOf("private fun wipeDiskCaches() {", "fun migrate() {")) assertTrue(place, "dropSecondPictureCache()" in whole.substringAfter(place).substringBefore("\n    }\n"))
         assertTrue(".fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(16))" in app)
         assertTrue(".decoderCoroutineContext(Dispatchers.IO.limitedParallelism(4))" in app)
     }

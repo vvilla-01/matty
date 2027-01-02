@@ -64,7 +64,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import okhttp3.Cache
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import java.io.File
@@ -178,8 +177,6 @@ class AppContainer(val app: Application) {
     val push by lazy { ceo.villa.matty.push.PushCenter(this) }
     val downloader = Downloader(app)
 
-    private val imageHttpCache = Cache(File(app.cacheDir, "http_images"), 64L * 1024 * 1024)
-
     /**
      * Images: Mattermost avatars and files need the session token, but only requests to the
      * active server's exact origin (scheme, host and port) get it — never Giphy, link-preview
@@ -214,7 +211,7 @@ class AppContainer(val app: Application) {
     val imageLoader: ImageLoader by lazy {
         val limits = ceo.villa.matty.data.net.PictureLimits { sessions.current.value?.client }
         // A queue of their own, with room for more from one server than OkHttp's usual five.
-        val imageHttp = mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = PICTURES_AT_ONCE }).cache(imageHttpCache)
+        val imageHttp = mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = PICTURES_AT_ONCE })
             .apply { interceptors().add(0, ceo.villa.matty.data.net.CopiesFirst { sessions.current.value?.client }) }
             // Before the copies, so that it sees whether one was there.
             .apply { interceptors().add(0, pictureWays.notes) }
@@ -418,16 +415,20 @@ class AppContainer(val app: Application) {
     private fun wipeDiskCaches() {
         wipeSavedMessages()
         runCatching { imageLoader.diskCache?.clear() }
-        runCatching { imageHttpCache.evictAll() }
+        dropSecondPictureCache()
         runCatching { File(app.cacheDir, "shared").deleteRecursively() }
         runCatching { ceo.villa.matty.plugins.villanet.removeLeftUpdates(app.cacheDir) }
         runCatching { ceo.villa.matty.plugins.villanet.soundDir(app.cacheDir).deleteRecursively() }
         devicePrefs.edit().remove("wipe_pending").apply()
     }
 
+    /** Until 0.1.49 pictures were kept a second time below the image loader's own cache, which answers from its copy without asking again. */
+    private fun dropSecondPictureCache() { runCatching { File(app.cacheDir, "http_images").deleteRecursively() } }
+
     /** Clean-ups for data older builds may have left behind; each runs until it succeeds once. */
     fun migrate() {
         if (devicePrefs.getBoolean("wipe_pending", false)) appScope.launch(Dispatchers.IO) { wipeDiskCaches() }
+        appScope.launch(Dispatchers.IO) { dropSecondPictureCache() }
         // Unsent messages of a server that went while the app was being ended.
         appScope.launch(Dispatchers.IO) { runCatching { outboxes.dropAllBut { sessionStore.servers.value.map { it.id } }() } }
         // Before 0.1.1, GitLab sign-in left the session cookie in the WebView's cookie store.
