@@ -405,6 +405,40 @@ class VillaNetClipsTest {
     }
 
     @Test
+    fun anAnswerAskedForBeforeAVoteOrAReportKeepsIt() = runBlocking {
+        val f = Fixture(this)
+        f.shelf.follow("v1")
+        f.shelf.showList(true)
+        f.shelf.show(A)
+        f.nextCall()
+        f.settle()
+        fun inList() = f.list.value.clips!!.first { it.id == A }
+
+        // Asked about, then voted for, and only then the answer, which doesn't have the vote.
+        val before = f.shelf.deeds
+        f.shelf.voted(A, VnVote(upvotes = 1, voted = true))
+        val old = VnClip(id = A, title = "renamed", upvotes = 0, voted = false, expiresAt = 123)
+        val now = f.shelf.took(old, asked = before)
+        assertEquals("the viewer's too; all else is the answer's", old.copy(upvotes = 1, voted = true), now)
+        assertEquals(now, inList())
+        val card = f.cards.value.getValue(A)!!
+        assertEquals(1, card.upvotes)
+        assertTrue(card.voted)
+        assertEquals("renamed", card.title)
+        // A report in the same way, and it leaves the count to the answer.
+        val voted = f.shelf.deeds
+        f.shelf.reported(A)
+        assertEquals(old.copy(upvotes = 5, voted = true, reported = true), f.shelf.took(old.copy(upvotes = 5, voted = true), asked = voted))
+        assertTrue(inList().reported)
+        assertEquals(5, inList().upvotes)
+        // Of another clip's vote this answer knows nothing, and one asked for after all that stands as it is.
+        assertEquals(VnClip(id = B, upvotes = 3), f.shelf.took(VnClip(id = B, upvotes = 3), asked = before))
+        assertEquals(old, f.shelf.took(old, asked = f.shelf.deeds))
+        assertEquals(old, inList())
+        f.shelf.clear()
+    }
+
+    @Test
     fun theCardsOnScreenFollowTheClipsVersion() = runBlocking {
         val f = Fixture(this)
         f.shelf.follow("v1")

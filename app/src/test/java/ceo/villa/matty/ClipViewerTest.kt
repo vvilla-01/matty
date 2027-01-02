@@ -132,6 +132,10 @@ class ClipViewerTest {
         assertTrue(viewer.contains("val votesBefore = if (voting) -1 else votes[0]\n        val shown = clipShownAfter("))
         assertTrue(viewer.contains("clip = if (votes[0] == votesBefore) shown.clip else withVoteInHand(shown.clip, clip)"))
         assertTrue(viewer.contains("voting = true\n        votes[0]++\n"))
+        // Nor in the list and the card: they hear how much had been done when it was asked about.
+        val asking = File(main, "plugins/villanet/VillaNetPlugin.kt").readText().substringAfter("internal suspend fun openClip(").substringBefore("\n    }\n")
+        assertTrue(asking.contains("val asked = shelf?.deeds ?: 0\n        return runCatchingCancellable { a.clip(clipId) }"))
+        assertTrue(asking.contains("ClipOpen.Found((if (api === a) shelf?.took(clip, asked) else null) ?: clip)"))
         assertTrue(viewer.contains("clip = clip?.copy(voted = before.voted, upvotes = before.upvotes)\n                throw e"))
     }
 

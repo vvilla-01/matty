@@ -227,6 +227,13 @@ internal class ClipShelf(
     private var refreshedAt: Long? = null
     private var behind = false
 
+    /** Counts the reader's votes and reports, so that an answer asked for before one of them is known from a later one (see [took]). */
+    var deeds = 0
+        private set
+    /** The last vote on a clip, and the reports, each with its number among the [deeds]. */
+    private val votes = HashMap<String, Pair<Int, VnVote>>()
+    private val reports = HashMap<String, Int>()
+
     // ---- the list ----
 
     /** The Clips tab is on screen ([on]) or has left it. Coming on reads the list if it's behind. */
@@ -404,19 +411,31 @@ internal class ClipShelf(
 
     /** The reader's vote, as the server counted it: the same in the list, the viewer and the card. */
     fun voted(id: String, vote: VnVote) {
+        votes[id] = ++deeds to vote
         cards.update { held -> held[id]?.let { held + (id to it.copy(upvotes = vote.upvotes, voted = vote.voted)) } ?: held }
         list.update { held -> held.copy(clips = held.clips?.map { if (it.id == id) it.copy(upvotes = vote.upvotes, voted = vote.voted) else it }) }
     }
 
     /** The reader has reported [id]: the list says so too. A card has no word for it. */
     fun reported(id: String) {
+        reports[id] = ++deeds
         list.update { held -> held.copy(clips = held.clips?.map { if (it.id == id) it.copy(reported = true) else it }) }
     }
 
-    /** One clip, read fresh for the viewer: the list and its card take its word. */
-    fun took(clip: VnClip) {
+    /**
+     * One clip, read fresh for the viewer ([read]): the list and its card take its word. Asked for
+     * before the reader's vote or report ([asked], the [deeds] of then), it may not have that in it
+     * yet, so that stays. What comes back is the clip as they have it now.
+     */
+    fun took(read: VnClip, asked: Int = deeds): VnClip {
+        val vote = votes[read.id]?.takeIf { it.first > asked }?.second
+        val clip = read.copy(
+            upvotes = vote?.upvotes ?: read.upvotes, voted = vote?.voted ?: read.voted,
+            reported = read.reported || (reports[read.id] ?: 0) > asked,
+        )
         list.update { held -> held.copy(clips = held.clips?.map { if (it.id == clip.id) clip else it }) }
         cards.update { held -> held[clip.id]?.let { held + (clip.id to it.copy(title = clip.title, upvotes = clip.upvotes, voted = clip.voted, expiresAt = clip.expiresAt, top = clip.top)) } ?: held }
+        return clip
     }
 
     /** The server said [id] has gone: it leaves the list, and its card says so. */
@@ -447,6 +466,8 @@ internal class ClipShelf(
         listVersion = null
         refreshedAt = null
         behind = false
+        votes.clear()
+        reports.clear()
         cards.value = emptyMap()
         list.value = ClipList()
         unchecked.value = emptySet()
