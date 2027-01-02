@@ -176,6 +176,14 @@ class OddMessagesTest {
         for (f in files) assertFalse(f.name, "findAll(" in f.readText())
     }
 
+    @Test fun aMessageIsDrawnInItsOwnRowOnly() {
+        // However many marks are stacked on a letter: the row is clipped before anything of it is drawn.
+        val item = File("src/main/java/ceo/villa/matty/ui/chat/MessageItem.kt").readText()
+        val row = item.substringAfter("val glow = if (flash != 0)").substringBefore(".combinedClickable(")
+        assertTrue(row, ".drawWithContent { clipRect(top = -3.dp.toPx()) { this@drawWithContent.drawContent() } }" in row)
+        assertTrue(row.indexOf("clipRect") < row.indexOf(".background("))
+    }
+
     @Test(timeout = 120_000) fun whatIsWrittenInTheBoxIsReadQuicklyToo() {
         for ((name, text) in odd) quick(name) { BoxEmoji.pieces(text, { null }, { false }) }
     }
