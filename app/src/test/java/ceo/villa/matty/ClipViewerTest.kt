@@ -3,6 +3,7 @@ package ceo.villa.matty
 import androidx.media3.common.Player
 import ceo.villa.matty.ui.components.PLAY_PAUSE_SHOWN_MS
 import ceo.villa.matty.ui.components.meansToPlay
+import ceo.villa.matty.ui.components.playOrPause
 import ceo.villa.matty.ui.components.playPauseLabel
 import ceo.villa.matty.ui.components.playPauseListener
 import ceo.villa.matty.ui.components.playPauseShown
@@ -28,7 +29,7 @@ class ClipViewerTest {
         assertTrue(playPauseShown(playing = true, tappedAt = 10_000, now = 10_000))
         assertTrue(playPauseShown(playing = true, tappedAt = 10_000, now = 10_000 + PLAY_PAUSE_SHOWN_MS - 1))
         assertFalse(playPauseShown(playing = true, tappedAt = 10_000, now = 10_000 + PLAY_PAUSE_SHOWN_MS))
-        // Paused, or back at the start after the end: always, tapped or not.
+        // Paused, or at the end: always, tapped or not.
         assertTrue(playPauseShown(playing = false, tappedAt = null, now = 10_000))
         assertTrue(playPauseShown(playing = false, tappedAt = 1_000, now = 99_000))
         assertEquals(2_000L, PLAY_PAUSE_SHOWN_MS)
@@ -46,19 +47,29 @@ class ClipViewerTest {
         assertTrue(overlay.contains(".clearAndSetSemantics {}\n                .clickable(onClick = toggle)"))
     }
 
+    /** A player loads the place it goes to at once: a clip that is only closed at its end isn't loaded again for that. */
     @Test
-    fun atTheEndTheClipGoesBackToItsStartAndWaitsThere() {
+    fun atTheEndTheClipWaitsAndOnlyTheButtonTakesItBackToItsStart() {
         val player = FakePlayer(playWhenReady = true, state = Player.STATE_READY)
         val heard = mutableListOf<Boolean>()
-        val listener = playPauseListener(player.proxy, { 4_500L }) { heard += it }
+        val listener = playPauseListener(player.proxy) { heard += it }
         listener.onPlaybackStateChanged(Player.STATE_BUFFERING)
-        assertEquals("only an end moves it", emptyList<Long>(), player.seeks)
+        assertTrue("told to play still", player.playWhenReady)
         assertEquals(listOf(true), heard)
         player.state = Player.STATE_ENDED
         listener.onPlaybackStateChanged(Player.STATE_ENDED)
-        assertEquals(listOf(4_500L), player.seeks)
         assertFalse("paused there", player.playWhenReady)
         assertEquals("the button shows", listOf(true, false), heard)
+        assertEquals("and it goes nowhere by itself", emptyList<String>(), player.told)
+        // First back to its start: a player at its end that is only told to play does nothing.
+        playOrPause(player.proxy, 4_500L)
+        assertEquals(listOf("seekTo 4500", "play"), player.told)
+        assertTrue(meansToPlay(player.proxy))
+        // Between, it pauses and goes on where it is.
+        player.state = Player.STATE_READY
+        playOrPause(player.proxy, 4_500L)
+        playOrPause(player.proxy, 4_500L)
+        assertEquals(listOf("seekTo 4500", "play", "pause", "play"), player.told)
         // Ended and still told to play is not playing either.
         assertFalse(meansToPlay(FakePlayer(playWhenReady = true, state = Player.STATE_ENDED).proxy))
     }
@@ -174,15 +185,16 @@ class ClipViewerTest {
         assertFalse(mine.contains("VillaNetRedOnBlack"))
     }
 
-    /** A [Player] that holds what it was told: play when ready, the state, and the seeks. */
+    /** A [Player] that holds play when ready and the state, and what it was told to do, in turn. */
     private class FakePlayer(var playWhenReady: Boolean, var state: Int) {
-        val seeks = mutableListOf<Long>()
+        val told = mutableListOf<String>()
         val proxy: Player = Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { _, method, args ->
             when (method.name) {
                 "getPlayWhenReady" -> playWhenReady
                 "getPlaybackState" -> state
                 "setPlayWhenReady" -> { playWhenReady = args[0] as Boolean; null }
-                "seekTo" -> { if (args.size == 1) seeks += args[0] as Long; null }
+                "play", "pause" -> { told += method.name; playWhenReady = method.name == "play"; null }
+                "seekTo" -> { told += "seekTo ${args[0]}"; if (state == Player.STATE_ENDED) state = Player.STATE_BUFFERING; null }
                 else -> error("not expected: ${method.name}")
             }
         } as Player

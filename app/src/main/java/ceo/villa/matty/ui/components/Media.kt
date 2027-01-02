@@ -19,9 +19,18 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import ceo.villa.matty.container
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+
+/**
+ * What a clip's player ([VideoControls.PlayPause]) holds in memory: the last minute of what it has
+ * played too, so that a clip of up to a minute starts again at once, without being loaded again.
+ */
+@OptIn(UnstableApi::class)
+internal fun clipLoadControl(): LoadControl = DefaultLoadControl.Builder().setBackBuffer(60_000, true).build()
 
 /**
  * ExoPlayer in Compose, fetching through Matty's hardened OkHttp client (TLS-only, no
@@ -75,6 +84,7 @@ fun VideoPlayer(
                 true,
             )
             .setHandleAudioBecomingNoisy(true)
+            .apply { if (controls == VideoControls.PlayPause) setLoadControl(clipLoadControl()) }
             .build().apply {
                 setMediaItem(MediaItem.fromUri(url))
                 repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF

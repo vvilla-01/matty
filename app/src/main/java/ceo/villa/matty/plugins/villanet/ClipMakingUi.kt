@@ -95,7 +95,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.ui.PlayerView
 import ceo.villa.matty.container
 import ceo.villa.matty.data.net.VideoStill
@@ -411,6 +413,15 @@ private class DraftPreview(val player: ExoPlayer, private val e: ClipEditing) {
 }
 
 @OptIn(UnstableApi::class)
+/**
+ * What the preview's player holds in memory. It plays the chosen part over and over, so the last
+ * minute of what it has played stays: a part of up to a minute is loaded once. And it loads 15
+ * seconds ahead, no further, as most of that would lie behind the part and never be played.
+ */
+@OptIn(UnstableApi::class)
+internal fun draftLoadControl(): LoadControl =
+    DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 15_000, 1_000, 2_000).setBackBuffer(60_000, true).build()
+
 @Composable
 private fun rememberDraftPreview(plugin: VillaNetPlugin, maker: ClipMaker, e: ClipEditing, draft: VnDraft, api: VillaNetApi): DraftPreview {
     val context = LocalContext.current
@@ -424,6 +435,7 @@ private fun rememberDraftPreview(plugin: VillaNetPlugin, maker: ClipMaker, e: Cl
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .build().apply {
+            .setLoadControl(draftLoadControl())
                 setMediaItem(MediaItem.fromUri(url))
                 repeatMode = Player.REPEAT_MODE_ONE
                 seekTo(e.positionMs)

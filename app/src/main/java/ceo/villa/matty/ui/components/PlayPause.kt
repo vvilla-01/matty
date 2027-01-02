@@ -22,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,8 +44,8 @@ enum class VideoControls {
     Full,
 
     /**
-     * One round play-and-pause button in the middle and nothing else. At the end the video goes
-     * back to where it started and waits there, paused.
+     * One round play-and-pause button in the middle and nothing else. At the end the video waits,
+     * paused, and the button plays it again from where it started.
      */
     PlayPause,
 }
@@ -56,8 +55,7 @@ internal const val PLAY_PAUSE_SHOWN_MS = 2_000L
 
 /**
  * Whether the play-and-pause button shows: always while the video is paused or waits at its
- * start after the end, and for [PLAY_PAUSE_SHOWN_MS] after a tap ([tappedAt], null for none)
- * while it plays.
+ * end, and for [PLAY_PAUSE_SHOWN_MS] after a tap ([tappedAt], null for none) while it plays.
  */
 internal fun playPauseShown(playing: Boolean, tappedAt: Long?, now: Long): Boolean =
     !playing || (tappedAt != null && now - tappedAt in 0 until PLAY_PAUSE_SHOWN_MS)
@@ -69,15 +67,23 @@ internal fun playPauseLabel(playing: Boolean): String = if (playing) "Pause" els
 internal fun meansToPlay(player: Player) = player.playWhenReady && player.playbackState != Player.STATE_ENDED
 
 /**
- * What [PlayPauseOverlay] hears of [player]: at the end it pauses and goes back to [start], so the
- * button shows there; and every change tells [onPlaying] whether it now means to play.
+ * What the button does to [player]: pauses it while it plays and plays it otherwise, once it has
+ * ended from [start] again. It goes back there only now, not at the end: a player loads the place
+ * it goes to at once, which would be for nothing when the video is closed instead.
  */
-internal fun playPauseListener(player: Player, start: () -> Long, onPlaying: (Boolean) -> Unit) = object : Player.Listener {
+internal fun playOrPause(player: Player, start: Long) {
+    if (meansToPlay(player)) { player.pause(); return }
+    if (player.playbackState == Player.STATE_ENDED) player.seekTo(start)
+    player.play()
+}
+
+/**
+ * What [PlayPauseOverlay] hears of [player]: at the end it pauses, so the button shows there; and
+ * every change tells [onPlaying] whether it now means to play.
+ */
+internal fun playPauseListener(player: Player, onPlaying: (Boolean) -> Unit) = object : Player.Listener {
     override fun onPlaybackStateChanged(state: Int) {
-        if (state == Player.STATE_ENDED) {
-            player.playWhenReady = false
-            player.seekTo(start())
-        }
+        if (state == Player.STATE_ENDED) player.playWhenReady = false
         onPlaying(meansToPlay(player))
     }
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { onPlaying(meansToPlay(player)) }
@@ -93,9 +99,8 @@ internal fun BoxScope.PlayPauseOverlay(player: Player, startMs: Long) {
     var playing by remember(player) { mutableStateOf(meansToPlay(player)) }
     var tappedAt by remember(player) { mutableStateOf<Long?>(null) }
     var now by remember(player) { mutableLongStateOf(SystemClock.uptimeMillis()) }
-    val start by rememberUpdatedState(startMs)
     DisposableEffect(player) {
-        val heard = playPauseListener(player, { start }) { playing = it }
+        val heard = playPauseListener(player) { playing = it }
         player.addListener(heard)
         onDispose { player.removeListener(heard) }
     }
@@ -112,7 +117,7 @@ internal fun BoxScope.PlayPauseOverlay(player: Player, startMs: Long) {
         tappedAt = t
     }
     val toggle = {
-        if (meansToPlay(player)) player.pause() else player.play()
+        playOrPause(player, startMs)
         tap()
     }
     Box(
