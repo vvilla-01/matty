@@ -377,9 +377,9 @@ class VoiceProtocolTest {
         val buf = ByteBuffer.allocateDirect(rate / 100 * 2) // 10 ms, mono
         buf.position(7)
         val frames = rate / 100
-        // Off: nothing is touched, and the capture time comes back.
+        // Off: nothing is touched.
         VoiceTestSignal.on = false
-        assertEquals(123L, VoiceTestSignal.onBuffer(buf, 2, 1, rate, frames * 2, 123L))
+        VoiceTestSignal.heard(buf, 2, 1, rate, frames * 2)
         assertTrue((0 until buf.capacity()).all { buf.get(it) == 0.toByte() })
 
         VoiceTestSignal.on = true
@@ -387,7 +387,7 @@ class VoiceProtocolTest {
             val loud = mutableListOf<Boolean>()
             // A second of 10 ms buffers: two cycles of 300 ms on, 200 ms off.
             repeat(100) {
-                assertEquals(9L, VoiceTestSignal.onBuffer(buf, 2, 1, rate, frames * 2, 9L))
+                VoiceTestSignal.heard(buf, 2, 1, rate, frames * 2)
                 var peak = 0
                 for (i in 0 until frames) {
                     val s = (buf.get(2 * i).toInt() and 0xff) or (buf.get(2 * i + 1).toInt() shl 8)

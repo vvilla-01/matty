@@ -28,7 +28,7 @@ after Hytale's emblem.
 | Accompanist (Drawable Painter), © The Android Open Source Project | Apache-2.0 |
 | Guava, © The Guava Authors | Apache-2.0 |
 | Roboto, © Google | Apache-2.0 |
-| WebRTC (`io.github.webrtc-sdk:android`), © The WebRTC project authors | BSD-3-Clause, below |
+| WebRTC (`org.jitsi:webrtc`), © The WebRTC project authors | BSD-3-Clause, below |
 
 WebRTC's library also contains, among others:
 
@@ -42,6 +42,7 @@ WebRTC's library also contains, among others:
 | libsrtp | Cisco Systems, Inc. | BSD-3-Clause |
 | BoringSSL | Google, the OpenSSL Project, Eric Young | Apache-2.0, OpenSSL and ISC |
 | Abseil | The Abseil Authors | Apache-2.0 |
+| The list of certificate authorities, from <https://curl.se/ca/cacert.pem> | Mozilla | MPL-2.0 |
 
 The complete list and every licence text is in WebRTC's own
 [LICENSE](https://webrtc.googlesource.com/src/+/refs/heads/main/LICENSE) and

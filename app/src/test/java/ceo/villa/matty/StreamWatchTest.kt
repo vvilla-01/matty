@@ -172,4 +172,15 @@ class StreamWatchTest {
         repeat(4) { assertFalse(s.look(sound = false, frames = false).ask) }
         assertTrue(s.look(sound = false, frames = false).ask)
     }
+
+    /** Switching the picture can begin the sound's counting anew: less than before is sound that arrived, too. */
+    @Test
+    fun aCountThatBeginsAnewIsSoundThatArrived() {
+        val watch = StreamWatch(askAfter = 5, deadAfter = 72, pictureOffAfterMs = 10_000)
+        watch.look(100_000, 900_000, 5_000)
+        assertFalse(watch.look(180_000, 1_700_000, 10_000).picture)
+        assertFalse("counted from nothing since", watch.look(60_000, 1_700_000, 15_000).picture)
+        assertFalse(watch.look(140_000, 1_700_000, 20_000).picture)
+        assertTrue("and no sound at all is none", watch.look(0, 1_700_000, 25_000).picture)
+    }
 }

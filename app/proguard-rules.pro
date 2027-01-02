@@ -16,8 +16,11 @@
 # any of them, or a stream crashes in release builds only.
 -keep class org.webrtc.** { *; }
 -keep class org.jni_zero.** { *; }
-# Only JniZero.setJniClassLoader refers to it, which libwebrtc never calls; the build leaves it out.
+# The library is made without these, as nothing in it calls what refers to them: another class loader,
+# native pointers that Java owns, and the Java side of the AV1 decoder (libwebrtc makes that one itself).
 -dontwarn org.jni_zero.JniZeroJni
+-dontwarn org.jni_zero.CommonApisJni
+-dontwarn org.webrtc.Dav1dDecoder$Natives
 # What an SVG asks to be drawn is watched through fields that androidsvg keeps to itself, found by
 # their names (WatchedSvg.kt): R8 must neither rename nor drop them, or no SVG shows in release builds only.
 -keepclassmembers class com.caverock.androidsvg.** { <fields>; }

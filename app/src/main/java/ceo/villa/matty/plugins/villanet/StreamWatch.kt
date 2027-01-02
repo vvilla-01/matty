@@ -49,7 +49,7 @@ internal class StreamWatch(
     fun look(audioBytes: Long, videoBytes: Long, unwantedMs: Long?): Look {
         // Heard between two looks, not just at some time: a stream whose sound has stopped
         // (or that never had any) is one whose picture is the only sign of life.
-        val heard = audio >= 0 && audioBytes > audio
+        val heard = audio >= 0 && audioBytes != audio && audioBytes > 0
         audio = audioBytes
         val picture = unwantedMs == null || unwantedMs < pictureOffAfterMs || !heard
 
@@ -70,5 +70,56 @@ internal class StreamWatch(
         OnAir.Gone -> true
         OnAir.Paused -> { quiet = 0; false }
         OnAir.Live, OnAir.Unknown -> quiet >= deadAfter
+    }
+}
+
+/**
+ * Looks at the same time whether a stream sends a picture that can't be shown: more of it arrives at [after]
+ * looks and not one frame comes of it, as of one in H.265 (see [StreamDecoders]). Not said at once, because
+ * the first frame waits for the stream's next key frame.
+ */
+internal class PictureWatch(private val after: Int) {
+    private var bytes = 0L
+    private var looks = 0
+
+    fun cantBeShown(videoBytes: Long, frames: Long): Boolean {
+        looks = when {
+            videoBytes == 0L || frames > 0 -> 0
+            videoBytes != bytes -> looks + 1
+            else -> looks
+        }
+        bytes = videoBytes
+        return looks >= after
+    }
+}
+
+/** What has been received of a stream so far: the sound's bytes, the picture's, and the frames decoded. */
+internal class Received(val audio: Long, val video: Long, val frames: Long)
+
+/**
+ * The server's [answer] with the first [most] of its addresses, which is more than any server has: WebRTC
+ * tries each of them with each of the phone's own.
+ */
+internal fun withFewAddresses(answer: String, most: Int = 200): String {
+    val address = Regex("(?m)^a=candidate:.*\\r?\\n?")
+    var addresses = 0
+    return if (address.findAll(answer).drop(most).none()) answer else address.replace(answer) { if (++addresses > most) "" else it.value }
+}
+
+/** The server's [answer] as it would be if it had no picture to send: that section says it is at rest. */
+internal fun withoutPicture(answer: String): String = answer.split(Regex("(?m)^(?=m=)")).joinToString("") { part ->
+    if (part.startsWith("m=video")) part.replace(Regex("(?m)^a=(sendonly|sendrecv)(?=\\r?$)"), "a=inactive") else part
+}
+
+/**
+ * The server's [answer] as it would be if it sent another picture than the one it sends: WebRTC knows a
+ * picture by its number (`a=ssrc`), and this has one that nothing in the answer has.
+ */
+internal fun withAnotherPicture(answer: String): String {
+    // Not 1, which WebRTC calls itself by.
+    val other = generateSequence(2L) { it + 1 }.first { "a=ssrc:$it " !in answer }
+    return answer.split(Regex("(?m)^(?=m=)")).joinToString("") { part ->
+        if (!part.startsWith("m=video")) part
+        else part.replace(Regex("(?m)^a=ssrc-group:.*\\r?\\n"), "").replace(Regex("(?m)^a=ssrc:\\d+(?= )"), "a=ssrc:$other")
     }
 }

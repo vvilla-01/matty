@@ -321,10 +321,15 @@ the achievement for adding free times needs 4.16.0, and the chat of a stream nee
 - WHEP playback: receive-only audio+video transceivers, no ICE servers, an ICE-restart offer
   with stereo Opus, POSTed to `/api/v1/whep` with `X-Stream-Handle`. Always both, even for a
   stream that is only being listened to: with Matty minimised the picture is switched off on the
-  app's side (`VideoTrack.setShouldReceive`, so nothing is decoded; `StreamWatch` decides when),
-  never by offering the sound alone. A stream that never connected, on a phone that keeps Matty from
-  the local network, whose answer names only local addresses, or one on the network the phone is on,
-  says so with **Allow** (`LocalNetwork.inTheWayOfMedia`)
+  app's side, never by offering the sound alone. For that the offer and the answer are gone
+  through again on the phone, first with another picture in place of the stream's (so that WebRTC
+  keeps nothing of it) and then with the picture's section at rest; nothing is sent to the server
+  (`WhepPlayer.switchPicture`; `StreamWatch` decides when). Nothing of the picture is decoded then,
+  and back in Matty it is there with the next key frame. H.265 isn't offered, as the app's WebRTC
+  can't receive it: such a stream plays for its sound, and "Matty can't show this stream's picture"
+  stands over its still (`PictureWatch`). A stream that never connected,
+  on a phone that keeps Matty from the local network, whose answer names only local addresses, or one
+  on the network the phone is on, says so with **Allow** (`LocalNetwork.inTheWayOfMedia`)
 - The chat of a stream, from plugin 4.17.0 and only for a stream that carries `chat`
   (`StreamChatDesk`, one for the app; `StreamChatLogic` puts reads and events together). Its
   messages are posts in a channel nobody is a member of, so Mattermost's own API is never asked

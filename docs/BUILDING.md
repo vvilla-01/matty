@@ -61,9 +61,19 @@ It always names ten of the build tools' that can't move, and `build.gradle.kts` 
 the app's own libraries asks for a newer version than a constraint does, the newer one wins, and
 the constraint can go.
 
-WebRTC (`io.github.webrtc-sdk:android`) is at its newest release too; its WebRTC code is from June 2026.
-A newer one shows first as a branch: look in `git ls-remote https://github.com/webrtc-sdk/webrtc` for one
-after `m150_release`.
+WebRTC (`org.jitsi:webrtc`) is at its newest release too; its WebRTC code is that of Chrome 155, from
+October 2026. Jitsi releases it seldom and at no fixed time, so look with every round of updates:
+<https://repo1.maven.org/maven2/org/jitsi/webrtc/maven-metadata.xml> lists the versions, and
+<https://github.com/jitsi/webrtc> says what went into them.
+
+Any build of WebRTC will do that has Google's own Java classes, the libraries for `arm64-v8a` and
+`x86_64`, and both of them laid out for 16 KB pages (`zipalign` and `readelf -l` say so). What Matty
+needs beyond them it puts in itself: the build changes the one call with which WebRTC writes a
+stream's sound to Android, and in debug builds the one that reads the microphone
+(`app/build.gradle.kts`). `WebRtcCallsTest` fails when a new version has those calls elsewhere. What a
+build can play is its own affair: Jitsi's has no H.265, so `StreamDecoders` leaves that out of what
+Matty asks for. After a change of WebRTC, play a stream, leave Matty for a minute, come back, stop
+it, and join a voice channel, all with a release build.
 
 Raising only what the build tools bring must not change the app: `app-release-unsigned.apk` comes
 out byte for byte the same, which is the quickest check there is.

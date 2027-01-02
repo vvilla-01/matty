@@ -1488,7 +1488,7 @@ class VillaNetApi(
         val r = req("/whep").header("X-Stream-Handle", handle)
             .post(offerSdp.toRequestBody("application/sdp".toMediaType())).build()
         mm.newCall(r).execute().use { resp ->
-            val body = resp.text()
+            val body = resp.text(SDP_MOST_BYTES)
             if (!resp.isSuccessful) throw refusal(resp.code, body, "Could not start the stream (${resp.code}).")
             answered(r)
             body
@@ -1609,6 +1609,8 @@ class VillaNetApi(
 
         /** The most of a refusal's body that is read. */
         private const val REFUSAL_MAX_BYTES = 16L * 1024
+        /** The most of an answer to [whep]: it is a few KB, and is gone through again each time the picture is switched. */
+        private const val SDP_MOST_BYTES = 256L * 1024
 
         /** The code of a clip that has expired or been deleted (410): the only answer that means so. */
         const val CLIP_GONE = "clip_gone"

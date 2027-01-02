@@ -44,8 +44,7 @@ internal class VoiceRtc(context: Context, val withMic: Boolean) {
             .setUseStereoOutput(false)
             .setUseHardwareAcousticEchoCanceler(false)
             .setUseHardwareNoiseSuppressor(false)
-            // The debug builds' test voice (VoiceTestSignal), switched by a debug-only receiver.
-            .apply { if (BuildConfig.DEBUG) setAudioBufferCallback(VoiceTestSignal::onBuffer) }
+            .setEnableVolumeLogger(false)
             .createAudioDeviceModule()
         factory = PeerConnectionFactory.builder().setAudioDeviceModule(adm).createPeerConnectionFactory()
     }
