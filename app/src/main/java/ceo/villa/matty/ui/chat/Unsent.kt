@@ -49,6 +49,7 @@ import ceo.villa.matty.ui.LocalRepo
 import ceo.villa.matty.ui.Navigator
 import ceo.villa.matty.ui.components.MattySheet
 import ceo.villa.matty.ui.home.SidebarRow
+import ceo.villa.matty.ui.home.WhenListLeaves
 import ceo.villa.matty.ui.theme.Matty
 
 /** How a message that isn't on the server stands, in words. [held] and [words] say why it doesn't go by itself. */
@@ -139,6 +140,7 @@ internal fun UnsentNote(nav: Navigator) {
     val words = unsentCountWords(stuck.size)
     var open by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(words == null) { if (words == null) open = false }
+    WhenListLeaves { open = false }
     if (words != null) SidebarRow(
         icon = { Icon(Icons.Outlined.ErrorOutline, null, tint = c.error, modifier = Modifier.size(20.dp)) },
         name = words, unread = true, mentions = 0, selected = false, muted = false,

@@ -539,7 +539,7 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
 - Share text, images and files into Matty from other apps: the channel list opens, whatever
   screen was open, with "Pick a conversation to share into" and Cancel, which takes you back to
   where you were; tapping a channel or a direct message takes the share there
-- On a phone, a swipe to the left on the channel list or the server rail, or to the right on the member list, brings the chat back.
+- On a phone, a swipe to the left on the channel list or the server rail, or to the right on the member list, brings the chat back. Once it has been open the channel list stays ready behind the chat, so it follows your finger from the start of the next swipe; it begins at its top each time.
 - Tablet / foldable layout with all three panes side by side
 - OLED, Dim, Light and System themes; Material You, Matty blue or Red accent
 

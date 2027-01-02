@@ -129,6 +129,7 @@ fun ServerRail(nav: Navigator, modifier: Modifier = Modifier) {
     val page = nav.railPages.current
     val selected = railSelection(current, page)
     val list = rememberLazyListState()
+    WhenListLeaves { list.requestScrollToItem(0) }
     val keys = remember(teams) { listOf(RailDirect, RailDivider) + teams.map { it.id } + listOf(RailDiscover, RailPlugins) }
     val bar = remember { RailBar(selected) }
     LaunchedEffect(selected) { bar.moveTo(selected, list, keys) }
@@ -318,10 +319,14 @@ private fun TeamSidebar(nav: Navigator, teamId: String) {
     val listed = all.any { it.type != CATEGORY_DIRECT }
     var categoryHeld by remember { mutableStateOf<String?>(null) }
     var conversationHeld by remember { mutableStateOf<String?>(null) }
+    val list = rememberLazyListState()
+    // Another conversation opened over it (a tapped notification) takes an open menu away with the list,
+    // which begins at its top each time it shows.
+    WhenListLeaves { categoryHeld = null; conversationHeld = null; list.requestScrollToItem(0) }
     // What the server's modules add after the categories (VillaNET: its voice channels), each asked under its own key.
     val plugins by LocalContext.current.container.plugins.active.collectAsState()
     val sections = plugins.mapNotNull { p -> androidx.compose.runtime.key(p.id) { p.sidebarSection(nav, teamId) } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = roomForTabs())) {
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = roomForTabs())) {
         item {
             // As tall without the button (a server without categories, or before they are read) as with it.
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 8.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -494,7 +499,9 @@ fun DmSidebar(nav: Navigator) {
         channels.values.filter { it.isDmOrGm }.sortedByDescending { it.lastPostAt }.partition { isFavorite(cats, it) }
     }
     var held by remember { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = roomForTabs())) {
+    val rows = rememberLazyListState()
+    WhenListLeaves { held = null; rows.requestScrollToItem(0) }
+    LazyColumn(Modifier.fillMaxSize(), rows, contentPadding = PaddingValues(bottom = roomForTabs())) {
         item {
             Text("Direct messages", style = MaterialTheme.typography.titleLarge, color = c.title,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp))

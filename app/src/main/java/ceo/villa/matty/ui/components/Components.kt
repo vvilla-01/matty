@@ -134,7 +134,8 @@ fun Avatar(
         if (live) {
             Box(Modifier.matchParentSize().border(2.dp, Color(0xFFFF3B47), shape))
         }
-        if (speaking != null) SpeakingRing(speaking, size, ringColor)
+        // Not in a channel list that the chat covers: each word would draw the window for a ring nobody sees.
+        if (speaking != null && ceo.villa.matty.ui.home.LocalListInSight.current) SpeakingRing(speaking, size, ringColor)
         if (status != null || voice != null) {
             val inVoice = voice != null
             val deafened = voice == ceo.villa.matty.plugins.VoiceState.Deafened
