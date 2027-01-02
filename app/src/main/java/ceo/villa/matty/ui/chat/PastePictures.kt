@@ -1,9 +1,11 @@
 package ceo.villa.matty.ui.chat
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
@@ -170,12 +172,14 @@ internal fun isPasteKey(e: android.view.KeyEvent) =
 
 /**
  * Around a text field: the keyboard may hand over pictures (a GIF, a sticker, one just copied),
- * and Paste in the text's own menu takes the clipboard's picture when there is one.
+ * and Paste in the text's own menu takes the clipboard's picture when there is one. [deselect]
+ * lets go of the words that were selected for such a Paste, as a Paste of words does.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal fun PictureInput(clipboard: PictureClipboard, onPictures: (List<HandedPicture>) -> Unit, field: @Composable () -> Unit) {
+internal fun PictureInput(clipboard: PictureClipboard, onPictures: (List<HandedPicture>) -> Unit, deselect: () -> Unit, field: @Composable () -> Unit) {
     val take by rememberUpdatedState(onPictures)
+    val letGo by rememberUpdatedState(deselect)
     val interceptor = remember {
         PlatformTextInputInterceptor { request, next ->
             next.startInputMethod(object : PlatformTextInputMethodRequest {
@@ -188,7 +192,10 @@ internal fun PictureInput(clipboard: PictureClipboard, onPictures: (List<HandedP
         }
     }
     val menu = LocalTextToolbar.current
-    val toolbar = remember(menu, clipboard) { PicturePasteMenu(menu, clipboard) { take(clipboard.pictures()) } }
+    val context = LocalContext.current
+    val toolbar = remember(menu, clipboard, context) {
+        PicturePasteMenu(menu, clipboard::types, { letGo() }, { pressedByService(context) }) { take(clipboard.pictures()) }
+    }
     InterceptPlatformTextInput(interceptor) { CompositionLocalProvider(LocalTextToolbar provides toolbar, content = field) }
 }
 
@@ -204,18 +211,45 @@ private class PictureConnection(text: InputConnection, private val onPicture: (H
     }
 }
 
-/** The text's menu, whose Paste takes the clipboard's picture when that is what was copied. */
-private class PicturePasteMenu(private val menu: TextToolbar, private val clipboard: PictureClipboard, private val paste: () -> Unit) : TextToolbar {
-    override val status: TextToolbarStatus get() = menu.status
-    override fun hide() = menu.hide()
+/** Whether something presses for the person, such as a screen reader or switches: what it does to the text comes without a touch. */
+private fun pressedByService(context: Context): Boolean {
+    val service = context.getSystemService(AccessibilityManager::class.java) ?: return false
+    return service.isTouchExplorationEnabled || service.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any { it.isAccessibilityTool }
+}
 
-    private fun pasteOr(text: (() -> Unit)?) = if (pastesPicture(clipboard.types())) paste else text
+/**
+ * The text's menu, whose Paste takes the clipboard's picture when that is what was copied ([types]),
+ * and then closes, as it does after a Paste of words. The field would ask for it again by itself,
+ * as its text is still the same: words that were selected are let go ([deselect]), and the menu
+ * stays away until the field closes it for its own reasons, which the next touch or letter is.
+ * Not so when something presses for the person ([pressedFor]): a screen reader's long press asks for
+ * the menu without any touch before it, and has to get it.
+ */
+internal class PicturePasteMenu(private val menu: TextToolbar, private val types: () -> List<String>, private val deselect: () -> Unit, private val pressedFor: () -> Boolean, private val paste: () -> Unit) : TextToolbar {
+    private var done = false
 
-    override fun showMenu(rect: Rect, onCopyRequested: (() -> Unit)?, onPasteRequested: (() -> Unit)?, onCutRequested: (() -> Unit)?, onSelectAllRequested: (() -> Unit)?) =
-        menu.showMenu(rect, onCopyRequested, pasteOr(onPasteRequested), onCutRequested, onSelectAllRequested)
+    // The field closes only a menu that is said to be there.
+    override val status: TextToolbarStatus get() = if (done) TextToolbarStatus.Shown else menu.status
+    override fun hide() {
+        done = false
+        menu.hide()
+    }
 
-    override fun showMenu(rect: Rect, onCopyRequested: (() -> Unit)?, onPasteRequested: (() -> Unit)?, onCutRequested: (() -> Unit)?, onSelectAllRequested: (() -> Unit)?, onAutofillRequested: (() -> Unit)?) =
-        menu.showMenu(rect, onCopyRequested, pasteOr(onPasteRequested), onCutRequested, onSelectAllRequested, onAutofillRequested)
+    private fun pasteOr(text: (() -> Unit)?, copy: (() -> Unit)?, all: (() -> Unit)?) = if (!pastesPicture(types())) text else ({
+        paste()
+        menu.hide()
+        if (copy != null) deselect()
+        // A cursor in the text has a handle, and a tap on that asks for the menu just the same.
+        done = (copy != null || all == null) && !pressedFor()
+    })
+
+    override fun showMenu(rect: Rect, onCopyRequested: (() -> Unit)?, onPasteRequested: (() -> Unit)?, onCutRequested: (() -> Unit)?, onSelectAllRequested: (() -> Unit)?) {
+        if (!done) menu.showMenu(rect, onCopyRequested, pasteOr(onPasteRequested, onCopyRequested, onSelectAllRequested), onCutRequested, onSelectAllRequested)
+    }
+
+    override fun showMenu(rect: Rect, onCopyRequested: (() -> Unit)?, onPasteRequested: (() -> Unit)?, onCutRequested: (() -> Unit)?, onSelectAllRequested: (() -> Unit)?, onAutofillRequested: (() -> Unit)?) {
+        if (!done) menu.showMenu(rect, onCopyRequested, pasteOr(onPasteRequested, onCopyRequested, onSelectAllRequested), onCutRequested, onSelectAllRequested, onAutofillRequested)
+    }
 }
 
 /** The clipboard as this message box asks it. */

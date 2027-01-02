@@ -128,7 +128,8 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
         }
         Box(Modifier.weight(1f)) {
             // As in the channel: the reply pill floats over the thread, and rises as it opens.
-            var dock by remember { mutableStateOf(if (root != null) 120.dp else 0.dp) }
+            val dockHeight = remember { mutableStateOf(if (root != null) 120.dp else 0.dp) }
+            var dock by dockHeight
             // As in the channel: reading back up the thread slides the reply pill away.
             val scrollAway = rememberScrollAway(rootId)
             val threadList = rememberLazyListState()
@@ -148,7 +149,7 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
             }
             ScrollAwayEffects(scrollAway, threadList, keep = editing != null || typingHere("${root?.channelId}|$rootId") ||
                 ceo.villa.matty.ui.ShareInbox.target == "thread:$rootId")
-            ceo.villa.matty.ui.ReportBottomChrome("thread:$rootId", if (root != null && !scrollAway.hidden) dock else null)
+            ReportDock("thread:$rootId", root != null && !scrollAway.hidden, dockHeight)
             val bar = ceo.villa.matty.ui.BottomChrome.barSpace
             val lineRoom = ceo.villa.matty.ui.connectionLineRoom(ceo.villa.matty.ui.connectionLostNow() != null)
             // Why there is nothing to show; a thread already held stays up whatever became of asking again.
@@ -156,9 +157,9 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
             when {
                 why != null && threadGone(why) -> EmptyState(Icons.Outlined.Search, "This thread isn't available", "It may have been deleted.")
                 why != null -> Box(Modifier.padding(top = lineRoom)) { LoadFailed(Icons.Outlined.Forum, repo.failureText("Couldn't load the thread", why)) { tries++ } }
-                ids == null -> CenteredLoading(Modifier.padding(bottom = dock + bar))
+                ids == null -> CenteredLoading(Modifier.padding(RoomBelow(dockHeight, bar)))
                 else -> MessageList(
-                    rows = rows, state = threadList, users = users, topPadding = 8.dp + lineRoom, bottomPadding = dock + DockClearance + bar,
+                    rows = rows, state = threadList, users = users, padding = RoomBelow(dockHeight, DockClearance + bar, top = 8.dp + lineRoom),
                     modifier = Modifier.nestedScroll(scrollAway.connection),
                     hasMore = false, loadingMore = false, onLoadMore = {},
                     onLongPress = { sheetFor = it }, onReact = { reactTo = it }, onShowReactions = { p, e -> whoFor = p to e },
@@ -182,7 +183,7 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
                 spring(stiffness = Spring.StiffnessMediumLow), label = "newRepliesDrop",
             )
             if (ids != null && why == null) NewRepliesPill(newReplies, threadList, jumps,
-                Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = dock + 8.dp + bar).offset { IntOffset(0, drop.roundToPx()) })
+                Modifier.align(Alignment.BottomEnd).padding(end = 12.dp).padding(RoomBelow(dockHeight, 8.dp + bar)).offset { IntOffset(0, drop.roundToPx()) })
             ceo.villa.matty.ui.ConnectionLine(nav.top == Route.Thread(rootId), Modifier.align(Alignment.TopCenter).padding(top = 2.dp))
         }
     }

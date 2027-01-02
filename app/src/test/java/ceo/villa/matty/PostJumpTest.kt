@@ -299,7 +299,7 @@ class PostJumpTest {
         assertTrue(code(function(source("chat/NewReplies.kt"), "NewRepliesPill")).contains(glide))
         val follow = code(function(source("chat/ChatScreen.kt"), "FollowNewest")).lines().map { it.trim() }
         assertEquals("state.animateScrollToItem(0)", follow[follow.indexOf("jumps?.endHold()") + 1])
-        assertTrue(code(source("chat/ChatScreen.kt")).contains("JumpToPresent(listState, newMessages, jumps, inView, dock,"))
+        assertTrue(code(source("chat/ChatScreen.kt")).contains("JumpToPresent(listState, newMessages, jumps, inView, dockHeight,"))
         assertTrue(code(source("chat/ThreadScreen.kt")).contains("NewRepliesPill(newReplies, threadList, jumps,"))
     }
 

@@ -38,7 +38,7 @@ class SidebarWiringTest {
         assertTrue("val isCollapsed = folds[cat.id] ?: cat.collapsed" in sidebar)
         assertTrue("if (known) repo.sidebar.fold(teamId, cat.id, !isCollapsed)" in sidebar)
         assertTrue("onHold = if (known) ({ categoryHeld = cat.id }) else null" in sidebar)
-        assertTrue("a person's row is a person's", "if (ch.isDmOrGm) DmRow(nav, ch, small = true, onHold = hold) else ChannelRow(nav, ch, hold)" in sidebar)
+        assertTrue("a person's row is a person's", "if (ch.isDmOrGm) DmRow(nav, ch, crt, small = true, onHold = hold) else ChannelRow(nav, ch, crt, hold)" in sidebar)
         assertTrue("onLongClickLabel = \"More options\"" in sidebar)
     }
 

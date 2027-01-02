@@ -110,6 +110,7 @@ import ceo.villa.matty.ui.components.CountBadge
 import ceo.villa.matty.ui.components.PillIconButton
 import ceo.villa.matty.ui.theme.Matty
 import coil3.compose.SubcomposeAsyncImage
+import kotlinx.coroutines.delay
 
 /** The vertical team rail, Discord's server list. */
 @Composable
@@ -120,15 +121,15 @@ fun ServerRail(nav: Navigator, modifier: Modifier = Modifier) {
     val current by repo.currentTeamId.collectAsState()
     val channels by repo.channels.collectAsState()
     val members by repo.members.collectAsState()
-    val prefs by repo.preferences.collectAsState()
-    val dmMentions = remember(channels, members, prefs) {
-        channels.values.filter { it.isDmOrGm }.sumOf { repo.unreadOf(it, members[it.id]).let { u -> if (u.muted) 0L else if (it.isDirect && u.unread) maxOf(1L, u.mentions) else u.mentions } }
+    val crt = threadsCollapsed()
+    val dmMentions = remember(channels, members, crt) {
+        channels.values.filter { it.isDmOrGm }.sumOf { repo.unreadOf(it, members[it.id], crt).let { u -> if (u.muted) 0L else if (it.isDirect && u.unread) maxOf(1L, u.mentions) else u.mentions } }
     }
-    val crt = repo.collapsedThreads
     val unreads = remember(channels, members, crt) { repo.teamUnreads(channels.values, members, crt) }
     val page = nav.railPages.current
     val selected = railSelection(current, page)
     val list = rememberLazyListState()
+    WhenListLeaves { list.requestScrollToItem(0) }
     val keys = remember(teams) { listOf(RailDirect, RailDivider) + teams.map { it.id } + listOf(RailDiscover, RailPlugins) }
     val bar = remember { RailBar(selected) }
     LaunchedEffect(selected) { bar.moveTo(selected, list, keys) }
@@ -267,13 +268,34 @@ internal fun TeamIcon(t: Team) {
 
 // ---- channel sidebar ----------------------------------------------------------------------
 
+/**
+ * Whether threads are collapsed for the reader ([ceo.villa.matty.data.repo.ChatRepository.collapsedThreads]), followed
+ * as it changes: the list stays built, and the setting may be changed on the website meanwhile.
+ */
+@Composable
+private fun threadsCollapsed(): Boolean {
+    val repo = LocalRepo.current
+    val prefs by repo.preferences.collectAsState()
+    val config by repo.config.collectAsState()
+    return remember(prefs, config) { repo.collapsedThreads }
+}
+
+/** How long a covered list waits before it follows the chat to another team, or to the direct messages. */
+private const val FOLLOW_MS = 1000L
+
 @Composable
 fun ChannelSidebar(nav: Navigator, modifier: Modifier = Modifier) {
     val repo = LocalRepo.current
     val current by repo.currentTeamId.collectAsState()
+    // A conversation opened elsewhere (a tapped notification, a link) brings its team's list. Covered by the
+    // chat (OverlappingPanels), that isn't built in the very frame that opens the conversation, but soon after.
+    val inSight = LocalListInSight.current
+    var shown by remember { mutableStateOf(current) }
+    if (inSight) shown = current
+    LaunchedEffect(current, inSight) { if (!inSight) { delay(FOLLOW_MS); shown = current } }
     Box(modifier.fillMaxSize().padding(end = ChannelPanelGap).statusBarsPadding().padding(top = 8.dp)
         .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(Matty.colors.card)) {
-        if (current == null) DmSidebar(nav) else TeamSidebar(nav, current!!)
+        shown.let { if (it == null) DmSidebar(nav) else TeamSidebar(nav, it) }
     }
 }
 
@@ -312,16 +334,21 @@ private fun TeamSidebar(nav: Navigator, teamId: String) {
     val team = teams.firstOrNull { it.id == teamId }
     val users by repo.users.collectAsState()
     val folds by repo.sidebar.folds.collectAsState()
+    val crt = threadsCollapsed()
     val all = cats[teamId].orEmpty()
     // People name the direct messages in it, for a category from A to Z.
     val categories = remember(all, channels, users, teamId) { sidebarSections(all, channels, teamId, repo::channelTitle) }
     val listed = all.any { it.type != CATEGORY_DIRECT }
     var categoryHeld by remember { mutableStateOf<String?>(null) }
     var conversationHeld by remember { mutableStateOf<String?>(null) }
+    val list = rememberLazyListState()
+    // Another conversation opened over it (a tapped notification) takes an open menu away with the list,
+    // which begins at its top each time it shows.
+    WhenListLeaves { categoryHeld = null; conversationHeld = null; list.requestScrollToItem(0) }
     // What the server's modules add after the categories (VillaNET: its voice channels), each asked under its own key.
     val plugins by LocalContext.current.container.plugins.active.collectAsState()
     val sections = plugins.mapNotNull { p -> androidx.compose.runtime.key(p.id) { p.sidebarSection(nav, teamId) } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = roomForTabs())) {
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = roomForTabs())) {
         item {
             // As tall without the button (a server without categories, or before they are read) as with it.
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 8.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -335,7 +362,7 @@ private fun TeamSidebar(nav: Navigator, teamId: String) {
             SearchPill("Search ${team?.displayName.orEmpty()}") { nav.push(Route.Search()) }
             ceo.villa.matty.ui.chat.UnsentNote(nav)
             Spacer(Modifier.height(10.dp))
-            if (repo.collapsedThreads) {
+            if (crt) {
                 val unreadThreads = threads.count { it.unreadReplies > 0 }
                 SidebarRow(
                     icon = { Icon(Icons.Outlined.Forum, null, tint = if (unreadThreads > 0) c.title else c.textSecondary, modifier = Modifier.size(20.dp)) },
@@ -347,7 +374,7 @@ private fun TeamSidebar(nav: Navigator, teamId: String) {
         categories.forEach { (cat, inside) ->
             // The channels of a server without categories, or while they can't be read: a plain list.
             if (!listed) {
-                items(inside, key = { it.id }) { ch -> ChannelRow(nav, ch) { conversationHeld = ch.id } }
+                items(inside, key = { it.id }) { ch -> ChannelRow(nav, ch, crt) { conversationHeld = ch.id } }
                 return@forEach
             }
             val isCollapsed = folds[cat.id] ?: cat.collapsed
@@ -363,12 +390,12 @@ private fun TeamSidebar(nav: Navigator, teamId: String) {
                     modifier = Modifier.padding(start = 32.dp, end = 16.dp, top = 2.dp, bottom = 6.dp))
             }
             items(inside, key = { "${cat.id}:${it.id}" }) { ch ->
-                val u = repo.unreadOf(ch, members[ch.id])
+                val u = repo.unreadOf(ch, members[ch.id], crt)
                 // Collapsed categories still show unread channels, like Mattermost and Discord.
                 AnimatedVisibility(!isCollapsed || u.unread || u.mentions > 0 || nav.channelId == ch.id,
                     enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                     val hold = { conversationHeld = ch.id }
-                    if (ch.isDmOrGm) DmRow(nav, ch, small = true, onHold = hold) else ChannelRow(nav, ch, hold)
+                    if (ch.isDmOrGm) DmRow(nav, ch, crt, small = true, onHold = hold) else ChannelRow(nav, ch, crt, hold)
                 }
             }
         }
@@ -379,11 +406,11 @@ private fun TeamSidebar(nav: Navigator, teamId: String) {
 }
 
 @Composable
-private fun ChannelRow(nav: Navigator, ch: Channel, onHold: () -> Unit) {
+private fun ChannelRow(nav: Navigator, ch: Channel, crt: Boolean, onHold: () -> Unit) {
     val repo = LocalRepo.current
     val c = Matty.colors
     val members by repo.members.collectAsState()
-    val u = repo.unreadOf(ch, members[ch.id])
+    val u = repo.unreadOf(ch, members[ch.id], crt)
     val icon = when {
         ch.isPrivate -> Icons.Outlined.Lock
         ch.isGroup -> Icons.Outlined.Groups
@@ -490,11 +517,14 @@ fun DmSidebar(nav: Navigator) {
     val c = Matty.colors
     val channels by repo.channels.collectAsState()
     val cats by repo.categories.collectAsState()
+    val crt = threadsCollapsed()
     val (favorites, list) = remember(channels, cats) {
         channels.values.filter { it.isDmOrGm }.sortedByDescending { it.lastPostAt }.partition { isFavorite(cats, it) }
     }
     var held by remember { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = roomForTabs())) {
+    val rows = rememberLazyListState()
+    WhenListLeaves { held = null; rows.requestScrollToItem(0) }
+    LazyColumn(Modifier.fillMaxSize(), rows, contentPadding = PaddingValues(bottom = roomForTabs())) {
         item {
             Text("Direct messages", style = MaterialTheme.typography.titleLarge, color = c.title,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp))
@@ -508,10 +538,10 @@ fun DmSidebar(nav: Navigator) {
         }
         if (favorites.isNotEmpty()) {
             item(key = "favorites") { DmLabel("Favorites") }
-            items(favorites, key = { it.id }) { ch -> DmRow(nav, ch) { held = ch.id } }
+            items(favorites, key = { it.id }) { ch -> DmRow(nav, ch, crt) { held = ch.id } }
             if (list.isNotEmpty()) item(key = "others") { DmLabel("Other conversations") }
         }
-        items(list, key = { it.id }) { ch -> DmRow(nav, ch) { held = ch.id } }
+        items(list, key = { it.id }) { ch -> DmRow(nav, ch, crt) { held = ch.id } }
     }
     held?.let { id -> ConversationMenu(nav, id) { held = null } }
 }
@@ -525,7 +555,10 @@ private fun DmLabel(text: String) {
 
 @Composable
 fun DmRow(
-    nav: Navigator, ch: Channel, large: Boolean = false,
+    nav: Navigator, ch: Channel,
+    /** Whether threads are collapsed: what is unread in a conversation is counted without them then. */
+    crt: Boolean,
+    large: Boolean = false,
     /** Among a team's channels, whose rows are lower. */
     small: Boolean = false,
     onHold: (() -> Unit)? = null,
@@ -537,10 +570,13 @@ fun DmRow(
     val members by repo.members.collectAsState()
     val other = ch.otherUserId(repo.myId)
     val user = other?.let { users[it] }
-    val u = repo.unreadOf(ch, members[ch.id])
+    val u = repo.unreadOf(ch, members[ch.id], crt)
     // A group has nobody to say it about.
     val facts = ceo.villa.matty.plugins.personOf(if (ch.isGroup) null else other)
     val live = facts.live
+    // A custom status ends by the clock: a row that has one looks at it again when the list, kept behind the
+    // chat, shows. Only such a row, as each that asks is composed again at every opening.
+    if (!user?.props?.get("customStatus").isNullOrBlank()) LocalListInSight.current
     val custom = ownStatus(user, facts)
     val activity = facts.activity
     // A DM's line is the member list's (custom status, what they're playing, live); a group's says who.

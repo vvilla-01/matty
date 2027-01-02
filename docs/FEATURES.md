@@ -154,8 +154,10 @@ ready).
   stays a WebP. Mattermost's website shows an AVIF as a file, without a picture. Sound files (MP3, AAC,
   FLAC, WAV, AIFF, OGG) lose their tags, dates and cover art before they're sent, without a change
   to what plays
-- Paste pictures, GIFs and stickers from the keyboard or the clipboard into the message box. Matty
-  says so when a message would have more than 10 files or a file is over the server's limit
+- Paste pictures, GIFs and stickers from the keyboard or the clipboard into the message box. The
+  text's menu closes once a picture is pasted from it, and words that were selected stay as they
+  are. For a screen reader, or whatever else presses for you, the menu comes again with each long
+  press. Matty says so when a message would have more than 10 files or a file is over the server's limit
 - A message that can't be sent stays in its conversation, also after a restart, and goes by itself
   once the connection is back, in the order you wrote them (for a day; after that you decide). You
   can send it again, edit it or delete it, and the channel list says how many need a hand. One that
@@ -553,7 +555,7 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
 - Share text, images and files into Matty from other apps: the channel list opens, whatever
   screen was open, with "Pick a conversation to share into" and Cancel, which takes you back to
   where you were; tapping a channel or a direct message takes the share there
-- On a phone, a swipe to the left on the channel list or the server rail, or to the right on the member list, brings the chat back.
+- On a phone, a swipe to the left on the channel list or the server rail, or to the right on the member list, brings the chat back. Once it has been open the channel list stays ready behind the chat, so it follows your finger from the start of the next swipe; it begins at its top each time.
 - Tablet / foldable layout with all three panes side by side
 - OLED, Dim, Light and System themes; Material You, Matty blue or Red accent
 

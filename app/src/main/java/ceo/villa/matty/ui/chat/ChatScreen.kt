@@ -84,6 +84,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -130,11 +131,15 @@ fun ChatScreen(
     val channels by repo.channels.collectAsState()
     val activeChannel by repo.activeChannelId.collectAsState()
     val ch = channelId?.let { channels[it] }
-    var dock by remember { mutableStateOf(DockGuess) }
+    // How high the message box stands. It changes in every frame while the keyboard comes up, a line comes or goes
+    // or the box grows, so the screen doesn't read it (but for where the pill rests while the box is away): what
+    // is laid out by it does, and then only that is laid out again.
+    val dockHeight = remember { mutableStateOf(DockGuess) }
+    var dock by dockHeight
     // Reading back through the conversation slides the message pill away (see ScrollAway).
     val scrollAway = rememberScrollAway(channelId)
     // The message pill, for the app-wide player bar to float above (while it's in view).
-    ceo.villa.matty.ui.ReportBottomChrome("home:chat", if (ch != null && inView && !scrollAway.hidden) dock else null)
+    ReportDock("home:chat", ch != null && inView && !scrollAway.hidden, dockHeight)
     if (ch == null) {
         Box(Modifier.fillMaxSize().statusBarsPadding()) {
             if (showMenu) HeaderDock(inView) { Pill(Modifier.padding(12.dp)) { ChannelsButton(null, onMenu) } }
@@ -202,12 +207,12 @@ fun ChatScreen(
 
     Box(Modifier.fillMaxSize().imePadding()) {
         when {
-            timeline == null || (!timeline.loaded && timeline.loading) -> CenteredLoading(Modifier.padding(top = headerPad, bottom = dock + bar))
-            rows.isEmpty() -> Column(Modifier.fillMaxSize().padding(top = headerPad, bottom = dock + bar), verticalArrangement = Arrangement.Bottom) {
+            timeline == null || (!timeline.loaded && timeline.loading) -> CenteredLoading(Modifier.padding(RoomBelow(dockHeight, bar, top = headerPad)))
+            rows.isEmpty() -> Column(Modifier.fillMaxSize().padding(RoomBelow(dockHeight, bar, top = headerPad)), verticalArrangement = Arrangement.Bottom) {
                 ChannelIntro(nav, ch.id)
             }
             else -> MessageList(
-                rows = rows, state = listState, users = users, topPadding = headerPad + lineRoom, bottomPadding = dock + DockClearance + bar,
+                rows = rows, state = listState, users = users, padding = RoomBelow(dockHeight, DockClearance + bar, top = headerPad + lineRoom),
                 modifier = Modifier.nestedScroll(scrollAway.connection),
                 hasMore = timeline.hasMoreOlder, loadingMore = timeline.loading,
                 onLoadMore = { repo.launchSafe { repo.loadOlder(ch.id) } },
@@ -218,7 +223,7 @@ fun ChatScreen(
             )
         }
         ComposerDock(inView && !scrollAway.hidden, Modifier.align(Alignment.BottomCenter), onHeight = { dock = it }) {
-            TypingIndicator(ch.id, "")
+            TypingIndicator(ch.id, "", onScreen = inView && nav.stack.isEmpty())
             Composer(
                 channelId = ch.id, rootId = "",
                 placeholder = when { ch.isDirect -> "Message @$title"; ch.isGroup -> "Message $title"; else -> "Message #$title" },
@@ -236,7 +241,7 @@ fun ChatScreen(
             if (scrollAway.hidden) (dock - navBottom).coerceAtLeast(0.dp) else 0.dp,
             androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow), label = "jumpDrop",
         )
-        JumpToPresent(listState, newMessages, jumps, inView, dock, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = dock + 8.dp + bar)
+        JumpToPresent(listState, newMessages, jumps, inView, dockHeight, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp).padding(RoomBelow(dockHeight, 8.dp + bar))
             .offset { androidx.compose.ui.unit.IntOffset(0, drop.roundToPx()) })
         HeaderDock(inView) { ChatHeader(nav, ch.id, showMenu, onMenu, onMembers) }
         ConnectionLine(inView && nav.stack.isEmpty(), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 62.dp))
@@ -269,8 +274,7 @@ fun MessageList(
     rows: List<MessageRowInfo>,
     state: LazyListState,
     users: Map<String, ceo.villa.matty.data.api.User>,
-    topPadding: androidx.compose.ui.unit.Dp,
-    bottomPadding: androidx.compose.ui.unit.Dp = 8.dp,
+    padding: PaddingValues,
     hasMore: Boolean,
     loadingMore: Boolean,
     onLoadMore: () -> Unit,
@@ -286,7 +290,7 @@ fun MessageList(
     // Older messages are fetched well before the top is reached, so scrolling up rarely meets a wait.
     val nearEnd by remember(state, settings.loadAhead) { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - olderMargin(settings.loadAhead) } }
     LaunchedEffect(nearEnd, rows.size) { if (nearEnd && hasMore && !loadingMore) onLoadMore() }
-    LazyColumn(state = state, reverseLayout = true, contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding), modifier = modifier.fillMaxSize()) {
+    LazyColumn(state = state, reverseLayout = true, contentPadding = padding, modifier = modifier.fillMaxSize()) {
         items(rows, key = { it.post.id }, contentType = { if (it.grouped) 1 else 0 }) { info ->
             MessageRow(info, users, settings, onLongPress, onReact, onShowReactions,
                 flash = if (flash?.postId == info.post.id) flash.nonce else 0)
@@ -472,6 +476,28 @@ internal fun typingHere(draftKey: String): Boolean =
 private val DockGuess = 120.dp
 
 /**
+ * Room at the bottom as high as [height] and [more], and [top] at the top. The height is read only
+ * where something is laid out with it: as it changes, that is measured again and nothing is composed.
+ */
+@androidx.compose.runtime.Stable
+internal data class RoomBelow(
+    private val height: androidx.compose.runtime.State<androidx.compose.ui.unit.Dp>,
+    private val more: androidx.compose.ui.unit.Dp = 0.dp,
+    private val top: androidx.compose.ui.unit.Dp = 0.dp,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = 0.dp
+    override fun calculateTopPadding() = top
+    override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = 0.dp
+    override fun calculateBottomPadding() = height.value + more
+}
+
+/** Reports the message box's [dock] while it is [shown] (see [ceo.villa.matty.ui.ReportBottomChrome]), and is all that is composed again as it grows. */
+@Composable
+internal fun ReportDock(key: String, shown: Boolean, dock: androidx.compose.runtime.State<androidx.compose.ui.unit.Dp>) {
+    ceo.villa.matty.ui.ReportBottomChrome(key, if (shown) dock.value else null)
+}
+
+/**
  * The message box's place on screen: MarkOut's bottom pill floating over the conversation with
  * nothing behind it. It rises into view with the chat and sinks away when the channel list
  * slides over, the same way (and with the same spring) as the tab pill does the other way
@@ -521,11 +547,11 @@ internal val DockClearance = 8.dp
  * reader it is a button and a polite live region, so the number is spoken when it shows and when it
  * changes. With nothing new it says "Jump to present", shown only while the list is more than 8
  * messages up. It sinks and fades with the message pill when the channel list or the member list
- * slides in (the same spring, as far as the pill goes: [dock]), and can't be pressed while it's away.
+ * slides in (the same spring, as far as the pill goes: [dockHeight]), and can't be pressed while it's away.
  * A tap ends a jump's hold ([jumps]) and glides to the newest message.
  */
 @Composable
-private fun JumpToPresent(state: LazyListState, newMessages: NewReplies, jumps: PostJumps, inView: Boolean, dock: androidx.compose.ui.unit.Dp, modifier: Modifier) {
+private fun JumpToPresent(state: LazyListState, newMessages: NewReplies, jumps: PostJumps, inView: Boolean, dockHeight: androidx.compose.runtime.State<androidx.compose.ui.unit.Dp>, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val farUp by remember(state) { derivedStateOf { state.firstVisibleItemIndex > 8 } }
     val show = newMessages.count > 0 || farUp
@@ -539,6 +565,7 @@ private fun JumpToPresent(state: LazyListState, newMessages: NewReplies, jumps: 
         rise.animateTo(if (inView) 1f else 0f, androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow))
     }
     val density = LocalDensity.current
+    val dock by dockHeight
     NewestPill(
         show, says.words,
         modifier.graphicsLayer { translationY = (1f - rise.value) * with(density) { dock.toPx() }; alpha = rise.value },
@@ -756,8 +783,12 @@ private fun ChannelIntro(nav: Navigator, channelId: String) {
     @Suppress("UNUSED_EXPRESSION") nav
 }
 
+/**
+ * Who is typing, over the message box. Its dots stand still while the line isn't [onScreen] (the chat
+ * slid away, or a page over it), as each of their frames draws the whole window again.
+ */
 @Composable
-fun TypingIndicator(channelId: String, parentId: String) {
+fun TypingIndicator(channelId: String, parentId: String, onScreen: Boolean = true) {
     val repo = LocalRepo.current
     val c = Matty.colors
     val settings by LocalContext.current.container.settings.state.collectAsState()
@@ -770,7 +801,7 @@ fun TypingIndicator(channelId: String, parentId: String) {
             2 -> "${names[0]} and ${names[1]} are typing"
             else -> "Several people are typing"
         }
-        val t = rememberInfiniteTransition(label = "dots")
+        val t = if (onScreen) rememberInfiniteTransition(label = "dots") else null
         // Floats over the conversation just above the message pill, so it has a pill of its own.
         Row(
             Modifier.padding(start = 16.dp, bottom = 2.dp).clip(RoundedCornerShape(14.dp)).background(c.pill)
@@ -778,8 +809,13 @@ fun TypingIndicator(channelId: String, parentId: String) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             repeat(3) { i ->
-                val a by t.animateFloat(0.25f, 1f, infiniteRepeatable(tween(500, delayMillis = i * 150), RepeatMode.Reverse), label = "dot$i")
-                Box(Modifier.padding(end = 3.dp).size(6.dp).background(c.textSecondary.copy(alpha = a), CircleShape))
+                val a = t?.animateFloat(0.25f, 1f, infiniteRepeatable(tween(500, delayMillis = i * 150), RepeatMode.Reverse), label = "dot$i")
+                val last = remember { floatArrayOf(0.25f) }
+                // Read as it is drawn: the line isn't composed again for each step.
+                Box(Modifier.padding(end = 3.dp).size(6.dp).drawBehind {
+                    if (a != null) last[0] = a.value
+                    drawCircle(c.textSecondary.copy(alpha = last[0]))
+                })
             }
             Spacer(Modifier.width(6.dp))
             Text(text, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, fontWeight = FontWeight.Medium)
