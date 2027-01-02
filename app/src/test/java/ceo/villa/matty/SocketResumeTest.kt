@@ -101,6 +101,21 @@ class SocketResumeTest {
         assertEquals(SocketState.Connected, socket.state.value)
     }
 
+    @Test fun eachTimeTheConnectionComesUpIsCountedOnce() {
+        val socket = socket()
+        assertEquals(0, socket.cameUp.value)
+        val again = resumed(socket)
+        assertEquals("a fresh one, with its hello", 1, socket.cameUp.value)
+        again.open()
+        assertEquals("a resumed one, once it is open", 2, socket.cameUp.value)
+        again.hello("c2")
+        assertEquals("that couldn't be resumed after all", 2, socket.cameUp.value)
+        again.drop()
+        assertEquals(2, socket.cameUp.value)
+        opened.last().open()
+        assertEquals(3, socket.cameUp.value)
+    }
+
     @Test fun theActiveFrameGoesOverAResumedConnection() {
         val socket = socket()
         val again = resumed(socket)

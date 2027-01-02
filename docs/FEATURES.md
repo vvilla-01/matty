@@ -47,7 +47,8 @@ ready).
   soon as it is. Two tiles in a row change together, once nothing more will be learned about
   either: each has a stored size, or is a picture that has been shown, or a video whose shape has
   been read or that no frame can be had from (that one stays 16:9). A picture that Mattermost
-  makes no preview of (a HEIC or an AVIF) is drawn from the file itself, up to 24 MB.
+  makes no preview of (a HEIC or an AVIF) is drawn from the file itself, up to 24 MB; so is a WebP
+  that moves, and it plays or holds still as the GIFs do.
 - YouTube and Spotify links show as cards made from the server's link preview: a video with its
   picture, a play mark and its title; a song, album, playlist, artist or podcast with its artwork,
   who made it and what it is. A tap opens it in the YouTube, YouTube Music or Spotify app when it is
@@ -73,6 +74,8 @@ ready).
   zone or custom status) and, with Matty Plugin, its boards and banners, so names and profiles show
   at once and are then checked with the server. Switch it off in Settings → Chat ("Keep recent
   messages on this device"), which also wipes what was kept
+- Matty opens in the conversation that was open last, beside the list it was open with: its team's, whose
+  channels are asked for with the very first requests, or the direct messages
 - **Load ahead** (Settings › Chat, on by default): while Matty is open, the newest messages of up to
   12 conversations, unread ones first, are fetched before you open them and kept as above (only
   while recent messages are kept), without marking anything read; on a network that isn't metered
@@ -106,6 +109,8 @@ ready).
   threads, a message further back, or one in a channel you are not in opens in its thread, lit
   there. A long thread pages on to the reply (up to 1,000 posts past its first 200); a reply further
   down than that, or a message that does not load, says so. A link to a message opens the same way.
+  A link to a channel opens it in the team that the link names, and says so when you aren't in that team
+  or that channel. Nothing opens over a conversation or a page you went on to while it was being fetched.
   Holding a result down gives the message's menu; a double tap there adds no reaction
 - Typing indicators (gone as soon as the message is there), edit, delete, pin, save, mark unread, quote, copy link. An edit the server
   refuses (a message older than its edit window, say) stays in the box with the reason shown, and
@@ -168,7 +173,8 @@ ready).
   and mentions load further pages as you scroll
 - Menus in a bot's message or a plugin's dialog that ask for a person or a channel, with a search
 - **Ask before opening links** (Settings › Chat) shows the site a link really goes to before it
-  opens. A link whose words show another site's address always asks, also with other words around it
+  opens. A link whose words show another site's address always asks, also with other words around it,
+  and read the way they are drawn: with letters turned round, or other signs for the dots
 - **Load pictures from other sites** (Settings › Chat): off, GIFs and pictures that are not on your
   server wait for a tap, and GIF search is turned off
 - GIFs, pictures and link previews from other sites come from your server's own copy where it has one
@@ -508,7 +514,8 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   "Reconnecting…" with **Try again**, or "No connection" while the phone is offline. Once it is back,
   Matty catches up on what changed meanwhile: messages missed in the open chat and thread first,
   asked for until they come, and with them your saved messages and preferences, who is online,
-  people's names, pictures and custom statuses, and the server's own emoji
+  people's names, pictures and custom statuses, and the server's own emoji. A picture of a message that
+  didn't come meanwhile is asked for again
 - A server on your home network, by its address there: Android 17 keeps apps from the local network
   until you allow it, so Matty asks when you sign in to such a server, and says so with **Allow**
   where it, a stream or a voice channel can't be reached for want of it. A server on the internet

@@ -3,6 +3,7 @@ package ceo.villa.matty
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.LinkAnnotation
 import ceo.villa.matty.data.api.FileInfo
+import ceo.villa.matty.data.api.MessageAttachment
 import ceo.villa.matty.ui.ChatActions
 import ceo.villa.matty.ui.chat.LinkUrlTag
 import ceo.villa.matty.ui.chat.Markdown
@@ -11,11 +12,14 @@ import ceo.villa.matty.ui.theme.Palette
 import ceo.villa.matty.ui.theme.mattyColors
 import ceo.villa.matty.ui.chat.MdInline
 import ceo.villa.matty.ui.chat.asOpened
+import ceo.villa.matty.ui.chat.drawnAttachments
 import ceo.villa.matty.ui.chat.openShown
 import ceo.villa.matty.ui.chat.linkTextNamesAnotherHost
+import ceo.villa.matty.ui.chat.readable
 import ceo.villa.matty.ui.chat.shownText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 /** A link whose words show the address of another site than the one it opens: asked about before it opens. */
@@ -82,12 +86,17 @@ class LinkHostsTest {
             "\uD83D\uDD12www.bank.example login", "\uD83D\uDD12bank.example", "\u2714\uFE0Fbank.example now", "bank.example\u2B50 now", "bank.example\u2122 login", "*bank.example* login", "_bank.example_ now",
             "`bank.example` now", "\uFF08bank.example\uFF09 now", "\u3010bank.example\u3011", "bank.example\u3002 now", "bank.example\uFF0E now", "=bank.example= now", "_https://bank.example_ now",
             ":lock:bank.example login", ":100:bank.example/in login", "Login:bank.example", "Login:bank.example:8443 now", "bank.example:https://evil.net now",
+            "//bank.example", "Sign in at //bank.example now", "\\\\bank.example\\in now", "https ://bank.example now", "bank.example\\ now", "Sign in at bank.example- now", "Sign in at -bank.example now",
+            "~bank.example~ now", "Sign in at bank\u200A.example now", "ba\u200Ank.example",
         )) assertEquals(words, "evil.net", asks(words, "https://evil.net/x"))
         // One right behind another, with a path or none.
         for (words in listOf("https://evil.net,https://bank.example now", "https://evil.net/x,https://bank.example now", "https://evil.net|bank.example", "evil.net,bank.example now", "https://evil.net/x\u2192bank.example now"))
             assertEquals(words, "evil.net", asks(words, "https://evil.net/x"))
+        // A path with a name in it, and the same signs around other words.
+        for (words in listOf("see /etc/nginx.conf now", "/srv/www/bank.example/x now", "C:\\bank.example now", "~/sites/bank.example now", "and/or this", "// a comment", "a -- b", "-v1.2- now", "either / or"))
+            assertNull(words, asks(words, "https://evil.net/x"))
         // The same signs around where it goes.
-        for (words in listOf("\uD83D\uDD12www.example.com login", ":lock:example.com:8443 login", "_example.com_ *example.com*")) assertNull(words, asks(words, "https://example.com"))
+        for (words in listOf("\uD83D\uDD12www.example.com login", ":lock:example.com:8443 login", "_example.com_ *example.com*", "//example.com", "at //www.example.com/in now", "-example.com- now")) assertNull(words, asks(words, "https://example.com"))
     }
 
     @Test
@@ -115,6 +124,41 @@ class LinkHostsTest {
             "Clip.mpeg from Friday", "video.wmv from trip", "v2.0.beta notes", "Fix React.useState warning", "foo.bar() returns null", "Fix crash in kotlinx.coroutines", "fix(ui.chat): layout", "Use post.id here",
             "org.kde.plasma applet", "libmatty.so is gone", "matty.te and matty.fc", "Dr.med. Schmidt", "here.then sign in", "Click here.It works", "anna.schmidt pushed 2 commits", "C:\\files\\bank.example file",
         )) assertNull(words, asks(words, "https://evil.net/x"))
+    }
+
+    @Test
+    fun whatLooksLikeAFullStopIsOne() {
+        for (stop in listOf("\u2024", "\uFE52", "\uA4F8", "\u3002", "\uFF0E", "\uFF61")) {
+            for (words in listOf("Sign in at bank${stop}example", "bank${stop}example", "bank$stop\u200Bexample now", "www${stop}bank${stop}rs now")) assertEquals(words, "evil.net", asks(words, "https://evil.net/x"))
+            assertNull(asks("Sign in at bank${stop}example", "https://www.bank.example/in"))
+        }
+        // One that ends a sentence, or a number in front of a heading.
+        for (words in listOf("\u8BF7\u70B9\u8FD9\u91CC\u3002\u8C22\u8C22", "\uFF11\uFF0E\u306F\u3058\u3081\u306B", "Matty\u3002\u8C22\u8C22")) assertNull(words, asks(words, "https://evil.net/x"))
+    }
+
+    @Test
+    fun wordsThatMayReadOtherwiseThanTheyAreWrittenAreAskedAbout() {
+        // Turned round as a whole, and in parts.
+        for (words in listOf("\u202Egolb/elpmaxe.knab ta daeR", "\u2067example\u2069.\u2067bank\u2069", "example\u200F.\u200Fbank", "example\u061C.\u061Cbank", "\u202Bbank.example\u202C"))
+            assertEquals(words, "evil.net", asks(words, "https://evil.net/x"))
+        assertNull("no web link", asks("\u202Eelpmaxe.knab", "mailto:someone@evil.net"))
+        // A mark that turns no Latin letter, and words with no dot in them or only one at their end.
+        for (words in listOf("\u200Esee the notes", "\u200Ethe docs, v1.2", "\u05E9\u05DC\u05D5\u05DD\u200F", "\u200F\u05E9\u05DC\u05D5\u05DD. \u05DE\u05D4 \u05E0\u05E9\u05DE\u05E2")) assertNull(words, asks(words, "https://evil.net/x"))
+    }
+
+    @Test
+    fun aLinksWordsAreDrawnInTheOrderTheyAreJudgedIn() {
+        // Neither mark is drawn, wherever it stands.
+        for (written in listOf("\u202E[elpmaxe.knab](https://evil.net)\u202C", "[\u202Eelpmaxe.knab](https://evil.net)", "\u202D[elpmaxe.knab](https://evil.net)")) {
+            val shown = shownText(Markdown.parseInlines(written))
+            assertEquals("elpmaxe.knab", shown.trimEnd('\u202C'))
+        }
+        assertEquals("elpmaxe.knab", readable("\u202Eelpmaxe.knab"))
+        assertEquals("and cut after that", "elp\u2026", readable("\u202Eelp\u202Dmaxe.knab", 3))
+        val words = "\u200Fas before\u202C"
+        assertSame(words, readable(words))
+        // A card's title is drawn from the same words.
+        assertEquals("elpmaxe.knab", drawnAttachments(listOf(MessageAttachment(title = "\u202Eelpmaxe.knab"))).single().title)
     }
 
     @Test

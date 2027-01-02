@@ -202,7 +202,7 @@ class PostJumpTest {
     @Test
     fun linksToAMessageTakeTheSamePath() {
         val nav = code(source("Navigator.kt"))
-        assertTrue(nav.contains("runCatchingCancellable { repo.client.post(m.groupValues[1]) }.onSuccess { p -> openPost(p) }"))
+        assertTrue(nav.contains("runCatchingCancellable { repo.client.post(place.id) }.onSuccess { p -> if (here()) openPost(p) }"))
     }
 
     @Test

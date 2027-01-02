@@ -44,6 +44,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -502,11 +503,25 @@ class ChatRepository(
                 // Not part of what "ready" waits for or fails on: it looks after itself.
                 scope.async { refreshPlugins() },
             )
-            jobs.awaitAll()
-            val start = server.lastTeamId.takeIf { id -> id.isNotEmpty() && teams.value.any { it.id == id } }
+            // The team that was open last is asked for beside them: what it shows is there one round of requests sooner.
+            val early = server.lastTeamId.ifEmpty { null }?.let { id -> id to scope.async { runCatchingCancellable { loadTeam(id) }.isSuccess } }
+            // A start that failed leaves nothing of it under way: the next try would wait for it, and reads that team itself.
+            try { jobs.awaitAll() } catch (t: Throwable) { early?.second?.cancel(); throw t }
+            // Of one the reader is no longer in, nothing stays, and the start doesn't wait for its answer.
+            if (early != null && teams.value.none { it.id == early.first }) {
+                early.second.cancelAndJoin()
+                keepChannelsOf(teams.value)
+            }
+            // No team where the direct messages were open last.
+            val start = if (server.onDirectMessages) null else server.lastTeamId.takeIf { id -> id.isNotEmpty() && teams.value.any { it.id == id } }
                 ?: teams.value.firstOrNull()?.id
             // Load every team's channels so DMs and unread badges are complete everywhere.
-            val failed = teams.value.map { t -> scope.async { runCatchingCancellable { loadTeam(t.id) }.exceptionOrNull()?.let { t.id to it } } }.awaitAll().filterNotNull()
+            val failed = teams.value.map { t ->
+                scope.async {
+                    // One that is read already isn't read twice, but again when that failed.
+                    if (early?.first == t.id && early.second.await()) null else runCatchingCancellable { loadTeam(t.id) }.exceptionOrNull()?.let { t.id to it }
+                }
+            }.awaitAll().filterNotNull()
             // One the server has no answer for leaves the others: Matty opens, and it is read again. No answer at all is a failed start.
             failed.firstOrNull { it.second !is ceo.villa.matty.data.api.ApiException || failed.size == teams.value.size }?.let { throw it.second }
             currentTeamId.value = start
@@ -635,14 +650,19 @@ class ChatRepository(
         return behind || apart
     }
 
-    /** The reader's teams as the server has them now, and everything in each: one that can't be read leaves the others, and is thrown at the end. */
-    suspend fun loadTeams() {
-        teams.value = client.myTeams().filter { it.deleteAt == 0L }.sortedBy { it.displayName.lowercase() }
-        // A team left: its channels go too.
-        val ids = teams.value.mapTo(HashSet()) { it.id }
+    /** A team left: its channels go too. What is kept is that of [mine], whose ids are the answer. */
+    private fun keepChannelsOf(mine: List<Team>): Set<String> {
+        val ids = mine.mapTo(HashSet()) { it.id }
         val gone = channels.value.values.filter { it.teamId.isNotEmpty() && it.teamId !in ids }.mapTo(HashSet()) { it.id }
         if (gone.isNotEmpty()) { channels.update { it - gone }; members.update { it - gone }; gone.forEach(::notToldOf) }
         sidebar.keepOnly(ids)
+        return ids
+    }
+
+    /** The reader's teams as the server has them now, and everything in each: one that can't be read leaves the others, and is thrown at the end. */
+    suspend fun loadTeams() {
+        teams.value = client.myTeams().filter { it.deleteAt == 0L }.sortedBy { it.displayName.lowercase() }
+        val ids = keepChannelsOf(teams.value)
         // Was it the open one, the first of the others takes its place, as at the start; with none left, the direct messages do.
         currentTeamId.update { open -> if (open == null || open in ids) open else teams.value.firstOrNull()?.id }
         val failed = teams.value.mapNotNull { runCatchingCancellable { loadTeam(it.id) }.exceptionOrNull() }
