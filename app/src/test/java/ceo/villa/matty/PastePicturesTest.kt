@@ -71,7 +71,8 @@ class PastePicturesTest {
     private var copied = listOf("image/png")
     private val done = mutableListOf<String>()
     private val phone = PhoneMenu()
-    private val menu = PicturePasteMenu(phone, { copied }, { done += "deselected" }) { done += "picture" }
+    private var pressedFor = false
+    private val menu = PicturePasteMenu(phone, { copied }, { done += "deselected" }, { pressedFor }) { done += "picture" }
 
     /** As the field asks for its menu: Copy is only there with words selected, Select all only with words that aren't. */
     private fun ask(selected: Boolean, more: Boolean = false) = menu.showMenu(Rect.Zero, if (selected) ({}) else null, { done += "words" }, null, if (more) ({}) else null)
@@ -113,6 +114,21 @@ class PastePicturesTest {
         assertEquals(1, phone.closed)
         ask(selected = false, more = true)
         assertEquals(2, phone.shown)
+    }
+
+    @Test fun aScreenReadersLongPressBringsTheMenuAgain() {
+        pressedFor = true
+        for (selected in listOf(false, true)) {
+            ask(selected)
+            phone.paste!!()
+            assertEquals("closed by the paste", TextToolbarStatus.Hidden, phone.status)
+            val before = phone.shown
+            // The field is told of the long press itself: it asks without having closed anything.
+            ask(selected)
+            assertEquals(before + 1, phone.shown)
+            close()
+        }
+        assertEquals(listOf("picture", "picture", "deselected"), done)
     }
 
     @Test fun aPasteOfWordsIsLeftToTheField() {
