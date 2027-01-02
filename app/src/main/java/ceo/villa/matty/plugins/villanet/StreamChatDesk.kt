@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 
 /**
  * The chat of the stream being watched, one at a time and in memory only: the server deletes all of
- * it when the stream is over, so nothing here may outlive that either. It has no channel the reader
+ * it when the stream is over, or every day where a stream never is, so nothing here may outlive that either. It has no channel the reader
  * is in, so the app's own conversations never hear of it.
  *
  * Asking is also how the server knows that somebody is looking, and only they are told what changes:
@@ -149,8 +149,8 @@ internal class StreamChatDesk(private val scope: CoroutineScope, private val por
         if (news.handle != handle || eyes.isEmpty()) return
         val now = _talk.value
         if (news.room != now.room) {
-            // The first message of a chat that had none, or a chat that ended and began again.
-            if (now.loaded) _talk.value = StreamTalk(now.handle, room = news.room, moderate = now.moderate, loaded = true, waiting = now.waiting)
+            // The first message of a chat that had none, or a chat that ended and may have begun again.
+            if (now.loaded) _talk.value = StreamTalk(now.handle, room = news.room, moderate = now.moderate, clears = now.clears, loaded = true, waiting = now.waiting)
             tag = null
             // Where nothing could be read yet the beat asks again, not every message that somebody writes.
             if (now.loaded || reading != null) ask()

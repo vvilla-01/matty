@@ -6,6 +6,7 @@ import ceo.villa.matty.data.api.Reaction
 import ceo.villa.matty.data.repo.SendState
 import ceo.villa.matty.plugins.villanet.*
 import ceo.villa.matty.ui.Route
+import ceo.villa.matty.ui.chat.timeLabel
 import ceo.villa.matty.ui.profile.MentionBox
 import ceo.villa.matty.ui.profile.mentionBox
 import kotlinx.coroutines.runBlocking
@@ -24,7 +25,7 @@ class StreamChatTest {
     private fun post(id: String, at: Long, message: String = id, updated: Long = at, user: String = "ana", key: String = "") =
         VnChatPost(id = id, createAt = at, updateAt = updated, userId = user, message = message, pendingPostId = key)
 
-    private fun page(vararg posts: VnChatPost, room: String = "r1", moderate: Boolean = false) = VnStreamChat("h", room, moderate, posts.toList())
+    private fun page(vararg posts: VnChatPost, room: String = "r1", moderate: Boolean = false) = VnStreamChat("h", room, moderate, posts = posts.toList())
     private fun talk(vararg posts: VnChatPost, room: String = "r1") = StreamTalk("h", room, loaded = true, posts = posts.toList())
     private val StreamTalk.ids get() = posts.map { it.id }
 
@@ -38,6 +39,14 @@ class StreamChatTest {
         assertEquals("r1", read.room)
         assertEquals("deleted while nobody was told", listOf("b"), read.withPage(page(post("b", 2)), Meanwhile()).ids)
         assertEquals("another chat: the stream ended and began again", listOf("z"), read.withPage(page(post("z", 9), room = "r2"), Meanwhile()).ids)
+    }
+
+    @Test
+    fun anEmptyChatSaysWhenItIsDeleted() {
+        assertEquals("Everybody who watches can read and write here. It's deleted when the stream ends.", chatHello(0))
+        val at = 1_791_255_600_000
+        assertEquals("Everybody who watches can read and write here. It's deleted every day at ${timeLabel(at)}.", chatHello(at))
+        assertEquals("read with the chat, and gone with the setting", listOf(at, 0L), listOf(VnStreamChat("h", clears = at), VnStreamChat("h")).map { StreamTalk("h", clears = 7).withPage(it, Meanwhile()).clears })
     }
 
     @Test

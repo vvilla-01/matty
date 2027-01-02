@@ -290,6 +290,25 @@ class StreamChatDeskTest {
     }
 
     @Test
+    fun aChatThatIsDeletedEveryDayGoesAtOnceAndKeepsWhatIsOnItsWay() {
+        port.chat = VnStreamChat("h", "r1", clears = 500, posts = listOf(post("a"), post("b")))
+        port.onSay = { _, _ -> throw refused("locked") }
+        desk.look(eye, "h")
+        desk.say("good morning")
+        port.onRead = { throw refused("locked") }
+        desk.heard(ChatNews("h", "", null, "r1"))
+        assertEquals("gone before anything is read again", emptyList<String>(), ids)
+        assertEquals("", t.room)
+        assertEquals("it still says when", 500L, t.clears)
+        assertEquals("the same people read it", listOf("good morning"), t.waiting.map { it.message })
+        // A chat that isn't any more, because its admin switched that off.
+        port.chat = VnStreamChat("h", "r2", posts = listOf(post("z")))
+        port.onRead = { VillaNetApi.Tagged(port.chat, null) }
+        desk.ask()
+        assertEquals(listOf("z") to 0L, ids to t.clears)
+    }
+
+    @Test
     fun aMessageShowsAtOnceAndIsThereOnce() {
         val answer = CompletableDeferred<VnChatPost?>()
         desk.look(eye, "h")

@@ -203,7 +203,7 @@ internal fun StreamChat(plugin: VillaNetPlugin, host: PluginHost, s: VnStream, a
                     PillButton("Try again", onClick = chat::ask)
                 }
                 talk.loaded -> Text(
-                    "Everybody who watches can read and write here. It's deleted when the stream ends.",
+                    chatHello(talk.clears),
                     Modifier.align(Alignment.Center).widthIn(max = 320.dp).padding(horizontal = 24.dp, vertical = 8.dp),
                     color = c.textTertiary, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
                 )

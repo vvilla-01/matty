@@ -13,12 +13,13 @@ import kotlinx.serialization.json.put
  * member of, so Mattermost's own API is never asked about them: everything goes through the plugin.
  */
 
-/** `GET /stream-chat`: the latest messages, oldest first. [room] is which chat this is, empty while nobody has written anything; [moderate], whether the reader may delete anybody's message. */
+/** `GET /stream-chat`: the latest messages, oldest first. [room] is which chat this is, empty while nobody has written anything; [moderate], whether the reader may delete anybody's message; [clears], from 4.18.0, when all of it is deleted next where that is every day and the stream goes on, as a 24/7 channel's does. */
 @Serializable
 data class VnStreamChat(
     val handle: String = "",
     val room: String = "",
     val moderate: Boolean = false,
+    val clears: Long = 0,
     val posts: List<VnChatPost> = emptyList(),
 )
 

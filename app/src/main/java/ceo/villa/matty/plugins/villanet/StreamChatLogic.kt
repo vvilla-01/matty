@@ -6,6 +6,7 @@ import ceo.villa.matty.data.api.Reaction
 import ceo.villa.matty.data.api.shallowJson
 import ceo.villa.matty.data.api.str
 import ceo.villa.matty.data.repo.SendState
+import ceo.villa.matty.ui.chat.timeLabel
 import kotlinx.serialization.json.JsonObject
 
 /*
@@ -31,6 +32,8 @@ internal data class StreamTalk(
     val handle: String = "",
     val room: String = "",
     val moderate: Boolean = false,
+    /** As [VnStreamChat.clears]. */
+    val clears: Long = 0,
     val loaded: Boolean = false,
     val trouble: String? = null,
     /** Oldest first. */
@@ -73,7 +76,7 @@ internal fun StreamTalk.withPage(page: VnStreamChat, meanwhile: Meanwhile, whole
     val all = held.filterValues { it.createAt < oldest || it.id in meanwhile.told }.toMutableMap()
     for (p in read) if (p.id !in meanwhile.deleted) all[p.id] = held[p.id]?.takeIf { it.updateAt > p.updateAt } ?: p
     val list = all.values.sortedWith(inOrder).takeLast(CHAT_KEPT)
-    return copy(room = page.room, moderate = page.moderate, loaded = true, trouble = null, posts = list, waiting = waiting.without(list))
+    return copy(room = page.room, moderate = page.moderate, clears = page.clears, loaded = true, trouble = null, posts = list, waiting = waiting.without(list))
 }
 
 /** The chat with one message more, or a newer look at one it has. */
@@ -94,7 +97,11 @@ internal fun StreamTalk.reacted(id: String, me: String, emoji: String, on: Boole
 internal fun StreamTalk.reactedBy(id: String, me: String, emoji: String): Boolean =
     posts.firstOrNull { it.id == id }?.metadata?.reactions.orEmpty().any { it.userId == me && it.emojiName == emoji }
 
-/** What the event `stream_chat` says: one of [post] and [deleted]. */
+/** What a chat without a message says. One that is deleted every day says at what time, this phone's. */
+internal fun chatHello(clears: Long): String =
+    "Everybody who watches can read and write here. It's deleted ${if (clears > 0) "every day at ${timeLabel(clears)}" else "when the stream ends"}."
+
+/** What the event `stream_chat` says: one of [post] and [deleted], which is the last chat itself where all of it went while its stream goes on. */
 internal class ChatNews(val handle: String, val room: String, val post: VnChatPost?, val deleted: String?)
 
 /** Null for anything else than the contract has. */
