@@ -44,6 +44,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -493,7 +494,13 @@ class ChatRepository(
             )
             // The team that was open last is asked for beside them: what it shows is there one round of requests sooner.
             val early = server.lastTeamId.ifEmpty { null }?.let { id -> id to scope.async { runCatchingCancellable { loadTeam(id) }.isSuccess } }
-            jobs.awaitAll()
+            // A start that failed leaves nothing of it under way: the next try would wait for it, and reads that team itself.
+            try { jobs.awaitAll() } catch (t: Throwable) { early?.second?.cancel(); throw t }
+            // Of one the reader is no longer in, nothing stays, and the start doesn't wait for its answer.
+            if (early != null && teams.value.none { it.id == early.first }) {
+                early.second.cancelAndJoin()
+                keepChannelsOf(teams.value)
+            }
             // No team where the direct messages were open last.
             val start = if (server.onDirectMessages) null else server.lastTeamId.takeIf { id -> id.isNotEmpty() && teams.value.any { it.id == id } }
                 ?: teams.value.firstOrNull()?.id
@@ -504,8 +511,6 @@ class ChatRepository(
                     if (early?.first == t.id && early.second.await()) null else runCatchingCancellable { loadTeam(t.id) }.exceptionOrNull()?.let { t.id to it }
                 }
             }.awaitAll().filterNotNull()
-            // Of one the reader is no longer in, nothing stays.
-            if (early != null && teams.value.none { it.id == early.first } && early.second.await()) keepChannelsOf(teams.value)
             // One the server has no answer for leaves the others: Matty opens, and it is read again. No answer at all is a failed start.
             failed.firstOrNull { it.second !is ceo.villa.matty.data.api.ApiException || failed.size == teams.value.size }?.let { throw it.second }
             currentTeamId.value = start

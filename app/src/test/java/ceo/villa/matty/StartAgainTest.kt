@@ -570,6 +570,57 @@ class StartAgainTest {
     }
 
     @Test
+    fun theStartDoesntWaitForATeamTheReaderIsNoLongerIn() {
+        val late = CountDownLatch(1)
+        try {
+            started("gone", "c-gone", answer = { a -> if ("/teams/gone/" in a.path) late.await(30, TimeUnit.SECONDS); null }) { server ->
+                assertEquals("t1", server.repo.currentTeamId.value)
+                late.countDown()
+                runBlocking { settle() }
+                assertEquals("its answers come too late for anything", setOf("c-t1", "c-t2", "dm"), server.repo.channels.value.keys)
+                assertFalse("gone" in server.repo.categories.value)
+            }
+        } finally { late.countDown() }
+    }
+
+    @Test
+    fun aTryDoesntWaitForTheTeamTheLastOneAskedFor() {
+        val tries = AtomicInteger()
+        val reads = AtomicInteger()
+        val asked = CountDownLatch(1)
+        val late = CountDownLatch(1)
+        val server = FakeMattermost(lastTeamId = "t2", lastChannelId = "c-t2") { a ->
+            when {
+                a.path == "/users/me" -> {
+                    if (tries.incrementAndGet() == 1) { asked.await(5, TimeUnit.SECONDS); throw IOException("one request that got lost") }
+                    ok("""{"id":"u-me","username":"me"}""")
+                }
+                a.path == "/users/me/teams" -> ok("""[{"id":"t2","display_name":"t2"}]""")
+                a.path == "/users/me/teams/t2/channels" -> {
+                    // The first answer hangs until the test is over.
+                    if (reads.incrementAndGet() == 1) { asked.countDown(); late.await(30, TimeUnit.SECONDS) }
+                    ok("""[{"id":"c-t2","team_id":"t2","type":"O","name":"town-square"}]""")
+                }
+                a.path == "/users/me/preferences" || "/channels/members" in a.path -> ok("[]")
+                else -> null
+            }
+        }
+        try {
+            runBlocking {
+                // In the background: only the socket's hello brings the next try.
+                server.repo.appInForeground = false
+                server.scope.launch { server.repo.startUntilReady() }
+                until("the first try failed") { server.repo.fatalError.value != null }
+                server.repo.handle(hello())
+                until("ready with the first answer still on its way") { server.repo.ready.value }
+                assertEquals(2, tries.get())
+                assertEquals(2, reads.get())
+                assertEquals(setOf("c-t2"), server.repo.channels.value.keys)
+            }
+        } finally { late.countDown(); server.close() }
+    }
+
+    @Test
     fun withNoTeamSavedNoneIsAskedForEarly() = started { server ->
         val paths = server.asked.toList().map { it.path }
         assertTrue(paths.indexOfFirst { it.endsWith("/channels") } > paths.indexOf("/users/me/teams"))

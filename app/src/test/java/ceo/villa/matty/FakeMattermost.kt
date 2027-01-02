@@ -78,7 +78,7 @@ class FakeMattermost(val myId: String = "u-me", cache: ChatCache? = null, everyD
 
     val client = MattermostClient("https://chat.example.test", "token", http)
     val repo = ChatRepository(SavedServer(id = "s", url = "https://chat.example.test", name = "Chat", userId = myId, username = "me", sealedToken = "", lastTeamId = lastTeamId, lastChannelId = lastChannelId),
-        client, MattermostSocket(client, http, scope), settings, scope, chatCache = cache, startWait = startWait)
+        client, MattermostSocket(client, http, scope), settings, scope, chatCache = cache, startWait = startWait, startClock = { 0 })
 
     /** The requests that change something, in order. */
     fun writes() = asked.toList().filter { it.method == "PUT" || it.method == "DELETE" || (it.method == "POST" && !it.path.endsWith("/ids") && !it.path.endsWith("/names") && !it.path.endsWith("/usernames") && !it.path.endsWith("/search")) }
