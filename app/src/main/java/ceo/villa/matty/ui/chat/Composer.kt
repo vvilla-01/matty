@@ -402,10 +402,7 @@ fun Composer(
     val imeVisible = WindowInsets.isImeVisible
     val field = remember { MutableInteractionSource() }
     val focus = remember { FocusRequester() }
-    // Never more than about half the room left above the keyboard, so the box itself always fits.
     val density = LocalDensity.current
-    val roomDp = with(density) { (LocalWindowInfo.current.containerSize.height - WindowInsets.ime.getBottom(density)).toDp() }
-    val popupMax = (roomDp * 0.45f).coerceIn(160.dp, 440.dp)
 
     fun closeEmoji(showKeyboard: Boolean) {
         if (!emojiPopup) return
@@ -842,6 +839,9 @@ fun Composer(
             exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom) +
                 scaleOut(targetScale = 0.9f, transformOrigin = TransformOrigin(1f, 1f)),
         ) {
+            // Never more than about half the room left above the keyboard, so the box itself always fits. Read only
+            // while the card is there: the keyboard's height changes in every frame of its way.
+            val roomDp = with(density) { (LocalWindowInfo.current.containerSize.height - WindowInsets.ime.getBottom(density)).toDp() }
             CustomEmojiPopup(
                 onEmoji = { name ->
                     insert(":$name:")
@@ -850,7 +850,7 @@ fun Composer(
                     if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
                 onClose = { closeEmoji(showKeyboard = reopenKeyboard) },
-                maxHeight = popupMax,
+                maxHeight = (roomDp * 0.45f).coerceIn(160.dp, 440.dp),
             )
         }
         // What the box leaves of a low place (a stream's chat over the keyboard), never the box's own room.
@@ -892,9 +892,9 @@ fun Composer(
         }
         // The same pill as the tab bar (60dp tall, fully round, 18dp above the navigation bar),
         // floating with nothing behind it; a little closer to the keyboard while that's up.
-        val gap by androidx.compose.animation.core.animateDpAsState(if (imeVisible) 10.dp else 18.dp, label = "pillGap")
+        val gap = androidx.compose.animation.core.animateDpAsState(if (imeVisible) 10.dp else 18.dp, label = "pillGap")
         Row(
-            Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = gap)
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp).padding(RoomBelow(gap))
                 .heightIn(min = 60.dp).clip(RoundedCornerShape(30.dp)).background(c.pill)
                 // The pill floats over the conversation: a touch on it is the pill's, never the
                 // hidden message behind it, and a tap anywhere on it is a tap in the box.
