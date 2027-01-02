@@ -99,6 +99,13 @@ internal fun clipShownAfter(opened: ClipOpen, playFailed: Boolean, known: VnClip
 internal fun withVoteInHand(read: VnClip?, held: VnClip?): VnClip? =
     if (read == null || held == null || read.id != held.id) read else read.copy(voted = held.voted, upvotes = held.upvotes)
 
+/** The longest and the biggest clip a player holds whole: the minute it keeps of what it has played, and a little less than media3 lets it hold in all (144 MB). */
+internal const val CLIP_KEPT_MS = 60_000L
+internal const val CLIP_KEPT_BYTES = 128L * 1024 * 1024
+
+/** Whether the player of [clip] keeps what it has played, so that it starts again from memory. One that doesn't say how long it is isn't kept. */
+internal fun clipKept(clip: VnClip): Boolean = clip.durationMs in 1..CLIP_KEPT_MS && clip.bytes <= CLIP_KEPT_BYTES
+
 /**
  * Whether the clip viewer offers Report: the clip says the reader may report it, and they are
  * still linked (the server takes reports from nobody else).

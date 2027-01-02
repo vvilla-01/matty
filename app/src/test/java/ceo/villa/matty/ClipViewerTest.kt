@@ -99,7 +99,7 @@ class ClipViewerTest {
     @Test
     fun theVideoIsRoundedByTheCardsCorners() {
         val viewer = body("internal fun ClipViewer(")
-        assertTrue(viewer.contains("controls = VideoControls.PlayPause, clippable = true,"))
+        assertTrue(viewer.contains("controls = VideoControls.PlayPause, keepsPlayed = clipKept(cl), clippable = true,"))
         assertTrue("the card clips what it holds", viewer.contains("val card = Modifier.clip(Matty.DialogShape)"))
         assertTrue(viewer.contains("Column(Modifier.width(width).then(card)) {\n                    video(Modifier.fillMaxWidth())"))
         assertTrue(viewer.contains("Row(card) {\n                    video(Modifier.width(videoWidth))"))

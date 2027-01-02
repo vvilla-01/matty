@@ -8,6 +8,8 @@ import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.source.MediaSource.MediaPeriodId
 import androidx.media3.exoplayer.source.SinglePeriodTimeline
+import ceo.villa.matty.plugins.villanet.VnClip
+import ceo.villa.matty.plugins.villanet.clipKept
 import ceo.villa.matty.plugins.villanet.draftLoadControl
 import ceo.villa.matty.ui.components.clipLoadControl
 import org.junit.Assert.assertEquals
@@ -40,8 +42,24 @@ class ClipBufferTest {
         assertEquals(60_000_000L, held.getBackBufferDurationUs(player))
         assertTrue("from a whole picture on", held.retainBackBufferFromKeyframe(player))
         assertTrue("as far ahead as any video", held.loadsMore(aheadMs = 45_000))
+    }
+
+    /** Only a clip that fits in whole is kept: any other would lose its start, and the room of what is loaded ahead. */
+    @Test
+    fun aClipThatIsLongerOrBiggerIsPlayedAsAnyVideo() {
+        val clip = VnClip(id = "a".repeat(16), durationMs = 60_000, leadMs = 4_000, bytes = 45_000_000)
+        assertTrue("its length doesn't count what comes before its start", clipKept(clip))
+        assertFalse(clipKept(clip.copy(durationMs = 60_001)))
+        assertTrue(clipKept(clip.copy(bytes = 134_217_728)))
+        assertFalse("more than a player holds", clipKept(clip.copy(bytes = 134_217_729)))
+        assertFalse("nobody said how long it is", clipKept(clip.copy(durationMs = 0)))
         // Only for clips: a video in the chat may be an hour long.
-        assertTrue(File(main, "ui/components/Media.kt").readText().contains(".apply { if (controls == VideoControls.PlayPause) setLoadControl(clipLoadControl()) }"))
+        val media = File(main, "ui/components/Media.kt").readText()
+        assertTrue(media.contains(".apply { if (keepsPlayed) setLoadControl(clipLoadControl()) }"))
+        assertTrue(media.contains("keepsPlayed: Boolean = false,"))
+        assertFalse(File(main, "ui/components/MediaViewer.kt").readText().contains("keepsPlayed"))
+        assertTrue(File(main, "plugins/villanet/VillaNetClipsUi.kt").readText().contains("keepsPlayed = clipKept(cl)"))
+        assertTrue(File(main, "plugins/villanet/ModerationClipsUi.kt").readText().contains("keepsPlayed = clipKept(clip)"))
     }
 
     @Test
