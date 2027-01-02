@@ -84,6 +84,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -222,7 +223,7 @@ fun ChatScreen(
             )
         }
         ComposerDock(inView && !scrollAway.hidden, Modifier.align(Alignment.BottomCenter), onHeight = { dock = it }) {
-            TypingIndicator(ch.id, "")
+            TypingIndicator(ch.id, "", onScreen = inView && nav.stack.isEmpty())
             Composer(
                 channelId = ch.id, rootId = "",
                 placeholder = when { ch.isDirect -> "Message @$title"; ch.isGroup -> "Message $title"; else -> "Message #$title" },
@@ -782,8 +783,12 @@ private fun ChannelIntro(nav: Navigator, channelId: String) {
     @Suppress("UNUSED_EXPRESSION") nav
 }
 
+/**
+ * Who is typing, over the message box. Its dots stand still while the line isn't [onScreen] (the chat
+ * slid away, or a page over it), as each of their frames draws the whole window again.
+ */
 @Composable
-fun TypingIndicator(channelId: String, parentId: String) {
+fun TypingIndicator(channelId: String, parentId: String, onScreen: Boolean = true) {
     val repo = LocalRepo.current
     val c = Matty.colors
     val settings by LocalContext.current.container.settings.state.collectAsState()
@@ -796,7 +801,7 @@ fun TypingIndicator(channelId: String, parentId: String) {
             2 -> "${names[0]} and ${names[1]} are typing"
             else -> "Several people are typing"
         }
-        val t = rememberInfiniteTransition(label = "dots")
+        val t = if (onScreen) rememberInfiniteTransition(label = "dots") else null
         // Floats over the conversation just above the message pill, so it has a pill of its own.
         Row(
             Modifier.padding(start = 16.dp, bottom = 2.dp).clip(RoundedCornerShape(14.dp)).background(c.pill)
@@ -804,8 +809,13 @@ fun TypingIndicator(channelId: String, parentId: String) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             repeat(3) { i ->
-                val a by t.animateFloat(0.25f, 1f, infiniteRepeatable(tween(500, delayMillis = i * 150), RepeatMode.Reverse), label = "dot$i")
-                Box(Modifier.padding(end = 3.dp).size(6.dp).background(c.textSecondary.copy(alpha = a), CircleShape))
+                val a = t?.animateFloat(0.25f, 1f, infiniteRepeatable(tween(500, delayMillis = i * 150), RepeatMode.Reverse), label = "dot$i")
+                val last = remember { floatArrayOf(0.25f) }
+                // Read as it is drawn: the line isn't composed again for each step.
+                Box(Modifier.padding(end = 3.dp).size(6.dp).drawBehind {
+                    if (a != null) last[0] = a.value
+                    drawCircle(c.textSecondary.copy(alpha = last[0]))
+                })
             }
             Spacer(Modifier.width(6.dp))
             Text(text, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, fontWeight = FontWeight.Medium)
