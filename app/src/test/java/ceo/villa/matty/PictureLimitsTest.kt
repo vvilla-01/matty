@@ -238,6 +238,8 @@ class PictureLimitsTest {
         assertTrue("it counts what the others give", app.indexOf("interceptors().add(0, limits)") > app.indexOf("interceptors().add(0, pictureWays.notes)"))
         assertTrue("val pictures = limits.within(" in app)
         assertTrue("concurrentRequestStrategy = { coil3.network.DeDupeConcurrentRequestStrategy() }" in app)
+        assertTrue("more at once from one server than OkHttp lets through by itself", "mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = PICTURES_AT_ONCE })" in app)
+        assertEquals(8, AppContainer.PICTURES_AT_ONCE)
         assertTrue(".fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(16))" in app)
         assertTrue(".decoderCoroutineContext(Dispatchers.IO.limitedParallelism(4))" in app)
     }

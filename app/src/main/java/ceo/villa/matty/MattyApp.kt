@@ -213,7 +213,8 @@ class AppContainer(val app: Application) {
     @OptIn(coil3.annotation.ExperimentalCoilApi::class) // PicturesOnly is a cache strategy.
     val imageLoader: ImageLoader by lazy {
         val limits = ceo.villa.matty.data.net.PictureLimits { sessions.current.value?.client }
-        val imageHttp = mediaHttp.newBuilder().cache(imageHttpCache)
+        // A queue of their own, with room for more from one server than OkHttp's usual five.
+        val imageHttp = mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = PICTURES_AT_ONCE }).cache(imageHttpCache)
             .apply { interceptors().add(0, ceo.villa.matty.data.net.CopiesFirst { sessions.current.value?.client }) }
             // Before the copies, so that it sees whether one was there.
             .apply { interceptors().add(0, pictureWays.notes) }
@@ -316,6 +317,13 @@ class AppContainer(val app: Application) {
     private val devicePrefs get() = app.getSharedPreferences("matty_device", Context.MODE_PRIVATE)
 
     companion object {
+        /**
+         * The pictures loaded at once from one server: as many as of the GIF picker's previews. Half the
+         * image loader's threads, so that one slow site never has them all; and the Matty plugin has a
+         * limit to how many copies one person may have on the way, on all their devices.
+         */
+        const val PICTURES_AT_ONCE = 8
+
         /** A wipe of what every server shares, owed to the next start of the process. */
         private const val KEY_WIPE_OWED = "wipe_owed"
 
