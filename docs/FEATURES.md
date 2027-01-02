@@ -502,7 +502,8 @@ What a server doesn't offer, or its admins have switched off, is not shown or sa
   says how many unsent messages would be lost
 - When the live connection has been gone for five seconds with Matty open, a quiet line says
   "Reconnecting…" with **Try again**, or "No connection" while the phone is offline. Once it is back,
-  Matty catches up on what changed meanwhile, your saved messages and preferences included
+  Matty catches up on what changed meanwhile: the messages missed in the open conversation first,
+  asked for until they come, and with them your saved messages and preferences
 - A server on your home network, by its address there: Android 17 keeps apps from the local network
   until you allow it, so Matty asks when you sign in to such a server, and says so with **Allow**
   where it, a stream or a voice channel can't be reached for want of it. A server on the internet

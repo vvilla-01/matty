@@ -639,6 +639,10 @@ class ChatRepository(
         // up from a newer post would skip whatever was missed while disconnected.
         val stood = timelines.value.keys.associateWith { newestPostAt(it) }
         loseTouch(stood)
+        // What was missed in the open conversation waits for nothing else here. (One that was empty has no time to
+        // ask from: its newest page is loaded below.)
+        val open = activeChannelId.value?.takeIf { timelines.value[it]?.loaded == true && (watermarks[it] ?: stood[it]) != null }
+        val soon = open?.let { scope.async { refreshChannel(it, stood[it]) } }
         // A plugin may have been updated or switched off while the connection was away.
         refreshPlugins()
         // So may the config (and what it requires of the app): its config_changed is not replayed.
@@ -655,7 +659,15 @@ class ChatRepository(
         }
         runCatchingCancellable {
             prefs.await()
-            activeChannelId.value?.let { refreshChannel(it, stood[it]) }
+            activeChannelId.value?.let { id ->
+                val there = id == open && soon?.await() == true || refreshChannel(id, stood[id])
+                // Asked for as long as it stays open: what comes next would land on top of a stretch that isn't there.
+                if (!there && id in channels.value) {
+                    stood[id]?.let { watermarks.putIfAbsent(id, it) }
+                    behind += id
+                    retryCatchUp(id)
+                }
+            }
             timelines.value.keys.filter { it != activeChannelId.value }.forEach { id ->
                 dropTimeline(id) // stale; reload lazily on next open
             }
@@ -1083,15 +1095,18 @@ class ChatRepository(
         channels.value[channelId]?.teamId?.takeIf { it.isNotEmpty() }?.let { /* stays on the current team */ }
     }
 
-    /** The channel's newest page from the server, as its timeline (replacing whatever was there). */
-    private suspend fun loadLatest(channelId: String) {
+    /**
+     * The channel's newest page from the server, as its timeline (replacing whatever was there). [again]: it didn't
+     * come before ([retryCatchUp]), so nothing more is said of that, and what came by itself meanwhile stays in sight.
+     */
+    private suspend fun loadLatest(channelId: String, again: Boolean = false) {
         run {
             val start = starts.merge(channelId, 1, Int::plus)
             forgetThreads(channelId)
             val touch = touches
             val m = members.value[channelId]
             // Whatever is still on its way out (or failed to send) stays through the reload.
-            timelines.update { it + (channelId to Timeline(order = it[channelId]?.order.orEmpty().filter { id -> id.contains(':') }, loading = true, lastViewedAt = m?.lastViewedAt ?: 0)) }
+            timelines.update { it + (channelId to Timeline(order = it[channelId]?.order.orEmpty().filter { id -> again || id.contains(':') }, loading = !again, lastViewedAt = m?.lastViewedAt ?: 0)) }
             showUnsent(channelId)
             try {
                 val list = client.channelPosts(channelId, collapsed = collapsedThreads).withoutRemoved()
@@ -1117,7 +1132,7 @@ class ChatRepository(
                 throw e
             } catch (e: Exception) {
                 timelines.update { it + (channelId to (it[channelId] ?: Timeline()).copy(loading = false)) }
-                _notices.tryEmit(failureText("Couldn't load messages", e))
+                if (!again) _notices.tryEmit(failureText("Couldn't load messages", e))
             }
         }
     }
@@ -1132,7 +1147,7 @@ class ChatRepository(
      */
     private val watermarks = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val saving = HashMap<String, Job>()
-    /** Channels showing saved messages the server hasn't yet been asked about. */
+    /** Channels showing saved messages, or what there was before a lost connection, that the server hasn't yet been asked about. */
     private val behind: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     private fun noteHeard(channelId: String, list: PostList) {
@@ -1244,7 +1259,8 @@ class ChatRepository(
     private val catchUpRetries = HashMap<String, Job>()
 
     /**
-     * A conversation showing saved messages that couldn't be checked against the server is asked
+     * A conversation showing saved messages that couldn't be checked against the server, or one
+     * whose missed messages didn't come after a lost connection ([resync]), is asked
      * about again for as long as it stays open: sooner at first, then once a minute. Otherwise
      * new messages would land over the socket on top of a stretch that was never filled in, and
      * the conversation would look live with a hole in it.
@@ -1257,7 +1273,14 @@ class ChatRepository(
                     delay(wait)
                     if (channelId !in behind || activeChannelId.value != channelId) break
                     // Not through catchUp's own failure path: this loop is the retrying.
-                    val since = watermarks[channelId] ?: break
+                    val since = watermarks[channelId]
+                    if (since == null) {
+                        // It was empty when it was last there, so there is no time to ask from: its newest page.
+                        if (timelines.value[channelId]?.loading != true) loadLatest(channelId, again = true)
+                        if (timelines.value[channelId]?.loaded != true) continue
+                        behind -= channelId
+                        break
+                    }
                     val touch = touches
                     val list = runCatchingCancellable { client.postsSince(channelId, since, collapsedThreads) }.getOrNull() ?: continue
                     behind -= channelId
