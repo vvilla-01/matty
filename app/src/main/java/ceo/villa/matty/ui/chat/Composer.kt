@@ -926,7 +926,7 @@ fun Composer(
                     // The box itself says it (below).
                     modifier = Modifier.clearAndSetSemantics {})
                 Box(Modifier.fillMaxWidth().heightIn(max = boxMaxHeight).verticalScroll(boxScroll)) {
-                    PictureInput(clipboard, { pastePictures(it) }) {
+                    PictureInput(clipboard, { pastePictures(it) }, deselect = { value = value.copy(selection = TextRange(value.selection.max)) }) {
                         BasicTextField(
                             value = boxValue,
                             onValueChange = onBoxChange,

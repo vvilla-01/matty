@@ -1,6 +1,10 @@
 package ceo.villa.matty
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import ceo.villa.matty.ui.chat.PICTURE_TYPES
+import ceo.villa.matty.ui.chat.PicturePasteMenu
 import ceo.villa.matty.ui.chat.copyUpTo
 import ceo.villa.matty.ui.chat.holdsPicture
 import ceo.villa.matty.ui.chat.pastesPicture
@@ -52,6 +56,75 @@ class PastePicturesTest {
         assertEquals("beach.png is too big. This server takes files of up to 50 MB.", tooBigHere("beach.png", 50L shl 20))
     }
 
+    /** The phone's own menu, with what it was last given. */
+    private class PhoneMenu : TextToolbar {
+        override var status = TextToolbarStatus.Hidden
+        var shown = 0
+        var closed = 0
+        var paste: (() -> Unit)? = null
+        override fun hide() { status = TextToolbarStatus.Hidden; closed++ }
+        override fun showMenu(rect: Rect, onCopyRequested: (() -> Unit)?, onPasteRequested: (() -> Unit)?, onCutRequested: (() -> Unit)?, onSelectAllRequested: (() -> Unit)?) {
+            status = TextToolbarStatus.Shown; shown++; paste = onPasteRequested
+        }
+    }
+
+    private var copied = listOf("image/png")
+    private val done = mutableListOf<String>()
+    private val phone = PhoneMenu()
+    private val menu = PicturePasteMenu(phone, { copied }, { done += "deselected" }) { done += "picture" }
+
+    /** As the field asks for its menu: Copy is only there with words selected, Select all only with words that aren't. */
+    private fun ask(selected: Boolean, more: Boolean = false) = menu.showMenu(Rect.Zero, if (selected) ({}) else null, { done += "words" }, null, if (more) ({}) else null)
+
+    /** As the field closes its menu: only one that is there. */
+    private fun close() { if (menu.status == TextToolbarStatus.Shown) menu.hide() }
+
+    @Test fun theMenuClosesAfterAPastedPictureAndStaysClosed() {
+        ask(selected = true)
+        phone.paste!!()
+        assertEquals("the words are let go", listOf("picture", "deselected"), done)
+        assertEquals(1, phone.closed)
+        // The field's text is still the same, so it asks again by itself.
+        ask(selected = false)
+        assertEquals("not shown again", 1, phone.shown)
+        // The next touch closes the field's menu first, then asks for a new one.
+        close()
+        ask(selected = true)
+        assertEquals(2, phone.shown)
+        assertEquals(TextToolbarStatus.Shown, menu.status)
+    }
+
+    @Test fun theMenuStaysClosedOverAnEmptyBoxToo() {
+        ask(selected = false)
+        phone.paste!!()
+        assertEquals("nothing was selected", listOf("picture"), done)
+        assertEquals(1, phone.closed)
+        ask(selected = false)
+        assertEquals("not shown again", 1, phone.shown)
+        close()
+        ask(selected = false)
+        assertEquals(2, phone.shown)
+    }
+
+    @Test fun aTapOnTheCursorsHandleStillBringsTheMenu() {
+        ask(selected = false, more = true)
+        phone.paste!!()
+        assertEquals(listOf("picture"), done)
+        assertEquals(1, phone.closed)
+        ask(selected = false, more = true)
+        assertEquals(2, phone.shown)
+    }
+
+    @Test fun aPasteOfWordsIsLeftToTheField() {
+        copied = listOf("text/plain")
+        ask(selected = true)
+        phone.paste!!()
+        assertEquals(listOf("words"), done)
+        assertEquals(0, phone.closed)
+        ask(selected = true)
+        assertEquals(2, phone.shown)
+    }
+
     private val main = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "app/src/main/java/ceo/villa/matty") }.first { it.isDirectory }
     private val composer = File(main, "ui/chat/Composer.kt").readText()
 
@@ -66,7 +139,7 @@ class PastePicturesTest {
     }
 
     @Test fun aPastedPictureIsCopiedAtOnceAndTheCopyGoesWithItsChip() {
-        assertTrue("PictureInput(clipboard, { pastePictures(it) })" in composer)
+        assertTrue("PictureInput(clipboard, { pastePictures(it) }, deselect = { value = value.copy(selection = TextRange(value.selection.max)) })" in composer)
         assertTrue("\"Paste picture\"" in composer)
         assertTrue("PastedPictures.forget()" in composer.substringAfter("fun forgetUploads()").substringBefore("internal fun holds"))
         assertTrue("PastedPictures.tidy()" in composer.substringAfter("fun send() {").substringBefore("/** A line break at the cursor"))
