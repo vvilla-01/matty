@@ -153,6 +153,18 @@ class RepoBehindTheLockTest {
     }
 
     @Test
+    fun theThreadBehindTheLockIsNotBeingRead() {
+        var due = true
+        val repo = repo(ServerPolicy(asksUnlock = true), unlockDue = { due })
+        repo.threadOnTop("r", true)
+        assertNull(repo.readingThread)
+        due = false
+        assertEquals("r", repo.readingThread)
+        repo.appInForeground = false
+        assertNull(repo.readingThread)
+    }
+
+    @Test
     fun anUnlockedOrUnaskingServersOpenChannelIsBeingRead() {
         // Unlocked: as before.
         val open = repo(ServerPolicy(asksUnlock = true), unlockDue = { false })

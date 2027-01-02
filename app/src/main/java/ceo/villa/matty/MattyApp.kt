@@ -918,6 +918,7 @@ class SessionManager(private val c: AppContainer) {
             repo.tryStartAgain(front = true)
             // Not when the server's lock is coming up over it: nobody has read it yet.
             repo.readingChannel?.let { repo.markViewed(it) }
+            repo.readingThread?.let { repo.markThreadRead(it) }
             // A socket that stayed up the whole time replays nothing: what is likely opened next is fetched now.
             repo.cameToFront()
         }

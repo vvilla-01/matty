@@ -9,6 +9,7 @@ import ceo.villa.matty.data.api.WsEvent
 import ceo.villa.matty.data.repo.ChannelUnread
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -16,8 +17,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -57,6 +60,8 @@ class ReadMarksTest {
         val end = System.nanoTime() + 10_000_000_000
         while (!test()) { assertTrue(what, System.nanoTime() < end); Thread.sleep(5) }
     }
+
+    // ---- conversations ----
 
     @Test(timeout = 60_000) fun aConversationReadUpToItsNewestMessageAsksForNothing() {
         twoTeams()
@@ -159,6 +164,89 @@ class ReadMarksTest {
         until("the second one came") { "p2" in repo.posts.value }
         Thread.sleep(300)
         assertTrue(mark("c").unread)
+    }
+
+    // ---- threads ----
+
+    /** A thread of "c", with the reader's message and one reply, as it is opened. */
+    private fun openThread(onTop: Boolean = true) {
+        twoTeams()
+        repo.config.value = mapOf("CollapsedThreads" to "always_on")
+        answer = { a -> if (a.path != "/posts/r/thread") null else ok("""{"order":["r","a"],"posts":{"r":{"id":"r","channel_id":"c","user_id":"u-me","create_at":1000},"a":{"id":"a","channel_id":"c","root_id":"r","user_id":"u-bob","create_at":1100}}}""") }
+        repo.threadOnTop("r", onTop)
+        runBlocking { repo.loadThread("r") }
+        until("marked read as it opens") { threadReads().isNotEmpty() }
+        assertEquals("one after the newest reply, by the server's time", listOf(1101L), threadReads())
+        server.asked.clear()
+    }
+
+    private fun threadReads() = server.asked.toList().mapNotNull { Regex("^/users/u-me/teams/t1/threads/r/read/(\\d+)$").find(it.path)?.groupValues?.get(1)?.toLong() }
+
+    @Test(timeout = 60_000) fun repliesInTheThreadOnScreenAreReadAsTheyCome() {
+        openThread()
+        posted("b", "c", at = 1200, root = "r")
+        posted("b2", "c", at = 1300, root = "r")
+        posted("b3", "c", at = 1400, root = "r")
+        until("the server is told") { threadReads().isNotEmpty() }
+        Thread.sleep(500)
+        assertEquals("once for all of them", listOf(1401L), threadReads())
+    }
+
+    @Test(timeout = 60_000) fun repliesInAThreadOutOfSightStayUnreadUntilItIsSeen() {
+        openThread()
+        repo.threadOnTop("r", false)
+        posted("b", "c", at = 1200, root = "r")
+        repo.threadOnTop("r", true)
+        repo.appInForeground = false
+        posted("b2", "c", at = 1300, root = "r")
+        repo.appInForeground = true
+        posted("other", "c", at = 1350, root = "r2")
+        repo.threadOnTop("r", false)
+        repo.threadOnTop("another", false)
+        Thread.sleep(500)
+        assertEquals("the first as the thread was on top again", listOf(1301L), threadReads())
+        server.asked.clear()
+        posted("b3", "c", at = 1400, root = "r")
+        Thread.sleep(500)
+        assertEquals(emptyList<Long>(), threadReads())
+        repo.threadOnTop("r", true)
+        until("seen") { threadReads() == listOf(1401L) }
+    }
+
+    @Test(timeout = 60_000) fun aThreadMarkedUnreadByHandStaysSoUntilItIsOpenedAgain() {
+        openThread()
+        runBlocking { repo.markUnread(repo.posts.value.getValue("a")) }
+        posted("b", "c", at = 1200, root = "r")
+        Thread.sleep(500)
+        assertEquals(emptyList<Long>(), threadReads())
+        runBlocking { repo.loadThread("r") }
+        until("opened again") { threadReads().size == 1 }
+        // Written in, it counts as read again too.
+        runBlocking { repo.markUnread(repo.posts.value.getValue("a")) }
+        posted("mine", "c", at = 1500, root = "r", from = "u-me")
+        posted("c", "c", at = 1600, root = "r")
+        until("written in") { threadReads().lastOrNull() == 1601L }
+    }
+
+    @Test(timeout = 60_000) fun aThreadStillOnItsWayIsMarkedReadOnceItIsHere() {
+        twoTeams()
+        repo.config.value = mapOf("CollapsedThreads" to "always_on")
+        answer = { a -> if (a.path != "/posts/r/thread") null else ok("""{"order":["r","b"],"posts":{"r":{"id":"r","channel_id":"c","create_at":1000},"b":{"id":"b","channel_id":"c","root_id":"r","create_at":1200}}}""") }
+        repo.threadOnTop("r", true)
+        posted("b", "c", at = 1200, root = "r")
+        Thread.sleep(500)
+        assertEquals(emptyList<Long>(), threadReads())
+        runBlocking { repo.loadThread("r") }
+        until("here") { threadReads() == listOf(1201L) }
+    }
+
+    /** Only the page on top, in front of the person, counts; back in front, what came meanwhile does. */
+    @Test fun theThreadsPageSaysWhetherItIsOnTop() {
+        fun source(path: String) = File("src/main/java/ceo/villa/matty/$path").readText()
+        val page = source("ui/chat/ThreadScreen.kt").substringAfter("fun ThreadScreen(")
+        assertTrue("val onTop = nav.top == Route.Thread(rootId)" in page && "repo.threadOnTop(rootId, onTop)" in page && "onDispose { repo.threadOnTop(rootId, false) }" in page)
+        assertTrue("repo.readingThread?.let { repo.markThreadRead(it) }" in source("MattyApp.kt").substringAfter("repo.readingChannel?.let"))
+        assertFalse("the phone's clock says nothing of what was read", "client.markThreadRead(myId, teamId, rootId)" in source("data/repo/ChatRepository.kt"))
     }
 
     private companion object {

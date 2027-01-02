@@ -238,7 +238,22 @@ class ChatRepository(
      * reaches here before the lock has been drawn.
      */
     val readingChannel: String?
-        get() = activeChannelId.value?.takeIf { appInForeground && !(policy.value.asksUnlock && unlockDue()) }
+        get() = activeChannelId.value?.takeIf { inSight }
+
+    private val inSight: Boolean get() = appInForeground && !(policy.value.asksUnlock && unlockDue())
+
+    /** The thread whose page is the one on top ([threadOnTop]). */
+    private var openThread: String? = null
+
+    /** The thread whose new replies count as read as they come, as the messages of [readingChannel] do. */
+    val readingThread: String? get() = openThread?.takeIf { inSight }
+
+    /** The page of the thread [rootId] is the one on top, with nothing over it ([there]), or no longer. */
+    fun threadOnTop(rootId: String, there: Boolean) {
+        if (there) openThread = rootId else if (openThread == rootId) openThread = null
+        // What came while pictures lay over it.
+        if (there) readingThread?.let(::markThreadRead)
+    }
 
     private val _dialogs = MutableSharedFlow<OpenDialogRequest>(extraBufferCapacity = 4)
     val dialogs: SharedFlow<OpenDialogRequest> = _dialogs
@@ -1718,9 +1733,30 @@ class ChatRepository(
         mergePosts(list)
         threadOrders.update { it + (rootId to (list.posts.values.sortedBy { p -> p.createAt }.map { p -> p.id } + unsentIn(rootId)).distinct()) }
         noteThreadNext(rootId, list)
-        val root = list.posts[rootId]
-        val teamId = root?.let { channels.value[it.channelId]?.teamId }?.ifEmpty { null } ?: currentTeamId.value
-        if (teamId != null && collapsedThreads) launchSafe { client.markThreadRead(myId, teamId, rootId) }
+        leftUnread -= rootId
+        markThreadRead(rootId)
+    }
+
+    /**
+     * Tells the server that the thread of [rootId] was read, in a moment: up to its newest reply here, by the
+     * server's own time of it, as the phone's clock may be behind. One marked unread by hand stays so.
+     */
+    fun markThreadRead(rootId: String) {
+        if (!collapsedThreads || rootId in leftUnread || rootId !in threadOrders.value) return
+        val teamId = posts.value[rootId]?.let { channels.value[it.channelId]?.teamId }?.ifEmpty { null } ?: currentTeamId.value ?: teams.value.firstOrNull()?.id ?: return
+        viewJobs.remove(rootId)?.cancel()
+        viewJobs[rootId] = scope.launch {
+            try {
+                delay(300)
+                val newest = threadOrders.value[rootId].orEmpty().mapNotNull { id -> posts.value[id]?.takeIf { it.rootId == rootId && !id.contains(':') }?.createAt }.maxOrNull()
+                val now = System.currentTimeMillis() + client.clockOffsetMs
+                // One after it: Mattermost still counts a mention at the very time given. With no reply, or more of them on
+                // the server than here, all there is by now.
+                client.markThreadRead(myId, teamId, rootId, if (newest == null) now else if (threadNext.containsKey(rootId)) maxOf(now, newest + 1) else newest + 1)
+            } finally {
+                if (viewJobs[rootId] === coroutineContext[Job]) viewJobs.remove(rootId)
+            }
+        }
     }
 
     /**
@@ -1888,12 +1924,12 @@ class ChatRepository(
         return false
     }
 
-    /** One pending "viewed" per channel: marking B read must never cancel marking A read. */
+    /** One pending "viewed" per channel, or per thread by its first message: marking B read must never cancel marking A read. */
     private val viewJobs = HashMap<String, Job>()
 
     /**
-     * Channels marked unread by hand: they stay so while they are looked at, and count as read
-     * again when they are opened anew or written in.
+     * Channels, and threads by their first message, marked unread by hand: they stay so while they are
+     * looked at, and count as read again when they are opened anew or written in.
      */
     private val leftUnread: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
@@ -2151,6 +2187,9 @@ class ChatRepository(
             leftUnread += post.channelId
             viewJobs.remove(post.channelId)?.cancel()
             timelines.update { m -> m[post.channelId]?.let { m + (post.channelId to it.copy(lastViewedAt = post.createAt - 1, unreadFrom = post.id)) } ?: m }
+        } else {
+            leftUnread += post.rootId
+            viewJobs.remove(post.rootId)?.cancel()
         }
         runCatching { client.myChannelMember(post.channelId) }.onSuccess { m -> toldOf(m.channelId); members.update { it + (m.channelId to m) } }
     }
@@ -2598,9 +2637,12 @@ class ChatRepository(
         val viewing = readingChannel == post.channelId
         if (post.userId == myId) {
             leftUnread -= post.channelId
+            if (!isRoot) leftUnread -= post.rootId
             markViewed(post.channelId)
             return
         }
+        val inThreadOnScreen = !isRoot && readingThread == post.rootId
+        if (inThreadOnScreen) markThreadRead(post.rootId)
         if (viewing) {
             markViewed(post.channelId)
             // Read as it arrives: don't draw a "NEW" divider above it unless one is already showing.

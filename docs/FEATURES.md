@@ -95,7 +95,8 @@ ready).
   one it goes to it, and somebody else's is followed while you are at the newest end, not while
   you have scrolled away. Scrolled away, a pill above the reply box counts the replies by others
   that arrived below what you have seen ("2 new replies"), counts down as they come into view, and
-  glides to the newest reply when tapped
+  glides to the newest reply when tapped. What comes into a thread while it is open in front of you
+  counts as read, as in a channel; one you marked unread stays so until you open it again or write in it
 - Search, Mentions, Threads, Saved, Pinned, a thread, Channels, New Message and the slash commands
   under Plugins: when loading fails, the page says why, with Try again, and never looks empty.
 - Search, Pinned, Mentions and Saved: tapping a message opens it where it is. In its channel, the

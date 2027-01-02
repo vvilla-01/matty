@@ -287,10 +287,11 @@ object NoteRules {
     fun keptAfterReply(postedAt: Long?, since: Long): Boolean = postedAt != null && postedAt >= since
 
     /**
-     * The time a thread is marked read up to: the newest line its notification showed, in the
-     * server's time ([shownAt]); the phone's [now] only when none is known (0).
+     * The time a thread is marked read up to: one millisecond after the newest line its notification
+     * showed, in the server's time ([shownAt]), as Mattermost still counts a mention at the very time
+     * given; the phone's [now] only when none is known (0).
      */
-    fun readUpTo(shownAt: Long, now: Long): Long = if (shownAt > 0) shownAt else now
+    fun readUpTo(shownAt: Long, now: Long): Long = if (shownAt > 0) shownAt + 1 else now
 
     /**
      * Whose a message notification of [serverId] is, said under it while more than one server is

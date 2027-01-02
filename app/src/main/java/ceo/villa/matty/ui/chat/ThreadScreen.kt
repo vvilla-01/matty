@@ -92,6 +92,12 @@ fun ThreadScreen(nav: Navigator, rootId: String) {
         failed = null
         ceo.villa.matty.data.runCatchingCancellable { repo.loadThread(rootId) }.onSuccess { loaded = true }.onFailure { failed = it }
     }
+    // The repository marks its new replies read while it is the page on top, and alerts for none of them.
+    val onTop = nav.top == Route.Thread(rootId)
+    DisposableEffect(rootId, onTop) {
+        repo.threadOnTop(rootId, onTop)
+        onDispose { repo.threadOnTop(rootId, false) }
+    }
     val root = posts[rootId]
     val ids = orders[rootId]
     val rows = remember(ids, posts, sendStates) {

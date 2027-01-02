@@ -240,7 +240,7 @@ class NotificationShowingTest {
     }
 
     @Test fun aThreadIsReadUpToTheLineShownElseThePhonesClock() {
-        assertEquals(1_234, NoteRules.readUpTo(shownAt = 1_234, now = 9_999))
+        assertEquals("a mention at the very time given would stay unread", 1_235, NoteRules.readUpTo(shownAt = 1_234, now = 9_999))
         assertEquals(9_999, NoteRules.readUpTo(shownAt = 0, now = 9_999))
     }
 
