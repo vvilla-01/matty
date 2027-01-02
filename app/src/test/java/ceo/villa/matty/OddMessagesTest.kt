@@ -369,7 +369,7 @@ class OddMessagesTest {
         assertNull(linkTextNamesAnotherHost("\u200Bbank.example", "https://bank.example/x"))
         for (name in listOf("bank.example", "BANK.example.", "a.b.c.de", "1-2.xn--p1ai", "b\u00FCcher.example", "\u4F8B\u5B50.\u6D4B\u8BD5", "\u0909\u0926\u093E\u0939\u0930\u0923.\u092A\u0930\u0940\u0915\u094D\u0937\u093E", "\uD801\uDC37\uD801\uDC37.\uD801\uDC37\uD801\uDC37"))
             assertEquals(name, "evil.example", linkTextNamesAnotherHost(name, "https://evil.example/x"))
-        for (words in listOf("bank", "v1.2", "a.b", "-a.example", "a-.example", "a..example", ".example", "e.g.", "file.7z", "bb.".repeat(40) + "1", "a_b.example"))
+        for (words in listOf("bank", "v1.2", "a.b", "b.-a.example", "a-.example", "a..example", ".example", "e.g.", "file.7z", "bb.".repeat(40) + "1", "a_b.example"))
             assertNull(words, linkTextNamesAnotherHost(words, "https://evil.example/x"))
         assertNull(linkTextNamesAnotherHost("the\u00ADdocs", "https://evil.example/x"))
     }

@@ -86,12 +86,17 @@ class LinkHostsTest {
             "\uD83D\uDD12www.bank.example login", "\uD83D\uDD12bank.example", "\u2714\uFE0Fbank.example now", "bank.example\u2B50 now", "bank.example\u2122 login", "*bank.example* login", "_bank.example_ now",
             "`bank.example` now", "\uFF08bank.example\uFF09 now", "\u3010bank.example\u3011", "bank.example\u3002 now", "bank.example\uFF0E now", "=bank.example= now", "_https://bank.example_ now",
             ":lock:bank.example login", ":100:bank.example/in login", "Login:bank.example", "Login:bank.example:8443 now", "bank.example:https://evil.net now",
+            "//bank.example", "Sign in at //bank.example now", "\\\\bank.example\\in now", "https ://bank.example now", "bank.example\\ now", "Sign in at bank.example- now", "Sign in at -bank.example now",
+            "~bank.example~ now", "Sign in at bank\u200A.example now", "ba\u200Ank.example",
         )) assertEquals(words, "evil.net", asks(words, "https://evil.net/x"))
         // One right behind another, with a path or none.
         for (words in listOf("https://evil.net,https://bank.example now", "https://evil.net/x,https://bank.example now", "https://evil.net|bank.example", "evil.net,bank.example now", "https://evil.net/x\u2192bank.example now"))
             assertEquals(words, "evil.net", asks(words, "https://evil.net/x"))
+        // A path with a name in it, and the same signs around other words.
+        for (words in listOf("see /etc/nginx.conf now", "/srv/www/bank.example/x now", "C:\\bank.example now", "~/sites/bank.example now", "and/or this", "// a comment", "a -- b", "-v1.2- now", "either / or"))
+            assertNull(words, asks(words, "https://evil.net/x"))
         // The same signs around where it goes.
-        for (words in listOf("\uD83D\uDD12www.example.com login", ":lock:example.com:8443 login", "_example.com_ *example.com*")) assertNull(words, asks(words, "https://example.com"))
+        for (words in listOf("\uD83D\uDD12www.example.com login", ":lock:example.com:8443 login", "_example.com_ *example.com*", "//example.com", "at //www.example.com/in now", "-example.com- now")) assertNull(words, asks(words, "https://example.com"))
     }
 
     @Test

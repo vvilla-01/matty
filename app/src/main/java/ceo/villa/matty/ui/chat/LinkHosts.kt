@@ -29,13 +29,16 @@ private fun asRead(text: String): String = buildString(text.length) {
     var i = 0
     while (i < text.length) {
         val c = text.codePointAt(i)
-        if (!drawsNothing(c)) {
+        if (!drawsNothing(c) && c != HAIR_SPACE) {
             if (isNotEmpty() && isWideStop(last()) && isLatinOrDigit(c)) setCharAt(lastIndex, '.')
             if (isStop(c)) append('.') else appendCodePoint(c)
         }
         i += Character.charCount(c)
     }
 }
+
+/** The narrowest of the spaces: inside a word it isn't seen. */
+private const val HAIR_SPACE = 0x200A
 
 /** What is drawn as a full stop, or almost: one dot leader, the small full stop, a letter of Lisu. */
 private fun isStop(c: Int) = when (c) { 0x2024, 0xFE52, 0xA4F8 -> true; else -> false }
@@ -84,8 +87,8 @@ internal fun hostNamedBy(text: String): String? {
 
 private val webAtStart = Regex("^https?://", RegexOption.IGNORE_CASE)
 
-/** What begins an address's path, or what stands in its place. */
-private val PATH_STARTS = "/?#".toCharArray()
+/** What begins an address's path, or what stands in its place. A browser reads a backslash as a slash. */
+private val PATH_STARTS = "/\\?#".toCharArray()
 
 private fun beforePath(t: String): String = t.indexOfAny(PATH_STARTS).let { if (it < 0) t else t.substring(0, it) }
 
@@ -103,7 +106,8 @@ private fun hostsAmong(text: String): Sequence<String> = sequence {
         val from = i
         while (i < read.length && isOfAddress(read.codePointAt(i))) i += Character.charCount(read.codePointAt(i))
         if (i > from) {
-            val part = read.substring(from, i)
+            // What is left of a scheme in front of a name is no path: "//example.com".
+            val part = read.substring(from, i).let { if (inPath) it else it.trimStart(*AFTER_A_SCHEME) }
             // A colon stands between a name and its port, or behind a word or an emoji's name.
             val site = beforePath(part)
             val named = if (inPath) emptyList() else site.split(':').mapNotNull { hostAmong(it.trim(*AT_ITS_ENDS)) }
@@ -130,7 +134,10 @@ private fun isOfAddress(c: Int) = if (c < 0x80) c.toChar().let { it.isLetterOrDi
 private const val ALSO_IN_A_PATH = "!'()*,;[]\$"
 
 /** What is no part of an address where it begins or ends: a full stop behind it, the lines of "_example.com_". */
-private val AT_ITS_ENDS = ".:?_=&+%".toCharArray()
+private val AT_ITS_ENDS = ".:?_=&+%-~".toCharArray()
+
+/** What stands between a scheme and the name behind it, or is read as that. */
+private val AFTER_A_SCHEME = ":/\\".toCharArray()
 
 /** The web address in [part] whose "://" is at [slashes], without what stands in front of it. */
 private fun withScheme(part: String, slashes: Int): String? {
